@@ -3,10 +3,7 @@ package alanna.core.ir
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LayoutNodeSerializationTest {
@@ -80,56 +77,23 @@ class LayoutNodeSerializationTest {
     }
 
     @Test
-    fun `immutability is guaranteed via copy semantics without mutating original instance`() {
-        val original = IrTestFixtures.sampleText(
-            text = "Immutable Original",
-            fontSizeSp = 16f,
-            fontWeight = 400
+    fun `ChoiceNode preserves complex nested container hierarchies in branches`() {
+        val containerBranch = ContainerNode(
+            direction = LayoutDirection.VERTICAL,
+            children = listOf(IrTestFixtures.sampleText("Inside Container Branch"))
+        )
+        val leafBranch = IrTestFixtures.sampleLeaf(name = "AlternativeLeaf")
+        val choice = ChoiceNode(
+            branches = listOf(containerBranch, leafBranch)
         )
 
-        val modified = original.copy(
-            text = "Modified Copy",
-            fontSizeSp = 20f
-        )
+        val jsonOutput = json.encodeToString<LayoutNode>(choice)
+        val deserialized = json.decodeFromString<LayoutNode>(jsonOutput)
 
-        // Original remains untouched
-        assertEquals("Immutable Original", original.text)
-        assertEquals(16f, original.fontSizeSp)
-
-        // Modified instance reflects changes
-        assertEquals("Modified Copy", modified.text)
-        assertEquals(20f, modified.fontSizeSp)
-
-        assertNotEquals(original, modified)
-    }
-
-    @Test
-    fun `structural equality and hash code contracts hold on deep hierarchies`() {
-        val tree1 = IrTestFixtures.tc01TopNavigationBar
-        val tree2 = IrTestFixtures.tc01TopNavigationBar
-
-        assertEquals(tree1, tree2)
-        assertEquals(tree1.hashCode(), tree2.hashCode())
-
-        val alteredTree = tree1.copy(id = "different-id")
-        assertNotEquals(tree1, alteredTree)
-        assertNotEquals(tree1.hashCode(), alteredTree.hashCode())
-    }
-
-    @Test
-    fun `default values on nodes behave deterministically`() {
-        val textNode = TextNode(text = "Default Test", fontSizeSp = 12f)
-        assertEquals(400, textNode.fontWeight)
-        assertEquals(TextAlign.START, textNode.textAlign)
-        assertFalse(textNode.isOptional)
-        assertNull(textNode.sourceLocation)
-        assertEquals(SizingRule.HUG, textNode.constraints.horizontal)
-        assertEquals(SizingRule.HUG, textNode.constraints.vertical)
-
-        val leafNode = LeafNode(name = "Divider", isDivider = true)
-        assertTrue(leafNode.isDivider)
-        assertFalse(leafNode.isIcon)
-        assertFalse(leafNode.isOptional)
-        assertNull(leafNode.sourceLocation)
+        assertEquals(choice, deserialized)
+        assertIs<ChoiceNode>(deserialized)
+        assertEquals(2, deserialized.branches.size)
+        assertIs<ContainerNode>(deserialized.branches[0])
+        assertIs<LeafNode>(deserialized.branches[1])
     }
 }

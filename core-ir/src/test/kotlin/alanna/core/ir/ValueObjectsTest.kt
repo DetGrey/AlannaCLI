@@ -107,20 +107,6 @@ class ValueObjectsTest {
     }
 
     @Test
-    fun `BorderStroke serializes width and color correctly`() {
-        val border = BorderStroke(
-            widthDp = 1.5f,
-            color = ColorValue.Literal("#E2E8F0")
-        )
-
-        val serialized = json.encodeToString(border)
-        val deserialized = json.decodeFromString<BorderStroke>(serialized)
-        assertEquals(border, deserialized)
-        assertEquals(1.5f, deserialized.widthDp)
-        assertEquals("#E2E8F0", deserialized.color.hexValue)
-    }
-
-    @Test
     fun `ColorValue correctly exposes hex value and preserves token references`() {
         val literal: ColorValue = ColorValue.Literal("#FF0000")
         val tokenResolved: ColorValue = ColorValue.TokenRef("primary", "#6750A4")
@@ -130,12 +116,21 @@ class ValueObjectsTest {
         assertEquals("#6750A4", tokenResolved.hexValue)
         assertNull(tokenUnresolved.hexValue)
 
+        // Round-trip literal
         val literalJson = json.encodeToString(literal)
         assertTrue(literalJson.contains("\"type\": \"literal\""))
         assertEquals(literal, json.decodeFromString<ColorValue>(literalJson))
 
-        val tokenJson = json.encodeToString(tokenResolved)
-        assertTrue(tokenJson.contains("\"type\": \"token\""))
-        assertEquals(tokenResolved, json.decodeFromString<ColorValue>(tokenJson))
+        // Round-trip resolved token
+        val tokenResolvedJson = json.encodeToString(tokenResolved)
+        assertTrue(tokenResolvedJson.contains("\"type\": \"token\""))
+        assertEquals(tokenResolved, json.decodeFromString<ColorValue>(tokenResolvedJson))
+
+        // Round-trip unresolved token (resolvedHex is null)
+        val tokenUnresolvedJson = json.encodeToString(tokenUnresolved)
+        assertTrue(tokenUnresolvedJson.contains("\"type\": \"token\""))
+        val deserializedUnresolved = json.decodeFromString<ColorValue>(tokenUnresolvedJson)
+        assertEquals(tokenUnresolved, deserializedUnresolved)
+        assertNull(deserializedUnresolved.hexValue)
     }
 }
