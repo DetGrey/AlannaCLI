@@ -2,7 +2,6 @@ package alanna.figma.cache
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -34,11 +33,10 @@ class DiskFigmaCacheTest {
         cache.put(fileKey, nodeId, rawJson)
         val afterWrite = Instant.now().plusSeconds(1)
 
-        val cached = cache.get(fileKey, nodeId)
-        assertNotNull(cached, "Cached node must not be null after put")
-        assertEquals(rawJson, cached?.json)
+        val cached = checkNotNull(cache.get(fileKey, nodeId)) { "Cached node must not be null after put" }
+        assertEquals(rawJson, cached.json)
 
-        val lastModified = cached!!.lastModified
+        val lastModified = cached.lastModified
         assertTrue(
             !lastModified.isBefore(beforeWrite) && !lastModified.isAfter(afterWrite),
             "Timestamp $lastModified should be between $beforeWrite and $afterWrite"

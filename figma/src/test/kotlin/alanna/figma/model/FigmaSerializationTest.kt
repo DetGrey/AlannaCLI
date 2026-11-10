@@ -1,0 +1,399 @@
+package alanna.figma.model
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.io.File
+
+class FigmaSerializationTest {
+
+    private fun resolveScreenFile(relativePath: String): File {
+        val candidates = listOf(
+            File("figma_json_examples/screens/$relativePath"),
+            File("../figma_json_examples/screens/$relativePath"),
+            File("../../figma_json_examples/screens/$relativePath"),
+            File(System.getProperty("user.dir"), "figma_json_examples/screens/$relativePath"),
+            File(System.getProperty("user.dir"), "../figma_json_examples/screens/$relativePath")
+        )
+        return candidates.firstOrNull { it.exists() }
+            ?: error("Could not find test screen file: $relativePath in candidates: ${candidates.map { it.absolutePath }}")
+    }
+
+    // =========================================================================
+    // 1. Synthetic Unit Tests: Node Types, AutoLayout, Sizing & Styling
+    // =========================================================================
+
+    @Test
+    fun `should deserialize FigmaFrameNode with AutoLayout parameters and children`() {
+        val json = """
+            {
+              "id": "10:1",
+              "name": "HeaderFrame",
+              "type": "FRAME",
+              "visible": true,
+              "layoutMode": "HORIZONTAL",
+              "itemSpacing": 16.0,
+              "paddingLeft": 20.0,
+              "paddingRight": 20.0,
+              "paddingTop": 12.0,
+              "paddingBottom": 12.0,
+              "primaryAxisAlignItems": "CENTER",
+              "counterAxisAlignItems": "MIN",
+              "layoutSizingHorizontal": "FILL",
+              "layoutSizingVertical": "HUG",
+              "layoutGrow": 1.0,
+              "layoutAlign": "STRETCH",
+              "cornerRadius": 8.0,
+              "children": [
+                {
+                  "id": "10:2",
+                  "name": "Title",
+                  "type": "TEXT",
+                  "characters": "Welcome Back"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val node = FigmaJsonParser.parseNode(json)
+
+        assertTrue(node is FigmaFrameNode)
+        val frame = node as FigmaFrameNode
+        assertEquals("10:1", frame.id)
+        assertEquals("HeaderFrame", frame.name)
+        assertEquals("FRAME", frame.type)
+        assertTrue(frame.hasAutoLayout)
+        assertEquals("HORIZONTAL", frame.layoutMode)
+        assertEquals(16f, frame.itemSpacing)
+        assertEquals(20f, frame.paddingLeft)
+        assertEquals(20f, frame.paddingRight)
+        assertEquals(12f, frame.paddingTop)
+        assertEquals(12f, frame.paddingBottom)
+        assertEquals("CENTER", frame.primaryAxisAlignItems)
+        assertEquals("MIN", frame.counterAxisAlignItems)
+        assertEquals("FILL", frame.layoutSizingHorizontal)
+        assertEquals("HUG", frame.layoutSizingVertical)
+        assertEquals(1f, frame.layoutGrow)
+        assertEquals("STRETCH", frame.layoutAlign)
+        assertEquals(8f, frame.cornerRadius)
+
+        assertEquals(1, frame.children.size)
+        val child = frame.children[0]
+        assertTrue(child is FigmaTextNode)
+        assertEquals("Welcome Back", (child as FigmaTextNode).characters)
+    }
+
+    @Test
+    fun `should deserialize FigmaTextNode with typography styles and fills`() {
+        val json = """
+            {
+              "id": "20:5",
+              "name": "PriceTag",
+              "type": "TEXT",
+              "characters": "$99.99",
+              "layoutSizingHorizontal": "HUG",
+              "layoutSizingVertical": "HUG",
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "visible": true,
+                  "opacity": 0.9,
+                  "color": {
+                    "r": 0.2,
+                    "g": 0.4,
+                    "b": 0.8,
+                    "a": 1.0
+                  }
+                }
+              ],
+              "style": {
+                "fontFamily": "Inter",
+                "fontWeight": 700,
+                "fontSize": 24.0,
+                "textAlignHorizontal": "CENTER",
+                "textAlignVertical": "TOP",
+                "letterSpacing": 0.5,
+                "lineHeightPx": 32.0
+              }
+            }
+        """.trimIndent()
+
+        val node = FigmaJsonParser.parseNode(json)
+
+        assertTrue(node is FigmaTextNode)
+        val text = node as FigmaTextNode
+        assertEquals("20:5", text.id)
+        assertEquals("PriceTag", text.name)
+        assertEquals("$99.99", text.characters)
+        assertEquals("HUG", text.layoutSizingHorizontal)
+        assertEquals("HUG", text.layoutSizingVertical)
+
+        val style = checkNotNull(text.style) { "Expected text style to be present" }
+        assertEquals("Inter", style.fontFamily)
+        assertEquals(700f, style.fontWeight)
+        assertEquals(700, style.fontWeightInt)
+        assertEquals(24f, style.fontSize)
+        assertEquals("CENTER", style.textAlignHorizontal)
+        assertEquals("TOP", style.textAlignVertical)
+        assertEquals(0.5f, style.letterSpacing)
+        assertEquals(32f, style.lineHeightPx)
+
+        assertEquals(1, text.fills.size)
+        val fill = text.fills[0]
+        assertEquals("SOLID", fill.type)
+        assertEquals(0.9f, fill.opacity)
+        val color = checkNotNull(fill.color) { "Expected solid fill to have a color" }
+        assertEquals(0.2f, color.r)
+        assertEquals(0.4f, color.g)
+        assertEquals(0.8f, color.b)
+        assertEquals(1f, color.a)
+        assertEquals("#FF3366CC", color.toArgbHex())
+    }
+
+    @Test
+    fun `should deserialize FigmaVectorNode with strokes and bounding box`() {
+        val json = """
+            {
+              "id": "30:12",
+              "name": "DividerLine",
+              "type": "RECTANGLE",
+              "strokeWeight": 2.0,
+              "cornerRadius": 4.0,
+              "absoluteBoundingBox": {
+                "x": 10.0,
+                "y": 50.0,
+                "width": 320.0,
+                "height": 2.0
+              },
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "color": { "r": 0.9, "g": 0.9, "b": 0.9, "a": 1.0 }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val node = FigmaJsonParser.parseNode(json)
+
+        assertTrue(node is FigmaVectorNode)
+        val vector = node as FigmaVectorNode
+        assertEquals("30:12", vector.id)
+        assertEquals("DividerLine", vector.name)
+        assertEquals("RECTANGLE", vector.type)
+        assertEquals(2f, vector.strokeWeight)
+        assertEquals(4f, vector.cornerRadius)
+
+        val bounds = checkNotNull(vector.absoluteBoundingBox) { "Expected absoluteBoundingBox on vector node" }
+        assertEquals(10f, bounds.x)
+        assertEquals(50f, bounds.y)
+        assertEquals(320f, bounds.width)
+        assertEquals(2f, bounds.height)
+
+        assertEquals(1, vector.fills.size)
+        assertEquals("#FFE6E6E6", vector.fills[0].color?.toArgbHex())
+    }
+
+    @Test
+    fun `should deserialize FigmaInstanceNode with componentId and overrides`() {
+        val json = """
+            {
+              "id": "40:8",
+              "name": "PrimaryButtonInstance",
+              "type": "INSTANCE",
+              "componentId": "100:200",
+              "layoutMode": "HORIZONTAL",
+              "itemSpacing": 8.0,
+              "overrides": [
+                {
+                  "id": "100:201",
+                  "overriddenFields": ["fills", "characters"]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val node = FigmaJsonParser.parseNode(json)
+
+        assertTrue(node is FigmaInstanceNode)
+        val instance = node as FigmaInstanceNode
+        assertEquals("40:8", instance.id)
+        assertEquals("PrimaryButtonInstance", instance.name)
+        assertEquals("INSTANCE", instance.type)
+        assertEquals("100:200", instance.componentId)
+        assertTrue(instance.hasAutoLayout)
+        assertEquals("HORIZONTAL", instance.layoutMode)
+        assertEquals(8f, instance.itemSpacing)
+
+        assertEquals(1, instance.overrides.size)
+        assertEquals("100:201", instance.overrides[0].id)
+        assertEquals(listOf("fills", "characters"), instance.overrides[0].overriddenFields)
+    }
+
+    @Test
+    fun `should fallback gracefully to FigmaUnknownNode on unhandled node type`() {
+        val json = """
+            {
+              "id": "99:1",
+              "name": "ExperimentalSection",
+              "type": "SECTION",
+              "visible": true
+            }
+        """.trimIndent()
+
+        val node = FigmaJsonParser.parseNode(json)
+
+        assertTrue(node is FigmaUnknownNode)
+        val unknown = node as FigmaUnknownNode
+        assertEquals("99:1", unknown.id)
+        assertEquals("ExperimentalSection", unknown.name)
+        assertEquals("SECTION", unknown.type)
+        assertTrue(unknown.visible)
+    }
+
+    @Test
+    fun `should extract target document using extractDocument with colon and hyphenated node ID`() {
+        val json = """
+            {
+              "name": "MobileApp",
+              "lastModified": "2026-11-10T12:00:00Z",
+              "nodes": {
+                "1:65": {
+                  "document": {
+                    "id": "1:65",
+                    "name": "OnboardingScreen",
+                    "type": "FRAME",
+                    "layoutMode": "VERTICAL"
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        // Test colon notation (1:65)
+        val doc1 = FigmaJsonParser.extractDocument(json, "1:65")
+        assertEquals("1:65", doc1.id)
+        assertEquals("OnboardingScreen", doc1.name)
+
+        // Test hyphenated notation (1-65) from URLs
+        val doc2 = FigmaJsonParser.extractDocument(json, "1-65")
+        assertEquals("1:65", doc2.id)
+        assertEquals("OnboardingScreen", doc2.name)
+
+        // Test missing ID throwing clear exception
+        val ex = assertThrows(IllegalArgumentException::class.java) {
+            FigmaJsonParser.extractDocument(json, "999:999")
+        }
+        val message = checkNotNull(ex.message) { "Expected exception message" }
+        assertTrue(message.contains("999:999"))
+        assertTrue(message.contains("1:65"))
+    }
+
+    // =========================================================================
+    // 2. Integration Tests: Real-World Extracted Screen JSON Files
+    // =========================================================================
+
+    @Test
+    fun `should parse real Bike Shopping detail screen with AutoLayout, sizing and typography`() {
+        val file = resolveScreenFile("bike_shopping/detail_1_180.json")
+        val json = file.readText()
+
+        val rootNode = FigmaJsonParser.extractDocument(json, "1:180")
+        assertTrue(rootNode is FigmaFrameNode)
+        val detailScreen = rootNode as FigmaFrameNode
+
+        assertEquals("1:180", detailScreen.id)
+        assertEquals("Detail", detailScreen.name)
+        assertTrue(detailScreen.children.isNotEmpty())
+
+        // Search recursively for AutoLayout horizontal container (Frame 3659)
+        val autoLayoutNodes = mutableListOf<FigmaFrameNode>()
+        fun collectAutoLayout(node: FigmaNode) {
+            if (node is FigmaFrameNode && node.hasAutoLayout) {
+                autoLayoutNodes.add(node)
+            }
+            if (node is FigmaFrameNode) {
+                node.children.forEach { collectAutoLayout(it) }
+            } else if (node is FigmaInstanceNode) {
+                node.children.forEach { collectAutoLayout(it) }
+            }
+        }
+        collectAutoLayout(detailScreen)
+
+        assertTrue(autoLayoutNodes.isNotEmpty(), "Expected at least one AutoLayout node in detail screen")
+        
+        // Find Frame 3659 (id 1:188) which is an AutoLayout horizontal container with padding and spacing
+        val frame3659 = checkNotNull(autoLayoutNodes.firstOrNull { it.id == "1:188" }) {
+            "Expected Frame 3659 (1:188) with AutoLayout"
+        }
+        assertEquals("HORIZONTAL", frame3659.layoutMode)
+        assertEquals(10f, frame3659.itemSpacing)
+        assertEquals(20f, frame3659.paddingLeft)
+        assertEquals(20f, frame3659.paddingRight)
+        assertEquals(10f, frame3659.paddingTop)
+        assertEquals(10f, frame3659.paddingBottom)
+        assertEquals("HUG", frame3659.layoutSizingHorizontal)
+        assertEquals("HUG", frame3659.layoutSizingVertical)
+        assertEquals("CENTER", frame3659.primaryAxisAlignItems)
+        assertEquals("CENTER", frame3659.counterAxisAlignItems)
+
+        // Find parent Frame (id 1:187) which has itemSpacing 30
+        val parentFrame = checkNotNull(autoLayoutNodes.firstOrNull { it.id == "1:187" }) {
+            "Expected parent Frame (1:187)"
+        }
+        assertEquals("HORIZONTAL", parentFrame.layoutMode)
+        assertEquals(30f, parentFrame.itemSpacing)
+    }
+
+    @Test
+    fun `should parse real Movies reservation screen with explicit paddings and alignments`() {
+        val file = resolveScreenFile("movies/reservation_108_559.json")
+        val json = file.readText()
+
+        val rootNode = FigmaJsonParser.extractDocument(json, "108:559")
+        assertTrue(rootNode is FigmaFrameNode)
+        val reservationScreen = rootNode as FigmaFrameNode
+
+        assertEquals("108:559", reservationScreen.id)
+        assertEquals("Reservation", reservationScreen.name)
+
+        // Find Frame with AutoLayout and explicit padding
+        val paddedFrames = mutableListOf<FigmaFrameNode>()
+        fun collectPadded(node: FigmaNode) {
+            if (node is FigmaFrameNode && (node.paddingLeft > 0f || node.paddingTop > 0f)) {
+                paddedFrames.add(node)
+            }
+            if (node is FigmaFrameNode) {
+                node.children.forEach { collectPadded(it) }
+            } else if (node is FigmaInstanceNode) {
+                node.children.forEach { collectPadded(it) }
+            }
+        }
+        collectPadded(reservationScreen)
+
+        assertTrue(paddedFrames.isNotEmpty(), "Expected frames with explicit padding in reservation screen")
+        val firstPadded = paddedFrames.first()
+        assertTrue(firstPadded.paddingLeft > 0f || firstPadded.paddingTop > 0f)
+    }
+
+    @Test
+    fun `should gracefully parse non-AutoLayout Calendar screen without crashing`() {
+        val file = resolveScreenFile("calendar/onboarding_1_2.json")
+        val json = file.readText()
+
+        val rootNode = FigmaJsonParser.extractDocument(json, "1:2")
+        assertTrue(rootNode is FigmaFrameNode)
+        val calendarScreen = rootNode as FigmaFrameNode
+
+        assertEquals("1:2", calendarScreen.id)
+        assertEquals("Onboarding", calendarScreen.name)
+
+        // Verify that coordinate-based design does NOT declare AutoLayout
+        assertFalse(calendarScreen.hasAutoLayout)
+        assertNull(calendarScreen.layoutMode)
+        assertTrue(calendarScreen.children.isNotEmpty())
+    }
+}
