@@ -15,9 +15,10 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 # JetBrains Kotlin Compiler PSI (AST parser)
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
 
-# Ktor HTTP Client (Java engine)
+# Ktor HTTP Client (Java engine & Mock for testing)
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-java = { module = "io.ktor:ktor-client-java", version.ref = "ktor" }
+ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 
 # Clikt CLI
 clikt = { module = "com.github.ajalt.clikt:clikt", version.ref = "clikt" }

@@ -11,4 +11,5 @@ dependencies {
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.ktor.client.mock)
 }
