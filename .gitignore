@@ -1,0 +1,23 @@
+# Gradle build artifacts and caches
+.gradle/
+build/
+*/build/
+local.properties
+
+# Kotlin compiler caches
+.kotlin/
+
+# IDE metadata
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Figma docs + json examples
+figma_docs
+figma_json_examples

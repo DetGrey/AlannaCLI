@@ -1,0 +1,30 @@
+[versions]
+kotlin = "2.4.21"
+kotlinx-serialization = "1.12.0"
+ktor = "3.6.1"
+clikt = "5.1.0"
+junit = "5.11.3"
+
+[libraries]
+# Core Kotlin
+kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
+
+# Kotlinx Serialization
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+
+# JetBrains Kotlin Compiler PSI (AST parser)
+kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
+
+# Ktor HTTP Client (Java engine)
+ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
+ktor-client-java = { module = "io.ktor:ktor-client-java", version.ref = "ktor" }
+
+# Clikt CLI
+clikt = { module = "com.github.ajalt.clikt:clikt", version.ref = "clikt" }
+
+# JUnit 5
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
