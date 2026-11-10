@@ -1,0 +1,141 @@
+package alanna.core.ir
+
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ValueObjectsTest {
+
+    private val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+    }
+
+    @Test
+    fun `PaddingValues companion helpers create expected insets`() {
+        val defaultPadding = PaddingValues()
+        assertEquals(0f, defaultPadding.topDp)
+        assertEquals(0f, defaultPadding.startDp)
+        assertEquals(0f, defaultPadding.bottomDp)
+        assertEquals(0f, defaultPadding.endDp)
+
+        val allPadding = PaddingValues.all(16f)
+        assertEquals(16f, allPadding.topDp)
+        assertEquals(16f, allPadding.startDp)
+        assertEquals(16f, allPadding.bottomDp)
+        assertEquals(16f, allPadding.endDp)
+
+        val symmetricPadding = PaddingValues.symmetric(horizontalDp = 8f, verticalDp = 12f)
+        assertEquals(12f, symmetricPadding.topDp)
+        assertEquals(8f, symmetricPadding.startDp)
+        assertEquals(12f, symmetricPadding.bottomDp)
+        assertEquals(8f, symmetricPadding.endDp)
+
+        val serialized = json.encodeToString(symmetricPadding)
+        val deserialized = json.decodeFromString<PaddingValues>(serialized)
+        assertEquals(symmetricPadding, deserialized)
+    }
+
+    @Test
+    fun `Spacing handles uniform and variable spacing correctly`() {
+        val uniform: Spacing = Spacing.Uniform(12f)
+        assertEquals(12f, uniform.defaultDp)
+
+        val variable: Spacing = Spacing.Variable(listOf(4f, 8f, 16f))
+        assertEquals(4f, variable.defaultDp)
+
+        val emptyVariable: Spacing = Spacing.Variable(emptyList())
+        assertEquals(0f, emptyVariable.defaultDp)
+
+        // Verify polymorphic round-trip serialization
+        val uniformJson = json.encodeToString(uniform)
+        assertTrue(uniformJson.contains("\"type\": \"uniform\""))
+        assertEquals(uniform, json.decodeFromString<Spacing>(uniformJson))
+
+        val variableJson = json.encodeToString(variable)
+        assertTrue(variableJson.contains("\"type\": \"variable\""))
+        val deserializedVariable = json.decodeFromString<Spacing>(variableJson)
+        assertEquals(variable, deserializedVariable)
+        assertIs<Spacing.Variable>(deserializedVariable)
+        assertEquals(listOf(4f, 8f, 16f), deserializedVariable.valuesDp)
+    }
+
+    @Test
+    fun `SizingRule supports fill, hug, and fixed dimensions polymorphically`() {
+        val fill: SizingRule = SizingRule.FILL(weight = 2.5f)
+        val hug: SizingRule = SizingRule.HUG
+        val fixed: SizingRule = SizingRule.FIXED(valueDp = 48f)
+
+        val fillJson = json.encodeToString(fill)
+        assertTrue(fillJson.contains("\"type\": \"fill\""))
+        assertEquals(fill, json.decodeFromString<SizingRule>(fillJson))
+
+        val hugJson = json.encodeToString(hug)
+        assertTrue(hugJson.contains("\"type\": \"hug\""))
+        assertEquals(hug, json.decodeFromString<SizingRule>(hugJson))
+
+        val fixedJson = json.encodeToString(fixed)
+        assertTrue(fixedJson.contains("\"type\": \"fixed\""))
+        assertEquals(fixed, json.decodeFromString<SizingRule>(fixedJson))
+    }
+
+    @Test
+    fun `BackgroundStyle supports solid color and linear gradient`() {
+        val solid: BackgroundStyle = BackgroundStyle.Solid(ColorValue.Literal("#FFFFFF"))
+        val gradient: BackgroundStyle = BackgroundStyle.Gradient(
+            colors = listOf(
+                ColorValue.Literal("#000000"),
+                ColorValue.Literal("#FFFFFF")
+            ),
+            orientation = GradientOrientation.DIAGONAL
+        )
+
+        val solidJson = json.encodeToString(solid)
+        assertTrue(solidJson.contains("\"type\": \"solid\""))
+        assertEquals(solid, json.decodeFromString<BackgroundStyle>(solidJson))
+
+        val gradientJson = json.encodeToString(gradient)
+        assertTrue(gradientJson.contains("\"type\": \"gradient\""))
+        assertTrue(gradientJson.contains("\"orientation\": \"DIAGONAL\""))
+        val deserializedGradient = json.decodeFromString<BackgroundStyle>(gradientJson)
+        assertEquals(gradient, deserializedGradient)
+        assertIs<BackgroundStyle.Gradient>(deserializedGradient)
+        assertEquals(2, deserializedGradient.colors.size)
+    }
+
+    @Test
+    fun `BorderStroke serializes width and color correctly`() {
+        val border = BorderStroke(
+            widthDp = 1.5f,
+            color = ColorValue.Literal("#E2E8F0")
+        )
+
+        val serialized = json.encodeToString(border)
+        val deserialized = json.decodeFromString<BorderStroke>(serialized)
+        assertEquals(border, deserialized)
+        assertEquals(1.5f, deserialized.widthDp)
+        assertEquals("#E2E8F0", deserialized.color.hexValue)
+    }
+
+    @Test
+    fun `ColorValue correctly exposes hex value and preserves token references`() {
+        val literal: ColorValue = ColorValue.Literal("#FF0000")
+        val tokenResolved: ColorValue = ColorValue.TokenRef("primary", "#6750A4")
+        val tokenUnresolved: ColorValue = ColorValue.TokenRef("secondary")
+
+        assertEquals("#FF0000", literal.hexValue)
+        assertEquals("#6750A4", tokenResolved.hexValue)
+        assertNull(tokenUnresolved.hexValue)
+
+        val literalJson = json.encodeToString(literal)
+        assertTrue(literalJson.contains("\"type\": \"literal\""))
+        assertEquals(literal, json.decodeFromString<ColorValue>(literalJson))
+
+        val tokenJson = json.encodeToString(tokenResolved)
+        assertTrue(tokenJson.contains("\"type\": \"token\""))
+        assertEquals(tokenResolved, json.decodeFromString<ColorValue>(tokenJson))
+    }
+}

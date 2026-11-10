@@ -1,0 +1,102 @@
+package alanna.core.ir
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * Common root interface for the normalized heterogeneous AST (Parr, 2010 - Pattern 10).
+ * Every node in the IR implements this interface, providing uniform access to
+ * identification, metadata, source location, dimensional constraints, styling, and optionality.
+ */
+@Serializable
+sealed interface LayoutNode {
+    val id: String?
+    val name: String?
+    val sourceLocation: SourceLocation?
+    val constraints: SizingConstraints
+    val style: StyleProperties
+    val isOptional: Boolean
+}
+
+/**
+ * Precise source code reference used for clickable IDE hyperlinks (FR-10, NFR-03).
+ */
+@Serializable
+data class SourceLocation(
+    val file: String,
+    val line: Int,
+    val column: Int
+)
+
+/**
+ * Container node corresponding to Column, Row, or Box in Jetpack Compose and AutoLayout in Figma.
+ */
+@Serializable
+@SerialName("container")
+data class ContainerNode(
+    val direction: LayoutDirection,
+    val spacing: Spacing = Spacing.Uniform(0f),
+    val padding: PaddingValues = PaddingValues(),
+    val alignment: Alignment = Alignment(),
+    val children: List<LayoutNode> = emptyList(),
+    override val id: String? = null,
+    override val name: String? = null,
+    override val sourceLocation: SourceLocation? = null,
+    override val constraints: SizingConstraints = SizingConstraints(),
+    override val style: StyleProperties = StyleProperties(),
+    override val isOptional: Boolean = false
+) : LayoutNode
+
+/**
+ * Text and typography node (FR-09).
+ */
+@Serializable
+@SerialName("text")
+data class TextNode(
+    val text: String,
+    val fontSizeSp: Float,
+    val fontWeight: Int = 400,
+    val color: ColorValue? = null,
+    val textAlign: TextAlign = TextAlign.START,
+    override val id: String? = null,
+    override val name: String? = null,
+    override val sourceLocation: SourceLocation? = null,
+    override val constraints: SizingConstraints = SizingConstraints(
+        horizontal = SizingRule.HUG,
+        vertical = SizingRule.HUG
+    ),
+    override val style: StyleProperties = StyleProperties(),
+    override val isOptional: Boolean = false
+) : LayoutNode
+
+/**
+ * Leaf node representing non-textual graphical elements such as icons, images, and dividers.
+ */
+@Serializable
+@SerialName("leaf")
+data class LeafNode(
+    val isIcon: Boolean = false,
+    val isDivider: Boolean = false,
+    override val id: String? = null,
+    override val name: String? = null,
+    override val sourceLocation: SourceLocation? = null,
+    override val constraints: SizingConstraints = SizingConstraints(),
+    override val style: StyleProperties = StyleProperties(),
+    override val isOptional: Boolean = false
+) : LayoutNode
+
+/**
+ * Choice node representing conditional branching in layout trees (e.g., if-else and when expressions in Compose).
+ * Contains a list of alternative branches (subtrees).
+ */
+@Serializable
+@SerialName("choice")
+data class ChoiceNode(
+    val branches: List<LayoutNode>,
+    override val id: String? = null,
+    override val name: String? = null,
+    override val sourceLocation: SourceLocation? = null,
+    override val constraints: SizingConstraints = SizingConstraints(),
+    override val style: StyleProperties = StyleProperties(),
+    override val isOptional: Boolean = false
+) : LayoutNode
