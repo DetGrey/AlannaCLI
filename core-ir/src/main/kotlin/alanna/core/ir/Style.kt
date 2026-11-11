@@ -38,12 +38,34 @@ enum class TextAlign {
 }
 
 /**
+ * Per-corner radius specification measured in density-independent pixels (dp),
+ * ordered clockwise starting from the top-start corner (matching Compose RoundedCornerShape
+ * and Figma `rectangleCornerRadii`).
+ */
+@Serializable
+data class CornerRadius(
+    val topStartDp: Float = 0f,
+    val topEndDp: Float = 0f,
+    val bottomEndDp: Float = 0f,
+    val bottomStartDp: Float = 0f
+) {
+    companion object {
+        fun all(valueDp: Float): CornerRadius = CornerRadius(
+            topStartDp = valueDp,
+            topEndDp = valueDp,
+            bottomEndDp = valueDp,
+            bottomStartDp = valueDp
+        )
+    }
+}
+
+/**
  * Aggregated visual styling properties for a [LayoutNode].
  */
 @Serializable
 data class StyleProperties(
     val background: BackgroundStyle = BackgroundStyle.Solid(null),
-    val cornerRadiusDp: Float = 0f,
+    val cornerRadius: CornerRadius = CornerRadius(),
     val border: BorderStroke? = null,
     val elevationDp: Float = 0f
 )
@@ -57,6 +79,10 @@ sealed interface BackgroundStyle {
     @SerialName("solid")
     data class Solid(val color: ColorValue? = null) : BackgroundStyle
 
+    /**
+     * Linear gradient background representation (Could Have requirement; deferred for potential
+     * implementation in Sprint 6 and not yet produced by Figma/Compose AST transformers).
+     */
     @Serializable
     @SerialName("gradient")
     data class Gradient(
@@ -65,6 +91,9 @@ sealed interface BackgroundStyle {
     ) : BackgroundStyle
 }
 
+/**
+ * Orientation of a [BackgroundStyle.Gradient] (Could Have requirement; not yet active in transformers).
+ */
 @Serializable
 enum class GradientOrientation {
     VERTICAL,

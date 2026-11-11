@@ -133,4 +133,28 @@ class ValueObjectsTest {
         assertEquals(tokenUnresolved, deserializedUnresolved)
         assertNull(deserializedUnresolved.hexValue)
     }
+
+    @Test
+    fun `CornerRadius supports defaults, uniform all helper, and per-corner round-trip serialization`() {
+        val defaultRadius = CornerRadius()
+        assertEquals(0f, defaultRadius.topStartDp)
+        assertEquals(0f, defaultRadius.topEndDp)
+        assertEquals(0f, defaultRadius.bottomEndDp)
+        assertEquals(0f, defaultRadius.bottomStartDp)
+
+        val uniform = CornerRadius.all(12f)
+        assertEquals(12f, uniform.topStartDp)
+        assertEquals(12f, uniform.topEndDp)
+        assertEquals(12f, uniform.bottomEndDp)
+        assertEquals(12f, uniform.bottomStartDp)
+
+        val asymmetric = CornerRadius(
+            topStartDp = 16f,
+            topEndDp = 16f,
+            bottomEndDp = 0f,
+            bottomStartDp = 0f
+        )
+        val serialized = json.encodeToString(asymmetric)
+        assertEquals(asymmetric, json.decodeFromString<CornerRadius>(serialized))
+    }
 }

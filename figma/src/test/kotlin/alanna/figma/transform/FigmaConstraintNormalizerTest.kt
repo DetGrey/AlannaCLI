@@ -1,0 +1,256 @@
+package alanna.figma.transform
+
+import alanna.core.ir.Alignment
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
+import alanna.figma.model.FigmaBoundingBox
+import alanna.figma.model.FigmaFrameNode
+import alanna.figma.model.FigmaInstanceNode
+import alanna.figma.model.FigmaNode
+import alanna.figma.model.FigmaTextNode
+import alanna.figma.model.FigmaVectorNode
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
+
+/**
+ * Isolated unit tests for [FigmaConstraintNormalizer].
+ */
+class FigmaConstraintNormalizerTest {
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("explicitSizingCases")
+    fun `normalizeConstraints resolves explicit layoutSizing rules`(
+        @Suppress("UNUSED_PARAMETER") scenario: String,
+        node: FigmaNode,
+        parentLayoutMode: String?,
+        expected: SizingConstraints
+    ) {
+        assertEquals(expected, FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("legacySizingCases")
+    fun `normalizeConstraints maps legacy layoutGrow and STRETCH according to parent layoutMode`(
+        @Suppress("UNUSED_PARAMETER") scenario: String,
+        node: FigmaNode,
+        parentLayoutMode: String?,
+        expected: SizingConstraints
+    ) {
+        assertEquals(expected, FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("omittedSizingFallbackCases")
+    fun `normalizeConstraints falls back by node type when explicit sizing is omitted`(
+        @Suppress("UNUSED_PARAMETER") scenario: String,
+        node: FigmaNode,
+        parentLayoutMode: String?,
+        expected: SizingConstraints
+    ) {
+        assertEquals(expected, FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode))
+    }
+
+    @ParameterizedTest(name = "primary={0}, counter={1} -> {2}/{3}")
+    @CsvSource(
+        "NULL, NULL, START, START",
+        "MIN, CENTER, START, CENTER",
+        "CENTER, MAX, CENTER, END",
+        "MAX, MIN, END, START",
+        "SPACE_BETWEEN, CENTER, SPACE_BETWEEN, CENTER",
+        nullValues = ["NULL"]
+    )
+    fun `normalizeAlignment maps Figma primary and counter axis alignment tokens`(
+        primaryToken: String?,
+        counterToken: String?,
+        expectedPrimary: PrimaryAlignment,
+        expectedCounter: CounterAlignment
+    ) {
+        assertEquals(
+            Alignment(primary = expectedPrimary, counter = expectedCounter),
+            FigmaConstraintNormalizer.normalizeAlignment(primaryToken, counterToken)
+        )
+    }
+
+    companion object {
+        @JvmStatic
+        fun explicitSizingCases(): List<Arguments> = listOf(
+            Arguments.of(
+                "FILL and HUG in VERTICAL parent",
+                FigmaFrameNode(
+                    id = "1:10",
+                    name = "Card",
+                    layoutMode = "VERTICAL",
+                    layoutSizingHorizontal = "FILL",
+                    layoutSizingVertical = "HUG",
+                    absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 320f, height = 140f)
+                ),
+                "VERTICAL",
+                SizingConstraints(horizontal = SizingRule.FILL(weight = 1f), vertical = SizingRule.HUG)
+            ),
+            Arguments.of(
+                "FIXED dimensions from boundingBox",
+                FigmaFrameNode(
+                    id = "1:11",
+                    name = "FixedCard",
+                    layoutMode = "VERTICAL",
+                    layoutSizingHorizontal = "FIXED",
+                    layoutSizingVertical = "FIXED",
+                    absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 320f, height = 140f)
+                ),
+                null,
+                SizingConstraints(horizontal = SizingRule.FIXED(320f), vertical = SizingRule.FIXED(140f))
+            ),
+            Arguments.of(
+                "FIXED without boundingBox falls back to HUG",
+                FigmaFrameNode(
+                    id = "1:50",
+                    name = "MissingBoundsFixed",
+                    layoutSizingHorizontal = "FIXED",
+                    layoutSizingVertical = "FIXED",
+                    absoluteBoundingBox = null
+                ),
+                "VERTICAL",
+                SizingConstraints(horizontal = SizingRule.HUG, vertical = SizingRule.HUG)
+            ),
+            Arguments.of(
+                "FILL preserves layoutGrow weight on primary axis",
+                FigmaFrameNode(
+                    id = "1:40",
+                    name = "WeightedModern",
+                    layoutSizingHorizontal = "FILL",
+                    layoutSizingVertical = "HUG",
+                    layoutGrow = 2.0f
+                ),
+                "HORIZONTAL",
+                SizingConstraints(horizontal = SizingRule.FILL(weight = 2.0f), vertical = SizingRule.HUG)
+            ),
+            Arguments.of(
+                "INSTANCE supports explicit HUG and FIXED rules",
+                FigmaInstanceNode(
+                    id = "1:60",
+                    name = "ChipInstance",
+                    layoutSizingHorizontal = "HUG",
+                    layoutSizingVertical = "FIXED",
+                    absoluteBoundingBox = FigmaBoundingBox(width = 90f, height = 32f)
+                ),
+                "HORIZONTAL",
+                SizingConstraints(horizontal = SizingRule.HUG, vertical = SizingRule.FIXED(32f))
+            )
+        )
+
+        @JvmStatic
+        fun legacySizingCases(): List<Arguments> = listOf(
+            Arguments.of(
+                "HORIZONTAL parent maps layoutGrow and STRETCH to FILL",
+                FigmaFrameNode(
+                    id = "1:11",
+                    name = "LegacyRowChild",
+                    layoutGrow = 1f,
+                    layoutAlign = "STRETCH",
+                    absoluteBoundingBox = FigmaBoundingBox(width = 100f, height = 48f)
+                ),
+                "HORIZONTAL",
+                SizingConstraints(horizontal = SizingRule.FILL(weight = 1f), vertical = SizingRule.FILL(weight = 1f))
+            ),
+            Arguments.of(
+                "VERTICAL parent maps layoutGrow to FILL height and FIXED width",
+                FigmaFrameNode(
+                    id = "1:12",
+                    name = "LegacyColumnChild",
+                    layoutGrow = 1f,
+                    layoutAlign = "INHERIT",
+                    absoluteBoundingBox = FigmaBoundingBox(width = 200f, height = 80f)
+                ),
+                "VERTICAL",
+                SizingConstraints(horizontal = SizingRule.FIXED(200f), vertical = SizingRule.FILL(weight = 1f))
+            ),
+            Arguments.of(
+                "VERTICAL parent maps STRETCH to FILL width and FIXED height",
+                FigmaFrameNode(
+                    id = "1:13",
+                    name = "LegacyStretchedColumnChild",
+                    layoutGrow = 0f,
+                    layoutAlign = "STRETCH",
+                    absoluteBoundingBox = FigmaBoundingBox(width = 200f, height = 80f)
+                ),
+                "VERTICAL",
+                SizingConstraints(horizontal = SizingRule.FILL(weight = 1f), vertical = SizingRule.FIXED(80f))
+            ),
+            Arguments.of(
+                "VERTICAL parent preserves weighted layoutGrow",
+                FigmaFrameNode(
+                    id = "1:41",
+                    name = "WeightedLegacy",
+                    layoutGrow = 2.5f,
+                    absoluteBoundingBox = FigmaBoundingBox(width = 120f, height = 40f)
+                ),
+                "VERTICAL",
+                SizingConstraints(horizontal = SizingRule.FIXED(120f), vertical = SizingRule.FILL(weight = 2.5f))
+            ),
+            Arguments.of(
+                "STACK parent ignores legacy layoutGrow and STRETCH",
+                FigmaFrameNode(
+                    id = "1:51",
+                    name = "StackChild",
+                    layoutGrow = 1f,
+                    layoutAlign = "STRETCH",
+                    absoluteBoundingBox = FigmaBoundingBox(width = 180f, height = 64f)
+                ),
+                null,
+                SizingConstraints(horizontal = SizingRule.FIXED(180f), vertical = SizingRule.FIXED(64f))
+            )
+        )
+
+        @JvmStatic
+        fun omittedSizingFallbackCases(): List<Arguments> = listOf(
+            Arguments.of(
+                "non-AutoLayout FRAME falls back to FIXED boundingBox",
+                FigmaFrameNode(
+                    id = "1:21",
+                    name = "AbsoluteBox",
+                    layoutMode = null,
+                    absoluteBoundingBox = FigmaBoundingBox(width = 375f, height = 812f)
+                ),
+                null,
+                SizingConstraints(horizontal = SizingRule.FIXED(375f), vertical = SizingRule.FIXED(812f))
+            ),
+            Arguments.of(
+                "INSTANCE without explicit sizing falls back to FIXED boundingBox",
+                FigmaInstanceNode(
+                    id = "1:22",
+                    name = "UnconstrainedInstance",
+                    absoluteBoundingBox = FigmaBoundingBox(width = 90f, height = 32f)
+                ),
+                "HORIZONTAL",
+                SizingConstraints(horizontal = SizingRule.FIXED(90f), vertical = SizingRule.FIXED(32f))
+            ),
+            Arguments.of(
+                "VECTOR falls back to FIXED boundingBox",
+                FigmaVectorNode(
+                    id = "1:20",
+                    name = "BatteryCap",
+                    type = "VECTOR",
+                    absoluteBoundingBox = FigmaBoundingBox(width = 1.328038f, height = 4f)
+                ),
+                null,
+                SizingConstraints(horizontal = SizingRule.FIXED(1.328038f), vertical = SizingRule.FIXED(4f))
+            ),
+            Arguments.of(
+                "TEXT defaults to HUG even with boundingBox",
+                FigmaTextNode(
+                    id = "1:30",
+                    name = "Subtitle",
+                    characters = "Hello",
+                    absoluteBoundingBox = FigmaBoundingBox(width = 64f, height = 20f)
+                ),
+                "VERTICAL",
+                SizingConstraints(horizontal = SizingRule.HUG, vertical = SizingRule.HUG)
+            )
+        )
+    }
+}

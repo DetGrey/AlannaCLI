@@ -43,7 +43,7 @@ object IrTestFixtures {
                     vertical = SizingRule.FIXED(44f)
                 ),
                 style = StyleProperties(
-                    cornerRadiusDp = 10f
+                    cornerRadius = CornerRadius.all(10f)
                 ),
                 children = listOf(
                     LeafNode(

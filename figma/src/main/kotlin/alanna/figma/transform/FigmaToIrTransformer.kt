@@ -1,0 +1,293 @@
+package alanna.figma.transform
+
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.Spacing
+import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextAlign
+import alanna.core.ir.TextNode
+import alanna.core.ir.transform.RoundingGranularity
+import alanna.core.ir.transform.roundSubpixels
+import alanna.figma.model.FigmaColor
+import alanna.figma.model.FigmaFrameNode
+import alanna.figma.model.FigmaInstanceNode
+import alanna.figma.model.FigmaNode
+import alanna.figma.model.FigmaPaint
+import alanna.figma.model.FigmaTextNode
+import alanna.figma.model.FigmaUnknownNode
+import alanna.figma.model.FigmaVectorNode
+
+/**
+ * Transforms raw Figma AST trees ([FigmaNode]) into normalized canonical IR trees ([LayoutNode])
+ * in accordance with Parr Pattern 10 & Pattern 15 (FR-06, FR-07, FR-08, A.21).
+ */
+object FigmaToIrTransformer {
+
+    /**
+     * Full transformation pipeline:
+     * 1. Validates AutoLayout presence when [requireAutoLayout] is enabled.
+     * 2. Maps [FigmaNode] to preliminary [LayoutNode] with normalized constraints ([FigmaConstraintNormalizer]).
+     * 3. Executes the immutable [roundSubpixels] pass (FR-08).
+     *
+     * @param root The root [FigmaNode] extracted from Figma REST JSON.
+     * @param requireAutoLayout If true, throws [MissingAutoLayoutException] when the subtree uses 0 AutoLayout containers.
+     * @param granularity Subpixel rounding step granularity (defaults to [RoundingGranularity.ONE_DP]).
+     * @return Normalized canonical [LayoutNode] ready for diffing or inspection.
+     * @throws MissingAutoLayoutException If [requireAutoLayout] is true and no AutoLayout exists in the subtree.
+     * @throws InvalidRootNodeException If [root] cannot be mapped to a valid IR node (e.g., an empty or unsupported root element).
+     */
+    fun transform(
+        root: FigmaNode,
+        requireAutoLayout: Boolean = true,
+        granularity: RoundingGranularity = RoundingGranularity.ONE_DP
+    ): LayoutNode {
+        val preliminaryIr = toPreliminaryIr(root, requireAutoLayout = requireAutoLayout)
+        return preliminaryIr.roundSubpixels(granularity)
+    }
+
+    /**
+     * Phase 1 & 2: Builds the preliminary [LayoutNode] tree with normalized constraints
+     * before applying the [roundSubpixels] pass.
+     *
+     * @throws MissingAutoLayoutException If [requireAutoLayout] is true and no AutoLayout exists in the subtree.
+     * @throws InvalidRootNodeException If [root] cannot be mapped to a valid IR node.
+     */
+    fun toPreliminaryIr(
+        root: FigmaNode,
+        requireAutoLayout: Boolean = true
+    ): LayoutNode {
+        if (requireAutoLayout && isContainerCandidate(root) && !containsAnyAutoLayout(root)) {
+            throw MissingAutoLayoutException(nodeId = root.id, nodeName = root.name)
+        }
+
+        return mapNode(root, parentLayoutMode = null)
+            ?: throw InvalidRootNodeException(
+                nodeId = root.id,
+                nodeName = root.name,
+                nodeType = root.type
+            )
+    }
+
+    private fun isContainerCandidate(node: FigmaNode): Boolean =
+        node is FigmaFrameNode || node is FigmaInstanceNode
+
+    private fun containsAnyAutoLayout(node: FigmaNode): Boolean = when (node) {
+        is FigmaFrameNode -> node.visible && (node.hasAutoLayout || node.children.any { containsAnyAutoLayout(it) })
+        is FigmaInstanceNode -> node.visible && (node.hasAutoLayout || node.children.any { containsAnyAutoLayout(it) })
+        is FigmaUnknownNode -> node.visible && node.children.any { containsAnyAutoLayout(it) }
+        else -> false
+    }
+
+    private fun mapNode(node: FigmaNode, parentLayoutMode: String?): LayoutNode? = when (node) {
+        is FigmaFrameNode -> mapContainer(
+            node = node,
+            layoutMode = node.layoutMode,
+            itemSpacing = node.itemSpacing,
+            paddingLeft = node.paddingLeft,
+            paddingRight = node.paddingRight,
+            paddingTop = node.paddingTop,
+            paddingBottom = node.paddingBottom,
+            primaryAxisAlignItems = node.primaryAxisAlignItems,
+            counterAxisAlignItems = node.counterAxisAlignItems,
+            fills = node.fills,
+            strokes = node.strokes,
+            strokeWeight = node.strokeWeight,
+            cornerRadius = node.cornerRadius,
+            rectangleCornerRadii = node.rectangleCornerRadii,
+            children = node.children,
+            parentLayoutMode = parentLayoutMode
+        )
+
+        is FigmaInstanceNode -> mapContainer(
+            node = node,
+            layoutMode = node.layoutMode,
+            itemSpacing = node.itemSpacing,
+            paddingLeft = node.paddingLeft,
+            paddingRight = node.paddingRight,
+            paddingTop = node.paddingTop,
+            paddingBottom = node.paddingBottom,
+            primaryAxisAlignItems = node.primaryAxisAlignItems,
+            counterAxisAlignItems = node.counterAxisAlignItems,
+            fills = node.fills,
+            strokes = emptyList(),
+            strokeWeight = 0f,
+            cornerRadius = node.cornerRadius,
+            rectangleCornerRadii = node.rectangleCornerRadii,
+            children = node.children,
+            parentLayoutMode = parentLayoutMode
+        )
+
+        is FigmaTextNode -> TextNode(
+            text = node.characters,
+            fontSizeSp = node.style?.fontSize ?: 14f,
+            fontWeight = node.style?.fontWeightInt ?: 400,
+            color = extractFirstSolidColor(node.fills),
+            textAlign = mapTextAlign(node.style?.textAlignHorizontal),
+            id = node.id,
+            name = node.name,
+            sourceLocation = null,
+            constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
+            style = StyleProperties()
+        )
+
+        is FigmaVectorNode -> LeafNode(
+            isIcon = node.type == "VECTOR",
+            isDivider = node.type == "LINE",
+            id = node.id,
+            name = node.name,
+            sourceLocation = null,
+            constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
+            style = extractStyle(
+                fills = node.fills,
+                strokes = node.strokes,
+                strokeWeight = node.strokeWeight,
+                cornerRadius = node.cornerRadius,
+                rectangleCornerRadii = node.rectangleCornerRadii
+            )
+        )
+
+        is FigmaUnknownNode -> {
+            val mappedChildren = node.children
+                .filter { it.visible }
+                .mapNotNull { mapNode(it, parentLayoutMode) }
+            if (mappedChildren.isEmpty()) {
+                null
+            } else {
+                ContainerNode(
+                    direction = LayoutDirection.STACK,
+                    children = mappedChildren,
+                    id = node.id,
+                    name = node.name
+                )
+            }
+        }
+    }
+
+    private fun mapContainer(
+        node: FigmaNode,
+        layoutMode: String?,
+        itemSpacing: Float,
+        paddingLeft: Float,
+        paddingRight: Float,
+        paddingTop: Float,
+        paddingBottom: Float,
+        primaryAxisAlignItems: String?,
+        counterAxisAlignItems: String?,
+        fills: List<FigmaPaint>,
+        strokes: List<FigmaPaint>,
+        strokeWeight: Float,
+        cornerRadius: Float,
+        rectangleCornerRadii: List<Float>,
+        children: List<FigmaNode>,
+        parentLayoutMode: String?
+    ): ContainerNode {
+        val direction = when (layoutMode) {
+            "VERTICAL" -> LayoutDirection.VERTICAL
+            "HORIZONTAL" -> LayoutDirection.HORIZONTAL
+            else -> LayoutDirection.STACK
+        }
+
+        val spacing = if (direction == LayoutDirection.STACK) {
+            Spacing.Uniform(0f)
+        } else {
+            Spacing.Uniform(itemSpacing)
+        }
+
+        val padding = PaddingValues(
+            topDp = paddingTop,
+            startDp = paddingLeft,
+            bottomDp = paddingBottom,
+            endDp = paddingRight
+        )
+
+        val alignment = FigmaConstraintNormalizer.normalizeAlignment(
+            primaryAxisAlignItems = primaryAxisAlignItems,
+            counterAxisAlignItems = counterAxisAlignItems
+        )
+
+        // Filter out hidden elements (visible = false) promptly during ingestion (A.21)
+        val mappedChildren = children
+            .filter { it.visible }
+            .mapNotNull { mapNode(it, parentLayoutMode = layoutMode) }
+
+        return ContainerNode(
+            direction = direction,
+            spacing = spacing,
+            padding = padding,
+            alignment = alignment,
+            children = mappedChildren,
+            id = node.id,
+            name = node.name,
+            sourceLocation = null,
+            constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
+            style = extractStyle(
+                fills = fills,
+                strokes = strokes,
+                strokeWeight = strokeWeight,
+                cornerRadius = cornerRadius,
+                rectangleCornerRadii = rectangleCornerRadii
+            )
+        )
+    }
+
+    private fun mapTextAlign(align: String?): TextAlign = when (align) {
+        "CENTER" -> TextAlign.CENTER
+        "RIGHT" -> TextAlign.END
+        else -> TextAlign.START
+    }
+
+    private fun extractStyle(
+        fills: List<FigmaPaint>,
+        strokes: List<FigmaPaint>,
+        strokeWeight: Float,
+        cornerRadius: Float,
+        rectangleCornerRadii: List<Float>
+    ): StyleProperties {
+        val background = BackgroundStyle.Solid(extractFirstSolidColor(fills))
+        val effectiveCornerRadius = if (rectangleCornerRadii.size == 4 && rectangleCornerRadii.any { it > 0f }) {
+            CornerRadius(
+                topStartDp = rectangleCornerRadii[0],
+                topEndDp = rectangleCornerRadii[1],
+                bottomEndDp = rectangleCornerRadii[2],
+                bottomStartDp = rectangleCornerRadii[3]
+            )
+        } else if (cornerRadius > 0f) {
+            CornerRadius.all(cornerRadius)
+        } else {
+            CornerRadius()
+        }
+
+        val borderColor = extractFirstSolidColor(strokes)
+        val border = if (strokeWeight > 0f && borderColor != null) {
+            BorderStroke(widthDp = strokeWeight, color = borderColor)
+        } else {
+            null
+        }
+
+        return StyleProperties(
+            background = background,
+            cornerRadius = effectiveCornerRadius,
+            border = border
+        )
+    }
+
+    private fun extractFirstSolidColor(paints: List<FigmaPaint>): ColorValue.Literal? {
+        val solidPaint = paints.firstOrNull { it.visible && it.type == "SOLID" && it.color != null }
+            ?: return null
+        val color = solidPaint.color ?: return null
+        val effectiveColor = FigmaColor(
+            r = color.r,
+            g = color.g,
+            b = color.b,
+            a = (color.a * solidPaint.opacity).coerceIn(0f, 1f)
+        )
+        return ColorValue.Literal(effectiveColor.toArgbHex())
+    }
+}

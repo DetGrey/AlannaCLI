@@ -1,0 +1,192 @@
+package alanna.core.ir.transform
+
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
+import alanna.core.ir.Spacing
+import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextNode
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotSame
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
+
+class SubpixelRoundingPassTest {
+
+    @ParameterizedTest(name = "{0} dp at {1} -> {2} dp")
+    @CsvSource(
+        "15.49, ONE_DP, 15.0",
+        "15.5, ONE_DP, 16.0",
+        "14.5, ONE_DP, 15.0",
+        "7.007331, ONE_DP, 7.0",
+        "-0.001, ONE_DP, 0.0",
+        "15.26, HALF_DP, 15.5",
+        "15.24, HALF_DP, 15.0",
+        "15.75, HALF_DP, 16.0"
+    )
+    fun `roundToDp uses deterministic half-up rounding for ONE_DP and HALF_DP`(
+        rawDp: Float,
+        granularity: RoundingGranularity,
+        expectedDp: Float
+    ) {
+        assertEquals(expectedDp, rawDp.roundToDp(granularity.stepDp))
+    }
+
+    @Test
+    fun `roundSubpixels rounds container spacing, padding, fixed bounds, and cornerRadius immutably`() {
+        val rawTree = ContainerNode(
+            direction = LayoutDirection.VERTICAL,
+            spacing = Spacing.Uniform(11.6f),
+            padding = PaddingValues(topDp = 15.9f, startDp = 19.4f, bottomDp = 16.2f, endDp = 19.5f),
+            constraints = SizingConstraints(
+                horizontal = SizingRule.FIXED(374.823f),
+                vertical = SizingRule.HUG
+            ),
+            style = StyleProperties(
+                cornerRadius = CornerRadius(
+                    topStartDp = 9.7f,
+                    topEndDp = 3.4f,
+                    bottomEndDp = 0f,
+                    bottomStartDp = 12.6f
+                ),
+                elevationDp = 3.6f
+            ),
+            children = listOf(
+                LeafNode(
+                    isIcon = true,
+                    constraints = SizingConstraints(
+                        horizontal = SizingRule.FIXED(1.328038f),
+                        vertical = SizingRule.FIXED(7.007331f)
+                    )
+                ),
+                TextNode(
+                    text = "Title",
+                    fontSizeSp = 15.5f, // fontSizeSp is preserved as typography
+                    constraints = SizingConstraints(
+                        horizontal = SizingRule.FILL(1f),
+                        vertical = SizingRule.HUG
+                    )
+                )
+            )
+        )
+
+        val normalized = rawTree.roundSubpixels(RoundingGranularity.ONE_DP)
+
+        assertNotSame(rawTree, normalized)
+        val container = assertIs<ContainerNode>(normalized)
+        assertEquals(Spacing.Uniform(12f), container.spacing)
+        assertEquals(PaddingValues(topDp = 16f, startDp = 19f, bottomDp = 16f, endDp = 20f), container.padding)
+        assertEquals(SizingRule.FIXED(375f), container.constraints.horizontal)
+        assertEquals(SizingRule.HUG, container.constraints.vertical)
+        assertEquals(
+            CornerRadius(topStartDp = 10f, topEndDp = 3f, bottomEndDp = 0f, bottomStartDp = 13f),
+            container.style.cornerRadius
+        )
+        assertEquals(4f, container.style.elevationDp)
+
+        val icon = assertIs<LeafNode>(container.children[0])
+        assertEquals(SizingRule.FIXED(1f), icon.constraints.horizontal)
+        assertEquals(SizingRule.FIXED(7f), icon.constraints.vertical)
+
+        val text = assertIs<TextNode>(container.children[1])
+        assertEquals(15.5f, text.fontSizeSp)
+
+        // Verify original tree remained unchanged
+        assertEquals(Spacing.Uniform(11.6f), rawTree.spacing)
+    }
+
+    @ParameterizedTest(name = "value={0}, step={1} throws IllegalArgumentException")
+    @MethodSource("invalidRoundToDpInputs")
+    fun `roundToDp throws IllegalArgumentException for non-finite values or non-positive step increments`(
+        valueDp: Float,
+        stepDp: Float
+    ) {
+        assertFailsWith<IllegalArgumentException> { valueDp.roundToDp(stepDp) }
+    }
+
+    @ParameterizedTest(name = "border width {0} dp under ONE_DP -> {1} dp")
+    @CsvSource(
+        "0.4, 0.5",
+        "1.48, 1.5",
+        "2.0, 2.0",
+        "2.4, 2.0"
+    )
+    fun `roundSubpixels preserves half-dp hairline precision on thin borders under 2 dp`(
+        widthDp: Float,
+        expectedWidthDp: Float
+    ) {
+        val leaf = LeafNode(
+            style = StyleProperties(
+                border = BorderStroke(widthDp = widthDp, color = ColorValue.Literal("#FF000000"))
+            )
+        )
+
+        val rounded = assertIs<LeafNode>(leaf.roundSubpixels(RoundingGranularity.ONE_DP))
+        val border = checkNotNull(rounded.style.border) { "Expected border stroke after rounding" }
+        assertEquals(expectedWidthDp, border.widthDp)
+    }
+
+    @Test
+    fun `roundSubpixels handles Variable spacing and ChoiceNode branches recursively`() {
+        val choice = ChoiceNode(
+            branches = listOf(
+                ContainerNode(
+                    direction = LayoutDirection.HORIZONTAL,
+                    spacing = Spacing.Variable(listOf(7.8f, 15.6f, 23.4f))
+                )
+            )
+        )
+
+        val rounded = assertIs<ChoiceNode>(choice.roundSubpixels(RoundingGranularity.ONE_DP))
+        val branchContainer = assertIs<ContainerNode>(rounded.branches[0])
+        assertEquals(Spacing.Variable(listOf(8f, 16f, 23f)), branchContainer.spacing)
+    }
+
+    @Test
+    fun `roundSubpixels preserves half-dp steps across containers, fixed bounds, and thick borders in HALF_DP mode`() {
+        val container = ContainerNode(
+            direction = LayoutDirection.VERTICAL,
+            spacing = Spacing.Uniform(12.4f),
+            padding = PaddingValues.all(15.7f),
+            constraints = SizingConstraints(
+                horizontal = SizingRule.FIXED(48.3f),
+                vertical = SizingRule.HUG
+            ),
+            style = StyleProperties(
+                cornerRadius = CornerRadius.all(5.6f),
+                border = BorderStroke(widthDp = 2.4f, color = ColorValue.Literal("#FF000000"))
+            )
+        )
+
+        val rounded = assertIs<ContainerNode>(container.roundSubpixels(RoundingGranularity.HALF_DP))
+        assertEquals(Spacing.Uniform(12.5f), rounded.spacing)
+        assertEquals(PaddingValues.all(15.5f), rounded.padding)
+        assertEquals(SizingRule.FIXED(48.5f), rounded.constraints.horizontal)
+        assertEquals(CornerRadius.all(5.5f), rounded.style.cornerRadius)
+        assertEquals(2.5f, checkNotNull(rounded.style.border).widthDp)
+    }
+
+    companion object {
+        @JvmStatic
+        fun invalidRoundToDpInputs(): List<Arguments> = listOf(
+            Arguments.of(Float.NaN, 1.0f),
+            Arguments.of(Float.POSITIVE_INFINITY, 1.0f),
+            Arguments.of(Float.NEGATIVE_INFINITY, 1.0f),
+            Arguments.of(12.34f, 0f),
+            Arguments.of(12.34f, -0.5f),
+            Arguments.of(12.34f, Float.NaN)
+        )
+    }
+}

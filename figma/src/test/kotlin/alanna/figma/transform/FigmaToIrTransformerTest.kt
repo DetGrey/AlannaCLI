@@ -1,0 +1,607 @@
+package alanna.figma.transform
+
+import alanna.core.ir.Alignment
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
+import alanna.core.ir.Spacing
+import alanna.core.ir.TextAlign
+import alanna.core.ir.TextNode
+import alanna.core.ir.transform.RoundingGranularity
+import alanna.figma.model.FigmaBoundingBox
+import alanna.figma.model.FigmaColor
+import alanna.figma.model.FigmaFrameNode
+import alanna.figma.model.FigmaInstanceNode
+import alanna.figma.model.FigmaJsonParser
+import alanna.figma.model.FigmaPaint
+import alanna.figma.model.FigmaTextNode
+import alanna.figma.model.FigmaTextStyle
+import alanna.figma.model.FigmaUnknownNode
+import alanna.figma.model.FigmaVectorNode
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * Unit and real-screen integration tests for [FigmaToIrTransformer].
+ */
+class FigmaToIrTransformerTest {
+
+    @Test
+    fun `transform maps FRAME layout directions, padding, spacing, and alignment`() {
+        val figmaRoot = FigmaFrameNode(
+            id = "1:1",
+            name = "ProfileCard",
+            layoutMode = "VERTICAL",
+            itemSpacing = 12f,
+            paddingTop = 16f,
+            paddingRight = 20f,
+            paddingBottom = 16f,
+            paddingLeft = 20f,
+            primaryAxisAlignItems = "MIN",
+            counterAxisAlignItems = "CENTER",
+            layoutSizingHorizontal = "FILL",
+            layoutSizingVertical = "HUG",
+            children = listOf(
+                FigmaFrameNode(
+                    id = "1:2",
+                    name = "NestedRow",
+                    layoutMode = "HORIZONTAL",
+                    itemSpacing = 8f
+                )
+            )
+        )
+
+        val root = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(figmaRoot))
+
+        assertEquals(LayoutDirection.VERTICAL, root.direction)
+        assertEquals(Spacing.Uniform(12f), root.spacing)
+        assertEquals(PaddingValues(topDp = 16f, endDp = 20f, bottomDp = 16f, startDp = 20f), root.padding)
+        assertEquals(SizingConstraints(horizontal = SizingRule.FILL(1f), vertical = SizingRule.HUG), root.constraints)
+        assertEquals(Alignment(primary = PrimaryAlignment.START, counter = CounterAlignment.CENTER), root.alignment)
+
+        val nestedRow = assertInstanceOf(ContainerNode::class.java, root.children[0])
+        assertEquals(LayoutDirection.HORIZONTAL, nestedRow.direction)
+        assertEquals(Spacing.Uniform(8f), nestedRow.spacing)
+    }
+
+    @Test
+    fun `transform filters out invisible children`() {
+        val frame = FigmaFrameNode(
+            id = "1:10",
+            name = "VisibilityContainer",
+            layoutMode = "VERTICAL",
+            children = listOf(
+                FigmaTextNode(id = "1:11", name = "VisibleItem", visible = true, characters = "Shown"),
+                FigmaTextNode(id = "1:12", name = "HiddenItem", visible = false, characters = "Hidden")
+            )
+        )
+
+        val root = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(frame))
+
+        assertEquals(1, root.children.size)
+        assertEquals("Shown", assertInstanceOf(TextNode::class.java, root.children[0]).text)
+    }
+
+    @Test
+    fun `transform extracts solid background fill, border stroke, and uniform cornerRadius`() {
+        val frame = FigmaFrameNode(
+            id = "1:20",
+            name = "StyledCard",
+            layoutMode = "VERTICAL",
+            cornerRadius = 12f,
+            fills = listOf(
+                FigmaPaint(
+                    type = "SOLID",
+                    visible = true,
+                    opacity = 1f,
+                    color = FigmaColor(r = 1f, g = 1f, b = 1f, a = 1f)
+                )
+            ),
+            strokes = listOf(
+                FigmaPaint(
+                    type = "SOLID",
+                    visible = true,
+                    opacity = 1f,
+                    color = FigmaColor(r = 0f, g = 0f, b = 0f, a = 1f)
+                )
+            ),
+            strokeWeight = 1.5f
+        )
+
+        val root = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(frame))
+
+        assertEquals(CornerRadius.all(12f), root.style.cornerRadius)
+        assertEquals(BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF")), root.style.background)
+        assertEquals(BorderStroke(widthDp = 1.5f, color = ColorValue.Literal("#FF000000")), root.style.border)
+    }
+
+    @Test
+    fun `toPreliminaryIr extracts per-corner CornerRadius from rectangleCornerRadii`() {
+        val bottomSheet = FigmaFrameNode(
+            id = "1:25",
+            name = "BottomSheet",
+            layoutMode = "VERTICAL",
+            cornerRadius = 0f,
+            rectangleCornerRadii = listOf(16.4f, 15.6f, 0f, 2.2f)
+        )
+
+        val preliminary = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.toPreliminaryIr(bottomSheet))
+
+        assertEquals(
+            CornerRadius(topStartDp = 16.4f, topEndDp = 15.6f, bottomEndDp = 0f, bottomStartDp = 2.2f),
+            preliminary.style.cornerRadius
+        )
+    }
+
+    @Test
+    fun `transform skips invisible or non-solid fills and omits border without visible solid stroke`() {
+        val card = FigmaFrameNode(
+            id = "1:28",
+            name = "FilteredPaintsCard",
+            layoutMode = "VERTICAL",
+            fills = listOf(
+                FigmaPaint(type = "SOLID", visible = false, color = FigmaColor(r = 1f, g = 0f, b = 0f, a = 1f)),
+                FigmaPaint(type = "GRADIENT_LINEAR", visible = true, color = FigmaColor(r = 0f, g = 1f, b = 0f, a = 1f)),
+                FigmaPaint(type = "SOLID", visible = true, opacity = 1f, color = FigmaColor(r = 0f, g = 0f, b = 1f, a = 1f))
+            ),
+            strokes = listOf(
+                FigmaPaint(type = "SOLID", visible = false, color = FigmaColor(r = 0f, g = 0f, b = 0f, a = 1f))
+            ),
+            strokeWeight = 2f
+        )
+
+        val cardIr = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(card))
+
+        assertEquals(BackgroundStyle.Solid(ColorValue.Literal("#FF0000FF")), cardIr.style.background)
+        assertNull(cardIr.style.border)
+    }
+
+    @Test
+    fun `transform maps TEXT characters, typography, and opacity-adjusted color`() {
+        val headingNode = FigmaTextNode(
+            id = "1:31",
+            name = "Heading",
+            characters = "Alanna CLI",
+            style = FigmaTextStyle(
+                fontSize = 18f,
+                fontWeight = 700f
+            ),
+            fills = listOf(
+                FigmaPaint(
+                    type = "SOLID",
+                    opacity = 0.5f,
+                    color = FigmaColor(r = 1f, g = 1f, b = 1f, a = 1f)
+                )
+            )
+        )
+
+        val heading = assertInstanceOf(TextNode::class.java, FigmaToIrTransformer.transform(headingNode))
+
+        assertEquals("Alanna CLI", heading.text)
+        assertEquals(18f, heading.fontSizeSp)
+        assertEquals(700, heading.fontWeight)
+        assertEquals(ColorValue.Literal("#80FFFFFF"), heading.color)
+    }
+
+    @Test
+    fun `transform applies default TEXT typography when style is null`() {
+        val defaultNode = FigmaTextNode(id = "1:36", name = "DefaultText", characters = "Default", style = null)
+
+        val defaultText = assertInstanceOf(TextNode::class.java, FigmaToIrTransformer.transform(defaultNode))
+
+        assertEquals(14f, defaultText.fontSizeSp)
+        assertEquals(400, defaultText.fontWeight)
+        assertEquals(TextAlign.START, defaultText.textAlign)
+        assertNull(defaultText.color)
+    }
+
+    @ParameterizedTest(name = "textAlignHorizontal={0} -> {1}")
+    @CsvSource(
+        "NULL, START",
+        "LEFT, START",
+        "CENTER, CENTER",
+        "RIGHT, END",
+        "JUSTIFIED, START",
+        nullValues = ["NULL"]
+    )
+    fun `transform maps Figma textAlignHorizontal values to TextAlign`(
+        figmaAlign: String?,
+        expectedAlign: TextAlign
+    ) {
+        val textNode = FigmaTextNode(
+            id = "1:38",
+            name = "AlignedText",
+            characters = "Sample",
+            style = FigmaTextStyle(textAlignHorizontal = figmaAlign)
+        )
+
+        val mapped = assertInstanceOf(TextNode::class.java, FigmaToIrTransformer.transform(textNode))
+        assertEquals(expectedAlign, mapped.textAlign)
+    }
+
+    @ParameterizedTest(name = "vector node type={0} -> isIcon={1}, isDivider={2}")
+    @CsvSource(
+        "VECTOR, true, false",
+        "LINE, false, true",
+        "ELLIPSE, false, false"
+    )
+    fun `transform maps FigmaVectorNode types to icon or divider flags`(
+        nodeType: String,
+        expectedIsIcon: Boolean,
+        expectedIsDivider: Boolean
+    ) {
+        val vector = FigmaVectorNode(
+            id = "1:41",
+            name = "Shape",
+            type = nodeType,
+            absoluteBoundingBox = FigmaBoundingBox(width = 24f, height = 24f)
+        )
+
+        val leaf = assertInstanceOf(LeafNode::class.java, FigmaToIrTransformer.transform(vector))
+        assertEquals(expectedIsIcon, leaf.isIcon)
+        assertEquals(expectedIsDivider, leaf.isDivider)
+    }
+
+    @Test
+    fun `transform maps INSTANCE containers with nested AutoLayout properties`() {
+        val instance = FigmaInstanceNode(
+            id = "2:1",
+            name = "PillButton",
+            componentId = "10:99",
+            layoutMode = "HORIZONTAL",
+            itemSpacing = 10f,
+            paddingTop = 10f,
+            paddingRight = 16f,
+            paddingBottom = 10f,
+            paddingLeft = 16f,
+            cornerRadius = 8f,
+            layoutSizingHorizontal = "FIXED",
+            layoutSizingVertical = "HUG",
+            absoluteBoundingBox = FigmaBoundingBox(width = 148f, height = 40f),
+            children = listOf(
+                FigmaVectorNode(
+                    id = "2:2",
+                    name = "BadgeDot",
+                    type = "ELLIPSE",
+                    layoutSizingHorizontal = "FIXED",
+                    layoutSizingVertical = "FIXED",
+                    absoluteBoundingBox = FigmaBoundingBox(width = 8f, height = 8f)
+                )
+            )
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(instance))
+
+        assertEquals(LayoutDirection.HORIZONTAL, container.direction)
+        assertEquals(Spacing.Uniform(10f), container.spacing)
+        assertEquals(PaddingValues(topDp = 10f, endDp = 16f, bottomDp = 10f, startDp = 16f), container.padding)
+        assertEquals(CornerRadius.all(8f), container.style.cornerRadius)
+        assertEquals(SizingRule.FIXED(148f), container.constraints.horizontal)
+        assertEquals(1, container.children.size)
+    }
+
+    @Test
+    fun `toPreliminaryIr preserves raw subpixel floats without rounding`() {
+        val rawFrame = FigmaFrameNode(
+            id = "2:10",
+            name = "SubpixelContainer",
+            layoutMode = "HORIZONTAL",
+            itemSpacing = 9.6f,
+            layoutSizingHorizontal = "FIXED",
+            layoutSizingVertical = "HUG",
+            absoluteBoundingBox = FigmaBoundingBox(width = 148.4f, height = 40.2f)
+        )
+
+        val preliminary = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.toPreliminaryIr(rawFrame))
+
+        assertEquals(Spacing.Uniform(9.6f), preliminary.spacing)
+        assertEquals(SizingRule.FIXED(148.4f), preliminary.constraints.horizontal)
+    }
+
+    @ParameterizedTest(name = "granularity={0} rounds spacing={1}, width={2}")
+    @CsvSource(
+        "ONE_DP, 10.0, 148.0",
+        "HALF_DP, 9.5, 148.5"
+    )
+    fun `transform delegates subpixel rounding granularity to SubpixelRoundingPass`(
+        granularity: RoundingGranularity,
+        expectedSpacingDp: Float,
+        expectedWidthDp: Float
+    ) {
+        val rawFrame = FigmaFrameNode(
+            id = "2:11",
+            name = "SubpixelContainer",
+            layoutMode = "HORIZONTAL",
+            itemSpacing = 9.6f,
+            layoutSizingHorizontal = "FIXED",
+            layoutSizingVertical = "HUG",
+            absoluteBoundingBox = FigmaBoundingBox(width = 148.4f, height = 40.2f)
+        )
+
+        val normalized = assertInstanceOf(
+            ContainerNode::class.java,
+            FigmaToIrTransformer.transform(rawFrame, granularity = granularity)
+        )
+
+        assertEquals(Spacing.Uniform(expectedSpacingDp), normalized.spacing)
+        assertEquals(SizingRule.FIXED(expectedWidthDp), normalized.constraints.horizontal)
+    }
+
+    @Test
+    fun `transform rejects container subtrees whose only AutoLayout branch is invisible`() {
+        val rootWithHiddenAutoLayout = FigmaFrameNode(
+            id = "4:1",
+            name = "RootWithoutVisibleAutoLayout",
+            layoutMode = "NONE",
+            children = listOf(
+                FigmaFrameNode(
+                    id = "4:2",
+                    name = "HiddenAutoLayoutFrame",
+                    visible = false,
+                    layoutMode = "VERTICAL"
+                )
+            )
+        )
+
+        assertThrows(MissingAutoLayoutException::class.java) {
+            FigmaToIrTransformer.transform(rootWithHiddenAutoLayout, requireAutoLayout = true)
+        }
+    }
+
+    @Test
+    fun `transform resets residual itemSpacing to zero on STACK containers`() {
+        val stackWithStaleSpacing = FigmaFrameNode(
+            id = "4:10",
+            name = "StaleSpacingBox",
+            layoutMode = "NONE",
+            itemSpacing = 14f
+        )
+
+        val stackIr = assertInstanceOf(
+            ContainerNode::class.java,
+            FigmaToIrTransformer.transform(stackWithStaleSpacing, requireAutoLayout = false)
+        )
+
+        assertEquals(LayoutDirection.STACK, stackIr.direction)
+        assertEquals(Spacing.Uniform(0f), stackIr.spacing)
+    }
+
+    @Test
+    fun `transform maps FigmaUnknownNode with visible children to STACK`() {
+        val root = FigmaFrameNode(
+            id = "4:20",
+            name = "Root",
+            layoutMode = "VERTICAL",
+            children = listOf(
+                FigmaUnknownNode(
+                    id = "4:21",
+                    name = "SectionWithVisibleChild",
+                    type = "SECTION",
+                    children = listOf(
+                        FigmaTextNode(id = "4:22", name = "VisibleLabel", characters = "InsideSection")
+                    )
+                )
+            )
+        )
+
+        val rootIr = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(root))
+
+        assertEquals(1, rootIr.children.size)
+        val section = assertInstanceOf(ContainerNode::class.java, rootIr.children[0])
+        assertEquals(LayoutDirection.STACK, section.direction)
+        assertEquals("4:21", section.id)
+    }
+
+    @Test
+    fun `transform drops empty or hidden FigmaUnknownNode children`() {
+        val root = FigmaFrameNode(
+            id = "4:25",
+            name = "Root",
+            layoutMode = "VERTICAL",
+            children = listOf(
+                FigmaUnknownNode(
+                    id = "4:23",
+                    name = "EmptyOrHiddenSection",
+                    type = "SECTION",
+                    children = listOf(
+                        FigmaTextNode(id = "4:24", name = "HiddenLabel", visible = false, characters = "Hidden")
+                    )
+                )
+            )
+        )
+
+        val rootIr = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(root))
+
+        assertTrue(rootIr.children.isEmpty())
+    }
+
+    @Test
+    fun `transform throws InvalidRootNodeException for empty or unmappable root nodes`() {
+        val emptySliceRoot = FigmaUnknownNode(id = "4:30", name = "EmptySliceRoot", type = "SLICE")
+
+        val exception = assertThrows(InvalidRootNodeException::class.java) {
+            FigmaToIrTransformer.transform(emptySliceRoot, requireAutoLayout = false)
+        }
+
+        assertEquals("4:30", exception.nodeId)
+        assertEquals("EmptySliceRoot", exception.nodeName)
+        assertEquals("SLICE", exception.nodeType)
+    }
+
+    @Test
+    fun `transform converts bike_shopping detail_1_180 screen with STACK root, AutoLayout children, opacity color, and subpixel rounding`() {
+        val rootFigma = loadScreen("bike_shopping/detail_1_180.json", "1:180")
+
+        val preliminary = FigmaToIrTransformer.toPreliminaryIr(rootFigma, requireAutoLayout = true)
+        val rounded = FigmaToIrTransformer.transform(rootFigma, requireAutoLayout = true)
+
+        val rootContainer = assertInstanceOf(ContainerNode::class.java, rounded)
+        assertEquals(LayoutDirection.STACK, rootContainer.direction)
+
+        // Frame 3659 (1:188): HORIZONTAL AutoLayout chip bar
+        val frame3659 = assertInstanceOf(ContainerNode::class.java, findByNodeId(rounded, "1:188"))
+        assertEquals(LayoutDirection.HORIZONTAL, frame3659.direction)
+        assertEquals(Spacing.Uniform(10f), frame3659.spacing)
+        assertEquals(PaddingValues(topDp = 10f, endDp = 20f, bottomDp = 10f, startDp = 20f), frame3659.padding)
+        assertEquals(SizingConstraints(horizontal = SizingRule.HUG, vertical = SizingRule.HUG), frame3659.constraints)
+        assertEquals(Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER), frame3659.alignment)
+
+        // Specification (1:191): Text with opacity 0.6 over solid white -> #99FFFFFF
+        val specification = assertInstanceOf(TextNode::class.java, findByNodeId(rounded, "1:191"))
+        assertEquals("Specification", specification.text)
+        assertEquals(ColorValue.Literal("#99FFFFFF"), specification.color)
+
+        // Battery Cap vector (I1:181;320:194): subpixel width 1.328038 -> FIXED(1f)
+        val rawCap = assertInstanceOf(LeafNode::class.java, findByNodeId(preliminary, "I1:181;320:194"))
+        val rawWidth = assertInstanceOf(SizingRule.FIXED::class.java, rawCap.constraints.horizontal)
+        assertEquals(1.328038f, rawWidth.valueDp, 0.001f)
+
+        val roundedCap = assertInstanceOf(LeafNode::class.java, findByNodeId(rounded, "I1:181;320:194"))
+        assertTrue(roundedCap.isIcon)
+        assertEquals(SizingRule.FIXED(1f), roundedCap.constraints.horizontal)
+        assertEquals(SizingRule.FIXED(4f), roundedCap.constraints.vertical)
+    }
+
+    @Test
+    fun `transform converts movies reservation_108_559 screen including STACK group and FIXED time chip`() {
+        val reservationFigma = loadScreen("movies/reservation_108_559.json", "108:559")
+        val reservationIr = assertInstanceOf(
+            ContainerNode::class.java,
+            FigmaToIrTransformer.transform(reservationFigma, requireAutoLayout = true)
+        )
+
+        // Group "Time" (108:567) maps to STACK and holds HORIZONTAL FIXED time chip "Frame 2" (108:568)
+        val timeGroup = assertInstanceOf(ContainerNode::class.java, findByNodeId(reservationIr, "108:567"))
+        assertEquals(LayoutDirection.STACK, timeGroup.direction)
+
+        val timeChip = assertInstanceOf(ContainerNode::class.java, findByNodeId(timeGroup, "108:568"))
+        assertEquals(LayoutDirection.HORIZONTAL, timeChip.direction)
+        assertEquals(Spacing.Uniform(10f), timeChip.spacing)
+        assertEquals(PaddingValues.all(10f), timeChip.padding)
+        assertEquals(
+            SizingConstraints(horizontal = SizingRule.FIXED(50f), vertical = SizingRule.FIXED(40f)),
+            timeChip.constraints
+        )
+        assertEquals(
+            Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+            timeChip.alignment
+        )
+        assertEquals(CornerRadius.all(10f), timeChip.style.cornerRadius)
+        // Node 108:568 uses GRADIENT_LINEAR in Figma; gradient support is a Could Have deferred for Sprint 6+,
+        // so both gradient fills and gradient strokes are intentionally ignored here.
+        assertEquals(BackgroundStyle.Solid(null), timeChip.style.background)
+        assertNull(timeChip.style.border)
+
+        val chipText = assertInstanceOf(TextNode::class.java, findByNodeId(timeChip, "108:569"))
+        assertEquals("16:00", chipText.text)
+        assertEquals(15f, chipText.fontSizeSp)
+        assertEquals(TextAlign.START, chipText.textAlign)
+        assertEquals(ColorValue.Literal("#DEFFFFFF"), chipText.color)
+    }
+
+    @Test
+    fun `transform converts movies choose_seats_108_619 screen including TC-04 Frame 9 and per-corner seat radii`() {
+        val chooseSeatsFigma = loadScreen("movies/choose_seats_108_619.json", "108:619")
+        val chooseSeatsIr = assertInstanceOf(
+            ContainerNode::class.java,
+            FigmaToIrTransformer.transform(chooseSeatsFigma, requireAutoLayout = true)
+        )
+
+        // TC-04: Frame 9 (108:825) legend row with 3 seat-status items
+        val frame9 = assertInstanceOf(ContainerNode::class.java, findByNodeId(chooseSeatsIr, "108:825"))
+        assertEquals(LayoutDirection.HORIZONTAL, frame9.direction)
+        assertEquals(Spacing.Uniform(20f), frame9.spacing)
+        assertEquals(SizingConstraints(horizontal = SizingRule.HUG, vertical = SizingRule.HUG), frame9.constraints)
+        assertEquals(3, frame9.children.size)
+
+        val availableSeat = assertInstanceOf(ContainerNode::class.java, frame9.children[0])
+        assertEquals(LayoutDirection.HORIZONTAL, availableSeat.direction)
+        assertEquals(Spacing.Uniform(10f), availableSeat.spacing)
+        assertEquals(
+            Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+            availableSeat.alignment
+        )
+
+        val reservedSeat = assertInstanceOf(ContainerNode::class.java, findByNodeId(frame9, "108:829"))
+        assertEquals(LayoutDirection.HORIZONTAL, reservedSeat.direction)
+        assertEquals(Spacing.Uniform(10f), reservedSeat.spacing)
+
+        val reservedText = assertInstanceOf(TextNode::class.java, findByNodeId(reservedSeat, "108:831"))
+        assertEquals("Reserved", reservedText.text)
+        assertEquals(15f, reservedText.fontSizeSp)
+        assertEquals(400, reservedText.fontWeight)
+
+        // Asymmetric seat icon shape (108:667) uses Figma rectangleCornerRadii [3, 3, 1, 1]
+        val seatTopRect = assertInstanceOf(LeafNode::class.java, findByNodeId(chooseSeatsIr, "108:667"))
+        assertEquals(
+            CornerRadius(topStartDp = 3f, topEndDp = 3f, bottomEndDp = 1f, bottomStartDp = 1f),
+            seatTopRect.style.cornerRadius
+        )
+    }
+
+    @Test
+    fun `transform rejects calendar onboarding_1_2 with requireAutoLayout true and yields STACK tree when false`() {
+        val calendarFigma = loadScreen("calendar/onboarding_1_2.json", "1:2")
+
+        val exception = assertThrows(MissingAutoLayoutException::class.java) {
+            FigmaToIrTransformer.transform(calendarFigma, requireAutoLayout = true)
+        }
+        assertEquals("1:2", exception.nodeId)
+        assertEquals("Onboarding", exception.nodeName)
+
+        val stackTree = assertInstanceOf(
+            ContainerNode::class.java,
+            FigmaToIrTransformer.transform(calendarFigma, requireAutoLayout = false)
+        )
+        assertEquals(LayoutDirection.STACK, stackTree.direction)
+        assertTrue(stackTree.children.isNotEmpty())
+    }
+
+    private fun loadScreen(relativePath: String, rootNodeId: String) =
+        FigmaJsonParser.extractDocument(
+            jsonString = Files.readString(resolveScreenFile(relativePath)),
+            nodeId = rootNodeId
+        )
+
+    private fun resolveScreenFile(relativePath: String): Path {
+        val candidates = listOf(
+            Path.of("figma_json_examples", "screens", relativePath),
+            Path.of("..", "figma_json_examples", "screens", relativePath)
+        )
+        return checkNotNull(candidates.firstOrNull { Files.exists(it) }) {
+            "Could not locate screen fixture '$relativePath' in $candidates"
+        }
+    }
+
+    private fun findByNodeId(root: LayoutNode, targetId: String): LayoutNode {
+        val found = collectAllNodes(root).firstOrNull { it.id == targetId }
+        assertNotNull(found, "Expected node '$targetId' in transformed IR tree")
+        return checkNotNull(found)
+    }
+
+    private fun collectAllNodes(node: LayoutNode): List<LayoutNode> = buildList {
+        add(node)
+        if (node is ContainerNode) {
+            node.children.forEach { child -> addAll(collectAllNodes(child)) }
+        }
+    }
+}
