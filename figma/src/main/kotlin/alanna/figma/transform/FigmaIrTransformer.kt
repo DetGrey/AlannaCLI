@@ -28,7 +28,7 @@ import alanna.figma.model.FigmaVectorNode
  * Transforms raw Figma AST trees ([FigmaNode]) into normalized canonical IR trees ([LayoutNode])
  * in accordance with Parr Pattern 10 & Pattern 15 (FR-06, FR-07, FR-08, A.21).
  */
-object FigmaToIrTransformer {
+object FigmaIrTransformer {
 
     /**
      * Full transformation pipeline:

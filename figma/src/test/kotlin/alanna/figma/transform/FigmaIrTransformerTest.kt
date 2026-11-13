@@ -41,9 +41,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Unit and real-screen integration tests for [FigmaToIrTransformer].
+ * Unit and real-screen integration tests for [FigmaIrTransformer].
  */
-class FigmaToIrTransformerTest {
+class FigmaIrTransformerTest {
 
     @Test
     fun `transform maps FRAME layout directions, padding, spacing, and alignment`() {
@@ -70,7 +70,7 @@ class FigmaToIrTransformerTest {
             )
         )
 
-        val root = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(figmaRoot))
+        val root = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(figmaRoot))
 
         assertEquals(LayoutDirection.VERTICAL, root.direction)
         assertEquals(Spacing.Uniform(12f), root.spacing)
@@ -95,7 +95,7 @@ class FigmaToIrTransformerTest {
             )
         )
 
-        val root = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(frame))
+        val root = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(frame))
 
         assertEquals(1, root.children.size)
         assertEquals("Shown", assertInstanceOf(TextNode::class.java, root.children[0]).text)
@@ -127,7 +127,7 @@ class FigmaToIrTransformerTest {
             strokeWeight = 1.5f
         )
 
-        val root = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(frame))
+        val root = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(frame))
 
         assertEquals(CornerRadius.all(12f), root.style.cornerRadius)
         assertEquals(BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF")), root.style.background)
@@ -144,7 +144,7 @@ class FigmaToIrTransformerTest {
             rectangleCornerRadii = listOf(16.4f, 15.6f, 0f, 2.2f)
         )
 
-        val preliminary = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.toPreliminaryIr(bottomSheet))
+        val preliminary = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.toPreliminaryIr(bottomSheet))
 
         assertEquals(
             CornerRadius(topStartDp = 16.4f, topEndDp = 15.6f, bottomEndDp = 0f, bottomStartDp = 2.2f),
@@ -169,7 +169,7 @@ class FigmaToIrTransformerTest {
             strokeWeight = 2f
         )
 
-        val cardIr = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(card))
+        val cardIr = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(card))
 
         assertEquals(BackgroundStyle.Solid(ColorValue.Literal("#FF0000FF")), cardIr.style.background)
         assertNull(cardIr.style.border)
@@ -194,7 +194,7 @@ class FigmaToIrTransformerTest {
             )
         )
 
-        val heading = assertInstanceOf(TextNode::class.java, FigmaToIrTransformer.transform(headingNode))
+        val heading = assertInstanceOf(TextNode::class.java, FigmaIrTransformer.transform(headingNode))
 
         assertEquals("Alanna CLI", heading.text)
         assertEquals(18f, heading.fontSizeSp)
@@ -206,7 +206,7 @@ class FigmaToIrTransformerTest {
     fun `transform applies default TEXT typography when style is null`() {
         val defaultNode = FigmaTextNode(id = "1:36", name = "DefaultText", characters = "Default", style = null)
 
-        val defaultText = assertInstanceOf(TextNode::class.java, FigmaToIrTransformer.transform(defaultNode))
+        val defaultText = assertInstanceOf(TextNode::class.java, FigmaIrTransformer.transform(defaultNode))
 
         assertEquals(14f, defaultText.fontSizeSp)
         assertEquals(400, defaultText.fontWeight)
@@ -234,7 +234,7 @@ class FigmaToIrTransformerTest {
             style = FigmaTextStyle(textAlignHorizontal = figmaAlign)
         )
 
-        val mapped = assertInstanceOf(TextNode::class.java, FigmaToIrTransformer.transform(textNode))
+        val mapped = assertInstanceOf(TextNode::class.java, FigmaIrTransformer.transform(textNode))
         assertEquals(expectedAlign, mapped.textAlign)
     }
 
@@ -256,7 +256,7 @@ class FigmaToIrTransformerTest {
             absoluteBoundingBox = FigmaBoundingBox(width = 24f, height = 24f)
         )
 
-        val leaf = assertInstanceOf(LeafNode::class.java, FigmaToIrTransformer.transform(vector))
+        val leaf = assertInstanceOf(LeafNode::class.java, FigmaIrTransformer.transform(vector))
         assertEquals(expectedIsIcon, leaf.isIcon)
         assertEquals(expectedIsDivider, leaf.isDivider)
     }
@@ -289,7 +289,7 @@ class FigmaToIrTransformerTest {
             )
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(instance))
+        val container = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(instance))
 
         assertEquals(LayoutDirection.HORIZONTAL, container.direction)
         assertEquals(Spacing.Uniform(10f), container.spacing)
@@ -311,7 +311,7 @@ class FigmaToIrTransformerTest {
             absoluteBoundingBox = FigmaBoundingBox(width = 148.4f, height = 40.2f)
         )
 
-        val preliminary = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.toPreliminaryIr(rawFrame))
+        val preliminary = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.toPreliminaryIr(rawFrame))
 
         assertEquals(Spacing.Uniform(9.6f), preliminary.spacing)
         assertEquals(SizingRule.FIXED(148.4f), preliminary.constraints.horizontal)
@@ -339,7 +339,7 @@ class FigmaToIrTransformerTest {
 
         val normalized = assertInstanceOf(
             ContainerNode::class.java,
-            FigmaToIrTransformer.transform(rawFrame, granularity = granularity)
+            FigmaIrTransformer.transform(rawFrame, granularity = granularity)
         )
 
         assertEquals(Spacing.Uniform(expectedSpacingDp), normalized.spacing)
@@ -363,7 +363,7 @@ class FigmaToIrTransformerTest {
         )
 
         assertThrows(MissingAutoLayoutException::class.java) {
-            FigmaToIrTransformer.transform(rootWithHiddenAutoLayout, requireAutoLayout = true)
+            FigmaIrTransformer.transform(rootWithHiddenAutoLayout, requireAutoLayout = true)
         }
     }
 
@@ -378,7 +378,7 @@ class FigmaToIrTransformerTest {
 
         val stackIr = assertInstanceOf(
             ContainerNode::class.java,
-            FigmaToIrTransformer.transform(stackWithStaleSpacing, requireAutoLayout = false)
+            FigmaIrTransformer.transform(stackWithStaleSpacing, requireAutoLayout = false)
         )
 
         assertEquals(LayoutDirection.STACK, stackIr.direction)
@@ -403,7 +403,7 @@ class FigmaToIrTransformerTest {
             )
         )
 
-        val rootIr = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(root))
+        val rootIr = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(root))
 
         assertEquals(1, rootIr.children.size)
         val section = assertInstanceOf(ContainerNode::class.java, rootIr.children[0])
@@ -429,7 +429,7 @@ class FigmaToIrTransformerTest {
             )
         )
 
-        val rootIr = assertInstanceOf(ContainerNode::class.java, FigmaToIrTransformer.transform(root))
+        val rootIr = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(root))
 
         assertTrue(rootIr.children.isEmpty())
     }
@@ -439,7 +439,7 @@ class FigmaToIrTransformerTest {
         val emptySliceRoot = FigmaUnknownNode(id = "4:30", name = "EmptySliceRoot", type = "SLICE")
 
         val exception = assertThrows(InvalidRootNodeException::class.java) {
-            FigmaToIrTransformer.transform(emptySliceRoot, requireAutoLayout = false)
+            FigmaIrTransformer.transform(emptySliceRoot, requireAutoLayout = false)
         }
 
         assertEquals("4:30", exception.nodeId)
@@ -451,8 +451,8 @@ class FigmaToIrTransformerTest {
     fun `transform converts bike_shopping detail_1_180 screen with STACK root, AutoLayout children, opacity color, and subpixel rounding`() {
         val rootFigma = loadScreen("bike_shopping/detail_1_180.json", "1:180")
 
-        val preliminary = FigmaToIrTransformer.toPreliminaryIr(rootFigma, requireAutoLayout = true)
-        val rounded = FigmaToIrTransformer.transform(rootFigma, requireAutoLayout = true)
+        val preliminary = FigmaIrTransformer.toPreliminaryIr(rootFigma, requireAutoLayout = true)
+        val rounded = FigmaIrTransformer.transform(rootFigma, requireAutoLayout = true)
 
         val rootContainer = assertInstanceOf(ContainerNode::class.java, rounded)
         assertEquals(LayoutDirection.STACK, rootContainer.direction)
@@ -486,7 +486,7 @@ class FigmaToIrTransformerTest {
         val reservationFigma = loadScreen("movies/reservation_108_559.json", "108:559")
         val reservationIr = assertInstanceOf(
             ContainerNode::class.java,
-            FigmaToIrTransformer.transform(reservationFigma, requireAutoLayout = true)
+            FigmaIrTransformer.transform(reservationFigma, requireAutoLayout = true)
         )
 
         // Group "Time" (108:567) maps to STACK and holds HORIZONTAL FIXED time chip "Frame 2" (108:568)
@@ -523,7 +523,7 @@ class FigmaToIrTransformerTest {
         val chooseSeatsFigma = loadScreen("movies/choose_seats_108_619.json", "108:619")
         val chooseSeatsIr = assertInstanceOf(
             ContainerNode::class.java,
-            FigmaToIrTransformer.transform(chooseSeatsFigma, requireAutoLayout = true)
+            FigmaIrTransformer.transform(chooseSeatsFigma, requireAutoLayout = true)
         )
 
         // TC-04: Frame 9 (108:825) legend row with 3 seat-status items
@@ -563,14 +563,14 @@ class FigmaToIrTransformerTest {
         val calendarFigma = loadScreen("calendar/onboarding_1_2.json", "1:2")
 
         val exception = assertThrows(MissingAutoLayoutException::class.java) {
-            FigmaToIrTransformer.transform(calendarFigma, requireAutoLayout = true)
+            FigmaIrTransformer.transform(calendarFigma, requireAutoLayout = true)
         }
         assertEquals("1:2", exception.nodeId)
         assertEquals("Onboarding", exception.nodeName)
 
         val stackTree = assertInstanceOf(
             ContainerNode::class.java,
-            FigmaToIrTransformer.transform(calendarFigma, requireAutoLayout = false)
+            FigmaIrTransformer.transform(calendarFigma, requireAutoLayout = false)
         )
         assertEquals(LayoutDirection.STACK, stackTree.direction)
         assertTrue(stackTree.children.isNotEmpty())
