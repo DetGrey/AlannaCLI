@@ -48,7 +48,7 @@ object IrTestFixtures {
                 children = listOf(
                     LeafNode(
                         name = "SearchIcon",
-                        isIcon = true
+                        kind = LeafKind.ICON
                     )
                 )
             )
@@ -69,12 +69,10 @@ object IrTestFixtures {
 
     fun sampleLeaf(
         name: String = "SampleIcon",
-        isIcon: Boolean = true,
-        isDivider: Boolean = false
+        kind: LeafKind = LeafKind.ICON
     ): LeafNode = LeafNode(
         name = name,
-        isIcon = isIcon,
-        isDivider = isDivider
+        kind = kind
     )
 
     fun sampleChoice(

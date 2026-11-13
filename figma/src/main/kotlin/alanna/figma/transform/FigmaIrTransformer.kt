@@ -7,6 +7,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.Spacing
@@ -138,8 +139,11 @@ object FigmaIrTransformer {
         )
 
         is FigmaVectorNode -> LeafNode(
-            isIcon = node.type == "VECTOR",
-            isDivider = node.type == "LINE",
+            kind = when (node.type) {
+                "VECTOR" -> LeafKind.ICON
+                "LINE" -> LeafKind.DIVIDER
+                else -> LeafKind.GENERIC
+            },
             id = node.id,
             name = node.name,
             sourceLocation = null,

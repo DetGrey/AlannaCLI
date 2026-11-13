@@ -70,20 +70,34 @@ data class TextNode(
 ) : LayoutNode
 
 /**
- * Leaf node representing non-textual graphical elements such as icons, images, and dividers.
+ * Distinct semantic kinds for leaf nodes in the IR hierarchy.
+ */
+@Serializable
+enum class LeafKind {
+    SPACER,
+    ICON,
+    DIVIDER,
+    GENERIC
+}
+
+/**
+ * Leaf node representing non-textual graphical elements such as spacers, icons, and dividers.
  */
 @Serializable
 @SerialName("leaf")
 data class LeafNode(
-    val isIcon: Boolean = false,
-    val isDivider: Boolean = false,
+    val kind: LeafKind = LeafKind.GENERIC,
     override val id: String? = null,
     override val name: String? = null,
     override val sourceLocation: SourceLocation? = null,
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false
-) : LayoutNode
+) : LayoutNode {
+    val isIcon: Boolean get() = kind == LeafKind.ICON
+    val isDivider: Boolean get() = kind == LeafKind.DIVIDER
+    val isSpacer: Boolean get() = kind == LeafKind.SPACER
+}
 
 /**
  * Choice node representing conditional branching in layout trees (e.g., if-else and when expressions in Compose).

@@ -6,6 +6,7 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingConstraints
@@ -65,7 +66,7 @@ class SubpixelRoundingPassTest {
             ),
             children = listOf(
                 LeafNode(
-                    isIcon = true,
+                    kind = LeafKind.ICON,
                     constraints = SizingConstraints(
                         horizontal = SizingRule.FIXED(1.328038f),
                         vertical = SizingRule.FIXED(7.007331f)
