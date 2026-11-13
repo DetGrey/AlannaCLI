@@ -267,7 +267,7 @@ class TargetComposableResolverTest {
         }
 
         assertEquals(parsed.filePath, exception.filePath)
-        assertTrue(exception.message!!.contains("No @Composable functions found"))
+        assertTrue(exception.message?.contains("No @Composable functions found") == true)
     }
 
     @Test

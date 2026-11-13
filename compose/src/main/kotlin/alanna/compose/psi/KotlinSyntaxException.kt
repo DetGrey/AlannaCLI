@@ -13,7 +13,7 @@ data class KotlinSyntaxError(
     val description: String
 ) {
     /**
-     * Formats the syntax error in standard UNIX compiler syntax (`file:line:column: [SyntaxError] message`)
+     * Formats the syntax error in standard UNIX compiler syntax (`file:line:column: `SyntaxError` message`)
      * so IDEs such as Android Studio can turn it into a clickable terminal hyperlink (FR-10).
      */
     fun formatCompilerError(): String =
