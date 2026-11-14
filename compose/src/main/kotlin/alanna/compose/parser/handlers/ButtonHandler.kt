@@ -32,7 +32,11 @@ class ButtonHandler : ComposableCallHandler {
         "FilledTonalButton",
         "OutlinedButton",
         "TextButton",
-        "IconButton"
+        "IconButton",
+        "FloatingActionButton",
+        "SmallFloatingActionButton",
+        "LargeFloatingActionButton",
+        "ExtendedFloatingActionButton"
     )
 
     override fun handle(

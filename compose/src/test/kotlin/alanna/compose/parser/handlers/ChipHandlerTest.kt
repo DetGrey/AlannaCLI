@@ -1,0 +1,143 @@
+package alanna.compose.parser.handlers
+
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.Alignment
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.TextNode
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Path
+
+/**
+ * Unit tests for [ChipHandler], verifying label extraction, leading/trailing icons,
+ * 8dp corner radius, and outline border across Material 3 chips.
+ */
+@ExtendWith(PsiTestExtension::class)
+class ChipHandlerTest {
+
+    @ParameterizedTest(name = "transforms {0} into ContainerNode with HORIZONTAL direction and CENTER alignment")
+    @ValueSource(
+        strings = [
+            "AssistChip",
+            "FilterChip",
+            "InputChip",
+            "SuggestionChip"
+        ]
+    )
+    fun `transforms chip variants into horizontal container with centered alignment`(
+        calleeName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "${calleeName}Screen.kt",
+            """
+            package test
+            import androidx.compose.material3.$calleeName
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ${calleeName}Screen() {
+                $calleeName(
+                    onClick = {},
+                    label = { Text("Trending") }
+                )
+            }
+            """
+        )
+
+        val chip = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(calleeName, chip.name)
+        assertEquals(LayoutDirection.HORIZONTAL, chip.direction)
+        assertEquals(Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER), chip.alignment)
+        assertEquals(1, chip.children.size)
+        val label = assertInstanceOf(TextNode::class.java, chip.children.first())
+        assertEquals("Trending", label.text)
+    }
+
+    @Test
+    fun `extracts leading and trailing icons sequentially around label`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "FilterChipScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.FilterChip
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun FilterChipScreen() {
+                FilterChip(
+                    selected = true,
+                    onClick = {},
+                    leadingIcon = { Icon() },
+                    label = { Text("Active Filter") },
+                    trailingIcon = { Icon() }
+                )
+            }
+            """
+        )
+
+        val chip = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(3, chip.children.size)
+
+        val leading = assertInstanceOf(LeafNode::class.java, chip.children[0])
+        val label = assertInstanceOf(TextNode::class.java, chip.children[1])
+        val trailing = assertInstanceOf(LeafNode::class.java, chip.children[2])
+
+        assertEquals("Icon", leading.name)
+        assertEquals("Active Filter", label.text)
+        assertEquals("Icon", trailing.name)
+    }
+
+    @Test
+    fun `applies default 8dp corner radius and 1dp outline border`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "DefaultChipScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.AssistChip
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun DefaultChipScreen() {
+                AssistChip(
+                    onClick = {},
+                    label = { Text("Assist") }
+                )
+            }
+            """
+        )
+
+        val chip = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(CornerRadius.all(8f), chip.style.cornerRadius)
+        assertNotNull(chip.style.border)
+        assertEquals(1f, chip.style.border?.widthDp)
+        assertEquals(ColorValue.TokenRef("outline"), chip.style.border?.color)
+    }
+}

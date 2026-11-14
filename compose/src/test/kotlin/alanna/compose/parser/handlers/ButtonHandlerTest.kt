@@ -35,7 +35,11 @@ class ButtonHandlerTest {
             "FilledTonalButton",
             "OutlinedButton",
             "TextButton",
-            "IconButton"
+            "IconButton",
+            "FloatingActionButton",
+            "SmallFloatingActionButton",
+            "LargeFloatingActionButton",
+            "ExtendedFloatingActionButton"
         ]
     )
     fun `transforms all button variants into horizontal container with centered alignment`(

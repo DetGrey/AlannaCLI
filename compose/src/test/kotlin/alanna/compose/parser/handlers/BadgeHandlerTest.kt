@@ -1,0 +1,106 @@
+package alanna.compose.parser.handlers
+
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.Alignment
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.TextNode
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+
+/**
+ * Unit tests for [BadgeHandler], verifying transformation of `BadgedBox` (stack container)
+ * and `Badge` (pill/circular container) into canonical IR representations.
+ */
+@ExtendWith(PsiTestExtension::class)
+class BadgeHandlerTest {
+
+    @Test
+    fun `transforms BadgedBox into STACK container with content and badge slot`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "BadgedBoxScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Badge
+            import androidx.compose.material3.BadgedBox
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun BadgedBoxScreen() {
+                BadgedBox(
+                    badge = {
+                        Badge {
+                            Text("8")
+                        }
+                    }
+                ) {
+                    Icon()
+                }
+            }
+            """
+        )
+
+        val badgedBox = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals("BadgedBox", badgedBox.name)
+        assertEquals(LayoutDirection.STACK, badgedBox.direction)
+        assertEquals(2, badgedBox.children.size)
+
+        // 1. Primary content: Icon
+        val content = assertInstanceOf(LeafNode::class.java, badgedBox.children[0])
+        assertEquals("Icon", content.name)
+
+        // 2. Overlay badge: Badge container
+        val badge = assertInstanceOf(ContainerNode::class.java, badgedBox.children[1])
+        assertEquals("Badge", badge.name)
+        assertEquals(LayoutDirection.HORIZONTAL, badge.direction)
+        assertEquals(Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER), badge.alignment)
+        assertEquals(CornerRadius.Circular, badge.style.cornerRadius)
+
+        // Badge indicator text
+        assertEquals(1, badge.children.size)
+        val text = assertInstanceOf(TextNode::class.java, badge.children[0])
+        assertEquals("8", text.text)
+    }
+
+    @Test
+    fun `handles empty Badge without indicator content`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "EmptyBadgeScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Badge
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun EmptyBadgeScreen() {
+                Badge()
+            }
+            """
+        )
+
+        val badge = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals("Badge", badge.name)
+        assertTrue(badge.children.isEmpty())
+        assertEquals(CornerRadius.Circular, badge.style.cornerRadius)
+    }
+}

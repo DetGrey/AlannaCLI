@@ -1,0 +1,111 @@
+package alanna.compose.parser.handlers
+
+import alanna.compose.parser.ComposeValueParser
+import alanna.compose.parser.PsiExpressionUtils
+import alanna.compose.parser.TransformContext
+import alanna.core.ir.Alignment
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SourceLocation
+import alanna.core.ir.StyleProperties
+import org.jetbrains.kotlin.psi.KtCallExpression
+
+/**
+ * Call handler for Material 3 chips in Jetpack Compose:
+ * `AssistChip`, `FilterChip`, `InputChip`, and `SuggestionChip`.
+ *
+ * Maps chips into canonical [ContainerNode] instances with [LayoutDirection.HORIZONTAL] and centered alignment,
+ * extracting leading/trailing icons, label typography, default 8dp corner radius, and outline border.
+ */
+class ChipHandler : ComposableCallHandler {
+
+    override val supportedCallees: Set<String> = setOf(
+        "AssistChip",
+        "FilterChip",
+        "InputChip",
+        "SuggestionChip"
+    )
+
+    override fun handle(
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        if (calleeName !in supportedCallees) return emptyList()
+
+        val style = extractStyleProperties(call)
+        val children = extractChipChildren(call, context)
+
+        return listOf(
+            ContainerNode(
+                direction = LayoutDirection.HORIZONTAL,
+                alignment = Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+                children = children,
+                sourceLocation = location,
+                style = style,
+                name = calleeName
+            )
+        )
+    }
+
+    private fun extractChipChildren(
+        call: KtCallExpression,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val nodes = mutableListOf<LayoutNode>()
+
+        // 1. Leading icon slot (e.g. leadingIcon = { Icon(...) })
+        nodes.addAll(ChildExtractionUtils.extractSlot(call, "leadingIcon", context))
+
+        // 2. Label slot (e.g. label = { Text("Trending") })
+        nodes.addAll(ChildExtractionUtils.extractSlot(call, "label", context))
+
+        // 3. Trailing icon slot (e.g. trailingIcon = { Icon(...) })
+        nodes.addAll(ChildExtractionUtils.extractSlot(call, "trailingIcon", context))
+
+        return nodes
+    }
+
+    private fun extractStyleProperties(call: KtCallExpression): StyleProperties {
+        // 1. CornerRadius resolution (shape parameter, defaults to 8dp in M3)
+        val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
+        val cornerRadius = if (shapeExpr != null) {
+            ComposeValueParser.extractCornerRadius(shapeExpr) ?: CornerRadius.all(8f)
+        } else {
+            CornerRadius.all(8f)
+        }
+
+        // 2. Border resolution (border parameter, defaults to 1dp outline)
+        val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border")
+        val border = if (borderExpr != null) {
+            ComposeValueParser.extractBorder(borderExpr)
+        } else {
+            BorderStroke(1f, ColorValue.TokenRef("outline"))
+        }
+
+        // 3. Background color resolution (colors parameter)
+        val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
+        val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
+        val background = if (colorsCall != null) {
+            val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "containerColor", positionalIndex = 0)
+            val color = ComposeValueParser.extractColor(containerColorExpr)
+            if (color != null) BackgroundStyle.Solid(color) else BackgroundStyle.Solid(null)
+        } else {
+            BackgroundStyle.Solid(null)
+        }
+
+        return StyleProperties(
+            background = background,
+            cornerRadius = cornerRadius,
+            border = border
+        )
+    }
+}

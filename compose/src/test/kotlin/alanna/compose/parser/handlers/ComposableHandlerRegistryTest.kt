@@ -26,10 +26,14 @@ class ComposableHandlerRegistryTest {
             "Text",
             "Card", "ElevatedCard", "OutlinedCard", "Surface",
             "Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton", "TextButton", "IconButton",
+            "FloatingActionButton", "SmallFloatingActionButton", "LargeFloatingActionButton", "ExtendedFloatingActionButton",
             "TextField", "OutlinedTextField",
             "Scaffold",
             "TopAppBar", "CenterAlignedTopAppBar", "MediumTopAppBar", "LargeTopAppBar", "BottomAppBar", "NavigationBar",
-            "FlowRow", "FlowColumn"
+            "FlowRow", "FlowColumn",
+            "Checkbox", "TriStateCheckbox", "RadioButton", "Switch",
+            "AssistChip", "FilterChip", "InputChip", "SuggestionChip",
+            "BadgedBox", "Badge"
         ]
     )
     fun `default registry resolves all built-in composable callees`(calleeName: String) {
