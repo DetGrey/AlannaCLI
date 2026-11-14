@@ -25,7 +25,7 @@ class LazyListHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = call.calleeExpression?.text ?: return emptyList()
+        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         val isVertical = calleeName == "LazyColumn"
@@ -69,35 +69,36 @@ class LazyListHandler : ComposableCallHandler {
 
         // Traverse statements declared inside the LazyListScope body
         for (statement in block.statements) {
-            if (statement is KtCallExpression) {
-                val callee = statement.calleeExpression?.text
+            val callExpr = PsiExpressionUtils.unpackCall(statement)
+            val callee = PsiExpressionUtils.unpackName(callExpr)
 
-                when (callee) {
-                    // Case 1: Single item declaration: item { HeaderView() }
-                    "item" -> {
-                        val itemLambda = PsiExpressionUtils.findLambda(statement, "content")
+            when (callee) {
+                // Case 1: Single item declaration: item { HeaderView() }
+                "item" -> {
+                    if (callExpr != null) {
+                        val itemLambda = PsiExpressionUtils.findLambda(callExpr, "content")
                         val itemBlock = itemLambda?.bodyExpression
                         if (itemBlock != null) {
                             templateNodes.addAll(context.extractNodesFromBlock(itemBlock, context))
                         }
                     }
+                }
 
-                    // Case 2: Templated collection items: items(list) { item -> MovieCard(item) } or items(count) { ... }
-                    "items", "itemsIndexed" -> {
-                        val itemsLambda = PsiExpressionUtils.findLambda(statement, "itemContent")
+                // Case 2: Templated collection items: items(list) { item -> MovieCard(item) } or items(count) { ... }
+                "items", "itemsIndexed" -> {
+                    if (callExpr != null) {
+                        val itemsLambda = PsiExpressionUtils.findLambda(callExpr, "itemContent")
                         val itemsBlock = itemsLambda?.bodyExpression
                         if (itemsBlock != null) {
                             templateNodes.addAll(context.extractNodesFromBlock(itemsBlock, context))
                         }
                     }
-
-                    // Case 3: Other composable calls or custom helper functions inside the scope
-                    else -> {
-                        templateNodes.addAll(context.parseExpression(statement, context))
-                    }
                 }
-            } else {
-                templateNodes.addAll(context.parseExpression(statement, context))
+
+                // Case 3: Other composable calls or custom helper functions inside the scope
+                else -> {
+                    templateNodes.addAll(context.parseExpression(statement, context))
+                }
             }
         }
 

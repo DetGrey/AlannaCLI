@@ -1,0 +1,108 @@
+package alanna.compose.parser.handlers
+
+import alanna.compose.parser.ComposeValueParser
+import alanna.compose.parser.PsiExpressionUtils
+import alanna.compose.parser.TransformContext
+import alanna.core.ir.Alignment
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SourceLocation
+import alanna.core.ir.StyleProperties
+import org.jetbrains.kotlin.psi.KtCallExpression
+
+/**
+ * Call handler for button primitives in Jetpack Compose:
+ * `Button`, `ElevatedButton`, `FilledTonalButton`, `OutlinedButton`, `TextButton`, and `IconButton`.
+ *
+ * Maps buttons into canonical [ContainerNode] instances with [LayoutDirection.HORIZONTAL],
+ * centered alignment, visual styling (shape, border, background), and extracted child elements.
+ */
+class ButtonHandler : ComposableCallHandler {
+
+    override val supportedCallees: Set<String> = setOf(
+        "Button",
+        "ElevatedButton",
+        "FilledTonalButton",
+        "OutlinedButton",
+        "TextButton",
+        "IconButton"
+    )
+
+    override fun handle(
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        if (calleeName !in supportedCallees) return emptyList()
+
+        val style = extractStyleProperties(call, calleeName)
+        val children = ChildExtractionUtils.extractChildren(call, context)
+
+        return listOf(
+            ContainerNode(
+                direction = LayoutDirection.HORIZONTAL,
+                alignment = Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+                children = children,
+                sourceLocation = location,
+                style = style,
+                name = calleeName
+            )
+        )
+    }
+
+    private fun extractStyleProperties(call: KtCallExpression, calleeName: String): StyleProperties {
+        // 1. CornerRadius resolution (shape parameter)
+        val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
+        val cornerRadius = if (shapeExpr != null) {
+            ComposeValueParser.extractCornerRadius(shapeExpr) ?: defaultCornerRadiusFor
+        } else {
+            defaultCornerRadiusFor
+        }
+
+        // 2. Border resolution (border parameter)
+        val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border")
+        val border = if (borderExpr != null) {
+            ComposeValueParser.extractBorder(borderExpr)
+        } else if (calleeName == "OutlinedButton") {
+            // Material 3 OutlinedButton defaults to a 1dp outline token border
+            BorderStroke(1f, ColorValue.TokenRef("outline"))
+        } else {
+            null
+        }
+
+        // 3. Background color resolution (colors parameter)
+        val background = extractBackground(call)
+
+        return StyleProperties(
+            background = background,
+            cornerRadius = cornerRadius,
+            border = border
+        )
+    }
+
+    // Material 3 standardknapper har CircleShape (stadium/cirkel) som default
+    val defaultCornerRadiusFor: CornerRadius = CornerRadius.Circular
+
+    private fun extractBackground(call: KtCallExpression): BackgroundStyle {
+        // 1. Tjek om eksplicit colors-parameter er angivet (ButtonDefaults / IconButtonDefaults)
+        val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
+        val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
+        if (colorsCall != null) {
+            val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "containerColor", positionalIndex = 0)
+            val color = ComposeValueParser.extractColor(containerColorExpr)
+            if (color != null) {
+                return BackgroundStyle.Solid(color)
+            }
+        }
+        // 2. Default fallback for udeladt colors-parameter
+        return BackgroundStyle.Solid(null)
+    }
+}

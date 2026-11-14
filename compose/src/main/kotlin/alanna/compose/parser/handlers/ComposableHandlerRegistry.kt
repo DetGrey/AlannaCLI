@@ -22,15 +22,20 @@ class ComposableHandlerRegistry(
 
     companion object {
         /**
-         * Creates the default suite of composable call handlers covering standard containers,
-         * lazy lists, visual leaf elements, text, and styled containers.
+         * Creates the default suite of composable call handlers covering standard and flow containers,
+         * lazy lists, visual leaf elements, text, styled containers, buttons, text fields,
+         * scaffolds, and app bars.
          */
         fun defaultHandlers(): List<ComposableCallHandler> = listOf(
             StandardContainerHandler(),
             LazyListHandler(),
             VisualLeafHandler(),
             TextHandler(),
-            StyledContainerHandler()
+            StyledContainerHandler(),
+            ButtonHandler(),
+            TextFieldHandler(),
+            ScaffoldHandler(),
+            AppBarHandler()
         )
     }
 }

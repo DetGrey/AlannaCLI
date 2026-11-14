@@ -26,4 +26,22 @@ object ChildExtractionUtils {
         val block = lambda?.bodyExpression ?: return emptyList()
         return context.extractNodesFromBlock(block, context)
     }
+
+    /**
+     * Resolves and parses child declarations from an explicitly named slot lambda (e.g. `topBar = { ... }`).
+     *
+     * @param call The caller expression.
+     * @param paramName The named parameter holding the slot lambda.
+     * @param context Active transformation context.
+     * @return List of parsed child [LayoutNode] instances from the slot.
+     */
+    fun extractSlot(
+        call: KtCallExpression,
+        paramName: String,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val lambda = PsiExpressionUtils.findNamedLambda(call, paramName)
+        val block = lambda?.bodyExpression ?: return emptyList()
+        return context.extractNodesFromBlock(block, context)
+    }
 }

@@ -24,7 +24,12 @@ class ComposableHandlerRegistryTest {
             "LazyColumn", "LazyRow",
             "Icon", "Image", "Spacer", "Divider", "HorizontalDivider", "VerticalDivider",
             "Text",
-            "Card", "ElevatedCard", "OutlinedCard", "Surface"
+            "Card", "ElevatedCard", "OutlinedCard", "Surface",
+            "Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton", "TextButton", "IconButton",
+            "TextField", "OutlinedTextField",
+            "Scaffold",
+            "TopAppBar", "CenterAlignedTopAppBar", "MediumTopAppBar", "LargeTopAppBar", "BottomAppBar", "NavigationBar",
+            "FlowRow", "FlowColumn"
         ]
     )
     fun `default registry resolves all built-in composable callees`(calleeName: String) {
@@ -37,7 +42,7 @@ class ComposableHandlerRegistryTest {
     fun `get returns null for unregistered composable callee`() {
         val registry = ComposableHandlerRegistry()
         assertNull(registry.get("UnknownCustomComponent"))
-        assertNull(registry.get("Scaffold"))
+        assertNull(registry.get("ModalBottomSheet"))
     }
 
     @Test

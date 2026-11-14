@@ -37,7 +37,7 @@ object ComposeArrangementParser {
     private fun parseArrangementExpression(expr: KtExpression): ParsedArrangement {
         // Case 1: spacedBy(...) call (either direct or dot-qualified like Arrangement.spacedBy(...))
         val call = PsiExpressionUtils.unpackCall(expr)
-        if (call != null && call.calleeExpression?.text == "spacedBy") {
+        if (call != null && PsiExpressionUtils.unpackName(call) == "spacedBy") {
             return parseSpacedByCall(call)
         }
 

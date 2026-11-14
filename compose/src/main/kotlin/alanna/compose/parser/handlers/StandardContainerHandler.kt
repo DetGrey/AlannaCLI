@@ -2,6 +2,7 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeAlignmentParser
 import alanna.compose.parser.ComposeArrangementParser
+import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
@@ -11,23 +12,30 @@ import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
- * Call handler for the standard layout containers in Jetpack Compose: `Column`, `Row`, and `Box` (FR-01).
+ * Call handler for standard and flow layout containers in Jetpack Compose:
+ * `Column`, `Row`, `Box`, `FlowRow`, and `FlowColumn` (FR-01).
  */
 class StandardContainerHandler : ComposableCallHandler {
 
-    override val supportedCallees: Set<String> = setOf("Column", "Row", "Box")
+    override val supportedCallees: Set<String> = setOf(
+        "Column",
+        "Row",
+        "Box",
+        "FlowRow",
+        "FlowColumn"
+    )
 
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = call.calleeExpression?.text ?: return emptyList()
+        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         return when (calleeName) {
-            "Column" -> listOf(parseColumn(call, location, context))
-            "Row" -> listOf(parseRow(call, location, context))
+            "Column", "FlowColumn" -> listOf(parseColumn(call, calleeName, location, context))
+            "Row", "FlowRow" -> listOf(parseRow(call, calleeName, location, context))
             "Box" -> listOf(parseBox(call, location, context))
             else -> emptyList()
         }
@@ -35,6 +43,7 @@ class StandardContainerHandler : ComposableCallHandler {
 
     private fun parseColumn(
         call: KtCallExpression,
+        calleeName: String,
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
@@ -49,12 +58,13 @@ class StandardContainerHandler : ComposableCallHandler {
             alignment = alignment,
             children = children,
             sourceLocation = location,
-            name = "Column"
+            name = calleeName
         )
     }
 
     private fun parseRow(
         call: KtCallExpression,
+        calleeName: String,
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
@@ -69,7 +79,7 @@ class StandardContainerHandler : ComposableCallHandler {
             alignment = alignment,
             children = children,
             sourceLocation = location,
-            name = "Row"
+            name = calleeName
         )
     }
 

@@ -1,0 +1,164 @@
+package alanna.compose.parser.handlers
+
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.Alignment
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.TextNode
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Path
+
+/**
+ * Unit tests for [ButtonHandler], verifying button transformation, alignment, styling, and child extraction.
+ */
+@ExtendWith(PsiTestExtension::class)
+class ButtonHandlerTest {
+
+    @ParameterizedTest(name = "transforms {0} into ContainerNode with HORIZONTAL direction and CENTER alignment")
+    @ValueSource(
+        strings = [
+            "Button",
+            "ElevatedButton",
+            "FilledTonalButton",
+            "OutlinedButton",
+            "TextButton",
+            "IconButton"
+        ]
+    )
+    fun `transforms all button variants into horizontal container with centered alignment`(
+        calleeName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "${calleeName}Screen.kt",
+            """
+            package test
+            import androidx.compose.material3.$calleeName
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ${calleeName}Screen() {
+                $calleeName(onClick = {}) {
+                    Text("Action")
+                }
+            }
+            """
+        )
+
+        val button = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(calleeName, button.name)
+        assertEquals(LayoutDirection.HORIZONTAL, button.direction)
+        assertEquals(Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER), button.alignment)
+        assertEquals(1, button.children.size)
+        val text = assertInstanceOf(TextNode::class.java, button.children.first())
+        assertEquals("Action", text.text)
+    }
+
+    @Test
+    fun `transforms OutlinedButton with default 1dp outline border`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "OutlinedBtnScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.OutlinedButton
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun OutlinedBtnScreen() {
+                OutlinedButton(onClick = {}) {
+                    Text("Cancel")
+                }
+            }
+            """
+        )
+
+        val button = assertInstanceOf(ContainerNode::class.java, root)
+        val border = button.style.border
+        assertNotNull(border)
+        assertEquals(1f, border?.widthDp)
+        assertEquals(ColorValue.TokenRef("outline"), border?.color)
+    }
+
+    @Test
+    fun `extracts custom shape parameter into cornerRadius`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "CustomShapeBtnScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.shape.RoundedCornerShape
+            import androidx.compose.material3.Button
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun CustomShapeBtnScreen() {
+                Button(onClick = {}, shape = RoundedCornerShape(16.dp)) {
+                    Text("Rounded")
+                }
+            }
+            """
+        )
+
+        val button = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(CornerRadius.all(16f), button.style.cornerRadius)
+    }
+
+    @Test
+    fun `extracts containerColor from buttonColors into BackgroundStyle Solid`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ColoredBtnScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Button
+            import androidx.compose.material3.ButtonDefaults
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.graphics.Color
+
+            @Composable
+            fun ColoredBtnScreen() {
+                Button(
+                    onClick = {},
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.Blue)
+                ) {
+                    Text("Colored")
+                }
+            }
+            """
+        )
+
+        val button = assertInstanceOf(ContainerNode::class.java, root)
+        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, button.style.background)
+        assertNotNull(solid.color)
+    }
+}

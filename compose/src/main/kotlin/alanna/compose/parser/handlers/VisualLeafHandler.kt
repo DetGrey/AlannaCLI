@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
@@ -27,7 +28,7 @@ class VisualLeafHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = call.calleeExpression?.text ?: return emptyList()
+        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         val kind = when (calleeName) {

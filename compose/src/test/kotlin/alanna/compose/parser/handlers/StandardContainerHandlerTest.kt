@@ -26,15 +26,17 @@ class StandardContainerHandlerTest {
     private val dummyLocation = SourceLocation("Test.kt", 1, 1)
 
     @Test
-    fun `supportedCallees contains Column Row and Box`() {
-        assertEquals(setOf("Column", "Row", "Box"), handler.supportedCallees)
+    fun `supportedCallees contains Column Row Box FlowRow and FlowColumn`() {
+        assertEquals(setOf("Column", "Row", "Box", "FlowRow", "FlowColumn"), handler.supportedCallees)
     }
 
     @ParameterizedTest(name = "transforms empty {0} into ContainerNode with direction {1}")
     @CsvSource(
         "Column, VERTICAL",
         "Row, HORIZONTAL",
-        "Box, STACK"
+        "Box, STACK",
+        "FlowRow, HORIZONTAL",
+        "FlowColumn, VERTICAL"
     )
     fun `transforms empty container calls into ContainerNode`(
         calleeName: String,
@@ -57,7 +59,37 @@ class StandardContainerHandlerTest {
         assertEquals(1, nodes.size)
         val container = assertInstanceOf(ContainerNode::class.java, nodes.first())
         assertEquals(expectedDirection, container.direction)
+        assertEquals(calleeName, container.name)
         assertTrue(container.children.isEmpty())
+    }
+
+    @Test
+    fun `extracts spacing from horizontalArrangement on FlowRow`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "FlowRowSpacingScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.FlowRow
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun FlowRowSpacingScreen() {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Item")
+                }
+            }
+            """
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(alanna.core.ir.Spacing.Uniform(12f), container.spacing)
     }
 
     @Test

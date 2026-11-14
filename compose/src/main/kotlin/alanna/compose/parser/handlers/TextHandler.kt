@@ -19,7 +19,7 @@ class TextHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = call.calleeExpression?.text ?: return emptyList()
+        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         // Resolve text argument by named parameter ("text = ...") or positional first argument ("...")

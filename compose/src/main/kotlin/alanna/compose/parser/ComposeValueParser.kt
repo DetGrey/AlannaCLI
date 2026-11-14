@@ -72,7 +72,7 @@ object ComposeValueParser {
 
         // Case 2: Direct call to Color(0xFF...) or Color(r, g, b) / Color(r, g, b, a)
         val colorCall = PsiExpressionUtils.unpackCall(expr)
-        if (colorCall != null && colorCall.calleeExpression?.text == "Color") {
+        if (colorCall != null && PsiExpressionUtils.unpackName(colorCall) == "Color") {
             val args = colorCall.valueArguments
 
             // Subcase 2A: Single hex or long argument: Color(0xFF1E88E5)
@@ -134,7 +134,7 @@ object ComposeValueParser {
 
         // Case 2: Call to RoundedCornerShape(...) (unpacked from direct or dot-qualified expression)
         val shapeCall = PsiExpressionUtils.unpackCall(expr)
-        if (shapeCall != null && shapeCall.calleeExpression?.text == "RoundedCornerShape") {
+        if (shapeCall != null && PsiExpressionUtils.unpackName(shapeCall) == "RoundedCornerShape") {
             val args = shapeCall.valueArguments
             if (args.isEmpty()) return CornerRadius.all(0f)
 
@@ -189,7 +189,7 @@ object ComposeValueParser {
         if (expr == null) return null
 
         val borderCall = PsiExpressionUtils.unpackCall(expr)
-        if (borderCall != null && borderCall.calleeExpression?.text == "BorderStroke") {
+        if (borderCall != null && PsiExpressionUtils.unpackName(borderCall) == "BorderStroke") {
             val widthExpr = PsiExpressionUtils.findArgumentExpression(borderCall, "width", positionalIndex = 0)
             val colorExpr = PsiExpressionUtils.findArgumentExpression(borderCall, "color", positionalIndex = 1)
 

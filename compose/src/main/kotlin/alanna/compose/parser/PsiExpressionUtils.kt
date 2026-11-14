@@ -73,6 +73,18 @@ object PsiExpressionUtils {
     }
 
     /**
+     * Resolves an explicitly named lambda parameter on a call (e.g. `topBar = { ... }`, `placeholder = { ... }`).
+     * Does not fall back to trailing lambdas.
+     */
+    fun findNamedLambda(
+        call: KtCallExpression,
+        paramName: String
+    ): KtLambdaExpression? {
+        val namedArg = findArgument(call, paramName)
+        return unwrapLambda(namedArg?.getArgumentExpression())
+    }
+
+    /**
      * Resolves a trailing lambda or a content lambda passed via value arguments.
      *
      * Resolution order:
@@ -110,7 +122,10 @@ object PsiExpressionUtils {
             .firstNotNullOfOrNull { unwrapLambda(it.getArgumentExpression()) }
     }
 
-    private fun unwrapLambda(expr: KtExpression?): KtLambdaExpression? = when (expr) {
+    /**
+     * Unwraps a lambda expression across parenthesized, labeled, or annotated wrappers.
+     */
+    fun unwrapLambda(expr: KtExpression?): KtLambdaExpression? = when (expr) {
         is KtLambdaExpression -> expr
         is KtAnnotatedExpression -> unwrapLambda(expr.baseExpression)
         is KtLabeledExpression -> unwrapLambda(expr.baseExpression)

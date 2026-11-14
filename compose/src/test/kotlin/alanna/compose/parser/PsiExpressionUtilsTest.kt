@@ -128,6 +128,19 @@ class PsiExpressionUtilsTest {
     }
 
     @Test
+    fun `findNamedLambda resolves explicit named slot parameter without trailing lambda fallback`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "Scaffold(topBar = { Text(\"Bar\") }) { Text(\"Body\") }")
+        val namedLambda = PsiExpressionUtils.findNamedLambda(call, "topBar")
+        assertNotNull(namedLambda)
+        assertEquals("{ Text(\"Bar\") }", namedLambda?.text)
+
+        assertNull(PsiExpressionUtils.findNamedLambda(call, "bottomBar"))
+    }
+
+    @Test
     fun `extractStringLiteral returns null for null input and empty string for blank quotes`(
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path

@@ -108,9 +108,10 @@ class ComposeIrTransformer(
         expr: KtExpression,
         context: TransformContext
     ): List<LayoutNode> {
-        // In Compose, UI elements are declared through function calls (KtCallExpression)
-        if (expr is KtCallExpression) {
-            return parseCallExpression(expr, context)
+        // In Compose, UI elements are declared through function calls (direct or dot-qualified)
+        val call = PsiExpressionUtils.unpackCall(expr)
+        if (call != null) {
+            return parseCallExpression(call, context)
         }
         // Non-call expressions (e.g. variable assignments, loop headers) do not produce layout nodes
         return emptyList()
@@ -120,8 +121,7 @@ class ComposeIrTransformer(
         call: KtCallExpression,
         context: TransformContext
     ): List<LayoutNode> {
-        // calleeExpression is the function identifier AST node being invoked (e.g. "Column", "Text")
-        val calleeName = call.calleeExpression?.text ?: return emptyList()
+        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
         // Extract 1-based source code location (line, column) for precise diagnostics
         val location = extractSourceLocation(call, context.filePath, context.document)
 
