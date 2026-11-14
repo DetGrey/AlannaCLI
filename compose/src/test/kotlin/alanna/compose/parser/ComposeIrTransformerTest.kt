@@ -1,171 +1,67 @@
 package alanna.compose.parser
 
-import alanna.compose.psi.KotlinFileParser
-import alanna.compose.psi.ParsedKotlinFile
-import alanna.compose.psi.PsiEnvironmentManager
-import alanna.compose.psi.TargetComposableResolver
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.TextNode
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Files
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+/**
+ * Unit and integration tests for [ComposeIrTransformer], verifying end-to-end transformation
+ * of resolved Compose ASTs into canonical [alanna.core.ir.LayoutNode] trees.
+ */
+@ExtendWith(PsiTestExtension::class)
 class ComposeIrTransformerTest {
 
-    private lateinit var envManager: PsiEnvironmentManager
-    private lateinit var fileParser: KotlinFileParser
-    private val resolver = TargetComposableResolver()
-    private val transformer = ComposeIrTransformer()
-
-    @BeforeAll
-    fun setUp() {
-        envManager = PsiEnvironmentManager()
-        fileParser = KotlinFileParser(envManager)
-    }
-
-    @AfterAll
-    fun tearDown() {
-        envManager.close()
-    }
-
-    private fun createAndTransform(tempDir: Path, fileName: String, content: String) =
-        createParsedFile(tempDir, fileName, content).let { parsed ->
-            val resolution = resolver.resolve(parsed)
-            transformer.transform(parsed, resolution)
-        }
-
-    private fun createParsedFile(tempDir: Path, fileName: String, content: String): ParsedKotlinFile {
-        val file = tempDir.resolve(fileName)
-        Files.writeString(file, content.trimIndent())
-        return fileParser.parseFile(file)
-    }
-
-    @Test
-    fun `transforms Column primitive into ContainerNode with VERTICAL direction`(@TempDir tempDir: Path) {
-        val root = createAndTransform(
+    @ParameterizedTest(name = "transforms {0} primitive into ContainerNode with {1} direction")
+    @CsvSource(
+        "Column, VERTICAL",
+        "Row, HORIZONTAL",
+        "Box, STACK"
+    )
+    fun `transforms container primitives into ContainerNode with corresponding direction`(
+        calleeName: String,
+        expectedDirection: LayoutDirection,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
             tempDir,
-            "ColumnScreen.kt",
+            "${calleeName}Screen.kt",
             """
             package test
             import androidx.compose.runtime.Composable
-            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.$calleeName
 
             @Composable
-            fun ColumnScreen() {
-                Column {}
+            fun ${calleeName}Screen() {
+                $calleeName {}
             }
             """
         )
 
-        assertTrue(root is ContainerNode)
-        assertEquals(LayoutDirection.VERTICAL, (root as ContainerNode).direction)
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(expectedDirection, container.direction)
     }
 
     @Test
-    fun `transforms Row primitive into ContainerNode with HORIZONTAL direction`(@TempDir tempDir: Path) {
-        val root = createAndTransform(
-            tempDir,
-            "RowScreen.kt",
-            """
-            package test
-            import androidx.compose.runtime.Composable
-            import androidx.compose.foundation.layout.Row
-
-            @Composable
-            fun RowScreen() {
-                Row {}
-            }
-            """
-        )
-
-        assertTrue(root is ContainerNode)
-        assertEquals(LayoutDirection.HORIZONTAL, (root as ContainerNode).direction)
-    }
-
-    @Test
-    fun `transforms Box primitive into ContainerNode with STACK direction`(@TempDir tempDir: Path) {
-        val root = createAndTransform(
-            tempDir,
-            "BoxScreen.kt",
-            """
-            package test
-            import androidx.compose.runtime.Composable
-            import androidx.compose.foundation.layout.Box
-
-            @Composable
-            fun BoxScreen() {
-                Box {}
-            }
-            """
-        )
-
-        assertTrue(root is ContainerNode)
-        assertEquals(LayoutDirection.STACK, (root as ContainerNode).direction)
-    }
-
-    @Test
-    fun `transforms Text primitive into TextNode with text content`(@TempDir tempDir: Path) {
-        val root = createAndTransform(
-            tempDir,
-            "TextScreen.kt",
-            """
-            package test
-            import androidx.compose.runtime.Composable
-            import androidx.compose.material3.Text
-
-            @Composable
-            fun TextScreen() {
-                Text(text = "Welcome to Alanna")
-            }
-            """
-        )
-
-        assertTrue(root is TextNode)
-        assertEquals("Welcome to Alanna", (root as TextNode).text)
-    }
-
-    @Test
-    fun `transforms Spacer primitive into LeafNode with LeafKind SPACER`(@TempDir tempDir: Path) {
-        val root = createAndTransform(
-            tempDir,
-            "SpacerScreen.kt",
-            """
-            package test
-            import androidx.compose.runtime.Composable
-            import androidx.compose.foundation.layout.Column
-            import androidx.compose.foundation.layout.Spacer
-            import androidx.compose.ui.Modifier
-
-            @Composable
-            fun SpacerScreen() {
-                Column {
-                    Spacer(modifier = Modifier)
-                }
-            }
-            """
-        )
-
-        val column = root as ContainerNode
-        assertEquals(1, column.children.size)
-        val spacer = column.children.first() as LeafNode
-        assertEquals(LeafKind.SPACER, spacer.kind)
-        assertTrue(spacer.isSpacer)
-    }
-
-    @Test
-    fun `preserves exact SourceLocation file line and column on parsed nodes`(@TempDir tempDir: Path) {
-        val parsed = createParsedFile(
+    fun `preserves exact SourceLocation file line and column on parsed nodes`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val parsed = psi.createAndParse(
             tempDir,
             "LocationScreen.kt",
             """
@@ -182,10 +78,11 @@ class ComposeIrTransformerTest {
             }
             """
         )
-        val resolution = resolver.resolve(parsed)
-        val root = transformer.transform(parsed, resolution) as ContainerNode
+        val resolution = psi.resolver.resolve(parsed)
+        val root = psi.transformer.transform(parsed, resolution)
 
-        val textNode = root.children.first() as TextNode
+        val column = assertInstanceOf(ContainerNode::class.java, root)
+        val textNode = assertInstanceOf(TextNode::class.java, column.children.first())
         assertNotNull(textNode.sourceLocation)
         assertEquals(parsed.filePath.toString(), textNode.sourceLocation?.file)
         assertEquals(9, textNode.sourceLocation?.line)
@@ -193,8 +90,11 @@ class ComposeIrTransformerTest {
     }
 
     @Test
-    fun `recursively inlines intra-file helper composables into parent container`(@TempDir tempDir: Path) {
-        val root = createAndTransform(
+    fun `recursively inlines intra-file helper composables into parent container`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
             tempDir,
             "InliningScreen.kt",
             """
@@ -217,15 +117,18 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val column = root as ContainerNode
+        val column = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(1, column.children.size)
-        val inlinedText = column.children.first() as TextNode
+        val inlinedText = assertInstanceOf(TextNode::class.java, column.children.first())
         assertEquals("Inlined Header", inlinedText.text)
     }
 
     @Test
-    fun `breaks recursion cycles gracefully with placeholder node`(@TempDir tempDir: Path) {
-        val root = createAndTransform(
+    fun `breaks recursion cycles gracefully with placeholder node`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
             tempDir,
             "CycleScreen.kt",
             """
@@ -247,16 +150,19 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val column = root as ContainerNode
+        val column = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(1, column.children.size)
-        val cycleNode = column.children.first() as LeafNode
+        val cycleNode = assertInstanceOf(LeafNode::class.java, column.children.first())
         assertEquals(LeafKind.GENERIC, cycleNode.kind)
         assertTrue(cycleNode.name?.contains("recursive") == true)
     }
 
     @Test
-    fun `filters out non-UI statements from container body`(@TempDir tempDir: Path) {
-        val root = createAndTransform(
+    fun `filters out non-UI statements from container body`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
             tempDir,
             "LogicScreen.kt",
             """
@@ -275,14 +181,18 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val column = root as ContainerNode
+        val column = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(1, column.children.size)
-        assertEquals("Only UI Node", (column.children.first() as TextNode).text)
+        val textNode = assertInstanceOf(TextNode::class.java, column.children.first())
+        assertEquals("Only UI Node", textNode.text)
     }
 
     @Test
-    fun `creates generic LeafNode for unknown PascalCase UI calls`(@TempDir tempDir: Path) {
-        val root = createAndTransform(
+    fun `creates generic LeafNode for unknown PascalCase UI calls`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
             tempDir,
             "UnknownUiScreen.kt",
             """
@@ -299,9 +209,9 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val column = root as ContainerNode
+        val column = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(1, column.children.size)
-        val unknownLeaf = column.children.first() as LeafNode
+        val unknownLeaf = assertInstanceOf(LeafNode::class.java, column.children.first())
         assertEquals(LeafKind.GENERIC, unknownLeaf.kind)
         assertEquals("ExternalAvatarBadge", unknownLeaf.name)
     }

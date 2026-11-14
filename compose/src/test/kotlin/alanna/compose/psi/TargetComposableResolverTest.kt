@@ -1,37 +1,23 @@
 package alanna.compose.psi
 
-import org.junit.jupiter.api.AfterAll
+import alanna.compose.testutils.PsiTestExtension
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class TargetComposableResolverTest {
+@ExtendWith(PsiTestExtension::class)
+class TargetComposableResolverTest(private val parser: KotlinFileParser) {
 
-    private lateinit var envManager: PsiEnvironmentManager
-    private lateinit var parser: KotlinFileParser
     private val resolver = TargetComposableResolver()
-
-    @BeforeAll
-    fun setUp() {
-        envManager = PsiEnvironmentManager()
-        parser = KotlinFileParser(envManager)
-    }
-
-    @AfterAll
-    fun tearDown() {
-        envManager.close()
-    }
 
     private fun createAndParse(tempDir: Path, fileName: String, content: String): ParsedKotlinFile {
         val file = tempDir.resolve(fileName)

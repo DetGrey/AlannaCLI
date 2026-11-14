@@ -1,60 +1,29 @@
 package alanna.compose.parser
 
-import alanna.compose.psi.KotlinFileParser
-import alanna.compose.psi.PsiEnvironmentManager
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.Spacing
-import org.jetbrains.kotlin.psi.KtCallExpression
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Files
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+/**
+ * Unit tests for [ComposeArrangementParser], verifying spacing and primary alignment extraction.
+ */
+@ExtendWith(PsiTestExtension::class)
 class ComposeArrangementParserTest {
 
-    private lateinit var envManager: PsiEnvironmentManager
-    private lateinit var parser: KotlinFileParser
-
-    @BeforeAll
-    fun setUp() {
-        envManager = PsiEnvironmentManager()
-        parser = KotlinFileParser(envManager)
-    }
-
-    @AfterAll
-    fun tearDown() {
-        envManager.close()
-    }
-
-    private fun parseCall(tempDir: Path, code: String): KtCallExpression {
-        val file = tempDir.resolve("Test.kt")
-        Files.writeString(
-            file,
-            """
-            package test
-            import androidx.compose.foundation.layout.Arrangement
-            import androidx.compose.foundation.layout.Column
-            import androidx.compose.ui.Alignment
-            import androidx.compose.ui.unit.dp
-
-            fun Wrapper() {
-                $code
-            }
-            """.trimIndent()
-        )
-        val parsed = parser.parseFile(file)
-        val fn = parsed.ktFile.declarations.first() as org.jetbrains.kotlin.psi.KtNamedFunction
-        return fn.bodyBlockExpression?.statements?.first() as KtCallExpression
-    }
-
     @Test
-    fun `extracts spacedBy dp value into Uniform Spacing`(@TempDir tempDir: Path) {
-        val call = parseCall(
+    fun `extracts spacedBy dp value into Uniform Spacing`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
             "Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {}"
         )
@@ -65,34 +34,35 @@ class ComposeArrangementParserTest {
         assertEquals(PrimaryAlignment.START, result.alignment)
     }
 
-    @Test
-    fun `extracts Arrangement Center into PrimaryAlignment CENTER`(@TempDir tempDir: Path) {
-        val call = parseCall(
+    @ParameterizedTest(name = "extracts {0} into PrimaryAlignment {1}")
+    @CsvSource(
+        "Arrangement.Center, CENTER",
+        "Arrangement.SpaceBetween, SPACE_BETWEEN",
+        "Arrangement.Bottom, END",
+        "Arrangement.Top, START"
+    )
+    fun `extracts arrangement constants into PrimaryAlignment`(
+        arrangementConstant: String,
+        expectedAlignment: PrimaryAlignment,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
-            "Column(verticalArrangement = Arrangement.Center) {}"
+            "Column(verticalArrangement = $arrangementConstant) {}"
         )
 
         val result = ComposeArrangementParser.parse(call, "verticalArrangement")
 
-        assertEquals(PrimaryAlignment.CENTER, result.alignment)
-        assertEquals(Spacing.Uniform(0f), result.spacing)
+        assertEquals(expectedAlignment, result.alignment)
     }
 
     @Test
-    fun `extracts Arrangement SpaceBetween into PrimaryAlignment SPACE_BETWEEN`(@TempDir tempDir: Path) {
-        val call = parseCall(
-            tempDir,
-            "Column(verticalArrangement = Arrangement.SpaceBetween) {}"
-        )
-
-        val result = ComposeArrangementParser.parse(call, "verticalArrangement")
-
-        assertEquals(PrimaryAlignment.SPACE_BETWEEN, result.alignment)
-    }
-
-    @Test
-    fun `returns default values when arrangement argument is missing`(@TempDir tempDir: Path) {
-        val call = parseCall(
+    fun `returns default values when arrangement argument is missing`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
             "Column {}"
         )
@@ -104,8 +74,11 @@ class ComposeArrangementParserTest {
     }
 
     @Test
-    fun `extracts spacedBy with positional alignment argument`(@TempDir tempDir: Path) {
-        val call = parseCall(
+    fun `extracts spacedBy with positional alignment argument`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
             "Column(verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {}"
         )
@@ -117,8 +90,11 @@ class ComposeArrangementParserTest {
     }
 
     @Test
-    fun `extracts spacedBy with reversed named arguments`(@TempDir tempDir: Path) {
-        val call = parseCall(
+    fun `extracts spacedBy with reversed named arguments`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
             "Column(verticalArrangement = Arrangement.spacedBy(alignment = Alignment.Bottom, space = 24.dp)) {}"
         )

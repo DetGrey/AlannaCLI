@@ -262,6 +262,51 @@ class FigmaIrTransformerTest {
     }
 
     @Test
+    fun `transform maps Figma node with visible IMAGE fill to LeafNode with LeafKind IMAGE`() {
+        val imagePaint = FigmaPaint(type = "IMAGE", visible = true)
+        val imageFrame = FigmaFrameNode(
+            id = "1:50",
+            name = "HeroImage",
+            fills = listOf(imagePaint),
+            children = emptyList(),
+            absoluteBoundingBox = FigmaBoundingBox(width = 300f, height = 200f)
+        )
+
+        val node = FigmaIrTransformer.transform(imageFrame)
+        val leaf = assertInstanceOf(LeafNode::class.java, node)
+        assertEquals(alanna.core.ir.LeafKind.IMAGE, leaf.kind)
+        assertTrue(leaf.isImage)
+
+        val imageVector = FigmaVectorNode(
+            id = "1:51",
+            name = "VectorImage",
+            type = "VECTOR",
+            fills = listOf(imagePaint),
+            absoluteBoundingBox = FigmaBoundingBox(width = 48f, height = 48f)
+        )
+        val vectorLeaf = assertInstanceOf(LeafNode::class.java, FigmaIrTransformer.transform(imageVector))
+        assertEquals(alanna.core.ir.LeafKind.IMAGE, vectorLeaf.kind)
+        assertTrue(vectorLeaf.isImage)
+    }
+
+    @Test
+    fun `transform maps cornerRadius equal or greater than 999 to CornerRadius Circular`() {
+        val pillFrame = FigmaFrameNode(
+            id = "1:60",
+            name = "PillButton",
+            layoutMode = "HORIZONTAL",
+            cornerRadius = 9999f,
+            children = listOf(
+                FigmaTextNode(id = "1:61", name = "Label", characters = "Click")
+            )
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(pillFrame))
+        assertEquals(CornerRadius.Circular, container.style.cornerRadius)
+        assertTrue(container.style.cornerRadius.isCircular)
+    }
+
+    @Test
     fun `transform maps INSTANCE containers with nested AutoLayout properties`() {
         val instance = FigmaInstanceNode(
             id = "2:1",

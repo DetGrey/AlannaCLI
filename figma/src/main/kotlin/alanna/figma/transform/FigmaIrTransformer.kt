@@ -76,8 +76,11 @@ object FigmaIrTransformer {
             )
     }
 
-    private fun isContainerCandidate(node: FigmaNode): Boolean =
-        node is FigmaFrameNode || node is FigmaInstanceNode
+    private fun isContainerCandidate(node: FigmaNode): Boolean = when (node) {
+        is FigmaFrameNode -> !(node.children.isEmpty() && node.fills.any { it.visible && it.type == "IMAGE" })
+        is FigmaInstanceNode -> true
+        else -> false
+    }
 
     private fun containsAnyAutoLayout(node: FigmaNode): Boolean = when (node) {
         is FigmaFrameNode -> node.visible && (node.hasAutoLayout || node.children.any { containsAnyAutoLayout(it) })

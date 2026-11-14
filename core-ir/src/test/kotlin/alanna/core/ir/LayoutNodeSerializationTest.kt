@@ -96,4 +96,18 @@ class LayoutNodeSerializationTest {
         assertIs<ContainerNode>(deserialized.branches[0])
         assertIs<LeafNode>(deserialized.branches[1])
     }
+
+    @Test
+    fun `LeafNode with LeafKind IMAGE preserves kind and isImage helper across serialization`() {
+        val imageLeaf = LeafNode(kind = LeafKind.IMAGE, name = "HeroBanner")
+        val jsonOutput = json.encodeToString<LayoutNode>(imageLeaf)
+        assertTrue(jsonOutput.contains("\"type\": \"leaf\""))
+        assertTrue(jsonOutput.contains("\"kind\": \"IMAGE\""))
+
+        val deserialized = json.decodeFromString<LayoutNode>(jsonOutput)
+        assertEquals(imageLeaf, deserialized)
+        assertIs<LeafNode>(deserialized)
+        assertEquals(LeafKind.IMAGE, deserialized.kind)
+        assertTrue(deserialized.isImage)
+    }
 }

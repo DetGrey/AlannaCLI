@@ -50,6 +50,8 @@ data class CornerRadius(
     val bottomStartDp: Float = 0f,
     val isCircular: Boolean = false
 ) {
+    val isZero: Boolean get() = !isCircular && topStartDp == 0f && topEndDp == 0f && bottomEndDp == 0f && bottomStartDp == 0f
+
     companion object {
         val Circular = CornerRadius(isCircular = true)
 

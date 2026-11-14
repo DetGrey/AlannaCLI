@@ -1,6 +1,7 @@
 package alanna.core.ir
 
 import kotlinx.serialization.json.Json
+import org.junit.jupiter.api.Assertions.assertFalse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -156,5 +157,25 @@ class ValueObjectsTest {
         )
         val serialized = json.encodeToString(asymmetric)
         assertEquals(asymmetric, json.decodeFromString<CornerRadius>(serialized))
+    }
+
+    @Test
+    fun `CornerRadius Circular helper and isZero check behave correctly`() {
+        val circular = CornerRadius.Circular
+        assertTrue(circular.isCircular)
+        assertFalse(circular.isZero)
+
+        val zeroRadius = CornerRadius()
+        assertTrue(zeroRadius.isZero)
+        assertFalse(zeroRadius.isCircular)
+
+        val nonZeroRadius = CornerRadius.all(8f)
+        assertFalse(nonZeroRadius.isZero)
+        assertFalse(nonZeroRadius.isCircular)
+
+        val serialized = json.encodeToString(circular)
+        val deserialized = json.decodeFromString<CornerRadius>(serialized)
+        assertEquals(circular, deserialized)
+        assertTrue(deserialized.isCircular)
     }
 }

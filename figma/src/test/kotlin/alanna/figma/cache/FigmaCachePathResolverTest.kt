@@ -2,6 +2,8 @@ package alanna.figma.cache
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 
 class FigmaCachePathResolverTest {
@@ -53,12 +55,19 @@ class FigmaCachePathResolverTest {
         assertEquals(Path.of(customXdg, "alanna"), resolved)
     }
 
-    @Test
-    fun `sanitizes colons and path separators in Figma file key and node id`() {
-        val fileName = FigmaCachePathResolver.sanitizeKey("figmaFileKey", "1:23")
-        assertEquals("figmaFileKey_1_23.json", fileName)
-
-        val complexFileName = FigmaCachePathResolver.sanitizeKey("key:prefix/1", "108:433/sub")
-        assertEquals("key_prefix_1_108_433_sub.json", complexFileName)
+    @ParameterizedTest(name = "sanitizes {0} + {1} -> {2}")
+    @CsvSource(
+        "figmaFileKey, 1:23, figmaFileKey_1_23.json",
+        "key:prefix/1, 108:433/sub, key_prefix_1_108_433_sub.json",
+        "codaquest, 108:880, codaquest_108_880.json",
+        "movies, home_page_108_433, movies_home_page_108_433.json"
+    )
+    fun `sanitizeKey replaces illegal path characters deterministically`(
+        fileKey: String,
+        nodeId: String,
+        expectedFileName: String
+    ) {
+        val fileName = FigmaCachePathResolver.sanitizeKey(fileKey, nodeId)
+        assertEquals(expectedFileName, fileName)
     }
 }

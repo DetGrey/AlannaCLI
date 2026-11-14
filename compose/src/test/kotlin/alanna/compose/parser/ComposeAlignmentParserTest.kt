@@ -1,84 +1,51 @@
 package alanna.compose.parser
 
-import alanna.compose.psi.KotlinFileParser
-import alanna.compose.psi.PsiEnvironmentManager
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.PrimaryAlignment
-import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Files
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+/**
+ * Unit tests for [ComposeAlignmentParser], verifying counter and box alignment extraction.
+ */
+@ExtendWith(PsiTestExtension::class)
 class ComposeAlignmentParserTest {
 
-    private lateinit var envManager: PsiEnvironmentManager
-    private lateinit var parser: KotlinFileParser
-
-    @BeforeAll
-    fun setUp() {
-        envManager = PsiEnvironmentManager()
-        parser = KotlinFileParser(envManager)
-    }
-
-    @AfterAll
-    fun tearDown() {
-        envManager.close()
-    }
-
-    private fun parseCall(tempDir: Path, code: String): KtCallExpression {
-        val file = tempDir.resolve("AlignmentTest.kt")
-        Files.writeString(
-            file,
-            """
-            package test
-            import androidx.compose.ui.Alignment
-            import androidx.compose.foundation.layout.Column
-            import androidx.compose.foundation.layout.Box
-
-            fun Wrapper() {
-                $code
-            }
-            """.trimIndent()
-        )
-        val parsed = parser.parseFile(file)
-        val fn = parsed.ktFile.declarations.first() as KtNamedFunction
-        return fn.bodyBlockExpression?.statements?.first() as KtCallExpression
-    }
-
-    @Test
-    fun `extracts CenterHorizontally into CounterAlignment CENTER`(@TempDir tempDir: Path) {
-        val call = parseCall(
+    @ParameterizedTest(name = "extracts {0} into CounterAlignment {1}")
+    @CsvSource(
+        "Alignment.CenterHorizontally, CENTER",
+        "Alignment.End, END",
+        "Alignment.Start, START"
+    )
+    fun `extracts counter alignment from alignment expression`(
+        alignmentConstant: String,
+        expectedAlignment: CounterAlignment,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
-            "Column(horizontalAlignment = Alignment.CenterHorizontally) {}"
+            "Column(horizontalAlignment = $alignmentConstant) {}"
         )
 
         val result = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment")
 
-        assertEquals(CounterAlignment.CENTER, result)
+        assertEquals(expectedAlignment, result)
     }
 
     @Test
-    fun `extracts End into CounterAlignment END`(@TempDir tempDir: Path) {
-        val call = parseCall(
-            tempDir,
-            "Column(horizontalAlignment = Alignment.End) {}"
-        )
-
-        val result = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment")
-
-        assertEquals(CounterAlignment.END, result)
-    }
-
-    @Test
-    fun `extracts Box contentAlignment Center into Primary and Counter CENTER`(@TempDir tempDir: Path) {
-        val call = parseCall(
+    fun `extracts Box contentAlignment Center into Primary and Counter CENTER`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
             "Box(contentAlignment = Alignment.Center) {}"
         )
@@ -90,8 +57,11 @@ class ComposeAlignmentParserTest {
     }
 
     @Test
-    fun `returns CounterAlignment START as fallback when parameter is omitted`(@TempDir tempDir: Path) {
-        val call = parseCall(
+    fun `returns CounterAlignment START as fallback when parameter is omitted`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
             "Column {}"
         )

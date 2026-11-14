@@ -1,93 +1,81 @@
 package alanna.compose.parser
 
-import alanna.compose.psi.KotlinFileParser
-import alanna.compose.psi.PsiEnvironmentManager
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
-import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.TestInstance
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
-import java.nio.file.Files
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+/**
+ * Unit tests for [ComposeValueParser], verifying literal and token extraction for colors,
+ * shapes, dimensions, and borders.
+ */
+@ExtendWith(PsiTestExtension::class)
 class ComposeValueParserTest {
 
-    private lateinit var envManager: PsiEnvironmentManager
-    private lateinit var parser: KotlinFileParser
-
-    @BeforeAll
-    fun setUp() {
-        envManager = PsiEnvironmentManager()
-        parser = KotlinFileParser(envManager)
-    }
-
-    @AfterAll
-    fun tearDown() {
-        envManager.close()
-    }
-
-    private fun parseFirstCall(tempDir: Path, code: String): KtCallExpression {
-        val file = tempDir.resolve("Test.kt")
-        Files.writeString(
-            file,
-            """
-            package test
-            import androidx.compose.ui.graphics.Color
-            import androidx.compose.ui.unit.dp
-            import androidx.compose.foundation.shape.RoundedCornerShape
-            import androidx.compose.foundation.BorderStroke
-
-            fun TestWrapper() {
-                $code
-            }
-            """.trimIndent()
-        )
-        val parsed = parser.parseFile(file)
-        val fn = parsed.ktFile.declarations.first() as KtNamedFunction
-        return fn.bodyBlockExpression?.statements?.first() as KtCallExpression
-    }
-
-    @Test
-    fun `extracts standard Color constant from dot-qualified expression`(@TempDir tempDir: Path) {
-        val call = parseFirstCall(tempDir, "Surface(color = Color.White) {}")
+    @ParameterizedTest(name = "extracts {0} -> {1}")
+    @CsvSource(
+        "Color.White, #FFFFFFFF",
+        "Color.Black, #FF000000",
+        "Color.Red, #FFFF0000",
+        "Color.Blue, #FF0000FF",
+        "Color.Transparent, #00000000",
+        "'Color(0xFF1E88E5)', #FF1E88E5",
+        "'Color(255, 0, 0)', #FFFF0000",
+        "'Color(0, 255, 0, 128)', #8000FF00",
+        "'Color(0.0f, 1.0f, 0.0f)', #FF00FF00",
+        "'Color(1.0f, 0.0f, 0.0f, 0.5f)', #7FFF0000"
+    )
+    fun `extracts Color from various literal representations`(
+        colorExpression: String,
+        expectedHex: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "Surface(color = $colorExpression) {}")
         val colorArg = call.valueArguments.first().getArgumentExpression()
         val color = ComposeValueParser.extractColor(colorArg)
 
-        assertEquals(ColorValue.Literal("#FFFFFFFF"), color)
+        assertEquals(ColorValue.Literal(expectedHex), color)
+    }
+
+    @ParameterizedTest(name = "extracts dp from {0} -> {1}f")
+    @CsvSource(
+        "16.dp, 16.0",
+        "8.5.dp, 8.5",
+        "0.dp, 0.0",
+        "24f, 24.0",
+        "32, 32.0"
+    )
+    fun `extracts dp dimensions across literal and extension variants`(
+        dimensionCode: String,
+        expectedDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "Spacer(width = $dimensionCode)")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        val extracted = ComposeValueParser.extractDp(arg)
+
+        assertEquals(expectedDp, extracted)
     }
 
     @Test
-    fun `extracts Color from hex literal and RGB int components`(@TempDir tempDir: Path) {
-        val hexCall = parseFirstCall(tempDir, "Surface(color = Color(0xFF1E88E5)) {}")
-        val hexArg = hexCall.valueArguments.first().getArgumentExpression()
-        val hexColor = ComposeValueParser.extractColor(hexArg)
-        assertEquals(ColorValue.Literal("#FF1E88E5"), hexColor)
-
-        val rgbCall = parseFirstCall(tempDir, "Surface(color = Color(255, 0, 0)) {}")
-        val rgbArg = rgbCall.valueArguments.first().getArgumentExpression()
-        val rgbColor = ComposeValueParser.extractColor(rgbArg)
-        assertEquals(ColorValue.Literal("#FFFF0000"), rgbColor)
-    }
-
-    @Test
-    fun `extracts Color from RGB float components`(@TempDir tempDir: Path) {
-        val floatCall = parseFirstCall(tempDir, "Surface(color = Color(0.0f, 1.0f, 0.0f)) {}")
-        val floatArg = floatCall.valueArguments.first().getArgumentExpression()
-        val floatColor = ComposeValueParser.extractColor(floatArg)
-        assertEquals(ColorValue.Literal("#FF00FF00"), floatColor)
-    }
-
-    @Test
-    fun `extracts CornerRadius from dot-qualified RoundedCornerShape call`(@TempDir tempDir: Path) {
-        val call = parseFirstCall(
+    fun `extracts CornerRadius from dot-qualified RoundedCornerShape call`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
             "Card(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) {}"
         )
@@ -99,8 +87,11 @@ class ComposeValueParserTest {
     }
 
     @Test
-    fun `extracts CircleShape as CornerRadius Circular without magic numbers`(@TempDir tempDir: Path) {
-        val call = parseFirstCall(
+    fun `extracts CircleShape as CornerRadius Circular without magic numbers`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
             "Surface(shape = CircleShape) {}"
         )
@@ -109,12 +100,32 @@ class ComposeValueParserTest {
 
         assertNotNull(radius)
         assertEquals(CornerRadius.Circular, radius)
-        assertTrue(radius?.isCircular == true)
+        assertTrue(radius.isCircular)
     }
 
     @Test
-    fun `extracts BorderStroke and falls back to TokenRef for semantic theme tokens`(@TempDir tempDir: Path) {
-        val call = parseFirstCall(
+    fun `extracts BorderStroke with explicit dp width and color literal`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
+            tempDir,
+            "Card(border = BorderStroke(2.dp, Color.Red)) {}"
+        )
+        val borderArg = call.valueArguments.first().getArgumentExpression()
+        val border = ComposeValueParser.extractBorder(borderArg)
+
+        assertNotNull(border)
+        assertEquals(2f, border.widthDp)
+        assertEquals(ColorValue.Literal("#FFFF0000"), border.color)
+    }
+
+    @Test
+    fun `extracts BorderStroke and falls back to TokenRef for semantic theme tokens`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
             tempDir,
             "Card(border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline)) {}"
         )
@@ -122,8 +133,56 @@ class ComposeValueParserTest {
         val border = ComposeValueParser.extractBorder(borderArg)
 
         assertNotNull(border)
-        assertEquals(2f, border?.widthDp)
-        assertTrue(border?.color is ColorValue.TokenRef)
-        assertEquals("MaterialTheme.colorScheme.outline", (border?.color as ColorValue.TokenRef).name)
+        assertEquals(2f, border.widthDp)
+        val token = assertInstanceOf(ColorValue.TokenRef::class.java, border.color)
+        assertEquals("MaterialTheme.colorScheme.outline", token.name)
+    }
+
+    @Test
+    fun `extractDp safely returns 0f for null and invalid expressions`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        assertEquals(0f, ComposeValueParser.extractDp(null))
+
+        val call = psi.parseCall(tempDir, "Spacer(width = \"invalid\")")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        assertEquals(0f, ComposeValueParser.extractDp(arg))
+    }
+
+    @Test
+    fun `extractColor safely returns null for null or invalid expressions`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        assertNull(ComposeValueParser.extractColor(null))
+
+        val call = psi.parseCall(tempDir, "Surface(color = 42) {}")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        assertNull(ComposeValueParser.extractColor(arg))
+    }
+
+    @Test
+    fun `extractCornerRadius safely returns null for null or unsupported shape expressions`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        assertNull(ComposeValueParser.extractCornerRadius(null))
+
+        val call = psi.parseCall(tempDir, "Surface(shape = CutCornerShape(8.dp)) {}")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        assertNull(ComposeValueParser.extractCornerRadius(arg))
+    }
+
+    @Test
+    fun `extractBorder safely returns null for null or non-border expressions`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        assertNull(ComposeValueParser.extractBorder(null))
+
+        val call = psi.parseCall(tempDir, "Card(border = 16.dp) {}")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        assertNull(ComposeValueParser.extractBorder(arg))
     }
 }
