@@ -4,9 +4,7 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.PrimaryAlignment
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 
 /**
  * Extracts and maps Jetpack Compose `Alignment` configurations from AST `KtCallExpression` nodes.
@@ -24,14 +22,8 @@ object ComposeAlignmentParser {
     fun parseCounterAlignment(call: KtCallExpression, argumentName: String): CounterAlignment {
         val defaultAlignment = CounterAlignment.START
 
-        // Search call arguments in parentheses for the specified parameter (e.g. horizontalAlignment = ...)
-        val argument = call.valueArguments.find { arg ->
-            // arg.getArgumentName() is the AST node before '=', asName?.asString() extracts the clean parameter name
-            arg.getArgumentName()?.asName?.asString() == argumentName
-        } ?: return defaultAlignment // Fallback to START alignment if parameter was omitted
-
-        // getArgumentExpression() returns the value on the right-hand side of '='
-        val expr = argument.getArgumentExpression() ?: return defaultAlignment
+        val expr = PsiExpressionUtils.findArgumentExpression(call, argumentName)
+            ?: return defaultAlignment
         val name = extractAlignmentName(expr)
 
         return when {
@@ -54,16 +46,11 @@ object ComposeAlignmentParser {
             counter = CounterAlignment.START
         )
 
-        val argument = call.valueArguments.find { arg ->
-            arg.getArgumentName()?.asName?.asString() == "contentAlignment"
-        } ?: return defaultAlignment
-
-        // Retrieve the alignment expression assigned to contentAlignment (e.g. Alignment.Center)
-        val expr = argument.getArgumentExpression() ?: return defaultAlignment
+        val expr = PsiExpressionUtils.findArgumentExpression(call, "contentAlignment")
+            ?: return defaultAlignment
         val name = extractAlignmentName(expr)
 
         // Box alignment combines vertical (primary) and horizontal (counter) axes:
-        // Primary axis (vertical) is determined by the alignment name prefix (Top / Center / Bottom)
         val primary = when {
             name.startsWith("Bottom") -> PrimaryAlignment.END
             name.startsWith("Center") -> PrimaryAlignment.CENTER
@@ -71,7 +58,6 @@ object ComposeAlignmentParser {
             else -> defaultAlignment.primary
         }
 
-        // Counter axis (horizontal) is determined by the alignment name suffix (Start / Center / End)
         val counter = when {
             name.endsWith("End") -> CounterAlignment.END
             name.endsWith("Center") -> CounterAlignment.CENTER
@@ -99,20 +85,8 @@ object ComposeAlignmentParser {
     }
 
     /**
-     * Extracts the simple identifier name from an alignment expression.
+     * Extracts the simple identifier name from an alignment expression using unified AST unpacking.
      */
-    private fun extractAlignmentName(expr: KtExpression): String {
-        // Dot-qualified expression: receiverExpression.selectorExpression (e.g. Alignment.CenterHorizontally)
-        // selectorExpression is the identifier on the right-hand side of the dot
-        if (expr is KtDotQualifiedExpression) {
-            return expr.selectorExpression?.text.orEmpty()
-        }
-        // Identifier reference when statically imported: e.g. CenterHorizontally or Top
-        // KtNameReferenceExpression represents a simple variable, property, or enum constant reference
-        if (expr is KtNameReferenceExpression) {
-            return expr.getReferencedName()
-        }
-        // Fallback to the raw AST text representation
-        return expr.text
-    }
+    private fun extractAlignmentName(expr: KtExpression): String =
+        PsiExpressionUtils.unpackName(expr).orEmpty()
 }

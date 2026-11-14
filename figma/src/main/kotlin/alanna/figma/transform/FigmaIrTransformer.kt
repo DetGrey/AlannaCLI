@@ -87,24 +87,44 @@ object FigmaIrTransformer {
     }
 
     private fun mapNode(node: FigmaNode, parentLayoutMode: String?): LayoutNode? = when (node) {
-        is FigmaFrameNode -> mapContainer(
-            node = node,
-            layoutMode = node.layoutMode,
-            itemSpacing = node.itemSpacing,
-            paddingLeft = node.paddingLeft,
-            paddingRight = node.paddingRight,
-            paddingTop = node.paddingTop,
-            paddingBottom = node.paddingBottom,
-            primaryAxisAlignItems = node.primaryAxisAlignItems,
-            counterAxisAlignItems = node.counterAxisAlignItems,
-            fills = node.fills,
-            strokes = node.strokes,
-            strokeWeight = node.strokeWeight,
-            cornerRadius = node.cornerRadius,
-            rectangleCornerRadii = node.rectangleCornerRadii,
-            children = node.children,
-            parentLayoutMode = parentLayoutMode
-        )
+        is FigmaFrameNode -> {
+            val hasImageFill = node.fills.any { it.visible && it.type == "IMAGE" }
+            if (node.children.isEmpty() && hasImageFill) {
+                LeafNode(
+                    kind = LeafKind.IMAGE,
+                    id = node.id,
+                    name = node.name,
+                    sourceLocation = null,
+                    constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
+                    style = extractStyle(
+                        fills = node.fills,
+                        strokes = node.strokes,
+                        strokeWeight = node.strokeWeight,
+                        cornerRadius = node.cornerRadius,
+                        rectangleCornerRadii = node.rectangleCornerRadii
+                    )
+                )
+            } else {
+                mapContainer(
+                    node = node,
+                    layoutMode = node.layoutMode,
+                    itemSpacing = node.itemSpacing,
+                    paddingLeft = node.paddingLeft,
+                    paddingRight = node.paddingRight,
+                    paddingTop = node.paddingTop,
+                    paddingBottom = node.paddingBottom,
+                    primaryAxisAlignItems = node.primaryAxisAlignItems,
+                    counterAxisAlignItems = node.counterAxisAlignItems,
+                    fills = node.fills,
+                    strokes = node.strokes,
+                    strokeWeight = node.strokeWeight,
+                    cornerRadius = node.cornerRadius,
+                    rectangleCornerRadii = node.rectangleCornerRadii,
+                    children = node.children,
+                    parentLayoutMode = parentLayoutMode
+                )
+            }
+        }
 
         is FigmaInstanceNode -> mapContainer(
             node = node,
@@ -138,24 +158,28 @@ object FigmaIrTransformer {
             style = StyleProperties()
         )
 
-        is FigmaVectorNode -> LeafNode(
-            kind = when (node.type) {
-                "VECTOR" -> LeafKind.ICON
-                "LINE" -> LeafKind.DIVIDER
-                else -> LeafKind.GENERIC
-            },
-            id = node.id,
-            name = node.name,
-            sourceLocation = null,
-            constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-            style = extractStyle(
-                fills = node.fills,
-                strokes = node.strokes,
-                strokeWeight = node.strokeWeight,
-                cornerRadius = node.cornerRadius,
-                rectangleCornerRadii = node.rectangleCornerRadii
+        is FigmaVectorNode -> {
+            val hasImageFill = node.fills.any { it.visible && it.type == "IMAGE" }
+            LeafNode(
+                kind = when {
+                    hasImageFill -> LeafKind.IMAGE
+                    node.type == "VECTOR" -> LeafKind.ICON
+                    node.type == "LINE" -> LeafKind.DIVIDER
+                    else -> LeafKind.GENERIC
+                },
+                id = node.id,
+                name = node.name,
+                sourceLocation = null,
+                constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
+                style = extractStyle(
+                    fills = node.fills,
+                    strokes = node.strokes,
+                    strokeWeight = node.strokeWeight,
+                    cornerRadius = node.cornerRadius,
+                    rectangleCornerRadii = node.rectangleCornerRadii
+                )
             )
-        )
+        }
 
         is FigmaUnknownNode -> {
             val mappedChildren = node.children
@@ -262,6 +286,8 @@ object FigmaIrTransformer {
                 bottomEndDp = rectangleCornerRadii[2],
                 bottomStartDp = rectangleCornerRadii[3]
             )
+        } else if (cornerRadius >= 999f) {
+            CornerRadius.Circular
         } else if (cornerRadius > 0f) {
             CornerRadius.all(cornerRadius)
         } else {

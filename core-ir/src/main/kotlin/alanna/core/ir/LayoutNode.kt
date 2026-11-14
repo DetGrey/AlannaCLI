@@ -77,11 +77,12 @@ enum class LeafKind {
     SPACER,
     ICON,
     DIVIDER,
+    IMAGE,
     GENERIC
 }
 
 /**
- * Leaf node representing non-textual graphical elements such as spacers, icons, and dividers.
+ * Leaf node representing non-textual graphical elements such as spacers, icons, dividers, and images.
  */
 @Serializable
 @SerialName("leaf")
@@ -97,6 +98,7 @@ data class LeafNode(
     val isIcon: Boolean get() = kind == LeafKind.ICON
     val isDivider: Boolean get() = kind == LeafKind.DIVIDER
     val isSpacer: Boolean get() = kind == LeafKind.SPACER
+    val isImage: Boolean get() = kind == LeafKind.IMAGE
 }
 
 /**

@@ -1,0 +1,111 @@
+package alanna.compose.parser.handlers
+
+import alanna.compose.parser.ComposeValueParser
+import alanna.compose.parser.PsiExpressionUtils
+import alanna.compose.parser.TransformContext
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.SourceLocation
+import alanna.core.ir.StyleProperties
+import org.jetbrains.kotlin.psi.KtCallExpression
+
+/**
+ * Call handler for styled containers in Jetpack Compose: `Card`, `ElevatedCard`, `OutlinedCard`, and `Surface`.
+ * Extracts visual styling properties (`shape`, `colors`, `border`) and maps them into a canonical
+ * [ContainerNode] with [StyleProperties].
+ */
+class StyledContainerHandler : ComposableCallHandler {
+
+    override val supportedCallees: Set<String> = setOf(
+        "Card",
+        "ElevatedCard",
+        "OutlinedCard",
+        "Surface"
+    )
+
+    override fun handle(
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val calleeName = call.calleeExpression?.text ?: return emptyList()
+        if (calleeName !in supportedCallees) return emptyList()
+
+        val style = extractStyleProperties(call, calleeName)
+        val children = ChildExtractionUtils.extractChildren(call, context)
+
+        return listOf(
+            ContainerNode(
+                direction = LayoutDirection.VERTICAL,
+                children = children,
+                sourceLocation = location,
+                style = style,
+                name = calleeName
+            )
+        )
+    }
+
+    private fun extractStyleProperties(call: KtCallExpression, calleeName: String): StyleProperties {
+        // 1. CornerRadius resolution (shape parameter)
+        val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
+        val cornerRadius = if (shapeExpr != null) {
+            ComposeValueParser.extractCornerRadius(shapeExpr) ?: defaultCornerRadiusFor(calleeName)
+        } else {
+            defaultCornerRadiusFor(calleeName)
+        }
+
+        // 2. Border resolution (border parameter)
+        val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border")
+        val border = if (borderExpr != null) {
+            ComposeValueParser.extractBorder(borderExpr)
+        } else if (calleeName == "OutlinedCard") {
+            // Material 3 OutlinedCard defaults to a 1dp outline token border
+            BorderStroke(1f, ColorValue.TokenRef("outline"))
+        } else {
+            null
+        }
+
+        // 3. Background color resolution (color / colors parameter)
+        val background = extractBackground(call, calleeName)
+
+        return StyleProperties(
+            background = background,
+            cornerRadius = cornerRadius,
+            border = border
+        )
+    }
+
+    private fun extractBackground(call: KtCallExpression, calleeName: String): BackgroundStyle {
+        if (calleeName == "Surface") {
+            val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color")
+            val color = ComposeValueParser.extractColor(colorExpr)
+            return BackgroundStyle.Solid(color)
+        }
+
+        // Card / ElevatedCard / OutlinedCard: check colors parameter
+        val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
+        val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
+        if (colorsCall != null) {
+            val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "containerColor", positionalIndex = 0)
+            val color = ComposeValueParser.extractColor(containerColorExpr)
+            if (color != null) {
+                return BackgroundStyle.Solid(color)
+            }
+        }
+
+        return BackgroundStyle.Solid(null)
+    }
+
+    private fun defaultCornerRadiusFor(calleeName: String): CornerRadius {
+        return when (calleeName) {
+            "Card", "ElevatedCard", "OutlinedCard" -> CornerRadius.all(12f) // Material 3 card default
+            "Surface" -> CornerRadius.all(0f)
+            else -> CornerRadius.all(0f)
+        }
+    }
+}

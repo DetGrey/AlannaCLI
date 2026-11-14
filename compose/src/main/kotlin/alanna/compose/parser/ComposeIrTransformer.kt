@@ -1,22 +1,20 @@
 package alanna.compose.parser
 
+import alanna.compose.parser.handlers.ComposableHandlerRegistry
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.TargetComposableResolution
-import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.SourceLocation
-import alanna.core.ir.TextNode
 import org.jetbrains.kotlin.com.intellij.openapi.editor.Document
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.diagnostics.PsiDiagnosticUtils
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import java.nio.file.Path
 
@@ -24,8 +22,13 @@ import java.nio.file.Path
  * Transforms a resolved Jetpack Compose AST ([TargetComposableResolution]) into a canonical
  * heterogeneous IR tree ([LayoutNode]) representing layout hierarchy, arrangement, alignment,
  * and precise source locations (FR-01, NFR-03).
+ *
+ * Uses a [ComposableHandlerRegistry] to dispatch known UI primitives to modular [alanna.compose.parser.handlers.ComposableCallHandler]
+ * strategies, satisfying the Open-Closed Principle (OCP).
  */
-class ComposeIrTransformer {
+class ComposeIrTransformer(
+    private val handlerRegistry: ComposableHandlerRegistry = ComposableHandlerRegistry()
+) {
 
     /**
      * Transforms the target Composable from [parsedFile] into a canonical [LayoutNode] hierarchy.
@@ -45,7 +48,10 @@ class ComposeIrTransformer {
             filePath = parsedFile.filePath,
             document = document,
             intraFileComposables = resolution.intraFileComposables,
-            inliningStack = mutableSetOf(resolution.target.name.orEmpty())
+            inliningStack = mutableSetOf(resolution.target.name.orEmpty()),
+            extractNodesFromBlock = ::extractNodesFromBlock,
+            parseExpression = ::parseExpression,
+            extractSourceLocation = { elem, ctx -> extractSourceLocation(elem, ctx.filePath, ctx.document) }
         )
 
         val targetFunction = resolution.target
@@ -119,96 +125,10 @@ class ComposeIrTransformer {
         // Extract 1-based source code location (line, column) for precise diagnostics
         val location = extractSourceLocation(call, context.filePath, context.document)
 
-        //TODO this might be code smell when we add many more options
-        return when (calleeName) {
-            "Column" -> listOf(parseColumn(call, location, context))
-            "Row" -> listOf(parseRow(call, location, context))
-            "Box" -> listOf(parseBox(call, location, context))
-            "Text" -> listOf(parseText(call, location))
-            "Spacer" -> listOf(parseSpacer(location))
-            else -> handleNonPrimitiveCall(calleeName, call, location, context)
-        }
-    }
-
-    private fun parseColumn(
-        call: KtCallExpression,
-        location: SourceLocation,
-        context: TransformContext
-    ): ContainerNode {
-        val arrangement = ComposeArrangementParser.parse(call, "verticalArrangement")
-        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment")
-        val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
-        val children = extractChildren(call, context)
-
-        return ContainerNode(
-            direction = LayoutDirection.VERTICAL,
-            spacing = arrangement.spacing,
-            alignment = alignment,
-            children = children,
-            sourceLocation = location
-        )
-    }
-
-    private fun parseRow(
-        call: KtCallExpression,
-        location: SourceLocation,
-        context: TransformContext
-    ): ContainerNode {
-        val arrangement = ComposeArrangementParser.parse(call, "horizontalArrangement")
-        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "verticalAlignment")
-        val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
-        val children = extractChildren(call, context)
-
-        return ContainerNode(
-            direction = LayoutDirection.HORIZONTAL,
-            spacing = arrangement.spacing,
-            alignment = alignment,
-            children = children,
-            sourceLocation = location
-        )
-    }
-
-    private fun parseBox(
-        call: KtCallExpression,
-        location: SourceLocation,
-        context: TransformContext
-    ): ContainerNode {
-        val alignment = ComposeAlignmentParser.parseBoxContentAlignment(call)
-        val children = extractChildren(call, context)
-
-        return ContainerNode(
-            direction = LayoutDirection.STACK,
-            alignment = alignment,
-            children = children,
-            sourceLocation = location
-        )
-    }
-
-    private fun parseText(
-        call: KtCallExpression,
-        location: SourceLocation
-    ): TextNode {
-        // Resolve text argument by named parameter ("text = ...") or positional first argument ("...")
-        val textArg = call.valueArguments.find { arg ->
-            arg.getArgumentName()?.asName?.asString() == "text"
-        } ?: call.valueArguments.firstOrNull()
-
-        // Extract literal string value from the argument expression, stripping enclosing quotes
-        val rawText = textArg?.getArgumentExpression()?.text?.removeSurrounding("\"").orEmpty()
-
-        return TextNode(
-            text = rawText,
-            fontSizeSp = 14f, //TODO temp hardcoded until later task
-            sourceLocation = location
-        )
-    }
-
-    private fun parseSpacer(location: SourceLocation): LeafNode {
-        return LeafNode(
-            kind = LeafKind.SPACER,
-            name = "Spacer",
-            sourceLocation = location
-        )
+        // Dispatch registered composable handlers via O(1) registry lookup (OCP)
+        val handler = handlerRegistry.get(calleeName)
+        return handler?.handle(call, location, context)
+            ?: handleNonPrimitiveCall(calleeName, call, location, context)
     }
 
     private fun handleNonPrimitiveCall(
@@ -256,19 +176,6 @@ class ComposeIrTransformer {
         return emptyList()
     }
 
-    private fun extractChildren(
-        call: KtCallExpression,
-        context: TransformContext
-    ): List<LayoutNode> {
-        // Resolve lambda either from trailing lambda syntax 'Column { ... }' or named argument 'Column(content = { ... })'
-        val lambda = call.lambdaArguments.firstOrNull()?.getLambdaExpression()
-            ?: call.valueArguments.firstNotNullOfOrNull { it.getArgumentExpression() as? KtLambdaExpression }
-
-        // In PSI AST, the lambda body is a KtBlockExpression containing declarative child statements
-        val block = lambda?.bodyExpression ?: return emptyList()
-        return extractNodesFromBlock(block, context)
-    }
-
     private fun extractSourceLocation(
         element: PsiElement,
         filePath: Path,
@@ -284,11 +191,4 @@ class ComposeIrTransformer {
             column = lineAndCol.column
         )
     }
-
-    private data class TransformContext(
-        val filePath: Path,
-        val document: Document?,
-        val intraFileComposables: Map<String, KtNamedFunction>,
-        val inliningStack: MutableSet<String>
-    )
 }

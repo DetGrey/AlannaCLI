@@ -106,12 +106,13 @@ private fun SizingRule.roundSubpixels(stepDp: Float): SizingRule = when (this) {
     SizingRule.HUG -> this
 }
 
-private fun CornerRadius.roundSubpixels(stepDp: Float): CornerRadius = copy(
-    topStartDp = topStartDp.roundToDp(stepDp),
-    topEndDp = topEndDp.roundToDp(stepDp),
-    bottomEndDp = bottomEndDp.roundToDp(stepDp),
-    bottomStartDp = bottomStartDp.roundToDp(stepDp)
-)
+private fun CornerRadius.roundSubpixels(stepDp: Float): CornerRadius =
+    if (isCircular) this else copy(
+        topStartDp = topStartDp.roundToDp(stepDp),
+        topEndDp = topEndDp.roundToDp(stepDp),
+        bottomEndDp = bottomEndDp.roundToDp(stepDp),
+        bottomStartDp = bottomStartDp.roundToDp(stepDp)
+    )
 
 private fun StyleProperties.roundSubpixels(stepDp: Float): StyleProperties = copy(
     cornerRadius = cornerRadius.roundSubpixels(stepDp),

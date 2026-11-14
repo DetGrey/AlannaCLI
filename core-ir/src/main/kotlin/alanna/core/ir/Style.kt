@@ -40,16 +40,19 @@ enum class TextAlign {
 /**
  * Per-corner radius specification measured in density-independent pixels (dp),
  * ordered clockwise starting from the top-start corner (matching Compose RoundedCornerShape
- * and Figma `rectangleCornerRadii`).
+ * and Figma `rectangleCornerRadii`), or marked as [isCircular] for dynamically fully-rounded shapes (e.g. `CircleShape`).
  */
 @Serializable
 data class CornerRadius(
     val topStartDp: Float = 0f,
     val topEndDp: Float = 0f,
     val bottomEndDp: Float = 0f,
-    val bottomStartDp: Float = 0f
+    val bottomStartDp: Float = 0f,
+    val isCircular: Boolean = false
 ) {
     companion object {
+        val Circular = CornerRadius(isCircular = true)
+
         fun all(valueDp: Float): CornerRadius = CornerRadius(
             topStartDp = valueDp,
             topEndDp = valueDp,

@@ -1,0 +1,36 @@
+package alanna.compose.parser.handlers
+
+/**
+ * Registry holding all active [ComposableCallHandler] strategies mapped by callee name.
+ * Provides O(1) lookup during AST call expression dispatching in [alanna.compose.parser.ComposeIrTransformer].
+ */
+class ComposableHandlerRegistry(
+    handlers: List<ComposableCallHandler> = defaultHandlers()
+) {
+    private val handlerMap: Map<String, ComposableCallHandler> = buildMap {
+        for (handler in handlers) {
+            for (callee in handler.supportedCallees) {
+                put(callee, handler)
+            }
+        }
+    }
+
+    /**
+     * Looks up the registered handler for the given [calleeName], or null if unsupported.
+     */
+    fun get(calleeName: String): ComposableCallHandler? = handlerMap[calleeName]
+
+    companion object {
+        /**
+         * Creates the default suite of composable call handlers covering standard containers,
+         * lazy lists, visual leaf elements, text, and styled containers.
+         */
+        fun defaultHandlers(): List<ComposableCallHandler> = listOf(
+            StandardContainerHandler(),
+            LazyListHandler(),
+            VisualLeafHandler(),
+            TextHandler(),
+            StyledContainerHandler()
+        )
+    }
+}
