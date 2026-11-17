@@ -1,0 +1,35 @@
+package alanna.core.ir
+
+import kotlinx.serialization.Serializable
+
+/**
+ * Normalized mapping of semantic Material/Design tokens to their resolved hex values (FR-15, Rule 3).
+ * Contains distinct color lookup tables for light and dark color schemes.
+ */
+@Serializable
+data class ThemeTokensMap(
+    val light: Map<String, String> = emptyMap(),
+    val dark: Map<String, String> = emptyMap()
+) {
+    /**
+     * Resolves a token name to its hex string, optionally prioritizing dark theme values.
+     */
+    fun resolve(tokenName: String, isDark: Boolean = false): String? =
+        if (isDark) dark[tokenName] ?: light[tokenName] else light[tokenName]
+
+    /**
+     * Enriches an existing [ColorValue.TokenRef] with the resolved light and dark hex values.
+     */
+    fun resolveToken(token: ColorValue.TokenRef): ColorValue.TokenRef {
+        val lightHex = light[token.name]
+        val darkHex = dark[token.name]
+        return token.copy(resolvedHex = lightHex, resolvedDarkHex = darkHex)
+    }
+
+    /**
+     * Resolves [ColorValue] if it is a [ColorValue.TokenRef], returning literal or unmodified color otherwise.
+     */
+    fun resolveColor(color: ColorValue?): ColorValue? {
+        return if (color is ColorValue.TokenRef) resolveToken(color) else color
+    }
+}

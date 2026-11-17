@@ -45,10 +45,16 @@ object PsiExpressionUtils {
     }
 
     /**
+     * Extracts the parameter name from a value argument, or null if unnamed or positional.
+     */
+    fun getArgumentName(arg: KtValueArgument): String? =
+        arg.getArgumentName()?.asName?.asString()
+
+    /**
      * Finds a named value argument on a call matching [paramName].
      */
     fun findArgument(call: KtCallExpression, paramName: String): KtValueArgument? =
-        call.valueArguments.find { it.getArgumentName()?.asName?.asString() == paramName }
+        call.valueArguments.find { getArgumentName(it) == paramName }
 
     /**
      * Resolves the expression for a parameter, checking named arguments first ([paramName]),

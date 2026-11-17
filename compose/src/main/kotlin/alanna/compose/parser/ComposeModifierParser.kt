@@ -141,12 +141,58 @@ object ComposeModifierParser {
         return null
     }
 
+    /**
+     * Standard Jetpack Compose modifier extension methods used to identify modifier call chains.
+     */
+    private val KNOWN_MODIFIER_METHODS: Set<String> = setOf(
+        "padding",
+        "size",
+        "width",
+        "height",
+        "fillMaxWidth",
+        "fillMaxHeight",
+        "fillMaxSize",
+        "weight",
+        "wrapContentWidth",
+        "wrapContentHeight",
+        "wrapContentSize",
+        "background",
+        "border",
+        "clip",
+        "offset",
+        "clickable",
+        "shadow",
+        "alpha",
+        "aspectRatio",
+        "align",
+        "testTag",
+        "semantics",
+        "zIndex"
+    )
+
     private fun isModifierExpression(expr: KtExpression): Boolean {
-        var current = expr
+        // 1. Fast-path: Traverse to the root receiver and check naming convention (Modifier, modifier, boxModifier, etc.)
+        var base: KtExpression = expr
+        while (base is KtDotQualifiedExpression) {
+            base = base.receiverExpression
+        }
+        val baseName = base.text.orEmpty()
+        if (baseName.endsWith("modifier", ignoreCase = true)) {
+            return true
+        }
+
+        // 2. Slow-path fallback: If base has an arbitrary identifier (e.g. 'm'), inspect chained method calls
+        var current: KtExpression? = expr
         while (current is KtDotQualifiedExpression) {
+            val selectorCall = PsiExpressionUtils.unpackCall(current.selectorExpression)
+            val methodName = PsiExpressionUtils.unpackName(selectorCall)
+            if (methodName != null && methodName in KNOWN_MODIFIER_METHODS) {
+                return true
+            }
             current = current.receiverExpression
         }
-        return current.text == "Modifier"
+
+        return false
     }
 
     private fun unrollModifierCalls(expr: KtExpression): List<KtCallExpression> {

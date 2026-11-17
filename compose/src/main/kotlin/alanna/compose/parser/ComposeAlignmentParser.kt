@@ -26,10 +26,10 @@ object ComposeAlignmentParser {
             ?: return defaultAlignment
         val name = extractAlignmentName(expr)
 
-        return when {
-            name.contains("Center") -> CounterAlignment.CENTER
-            name.contains("End") || name.contains("Bottom") -> CounterAlignment.END
-            name.contains("Start") || name.contains("Top") -> CounterAlignment.START
+        return when (name) {
+            "Center", "CenterHorizontally", "CenterVertically" -> CounterAlignment.CENTER
+            "End", "Bottom" -> CounterAlignment.END
+            "Start", "Top" -> CounterAlignment.START
             else -> defaultAlignment
         }
     }
@@ -50,22 +50,19 @@ object ComposeAlignmentParser {
             ?: return defaultAlignment
         val name = extractAlignmentName(expr)
 
-        // Box alignment combines vertical (primary) and horizontal (counter) axes:
-        val primary = when {
-            name.startsWith("Bottom") -> PrimaryAlignment.END
-            name.startsWith("Center") -> PrimaryAlignment.CENTER
-            name.startsWith("Top") -> PrimaryAlignment.START
-            else -> defaultAlignment.primary
+        // Maps explicit 2D Compose Alignment constants to primary (vertical) and counter (horizontal) axes
+        return when (name) {
+            "TopStart" -> Alignment(primary = PrimaryAlignment.START, counter = CounterAlignment.START)
+            "TopCenter" -> Alignment(primary = PrimaryAlignment.START, counter = CounterAlignment.CENTER)
+            "TopEnd" -> Alignment(primary = PrimaryAlignment.START, counter = CounterAlignment.END)
+            "CenterStart" -> Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.START)
+            "Center" -> Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER)
+            "CenterEnd" -> Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.END)
+            "BottomStart" -> Alignment(primary = PrimaryAlignment.END, counter = CounterAlignment.START)
+            "BottomCenter" -> Alignment(primary = PrimaryAlignment.END, counter = CounterAlignment.CENTER)
+            "BottomEnd" -> Alignment(primary = PrimaryAlignment.END, counter = CounterAlignment.END)
+            else -> defaultAlignment
         }
-
-        val counter = when {
-            name.endsWith("End") -> CounterAlignment.END
-            name.endsWith("Center") -> CounterAlignment.CENTER
-            name.endsWith("Start") -> CounterAlignment.START
-            else -> defaultAlignment.counter
-        }
-
-        return Alignment(primary = primary, counter = counter)
     }
 
     /**
@@ -77,9 +74,10 @@ object ComposeAlignmentParser {
     fun parsePrimaryAlignment(expr: KtExpression?): PrimaryAlignment {
         if (expr == null) return PrimaryAlignment.START
         val name = extractAlignmentName(expr)
-        return when {
-            name.contains("Center") -> PrimaryAlignment.CENTER
-            name.contains("Bottom") || name.contains("End") -> PrimaryAlignment.END
+        return when (name) {
+            "Center", "CenterHorizontally", "CenterVertically" -> PrimaryAlignment.CENTER
+            "Bottom", "End" -> PrimaryAlignment.END
+            "Top", "Start" -> PrimaryAlignment.START
             else -> PrimaryAlignment.START
         }
     }

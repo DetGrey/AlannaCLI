@@ -21,7 +21,8 @@ sealed interface ColorValue {
     @SerialName("token")
     data class TokenRef(
         val name: String,
-        val resolvedHex: String? = null
+        val resolvedHex: String? = null,
+        val resolvedDarkHex: String? = null
     ) : ColorValue {
         override val hexValue: String? get() = resolvedHex
     }

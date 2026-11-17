@@ -3,12 +3,17 @@ package alanna.compose.parser
 import alanna.compose.parser.handlers.ComposableHandlerRegistry
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.TargetComposableResolution
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextNode
+import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.com.intellij.openapi.editor.Document
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.diagnostics.PsiDiagnosticUtils
@@ -21,13 +26,15 @@ import java.nio.file.Path
 /**
  * Transforms a resolved Jetpack Compose AST ([TargetComposableResolution]) into a canonical
  * heterogeneous IR tree ([LayoutNode]) representing layout hierarchy, arrangement, alignment,
- * and precise source locations (FR-01, NFR-03).
+ * styling, and precise source locations (FR-01, NFR-03).
  *
  * Uses a [ComposableHandlerRegistry] to dispatch known UI primitives to modular [alanna.compose.parser.handlers.ComposableCallHandler]
- * strategies, satisfying the Open-Closed Principle (OCP).
+ * strategies, satisfying the Open-Closed Principle (OCP), and performs constant folding for theme tokens (FR-15, Rule 3).
  */
 class ComposeIrTransformer(
-    private val handlerRegistry: ComposableHandlerRegistry = ComposableHandlerRegistry()
+    private val handlerRegistry: ComposableHandlerRegistry = ComposableHandlerRegistry(),
+    private val themeFinder: ThemeFinder? = null,
+    private val themeParser: ComposeThemeParser = ComposeThemeParser()
 ) {
 
     /**
@@ -35,15 +42,25 @@ class ComposeIrTransformer(
      *
      * @param parsedFile The parsed source file containing the AST and filesystem path.
      * @param resolution The resolution containing the primary target and intra-file function lookup table.
+     * @param themeTokens Optional pre-parsed [ThemeTokensMap]. If omitted and [themeFinder] is present,
+     *                    theme tokens are automatically discovered and parsed.
+     * @param projectRoot Optional root directory for theme discovery scanning.
      * @return The root [LayoutNode] of the extracted layout tree.
      */
     fun transform(
         parsedFile: ParsedKotlinFile,
-        resolution: TargetComposableResolution
+        resolution: TargetComposableResolution,
+        themeTokens: ThemeTokensMap? = null,
+        projectRoot: Path? = null
     ): LayoutNode {
+        val effectiveTokens = themeTokens ?: themeFinder?.let { finder ->
+            val themeFiles = finder.findThemeFiles(parsedFile, projectRoot)
+            themeParser.parse(themeFiles)
+        } ?: ThemeTokensMap()
+
         // Retrieve the IntelliJ Document to enable character offset to line/column translation
         val document = parsedFile.ktFile.viewProvider.document
-        // Build transformation context containing file path, document, intra-file lookup table, and recursion guard
+        // Build transformation context containing file path, document, intra-file lookup table, recursion guard, and theme tokens
         val context = TransformContext(
             filePath = parsedFile.filePath,
             document = document,
@@ -51,7 +68,8 @@ class ComposeIrTransformer(
             inliningStack = mutableSetOf(resolution.target.name.orEmpty()),
             extractNodesFromBlock = ::extractNodesFromBlock,
             parseExpression = ::parseExpression,
-            extractSourceLocation = { elem, ctx -> extractSourceLocation(elem, ctx.filePath, ctx.document) }
+            extractSourceLocation = { elem, ctx -> extractSourceLocation(elem, ctx.filePath, ctx.document) },
+            themeTokens = effectiveTokens
         )
 
         val targetFunction = resolution.target
@@ -60,7 +78,7 @@ class ComposeIrTransformer(
 
         // If target function directly contains a single container/node, treat it as the root.
         // Otherwise, wrap multiple top-level declarations in a synthetic vertical ContainerNode.
-        return if (bodyNodes.size == 1) {
+        val rootNode = if (bodyNodes.size == 1) {
             bodyNodes.first()
         } else {
             val rootLocation = extractSourceLocation(targetFunction, context.filePath, context.document)
@@ -70,6 +88,13 @@ class ComposeIrTransformer(
                 name = targetFunction.name,
                 sourceLocation = rootLocation
             )
+        }
+
+        // Apply constant folding pass for theme tokens (FR-15, Rule 3)
+        return if (effectiveTokens.light.isNotEmpty() || effectiveTokens.dark.isNotEmpty()) {
+            foldThemeTokens(rootNode, effectiveTokens)
+        } else {
+            rootNode
         }
     }
 
@@ -198,5 +223,45 @@ class ComposeIrTransformer(
             line = lineAndCol.line,
             column = lineAndCol.column
         )
+    }
+
+    private fun foldThemeTokens(node: LayoutNode, themeTokens: ThemeTokensMap): LayoutNode {
+        return when (node) {
+            is ContainerNode -> {
+                val resolvedStyle = foldStyle(node.style, themeTokens)
+                val resolvedChildren = node.children.map { foldThemeTokens(it, themeTokens) }
+                node.copy(style = resolvedStyle, children = resolvedChildren)
+            }
+            is TextNode -> {
+                val resolvedColor = themeTokens.resolveColor(node.color)
+                val resolvedStyle = foldStyle(node.style, themeTokens)
+                node.copy(color = resolvedColor, style = resolvedStyle)
+            }
+            is LeafNode -> {
+                val resolvedStyle = foldStyle(node.style, themeTokens)
+                node.copy(style = resolvedStyle)
+            }
+            is ChoiceNode -> {
+                val resolvedStyle = foldStyle(node.style, themeTokens)
+                val resolvedBranches = node.branches.map { foldThemeTokens(it, themeTokens) }
+                node.copy(style = resolvedStyle, branches = resolvedBranches)
+            }
+        }
+    }
+
+    private fun foldStyle(style: StyleProperties, themeTokens: ThemeTokensMap): StyleProperties {
+        val resolvedBg = when (val bg = style.background) {
+            is BackgroundStyle.Solid -> BackgroundStyle.Solid(themeTokens.resolveColor(bg.color))
+            is BackgroundStyle.Gradient -> {
+                val resolvedColors = bg.colors.map { themeTokens.resolveColor(it) ?: it }
+                bg.copy(colors = resolvedColors)
+            }
+        }
+
+        val resolvedBorder = style.border?.let { border ->
+            border.copy(color = themeTokens.resolveColor(border.color) ?: border.color)
+        }
+
+        return style.copy(background = resolvedBg, border = resolvedBorder)
     }
 }

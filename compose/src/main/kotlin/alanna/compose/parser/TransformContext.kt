@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.com.intellij.openapi.editor.Document
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.psi.KtBlockExpression
@@ -20,5 +21,6 @@ data class TransformContext(
     val inliningStack: MutableSet<String>,
     val extractNodesFromBlock: (KtBlockExpression, TransformContext) -> List<LayoutNode>,
     val parseExpression: (KtExpression, TransformContext) -> List<LayoutNode>,
-    val extractSourceLocation: (PsiElement, TransformContext) -> SourceLocation
+    val extractSourceLocation: (PsiElement, TransformContext) -> SourceLocation,
+    val themeTokens: ThemeTokensMap = ThemeTokensMap()
 )

@@ -92,11 +92,11 @@ class ButtonHandler : ComposableCallHandler {
         )
     }
 
-    // Material 3 standardknapper har CircleShape (stadium/cirkel) som default
+    // Material 3 standard buttons default to stadium/circle shape (CircleShape)
     val defaultCornerRadiusFor: CornerRadius = CornerRadius.Circular
 
     private fun extractBackground(call: KtCallExpression): BackgroundStyle {
-        // 1. Tjek om eksplicit colors-parameter er angivet (ButtonDefaults / IconButtonDefaults)
+        // 1. Check if explicit colors parameter is specified (ButtonDefaults / IconButtonDefaults)
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
         val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
         if (colorsCall != null) {
@@ -106,7 +106,7 @@ class ButtonHandler : ComposableCallHandler {
                 return BackgroundStyle.Solid(color)
             }
         }
-        // 2. Default fallback for udeladt colors-parameter
+        // 2. Default fallback when colors parameter is omitted
         return BackgroundStyle.Solid(null)
     }
 }

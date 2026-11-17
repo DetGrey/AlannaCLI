@@ -1,0 +1,300 @@
+package alanna.compose.parser
+
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ThemeTokensMap
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import java.nio.file.Path
+
+/**
+ * Unit tests for [ComposeThemeParser], verifying syntactic extraction of color palettes
+ * and semantic design tokens from `Theme.kt` and `Color.kt` files (FR-15, Rule 3).
+ */
+@ExtendWith(PsiTestExtension::class)
+class ComposeThemeParserTest {
+
+    private val themeParser = ComposeThemeParser()
+
+    @ParameterizedTest(name = "parses scheme {0} into light={1}")
+    @CsvSource(
+        "lightColorScheme, true",
+        "lightColors, true",
+        "lightTheme, true",
+        "darkColorScheme, false",
+        "darkColors, false",
+        "darkTheme, false"
+    )
+    fun `parses all supported light and dark color scheme function variants`(
+        functionName: String,
+        isLight: Boolean,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val file = psi.createAndParse(
+            tempDir,
+            "Theme.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.ui.graphics.Color
+
+            val Purple40 = Color(0xFF6650a4)
+            val Scheme = $functionName(
+                primary = Purple40
+            )
+            """
+        )
+
+        val tokens = themeParser.parse(file.ktFile)
+
+        if (isLight) {
+            assertEquals("#FF6650A4", tokens.light["primary"])
+            assertTrue(tokens.dark.isEmpty())
+        } else {
+            assertEquals("#FF6650A4", tokens.dark["primary"])
+            assertTrue(tokens.light.isEmpty())
+        }
+    }
+
+    @ParameterizedTest(name = "resolves argument {0} -> token {1}={2}")
+    @CsvSource(
+        delimiter = ';',
+        value = [
+            "primary = Purple40; primary; #FF6650A4",
+            "primary = BrandPrimary; primary; #FF1E88E5",
+            "primary = Palette.Purple40; primary; #FF6650A4",
+            "primary = Color(0xFF1E88E5); primary; #FF1E88E5",
+            "surface = Color.White; surface; #FFFFFFFF",
+            "customAccent = Color(0xFFFF4081); customAccent; #FFFF4081"
+        ]
+    )
+    fun `resolves various color argument expressions into correct hex tokens`(
+        argumentDeclaration: String,
+        expectedTokenName: String,
+        expectedHex: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val colorFile = psi.createAndParse(
+            tempDir,
+            "Color.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.ui.graphics.Color
+
+            val Purple40 = Color(0xFF6650A4)
+            val BasePrimary = Color(0xFF1E88E5)
+            val BrandPrimary = BasePrimary
+
+            object Palette {
+                val Purple40 = Color(0xFF6650A4)
+            }
+            """
+        )
+
+        val themeFile = psi.createAndParse(
+            tempDir,
+            "Theme.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.lightColorScheme
+            import androidx.compose.ui.graphics.Color
+
+            val LightColors = lightColorScheme(
+                $argumentDeclaration
+            )
+            """
+        )
+
+        val tokens = themeParser.parse(listOf(colorFile.ktFile, themeFile.ktFile))
+        assertEquals(expectedHex, tokens.light[expectedTokenName])
+    }
+
+    @Test
+    fun `parses both light and dark color schemes declared in the same theme file`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeFile = psi.createAndParse(
+            tempDir,
+            "Theme.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.darkColorScheme
+            import androidx.compose.material3.lightColorScheme
+            import androidx.compose.ui.graphics.Color
+
+            private val DarkColorScheme = darkColorScheme(
+                primary = Color(0xFFD0BCFF),
+                secondary = Color(0xFFCCC2DC)
+            )
+
+            private val LightColorScheme = lightColorScheme(
+                primary = Color(0xFF6650A4),
+                secondary = Color(0xFF625B71)
+            )
+            """
+        )
+
+        val tokens = themeParser.parse(themeFile.ktFile)
+
+        assertEquals("#FF6650A4", tokens.light["primary"])
+        assertEquals("#FF625B71", tokens.light["secondary"])
+        assertEquals("#FFD0BCFF", tokens.dark["primary"])
+        assertEquals("#FFCCC2DC", tokens.dark["secondary"])
+    }
+
+    @Test
+    fun `resolves positional arguments according to standard Material 3 parameter order`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeFile = psi.createAndParse(
+            tempDir,
+            "Theme.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.lightColorScheme
+            import androidx.compose.ui.graphics.Color
+
+            val LightColors = lightColorScheme(
+                Color(0xFF6650a4),
+                Color.White
+            )
+            """
+        )
+
+        val tokens = themeParser.parse(themeFile.ktFile)
+
+        assertEquals("#FF6650A4", tokens.light["primary"])
+        assertEquals("#FFFFFFFF", tokens.light["onPrimary"])
+    }
+
+    @Test
+    fun `safely returns empty ThemeTokensMap when file collection is empty`() {
+        val emptyTokens = themeParser.parse(emptyList())
+        assertTrue(emptyTokens.light.isEmpty())
+        assertTrue(emptyTokens.dark.isEmpty())
+    }
+
+    @Test
+    fun `safely returns empty ThemeTokensMap when files contain no color schemes`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val plainFile = psi.createAndParse(
+            tempDir,
+            "Plain.kt",
+            """
+            package com.example.ui
+            fun PlainFunction() {}
+            """
+        )
+        val plainTokens = themeParser.parse(plainFile.ktFile)
+        assertTrue(plainTokens.light.isEmpty())
+        assertTrue(plainTokens.dark.isEmpty())
+    }
+
+    @Test
+    fun `ignores unresolvable palette aliases without throwing exceptions`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val brokenFile = psi.createAndParse(
+            tempDir,
+            "Broken.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.lightColorScheme
+
+            val BrokenColor = NonExistentColor
+            val BrokenScheme = lightColorScheme(primary = BrokenColor)
+            """
+        )
+        val brokenTokens = themeParser.parse(brokenFile.ktFile)
+        assertTrue(brokenTokens.light.isEmpty())
+    }
+
+    @ParameterizedTest(name = "ThemeTokensMap resolve {0} (isDark={1}) -> {2}")
+    @CsvSource(
+        "primary, false, #LIGHT_PRI",
+        "primary, true, #DARK_PRI",
+        "surface, true, #LIGHT_SURF",
+        "missing, false, NULL",
+        "missing, true, NULL"
+    )
+    fun `ThemeTokensMap resolves tokens with dark mode priority and light fallback`(
+        tokenName: String,
+        isDark: Boolean,
+        expectedResult: String
+    ) {
+        val expected = if (expectedResult == "NULL") null else expectedResult
+        val map = ThemeTokensMap(
+            light = mapOf("primary" to "#LIGHT_PRI", "surface" to "#LIGHT_SURF"),
+            dark = mapOf("primary" to "#DARK_PRI")
+        )
+
+        assertEquals(expected, map.resolve(tokenName, isDark))
+    }
+
+    @Test
+    fun `ThemeTokensMap resolveToken enriches TokenRef with resolved hex values`() {
+        val map = ThemeTokensMap(
+            light = mapOf("primary" to "#FF6650A4"),
+            dark = mapOf("primary" to "#FFD0BCFF")
+        )
+
+        val unresolvedToken = ColorValue.TokenRef("primary")
+        val enrichedToken = map.resolveToken(unresolvedToken)
+
+        assertEquals("primary", enrichedToken.name)
+        assertEquals("#FF6650A4", enrichedToken.resolvedHex)
+        assertEquals("#FFD0BCFF", enrichedToken.resolvedDarkHex)
+        assertEquals("#FF6650A4", enrichedToken.hexValue)
+    }
+
+    @Test
+    fun `ThemeTokensMap resolveToken safely leaves hex values null when token is unknown`() {
+        val map = ThemeTokensMap(
+            light = mapOf("primary" to "#FF6650A4"),
+            dark = mapOf("primary" to "#FFD0BCFF")
+        )
+
+        val unknownToken = ColorValue.TokenRef("customUnknown")
+        val result = map.resolveToken(unknownToken)
+
+        assertEquals("customUnknown", result.name)
+        assertNull(result.resolvedHex)
+        assertNull(result.resolvedDarkHex)
+    }
+
+    @Test
+    fun `ThemeTokensMap resolveColor handles both Literal and TokenRef correctly`() {
+        val map = ThemeTokensMap(
+            light = mapOf("primary" to "#FF6650A4"),
+            dark = mapOf("primary" to "#FFD0BCFF")
+        )
+
+        // Literal colors should be returned unmodified
+        val literal = ColorValue.Literal("#FFFFFFFF")
+        assertEquals(literal, map.resolveColor(literal))
+
+        // TokenRef colors should be enriched with light and dark resolved hex values
+        val token = ColorValue.TokenRef("primary")
+        val resolved = map.resolveColor(token)
+        val resolvedToken = assertInstanceOf(ColorValue.TokenRef::class.java, resolved)
+        assertEquals("#FF6650A4", resolvedToken.resolvedHex)
+        assertEquals("#FFD0BCFF", resolvedToken.resolvedDarkHex)
+
+        // Null color should safely return null
+        assertNull(map.resolveColor(null))
+    }
+}

@@ -22,7 +22,12 @@ class ComposeAlignmentParserTest {
     @CsvSource(
         "Alignment.CenterHorizontally, CENTER",
         "Alignment.End, END",
-        "Alignment.Start, START"
+        "Alignment.Start, START",
+        "Alignment.CenterVertically, CENTER",
+        "Alignment.Top, START",
+        "Alignment.Bottom, END",
+        "Alignment.Center, CENTER",
+        "UnknownAlignment, START"
     )
     fun `extracts counter alignment from alignment expression`(
         alignmentConstant: String,
@@ -40,20 +45,35 @@ class ComposeAlignmentParserTest {
         assertEquals(expectedAlignment, result)
     }
 
-    @Test
-    fun `extracts Box contentAlignment Center into Primary and Counter CENTER`(
+    @ParameterizedTest(name = "extracts Box {0} into Primary {1} and Counter {2}")
+    @CsvSource(
+        "Alignment.TopStart, START, START",
+        "Alignment.TopCenter, START, CENTER",
+        "Alignment.TopEnd, START, END",
+        "Alignment.CenterStart, CENTER, START",
+        "Alignment.Center, CENTER, CENTER",
+        "Alignment.CenterEnd, CENTER, END",
+        "Alignment.BottomStart, END, START",
+        "Alignment.BottomCenter, END, CENTER",
+        "Alignment.BottomEnd, END, END",
+        "Alignment.Unrecognized, START, START"
+    )
+    fun `extracts Box contentAlignment into Primary and Counter alignments`(
+        alignmentConstant: String,
+        expectedPrimary: PrimaryAlignment,
+        expectedCounter: CounterAlignment,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
         val call = psi.parseCall(
             tempDir,
-            "Box(contentAlignment = Alignment.Center) {}"
+            "Box(contentAlignment = $alignmentConstant) {}"
         )
 
         val alignment = ComposeAlignmentParser.parseBoxContentAlignment(call)
 
-        assertEquals(PrimaryAlignment.CENTER, alignment.primary)
-        assertEquals(CounterAlignment.CENTER, alignment.counter)
+        assertEquals(expectedPrimary, alignment.primary)
+        assertEquals(expectedCounter, alignment.counter)
     }
 
     @Test

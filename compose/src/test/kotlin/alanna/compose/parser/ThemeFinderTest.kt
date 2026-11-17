@@ -1,0 +1,292 @@
+package alanna.compose.parser
+
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Files
+import java.nio.file.Path
+
+/**
+ * Unit tests for [ThemeFinder], verifying hybrid discovery of theme definition files (FR-15, Rule 3).
+ */
+@ExtendWith(PsiTestExtension::class)
+class ThemeFinderTest {
+
+    @ParameterizedTest(name = "finds theme via import: {0}")
+    @ValueSource(strings = [
+        "import com.example.ui.theme.*",
+        "import com.example.ui.theme.LifeTogetherTheme",
+        "import com.example.ui.theme.Purple40"
+    ])
+    fun `finds theme files via various import styles`(
+        importStatement: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeDir = tempDir.resolve("ui").resolve("theme")
+        Files.createDirectories(themeDir)
+        Files.writeString(
+            themeDir.resolve("Theme.kt"),
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.lightColorScheme
+            val LightColors = lightColorScheme()
+            """.trimIndent()
+        )
+
+        val screenDir = tempDir.resolve("ui").resolve("screens")
+        Files.createDirectories(screenDir)
+        val screenFile = screenDir.resolve("HomeScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.ui.screens
+            $importStatement
+            import androidx.compose.runtime.Composable
+            @Composable
+            fun HomeScreen() {}
+            """.trimIndent()
+        )
+
+        val parsedTarget = psi.parser.parseFile(screenFile)
+        val finder = ThemeFinder(psi.parser)
+        val discovered = finder.findThemeFiles(parsedTarget, tempDir)
+
+        val fileNames = discovered.map { it.name }
+        assertTrue(fileNames.contains("Theme.kt"))
+        assertTrue(fileNames.contains("HomeScreen.kt"))
+    }
+
+    @ParameterizedTest(name = "finds theme from screen at depth: {0}")
+    @ValueSource(strings = [
+        "MainScreen.kt",
+        "screens/DetailScreen.kt",
+        "feature/groceryList/components/GroceryItem.kt"
+    ])
+    fun `finds theme files across various directory depths without explicit imports`(
+        relativeScreenPath: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeDir = tempDir.resolve("ui").resolve("theme")
+        Files.createDirectories(themeDir)
+        Files.writeString(
+            themeDir.resolve("Theme.kt"),
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.lightColorScheme
+            val AppColors = lightColorScheme()
+            """.trimIndent()
+        )
+
+        val screenFile = tempDir.resolve("ui").resolve(relativeScreenPath)
+        Files.createDirectories(screenFile.parent)
+        Files.writeString(
+            screenFile,
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            @Composable
+            fun Screen() {}
+            """.trimIndent()
+        )
+
+        val parsedTarget = psi.parser.parseFile(screenFile)
+        val finder = ThemeFinder(psi.parser)
+        val discovered = finder.findThemeFiles(parsedTarget, tempDir)
+
+        val fileNames = discovered.map { it.name }
+        assertTrue(fileNames.contains("Theme.kt"))
+        assertTrue(fileNames.contains(screenFile.fileName.toString()))
+    }
+
+    @Test
+    fun `finds theme file via content heuristic scan when file has nonstandard name`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val customDir = tempDir.resolve("design")
+        Files.createDirectories(customDir)
+        Files.writeString(
+            customDir.resolve("DesignTokens.kt"),
+            """
+            package app.design
+            import androidx.compose.material3.lightColorScheme
+            import androidx.compose.ui.graphics.Color
+            val BrandScheme = lightColorScheme(primary = Color.Blue)
+            """.trimIndent()
+        )
+
+        val screenFile = tempDir.resolve("SettingsScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package app
+            import androidx.compose.runtime.Composable
+            @Composable
+            fun SettingsScreen() {}
+            """.trimIndent()
+        )
+
+        val parsedTarget = psi.parser.parseFile(screenFile)
+        val finder = ThemeFinder(psi.parser)
+        val discovered = finder.findThemeFiles(parsedTarget, tempDir)
+
+        val fileNames = discovered.map { it.name }
+        assertTrue(fileNames.contains("DesignTokens.kt"))
+    }
+
+    @Test
+    fun `ignores theme files located inside build or dot-gradle directories`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val buildDir = tempDir.resolve("build").resolve("generated")
+        Files.createDirectories(buildDir)
+        Files.writeString(
+            buildDir.resolve("Theme.kt"),
+            """
+            package build.generated
+            import androidx.compose.material3.lightColorScheme
+            val GeneratedTheme = lightColorScheme()
+            """.trimIndent()
+        )
+
+        val screenFile = tempDir.resolve("AppScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package app
+            import androidx.compose.runtime.Composable
+            @Composable
+            fun AppScreen() {}
+            """.trimIndent()
+        )
+
+        val parsedTarget = psi.parser.parseFile(screenFile)
+        val finder = ThemeFinder(psi.parser)
+        val discovered = finder.findThemeFiles(parsedTarget, tempDir)
+
+        val fileNames = discovered.map { it.name }
+        assertFalse(fileNames.contains("Theme.kt"))
+    }
+
+    @Test
+    fun `safely ignores candidate files with syntax errors without crashing theme discovery`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val validThemeDir = tempDir.resolve("ui").resolve("theme")
+        Files.createDirectories(validThemeDir)
+        Files.writeString(
+            validThemeDir.resolve("Theme.kt"),
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.lightColorScheme
+            val ValidTheme = lightColorScheme()
+            """.trimIndent()
+        )
+
+        // A broken Kotlin file containing unparseable syntax errors
+        val brokenDir = tempDir.resolve("broken")
+        Files.createDirectories(brokenDir)
+        Files.writeString(
+            brokenDir.resolve("CorruptedTheme.kt"),
+            """
+            package broken
+            val Invalid {{{{ = syntax error
+            """.trimIndent()
+        )
+
+        val screenFile = validThemeDir.resolve("TestScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.ui.theme
+            import androidx.compose.runtime.Composable
+            @Composable
+            fun TestScreen() {}
+            """.trimIndent()
+        )
+
+        val parsedTarget = psi.parser.parseFile(screenFile)
+        val finder = ThemeFinder(psi.parser)
+        val discovered = finder.findThemeFiles(parsedTarget, tempDir)
+
+        val fileNames = discovered.map { it.name }
+        assertTrue(fileNames.contains("Theme.kt"))
+        assertFalse(fileNames.contains("CorruptedTheme.kt"))
+    }
+
+    @Test
+    fun `includes target file exactly once without duplication when theme is co-located`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val coLocatedFile = tempDir.resolve("ThemeScreen.kt")
+        Files.writeString(
+            coLocatedFile,
+            """
+            package app
+            import androidx.compose.material3.lightColorScheme
+            import androidx.compose.runtime.Composable
+
+            val LocalColors = lightColorScheme()
+
+            @Composable
+            fun ThemeScreen() {}
+            """.trimIndent()
+        )
+
+        val parsedTarget = psi.parser.parseFile(coLocatedFile)
+        val finder = ThemeFinder(psi.parser)
+        val discovered = finder.findThemeFiles(parsedTarget, tempDir)
+
+        val matchingCount = discovered.count { it.name == "ThemeScreen.kt" }
+        assertEquals(1, matchingCount)
+    }
+
+    @Test
+    fun `ignores imports containing color or theme as substring of another word`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val pickerDir = tempDir.resolve("colorpicker")
+        Files.createDirectories(pickerDir)
+        Files.writeString(
+            pickerDir.resolve("Picker.kt"),
+            """
+            package com.example.colorpicker
+            class Picker
+            """.trimIndent()
+        )
+
+        val screenFile = tempDir.resolve("HomeScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example
+            import com.example.colorpicker.Picker
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun HomeScreen() {}
+            """.trimIndent()
+        )
+
+        val parsedTarget = psi.parser.parseFile(screenFile)
+        val finder = ThemeFinder(psi.parser)
+        val discovered = finder.findThemeFiles(parsedTarget, tempDir)
+
+        val fileNames = discovered.map { it.name }
+        assertFalse(fileNames.contains("Picker.kt"))
+        assertTrue(fileNames.contains("HomeScreen.kt"))
+    }
+}

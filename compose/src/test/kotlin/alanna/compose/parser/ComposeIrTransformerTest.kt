@@ -2,6 +2,8 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafKind
@@ -9,15 +11,18 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
+import alanna.core.ir.ThemeTokensMap
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import java.nio.file.Files
 import java.nio.file.Path
 
 /**
@@ -258,5 +263,157 @@ class ComposeIrTransformerTest {
         val spacer = assertInstanceOf(LeafNode::class.java, column.children.first())
         assertEquals(LeafKind.SPACER, spacer.kind)
         assertEquals(SizingRule.FIXED(24f), spacer.constraints.vertical)
+    }
+
+    @Test
+    fun `recursively folds theme tokens across container background, border, and nested text child`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeTokens = ThemeTokensMap(
+            light = mapOf("surface" to "#FFFFFFFF", "outline" to "#FF79747E", "primary" to "#FF6650A4"),
+            dark = mapOf("surface" to "#FF121212", "outline" to "#FF938F99", "primary" to "#FFD0BCFF")
+        )
+
+        val root = psi.createAndTransform(
+            tempDir,
+            "ThemedCardScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.border
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.material3.MaterialTheme
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun ThemedCardScreen() {
+                Box(
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    Text(text = "Themed", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            """,
+            themeTokens = themeTokens
+        )
+
+        // Verify container background and border styling are resolved
+        val box = assertInstanceOf(ContainerNode::class.java, root)
+        val bg = assertInstanceOf(BackgroundStyle.Solid::class.java, box.style.background)
+        val bgToken = assertInstanceOf(ColorValue.TokenRef::class.java, bg.color)
+        assertEquals("surface", bgToken.name)
+        assertEquals("#FFFFFFFF", bgToken.resolvedHex)
+        assertEquals("#FF121212", bgToken.resolvedDarkHex)
+
+        val border = box.style.border
+        assertNotNull(border)
+        val borderToken = assertInstanceOf(ColorValue.TokenRef::class.java, border!!.color)
+        assertEquals("outline", borderToken.name)
+        assertEquals("#FF79747E", borderToken.resolvedHex)
+        assertEquals("#FF938F99", borderToken.resolvedDarkHex)
+
+        // Verify recursive traversal resolves child text node color
+        assertEquals(1, box.children.size)
+        val textChild = assertInstanceOf(TextNode::class.java, box.children.first())
+        assertEquals("Themed", textChild.text)
+        val textToken = assertInstanceOf(ColorValue.TokenRef::class.java, textChild.color)
+        assertEquals("primary", textToken.name)
+        assertEquals("#FF6650A4", textToken.resolvedHex)
+        assertEquals("#FFD0BCFF", textToken.resolvedDarkHex)
+        assertEquals("#FF6650A4", textToken.hexValue)
+    }
+
+    @Test
+    fun `transforms Composable with unresolved token preserving token name and null hexes`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeTokens = ThemeTokensMap(
+            light = mapOf("primary" to "#FF6650A4")
+        )
+
+        val root = psi.createAndTransform(
+            tempDir,
+            "UnresolvedTokenScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.material3.MaterialTheme
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun UnresolvedTokenScreen() {
+                Text(text = "Fallback", color = MaterialTheme.colorScheme.tertiary)
+            }
+            """,
+            themeTokens = themeTokens
+        )
+
+        val textNode = assertInstanceOf(TextNode::class.java, root)
+        val token = assertInstanceOf(ColorValue.TokenRef::class.java, textNode.color)
+        assertEquals("tertiary", token.name)
+        assertNull(token.resolvedHex)
+        assertNull(token.resolvedDarkHex)
+    }
+
+    @Test
+    fun `transforms Composable and discovers theme automatically when ThemeFinder is configured`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeDir = tempDir.resolve("ui").resolve("theme")
+        Files.createDirectories(themeDir)
+        val themeFile = themeDir.resolve("Theme.kt")
+        Files.writeString(
+            themeFile,
+            """
+            package test.ui.theme
+            import androidx.compose.material3.lightColorScheme
+            import androidx.compose.material3.darkColorScheme
+            import androidx.compose.ui.graphics.Color
+
+            val LightTheme = lightColorScheme(primary = Color(0xFF6650a4))
+            val DarkTheme = darkColorScheme(primary = Color(0xFFD0BCFF))
+            """.trimIndent()
+        )
+
+        val screenDir = tempDir.resolve("ui").resolve("screens")
+        Files.createDirectories(screenDir)
+        val screenFile = screenDir.resolve("HomeScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package test.ui.screens
+            import test.ui.theme.*
+            import androidx.compose.material3.MaterialTheme
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun HomeScreen() {
+                Text(text = "AutoTheme", color = MaterialTheme.colorScheme.primary)
+            }
+            """.trimIndent()
+        )
+
+        val parsed = psi.parser.parseFile(screenFile)
+        val resolution = psi.resolver.resolve(parsed)
+
+        val transformerWithFinder = ComposeIrTransformer(
+            themeFinder = ThemeFinder(psi.parser)
+        )
+        val root = transformerWithFinder.transform(parsed, resolution, projectRoot = tempDir)
+
+        val textNode = assertInstanceOf(TextNode::class.java, root)
+        val token = assertInstanceOf(ColorValue.TokenRef::class.java, textNode.color)
+        assertEquals("primary", token.name)
+        assertEquals("#FF6650A4", token.resolvedHex)
+        assertEquals("#FFD0BCFF", token.resolvedDarkHex)
     }
 }

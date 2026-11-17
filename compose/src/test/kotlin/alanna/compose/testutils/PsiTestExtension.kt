@@ -6,6 +6,7 @@ import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.PsiEnvironmentManager
 import alanna.compose.psi.TargetComposableResolver
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
@@ -41,10 +42,15 @@ class PsiTestEnvironment(
      * Writes [content] to [fileName] in [tempDir], parses it, resolves the primary composable,
      * and transforms it into the root [LayoutNode] IR.
      */
-    fun createAndTransform(tempDir: Path, fileName: String, content: String): LayoutNode {
+    fun createAndTransform(
+        tempDir: Path,
+        fileName: String,
+        content: String,
+        themeTokens: ThemeTokensMap? = null
+    ): LayoutNode {
         val parsed = createAndParse(tempDir, fileName, content)
         val resolution = resolver.resolve(parsed)
-        return transformer.transform(parsed, resolution)
+        return transformer.transform(parsed, resolution, themeTokens)
     }
 
     /**

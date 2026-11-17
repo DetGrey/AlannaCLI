@@ -490,6 +490,48 @@ class ComposeModifierParserTest {
         assertEquals(PaddingValues.all(16f), values.padding)
     }
 
+    @ParameterizedTest(name = "extracts padding from positional modifier: {0}")
+    @CsvSource(
+        delimiter = ';',
+        value = [
+            "modifier.padding(24.dp); 24.0",
+            "boxModifier.padding(12.dp); 12.0",
+            "customModifier.padding(16.dp); 16.0",
+            "m.padding(8.dp); 8.0",
+            "Modifier.myCustomExtension().padding(10.dp); 10.0"
+        ]
+    )
+    fun `extracts modifier from positional argument across naming conventions and fallback mechanisms`(
+        modifierExpression: String,
+        expectedPaddingDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen(
+                modifier: Modifier = Modifier,
+                boxModifier: Modifier = Modifier,
+                customModifier: Modifier = Modifier,
+                m: Modifier = Modifier
+            ) {
+                Box($modifierExpression)
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(PaddingValues.all(expectedPaddingDp), values.padding)
+    }
+
     private fun parseFirstCall(
         psi: PsiTestEnvironment,
         tempDir: Path,

@@ -26,6 +26,7 @@ class ComposeValueParserTest {
     @ParameterizedTest(name = "extracts {0} -> {1}")
     @CsvSource(
         "Color.White, #FFFFFFFF",
+        "androidx.compose.ui.graphics.Color.White, #FFFFFFFF",
         "Color.Black, #FF000000",
         "Color.Red, #FFFF0000",
         "Color.Blue, #FF0000FF",
@@ -135,7 +136,7 @@ class ComposeValueParserTest {
         assertNotNull(border)
         assertEquals(2f, border.widthDp)
         val token = assertInstanceOf(ColorValue.TokenRef::class.java, border.color)
-        assertEquals("MaterialTheme.colorScheme.outline", token.name)
+        assertEquals("outline", token.name)
     }
 
     @Test
@@ -172,7 +173,42 @@ class ComposeValueParserTest {
         val color = ComposeValueParser.extractColor(arg)
 
         val token = assertInstanceOf(ColorValue.TokenRef::class.java, color)
-        assertEquals("MaterialTheme.colorScheme.primary", token.name)
+        assertEquals("primary", token.name)
+    }
+
+    @Test
+    fun `extractColor resolves token name from copy expression on theme token`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) {}")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        val color = ComposeValueParser.extractColor(arg)
+
+        val token = assertInstanceOf(ColorValue.TokenRef::class.java, color)
+        assertEquals("primary", token.name)
+    }
+
+    @ParameterizedTest(name = "extracts token {0} -> name {1}")
+    @CsvSource(
+        "AppDesign.brandAccent, brandAccent",
+        "CustomColor.White, White",
+        "CustomDS.primary, primary",
+        "LocalColors.current.surface, surface",
+        "Purple40, Purple40"
+    )
+    fun `extractColor universally resolves custom design tokens and identifier references`(
+        colorExpression: String,
+        expectedTokenName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "Surface(color = $colorExpression) {}")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        val color = ComposeValueParser.extractColor(arg)
+
+        val token = assertInstanceOf(ColorValue.TokenRef::class.java, color)
+        assertEquals(expectedTokenName, token.name)
     }
 
     @Test

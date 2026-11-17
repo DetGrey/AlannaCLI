@@ -6,6 +6,7 @@ import alanna.core.ir.CornerRadius
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 
 /**
  * Utility functions for parsing literal values (dp dimensions, colors, shapes, borders)
@@ -13,8 +14,7 @@ import org.jetbrains.kotlin.psi.KtExpression
  */
 object ComposeValueParser {
 
-    // TODO: An official source/specification for standard Compose Color companion values
-    // (androidx.compose.ui.graphics.Color) should be verified and referenced to update and expand this table.
+    // Farver kan findes og tjekkes: https://developer.android.com/reference/android/graphics/Color
     private val STANDARD_COLORS: Map<String, String> = mapOf(
         "White" to "#FFFFFFFF",
         "Black" to "#FF000000",
@@ -91,21 +91,21 @@ object ComposeValueParser {
     fun extractColor(expr: KtExpression?): ColorValue? {
         if (expr == null) return null
 
-        // Case 1: Dot-qualified Color reference: Color.White or androidx.compose.ui.graphics.Color.White
+        // Case 1: Dot-qualified Color reference: Color.White, MaterialTheme.colorScheme.primary, DesignSystem.accent, etc.
         if (expr is KtDotQualifiedExpression) {
             val receiverText = expr.receiverExpression.text
             val selectorText = expr.selectorExpression?.text
 
             // Subcase 1A: Standard Color companion constant (Color.White, Color.Red, etc.)
-            if (receiverText.endsWith("Color") && selectorText != null) {
+            val isStandardColor = receiverText == "Color" || receiverText.endsWith(".Color")
+            if (isStandardColor && selectorText != null) {
                 val hex = STANDARD_COLORS[selectorText]
                 if (hex != null) return ColorValue.Literal(hex)
             }
 
-            // Subcase 1B: Semantic theme token reference (e.g. MaterialTheme.colorScheme.primary, colorScheme.outline)
-            if (receiverText.contains("colorScheme") || receiverText.contains("Color") || receiverText.contains("Theme")) {
-                return ColorValue.TokenRef(name = expr.text)
-            }
+            // Subcase 1B: Semantic design token or theme reference
+            val tokenName = extractTokenName(expr)
+            return ColorValue.TokenRef(name = tokenName)
         }
 
         // Case 2: Direct call to Color(0xFF...) or Color(r, g, b) / Color(r, g, b, a)
@@ -119,7 +119,7 @@ object ComposeValueParser {
                 if (firstArg != null) {
                     val text = firstArg.text.removeSuffix("L").removeSuffix("l").removeSuffix("u").removeSuffix("U")
                     if (text.startsWith("0x") || text.startsWith("0X")) {
-                        val hex = text.substring(2)
+                        val hex = text.substring(2).uppercase()
                         val formattedHex = if (hex.length == 6) "FF$hex" else hex
                         return ColorValue.Literal("#$formattedHex")
                     }
@@ -140,6 +140,12 @@ object ComposeValueParser {
             }
         }
 
+        // Case 3: Identifier reference to a color constant (e.g. Purple40, brandColor)
+        val name = PsiExpressionUtils.unpackName(expr)
+        if (name != null && expr !is KtConstantExpression && expr !is KtStringTemplateExpression) {
+            return ColorValue.TokenRef(name = name)
+        }
+
         return null
     }
 
@@ -155,6 +161,22 @@ object ComposeValueParser {
         // Handle integer literals (e.g. 255, 128)
         val text = expr.text.removeSuffix("f").removeSuffix("F")
         return text.toIntOrNull()?.coerceIn(0, 255)
+    }
+
+    private fun extractTokenName(expr: KtDotQualifiedExpression): String {
+        val selector = expr.selectorExpression
+        val receiver = expr.receiverExpression
+
+        // If selector is a call to .copy(...), resolve from the receiver expression
+        val selectorCall = PsiExpressionUtils.unpackCall(selector)
+        if (selectorCall != null && PsiExpressionUtils.unpackName(selectorCall) == "copy") {
+            return when (receiver) {
+                is KtDotQualifiedExpression -> extractTokenName(receiver)
+                else -> PsiExpressionUtils.unpackName(receiver) ?: receiver.text
+            }
+        }
+
+        return PsiExpressionUtils.unpackName(selector) ?: selector?.text ?: expr.text
     }
 
     /**
