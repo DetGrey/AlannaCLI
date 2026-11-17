@@ -127,8 +127,16 @@ class ComposeIrTransformer(
 
         // Dispatch registered composable handlers via O(1) registry lookup (OCP)
         val handler = handlerRegistry.get(calleeName)
-        return handler?.handle(call, location, context)
+        val nodes = handler?.handle(call, location, context)
             ?: handleNonPrimitiveCall(calleeName, call, location, context)
+
+        // Extract and merge modifiers (padding, dimensional constraints, styling) into primary layout node
+        val modifierValues = ComposeModifierParser.parse(call)
+        return if (modifierValues.isEmpty || nodes.isEmpty()) {
+            nodes
+        } else {
+            listOf(modifierValues.applyTo(nodes.first())) + nodes.drop(1)
+        }
     }
 
     private fun handleNonPrimitiveCall(

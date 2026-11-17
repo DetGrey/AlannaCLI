@@ -1,0 +1,66 @@
+package alanna.compose.parser
+
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
+import alanna.core.ir.TextNode
+
+/**
+ * Structured values extracted from a Jetpack Compose modifier chain (`Modifier.*`).
+ */
+data class ModifierValues(
+    val padding: PaddingValues = PaddingValues(),
+    val horizontalSizing: SizingRule? = null,
+    val verticalSizing: SizingRule? = null,
+    val background: BackgroundStyle? = null,
+    val cornerRadius: CornerRadius? = null,
+    val border: BorderStroke? = null
+) {
+    val isEmpty: Boolean
+        get() = padding.topDp == 0f && padding.startDp == 0f && padding.bottomDp == 0f && padding.endDp == 0f &&
+            horizontalSizing == null && verticalSizing == null &&
+            background == null && cornerRadius == null && border == null
+
+    /**
+     * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
+     */
+    fun applyTo(node: LayoutNode): LayoutNode {
+        if (isEmpty) return node
+
+        val mergedConstraints = SizingConstraints(
+            horizontal = horizontalSizing ?: node.constraints.horizontal,
+            vertical = verticalSizing ?: node.constraints.vertical
+        )
+        val mergedStyle = node.style.copy(
+            background = background ?: node.style.background,
+            cornerRadius = cornerRadius ?: node.style.cornerRadius,
+            border = border ?: node.style.border
+        )
+
+        return when (node) {
+            is ContainerNode -> {
+                val mergedPadding = PaddingValues(
+                    topDp = node.padding.topDp + padding.topDp,
+                    startDp = node.padding.startDp + padding.startDp,
+                    bottomDp = node.padding.bottomDp + padding.bottomDp,
+                    endDp = node.padding.endDp + padding.endDp
+                )
+                node.copy(
+                    padding = mergedPadding,
+                    constraints = mergedConstraints,
+                    style = mergedStyle
+                )
+            }
+            is LeafNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
+            is TextNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
+            is ChoiceNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
+        }
+    }
+}

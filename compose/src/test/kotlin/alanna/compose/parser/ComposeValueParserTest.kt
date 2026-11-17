@@ -163,6 +163,19 @@ class ComposeValueParserTest {
     }
 
     @Test
+    fun `extractColor returns TokenRef for semantic theme references`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "Surface(color = MaterialTheme.colorScheme.primary) {}")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        val color = ComposeValueParser.extractColor(arg)
+
+        val token = assertInstanceOf(ColorValue.TokenRef::class.java, color)
+        assertEquals("MaterialTheme.colorScheme.primary", token.name)
+    }
+
+    @Test
     fun `extractCornerRadius safely returns null for null or unsupported shape expressions`(
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path

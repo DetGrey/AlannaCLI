@@ -6,6 +6,8 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -214,5 +216,47 @@ class ComposeIrTransformerTest {
         val unknownLeaf = assertInstanceOf(LeafNode::class.java, column.children.first())
         assertEquals(LeafKind.GENERIC, unknownLeaf.kind)
         assertEquals("ExternalAvatarBadge", unknownLeaf.name)
+    }
+
+    @Test
+    fun `merges modifiers on container and children into IR tree`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ModifierScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.Spacer
+            import androidx.compose.foundation.layout.fillMaxWidth
+            import androidx.compose.foundation.layout.height
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun ModifierScreen() {
+                Column(
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .fillMaxWidth()
+                ) {
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+            }
+            """
+        )
+
+        val column = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(PaddingValues.all(16f), column.padding)
+        assertEquals(SizingRule.FILL(1f), column.constraints.horizontal)
+
+        assertEquals(1, column.children.size)
+        val spacer = assertInstanceOf(LeafNode::class.java, column.children.first())
+        assertEquals(LeafKind.SPACER, spacer.kind)
+        assertEquals(SizingRule.FIXED(24f), spacer.constraints.vertical)
     }
 }

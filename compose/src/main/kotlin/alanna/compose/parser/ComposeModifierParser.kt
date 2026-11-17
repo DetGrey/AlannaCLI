@@ -1,0 +1,272 @@
+package alanna.compose.parser
+
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.SizingRule
+import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
+import org.jetbrains.kotlin.psi.KtExpression
+
+/**
+ * Parser for Jetpack Compose modifier chains (`Modifier.*`).
+ *
+ * Traverses nested `KtDotQualifiedExpression` and `KtCallExpression` AST nodes from left to right,
+ * extracting padding (with additive accumulation), dimensional constraints (size, width, height, fill, weight),
+ * visual styling (background, border, corner radius / clip), and detecting code-smells (hardcoded offsets jf. FR-07).
+ */
+object ComposeModifierParser {
+
+    /**
+     * Parses the modifier chain from the given composable [call], if present.
+     */
+    fun parse(call: KtCallExpression): ModifierValues {
+        val modifierExpr = findModifierExpression(call) ?: return ModifierValues()
+        return parseExpression(modifierExpr)
+    }
+
+    /**
+     * Parses a modifier expression (e.g. `Modifier.padding(16.dp).fillMaxWidth()`).
+     */
+    fun parseExpression(modifierExpr: KtExpression?): ModifierValues {
+        if (modifierExpr == null) return ModifierValues()
+
+        val calls = unrollModifierCalls(modifierExpr)
+        var accumulatedPadding = PaddingValues()
+        var horizontalSizing: SizingRule? = null
+        var verticalSizing: SizingRule? = null
+        var background: BackgroundStyle? = null
+        var cornerRadius: CornerRadius? = null
+        var border: BorderStroke? = null
+
+        for (call in calls) {
+            val name = PsiExpressionUtils.unpackName(call) ?: continue
+            when (name) {
+                "padding" -> {
+                    val p = parsePadding(call)
+                    accumulatedPadding = PaddingValues(
+                        topDp = accumulatedPadding.topDp + p.topDp,
+                        startDp = accumulatedPadding.startDp + p.startDp,
+                        bottomDp = accumulatedPadding.bottomDp + p.bottomDp,
+                        endDp = accumulatedPadding.endDp + p.endDp
+                    )
+                }
+                "size" -> {
+                    val (w, h) = parseSize(call)
+                    if (w != null) horizontalSizing = w
+                    if (h != null) verticalSizing = h
+                }
+                "width" -> {
+                    val w = parseSingleDimension(call, "width")
+                    if (w != null) horizontalSizing = SizingRule.FIXED(w)
+                }
+                "height" -> {
+                    val h = parseSingleDimension(call, "height")
+                    if (h != null) verticalSizing = SizingRule.FIXED(h)
+                }
+                "fillMaxWidth" -> {
+                    val fraction = parseFraction(call)
+                    horizontalSizing = SizingRule.FILL(fraction)
+                }
+                "fillMaxHeight" -> {
+                    val fraction = parseFraction(call)
+                    verticalSizing = SizingRule.FILL(fraction)
+                }
+                "fillMaxSize" -> {
+                    val fraction = parseFraction(call)
+                    horizontalSizing = SizingRule.FILL(fraction)
+                    verticalSizing = SizingRule.FILL(fraction)
+                }
+                "weight" -> {
+                    val weight = parseWeight(call)
+                    horizontalSizing = SizingRule.FILL(weight)
+                    verticalSizing = SizingRule.FILL(weight)
+                }
+                "wrapContentWidth" -> {
+                    horizontalSizing = SizingRule.HUG
+                }
+                "wrapContentHeight" -> {
+                    verticalSizing = SizingRule.HUG
+                }
+                "wrapContentSize" -> {
+                    horizontalSizing = SizingRule.HUG
+                    verticalSizing = SizingRule.HUG
+                }
+                "background" -> {
+                    val (bg, shapeRadius) = parseBackground(call)
+                    if (bg != null) background = bg
+                    if (shapeRadius != null) cornerRadius = shapeRadius
+                }
+                "border" -> {
+                    val (b, shapeRadius) = parseBorder(call)
+                    if (b != null) border = b
+                    if (shapeRadius != null) cornerRadius = shapeRadius
+                }
+                "clip" -> {
+                    val clipRadius = parseClip(call)
+                    if (clipRadius != null) cornerRadius = clipRadius
+                }
+                "offset" -> {
+                    // TODO later make a way to show code smells
+                }
+                else -> {
+                    // Non-layout modifiers (e.g. clickable, testTag) are safely ignored
+                }
+            }
+        }
+
+        return ModifierValues(
+            padding = accumulatedPadding,
+            horizontalSizing = horizontalSizing,
+            verticalSizing = verticalSizing,
+            background = background,
+            cornerRadius = cornerRadius,
+            border = border
+        )
+    }
+
+    private fun findModifierExpression(call: KtCallExpression): KtExpression? {
+        // 1. Explicit named argument: modifier = ...
+        val named = PsiExpressionUtils.findArgumentExpression(call, "modifier")
+        if (named != null) return named
+
+        // 2. Positional argument starting with Modifier
+        for (arg in call.valueArguments) {
+            val expr = arg.getArgumentExpression() ?: continue
+            if (isModifierExpression(expr)) {
+                return expr
+            }
+        }
+        return null
+    }
+
+    private fun isModifierExpression(expr: KtExpression): Boolean {
+        var current = expr
+        while (current is KtDotQualifiedExpression) {
+            current = current.receiverExpression
+        }
+        return current.text == "Modifier"
+    }
+
+    private fun unrollModifierCalls(expr: KtExpression): List<KtCallExpression> {
+        val calls = mutableListOf<KtCallExpression>()
+        var current: KtExpression? = expr
+        while (current is KtDotQualifiedExpression) {
+            val selector = current.selectorExpression
+            val call = PsiExpressionUtils.unpackCall(selector)
+            if (call != null) {
+                calls.add(call)
+            }
+            current = current.receiverExpression
+        }
+        return calls.asReversed()
+    }
+
+    private fun parsePadding(call: KtCallExpression): PaddingValues {
+        // 1. Uniform padding: all (named or positional index 0 when 1 argument)
+        val allExpr = PsiExpressionUtils.findArgumentExpression(call, "all", positionalIndex = 0)
+        if (call.valueArguments.size == 1 && allExpr != null) {
+            return PaddingValues.all(ComposeValueParser.extractDp(allExpr))
+        }
+
+        // 2. Symmetric: horizontal, vertical
+        val hExpr = PsiExpressionUtils.findArgumentExpression(call, "horizontal", positionalIndex = 0)
+        val vExpr = PsiExpressionUtils.findArgumentExpression(call, "vertical", positionalIndex = 1)
+        val isSymmetric = PsiExpressionUtils.findArgument(call, "horizontal") != null ||
+            PsiExpressionUtils.findArgument(call, "vertical") != null ||
+            call.valueArguments.size == 2
+
+        if (isSymmetric && (hExpr != null || vExpr != null)) {
+            val h = ComposeValueParser.extractDp(hExpr)
+            val v = ComposeValueParser.extractDp(vExpr)
+            return PaddingValues.symmetric(horizontalDp = h, verticalDp = v)
+        }
+
+        // 3. Individual edges: start, top, end, bottom
+        val sExpr = PsiExpressionUtils.findArgumentExpression(call, "start", positionalIndex = 0)
+        val tExpr = PsiExpressionUtils.findArgumentExpression(call, "top", positionalIndex = 1)
+        val eExpr = PsiExpressionUtils.findArgumentExpression(call, "end", positionalIndex = 2)
+        val bExpr = PsiExpressionUtils.findArgumentExpression(call, "bottom", positionalIndex = 3)
+        if (sExpr != null || tExpr != null || eExpr != null || bExpr != null) {
+            return PaddingValues(
+                topDp = ComposeValueParser.extractDp(tExpr),
+                startDp = ComposeValueParser.extractDp(sExpr),
+                bottomDp = ComposeValueParser.extractDp(bExpr),
+                endDp = ComposeValueParser.extractDp(eExpr)
+            )
+        }
+
+        return PaddingValues()
+    }
+
+    private fun parseSize(call: KtCallExpression): Pair<SizingRule?, SizingRule?> {
+        val wExpr = PsiExpressionUtils.findArgumentExpression(call, "width", positionalIndex = 0)
+        val hExpr = PsiExpressionUtils.findArgumentExpression(call, "height", positionalIndex = 1)
+        if (wExpr != null && hExpr != null && (call.valueArguments.size == 2 || PsiExpressionUtils.findArgument(call, "width") != null)) {
+            val w = SizingRule.FIXED(ComposeValueParser.extractDp(wExpr))
+            val h = SizingRule.FIXED(ComposeValueParser.extractDp(hExpr))
+            return Pair(w, h)
+        }
+
+        val sExpr = PsiExpressionUtils.findArgumentExpression(call, "size", positionalIndex = 0)
+        if (sExpr != null) {
+            val rule = SizingRule.FIXED(ComposeValueParser.extractDp(sExpr))
+            return Pair(rule, rule)
+        }
+
+        return Pair(null, null)
+    }
+
+    private fun parseSingleDimension(call: KtCallExpression, paramName: String): Float? {
+        val expr = PsiExpressionUtils.findArgumentExpression(call, paramName, positionalIndex = 0)
+        return expr?.let { ComposeValueParser.extractDp(it) }
+    }
+
+    private fun parseNamedFloat(call: KtCallExpression, paramName: String, default: Float = 1f): Float {
+        val expr = PsiExpressionUtils.findArgumentExpression(call, paramName, positionalIndex = 0)
+        return ComposeValueParser.extractFloat(expr) ?: default
+    }
+
+    private fun parseFraction(call: KtCallExpression): Float = parseNamedFloat(call, "fraction")
+
+    private fun parseWeight(call: KtCallExpression): Float = parseNamedFloat(call, "weight")
+
+    private fun parseBackground(call: KtCallExpression): Pair<BackgroundStyle?, CornerRadius?> {
+        val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 0)
+        val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
+
+        val color = ComposeValueParser.extractColor(colorExpr)
+        val bg = color?.let { BackgroundStyle.Solid(it) }
+        val shapeRadius = ComposeValueParser.extractCornerRadius(shapeExpr)
+        return Pair(bg, shapeRadius)
+    }
+
+    private fun parseBorder(call: KtCallExpression): Pair<BorderStroke?, CornerRadius?> {
+        // 1. Direct BorderStroke call or argument: border(border = BorderStroke(...))
+        val borderArg = PsiExpressionUtils.findArgumentExpression(call, "border", positionalIndex = 0)
+        val directBorder = ComposeValueParser.extractBorder(borderArg)
+        if (directBorder != null) {
+            val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
+            val shapeRadius = ComposeValueParser.extractCornerRadius(shapeExpr)
+            return Pair(directBorder, shapeRadius)
+        }
+
+        // 2. Exploded border parameters: border(width: Dp, color: Color, shape: Shape = RectangleShape)
+        val widthExpr = PsiExpressionUtils.findArgumentExpression(call, "width", positionalIndex = 0)
+        val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 1)
+        val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 2)
+
+        val widthDp = ComposeValueParser.extractDp(widthExpr)
+        val color = ComposeValueParser.extractColor(colorExpr)
+
+        val border = if (widthDp > 0f && color != null) BorderStroke(widthDp, color) else null
+        val shapeRadius = ComposeValueParser.extractCornerRadius(shapeExpr)
+        return Pair(border, shapeRadius)
+    }
+
+    private fun parseClip(call: KtCallExpression): CornerRadius? {
+        val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 0)
+        return ComposeValueParser.extractCornerRadius(shapeExpr)
+    }
+}

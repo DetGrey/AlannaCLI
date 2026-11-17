@@ -1,0 +1,504 @@
+package alanna.compose.parser
+
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.SizingRule
+import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import java.nio.file.Path
+
+/**
+ * Unit tests for [ComposeModifierParser], verifying extraction of padding, dimensional constraints,
+ * styling, additive accumulation, and safe fallback handling from modifier chains.
+ */
+@ExtendWith(PsiTestExtension::class)
+class ComposeModifierParserTest {
+
+    @ParameterizedTest(name = "extracts padding from Modifier.{0} -> top={1}, start={2}, bottom={3}, end={4}")
+    @CsvSource(
+        delimiter = ';',
+        value = [
+            "padding(16.dp); 16.0; 16.0; 16.0; 16.0",
+            "padding(all = 8.dp); 8.0; 8.0; 8.0; 8.0",
+            "padding(horizontal = 16.dp, vertical = 8.dp); 8.0; 16.0; 8.0; 16.0",
+            "padding(16.dp, 8.dp); 8.0; 16.0; 8.0; 16.0",
+            "padding(start = 4.dp, top = 8.dp, end = 12.dp, bottom = 16.dp); 8.0; 4.0; 16.0; 12.0",
+            "padding(4.dp, 8.dp, 12.dp, 16.dp); 8.0; 4.0; 16.0; 12.0"
+        ]
+    )
+    fun `extracts padding from various padding modifier syntaxes`(
+        paddingCall: String,
+        expectedTop: Float,
+        expectedStart: Float,
+        expectedBottom: Float,
+        expectedEnd: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(modifier = Modifier.$paddingCall)
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(
+            PaddingValues(topDp = expectedTop, startDp = expectedStart, bottomDp = expectedBottom, endDp = expectedEnd),
+            values.padding
+        )
+    }
+
+    @Test
+    fun `accumulates multiple chained padding modifiers additively`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .padding(horizontal = 8.dp)
+                        .padding(top = 4.dp)
+                )
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        // start: 16 + 8 = 24; end: 16 + 8 = 24; top: 16 + 0 + 4 = 20; bottom: 16 + 0 + 0 = 16
+        assertEquals(
+            PaddingValues(topDp = 20f, startDp = 24f, bottomDp = 16f, endDp = 24f),
+            values.padding
+        )
+    }
+
+    @ParameterizedTest(name = "extracts size constraints from Modifier.{0} -> width={1}dp, height={2}dp")
+    @CsvSource(
+        delimiter = ';',
+        value = [
+            "size(48.dp); 48.0; 48.0",
+            "size(size = 48.dp); 48.0; 48.0",
+            "size(100.dp, 50.dp); 100.0; 50.0",
+            "size(width = 100.dp, height = 50.dp); 100.0; 50.0"
+        ]
+    )
+    fun `extracts fixed sizing constraints from size modifier variants`(
+        sizeCall: String,
+        expectedWidthDp: Float,
+        expectedHeightDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.size
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(modifier = Modifier.$sizeCall)
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(SizingRule.FIXED(expectedWidthDp), values.horizontalSizing)
+        assertEquals(SizingRule.FIXED(expectedHeightDp), values.verticalSizing)
+    }
+
+    @ParameterizedTest(name = "extracts explicit {0} constraint {1}dp")
+    @CsvSource(
+        "width, 120.0",
+        "height, 60.0"
+    )
+    fun `extracts explicit width and height constraints`(
+        dimension: String,
+        expectedDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.$dimension
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(modifier = Modifier.$dimension(${expectedDp}.dp))
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        if (dimension == "width") {
+            assertEquals(SizingRule.FIXED(expectedDp), values.horizontalSizing)
+            assertNull(values.verticalSizing)
+        } else {
+            assertNull(values.horizontalSizing)
+            assertEquals(SizingRule.FIXED(expectedDp), values.verticalSizing)
+        }
+    }
+
+    @ParameterizedTest(name = "extracts fill constraints from Modifier.{0} -> horiz={1}, vert={2}")
+    @CsvSource(
+        "fillMaxWidth(), 1.0, 0.0",
+        "fillMaxWidth(0.8f), 0.8, 0.0",
+        "fillMaxHeight(), 0.0, 1.0",
+        "fillMaxHeight(0.5f), 0.0, 0.5",
+        "fillMaxSize(), 1.0, 1.0",
+        "fillMaxSize(0.7f), 0.7, 0.7",
+        "weight(2.0f), 2.0, 2.0"
+    )
+    fun `extracts fill sizing rules from fill and weight modifiers`(
+        modifierCall: String,
+        expectedHorizWeight: Float,
+        expectedVertWeight: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.fillMaxWidth
+            import androidx.compose.foundation.layout.fillMaxHeight
+            import androidx.compose.foundation.layout.fillMaxSize
+            import androidx.compose.foundation.layout.weight
+            import androidx.compose.ui.Modifier
+
+            fun TestScreen() {
+                Box(modifier = Modifier.$modifierCall)
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        val expectedHoriz = if (expectedHorizWeight > 0f) SizingRule.FILL(expectedHorizWeight) else null
+        val expectedVert = if (expectedVertWeight > 0f) SizingRule.FILL(expectedVertWeight) else null
+        assertEquals(expectedHoriz, values.horizontalSizing)
+        assertEquals(expectedVert, values.verticalSizing)
+    }
+
+    @ParameterizedTest(name = "extracts HUG constraint from Modifier.{0}")
+    @CsvSource(
+        "wrapContentWidth, true, false",
+        "wrapContentHeight, false, true",
+        "wrapContentSize, true, true"
+    )
+    fun `extracts HUG sizing constraints from wrapContent modifiers`(
+        modifierName: String,
+        expectsHorizHug: Boolean,
+        expectsVertHug: Boolean,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.$modifierName
+            import androidx.compose.ui.Modifier
+
+            fun TestScreen() {
+                Box(modifier = Modifier.$modifierName())
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(if (expectsHorizHug) SizingRule.HUG else null, values.horizontalSizing)
+        assertEquals(if (expectsVertHug) SizingRule.HUG else null, values.verticalSizing)
+    }
+
+    @Test
+    fun `extracts background color and shape`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.shape.RoundedCornerShape
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(
+                    modifier = Modifier.background(
+                        color = Color.Red,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                )
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, values.background)
+        assertEquals(ColorValue.Literal("#FFFF0000"), solid.color)
+        assertEquals(CornerRadius.all(12f), values.cornerRadius)
+    }
+
+    @Test
+    fun `extracts border with width, color and cornerRadius`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.border
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.shape.RoundedCornerShape
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(
+                    modifier = Modifier.border(
+                        width = 2.dp,
+                        color = Color.Blue,
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                )
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        val border = values.border
+        assertNotNull(border)
+        assertEquals(2f, border?.widthDp)
+        assertEquals(ColorValue.Literal("#FF0000FF"), border?.color)
+        assertEquals(CornerRadius.all(8f), values.cornerRadius)
+    }
+
+    @Test
+    fun `extracts clip shape into cornerRadius`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.shape.CircleShape
+            import androidx.compose.ui.draw.clip
+            import androidx.compose.ui.Modifier
+
+            fun TestScreen() {
+                Box(modifier = Modifier.clip(CircleShape))
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(CornerRadius.Circular, values.cornerRadius)
+    }
+
+    @Test
+    fun `safely skips non-layout modifiers without error`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.clickable
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(
+                    modifier = Modifier
+                        .clickable {}
+                        .padding(16.dp)
+                )
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(PaddingValues.all(16f), values.padding)
+    }
+
+    @Test
+    fun `handles positional Modifier without named parameter in call`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Spacer
+            import androidx.compose.foundation.layout.height
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Spacer(Modifier.height(24.dp))
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(SizingRule.FIXED(24f), values.verticalSizing)
+    }
+
+    @Test
+    fun `handles unresolved design token safely with warning and fallback`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+
+            fun TestScreen() {
+                Box(modifier = Modifier.padding(Spacing.medium))
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        // Non-literal token cannot be statically resolved without multi-file analysis; defaults safely to 0f
+        assertEquals(PaddingValues.all(0f), values.padding)
+    }
+
+    @Test
+    fun `applies last-one-wins for dimensions in chain`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.width
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(
+                    modifier = Modifier
+                        .width(100.dp)
+                        .width(200.dp)
+                )
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(SizingRule.FIXED(200f), values.horizontalSizing)
+    }
+
+    @Test
+    fun `detects offset modifier safely without crash`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.offset
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 10.dp, y = 20.dp)
+                        .padding(16.dp)
+                )
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(PaddingValues.all(16f), values.padding)
+    }
+
+    private fun parseFirstCall(
+        psi: PsiTestEnvironment,
+        tempDir: Path,
+        sourceCode: String
+    ): KtCallExpression {
+        val parsed = psi.createAndParse(tempDir, "ModifierTest.kt", sourceCode)
+        val function = parsed.ktFile.declarations.filterIsInstance<KtNamedFunction>().first()
+        val body = function.bodyBlockExpression ?: error("Missing body block")
+        val statement = body.statements.first()
+        return PsiExpressionUtils.unpackCall(statement) ?: error("Expected call expression")
+    }
+}

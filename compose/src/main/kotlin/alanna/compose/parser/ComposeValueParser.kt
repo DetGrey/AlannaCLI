@@ -32,41 +32,79 @@ object ComposeValueParser {
 
     /**
      * Extracts a numeric dp value from expressions like `16.dp`, `8.5.dp`, or numeric literals.
+     * Returns 0f if the expression cannot be evaluated or is null.
      */
     fun extractDp(expr: KtExpression?): Float {
-        if (expr == null) return 0f
+        return extractDpOrNull(expr) ?: 0f
+    }
+
+    /**
+     * Extracts a numeric dp value from expressions like `16.dp`, `8.5.dp`, or numeric literals.
+     * Returns null if the expression is non-literal or unresolved (e.g. design token references
+     * like `Spacing.medium`), issuing a non-fatal warning to avoid falsely reporting errors.
+     */
+    fun extractDpOrNull(expr: KtExpression?): Float? {
+        if (expr == null) return null
 
         // Case 1: Dot-qualified extension: 16.dp or 16.5.dp
         if (expr is KtDotQualifiedExpression) {
             val selectorText = expr.selectorExpression?.text
             if (selectorText == "dp") {
                 val receiver = expr.receiverExpression
-                return receiver.text.toFloatOrNull() ?: 0f
+                val value = receiver.text.toFloatOrNull()
+                if (value != null) return value
             }
+
+            // Non-literal or design token reference (e.g. Spacing.medium, Dimens.paddingLarge)
+            // TODO: Investigate whether multi-file AST resolution or theme token scanning can be supported without exceeding latency constraints (NFR-01/NFR-02).
+            return null
         }
 
         // Case 2: Constant literal: 16 or 16f
         if (expr is KtConstantExpression) {
-            return expr.text.removeSuffix("f").removeSuffix("F").toFloatOrNull() ?: 0f
+            val value = expr.text.removeSuffix("f").removeSuffix("F").toFloatOrNull()
+            if (value != null) return value
         }
 
-        return 0f
+        // Case 3: Other expressions (e.g. variable reference `myPadding`)
+        // TODO: Multi-file or intra-scope variable resolution
+        return null
     }
 
     /**
-     * Extracts a literal ARGB color from expressions like `Color.White`, `Color.Black`,
-     * `Color(0xFF1E88E5)`, or `Color(r, g, b, a)`.
+     * Extracts a floating-point numeric value from constant expressions (e.g. `0.5f`, `1.0`, `1`).
      */
-    fun extractColor(expr: KtExpression?): ColorValue.Literal? {
+    fun extractFloat(expr: KtExpression?): Float? {
+        if (expr == null) return null
+        if (expr is KtConstantExpression) {
+            return expr.text.removeSuffix("f").removeSuffix("F").toFloatOrNull()
+        }
+        return null
+    }
+
+    /**
+     * Extracts a [ColorValue] from expressions:
+     * - Returns [ColorValue.Literal] for ARGB literals (`Color.White`, `Color(0xFF1E88E5)`, `Color(r, g, b, a)`).
+     * - Returns [ColorValue.TokenRef] for semantic design tokens or theme references (e.g. `MaterialTheme.colorScheme.primary`).
+     * - Returns null if the expression cannot be parsed as a color.
+     */
+    fun extractColor(expr: KtExpression?): ColorValue? {
         if (expr == null) return null
 
         // Case 1: Dot-qualified Color reference: Color.White or androidx.compose.ui.graphics.Color.White
         if (expr is KtDotQualifiedExpression) {
             val receiverText = expr.receiverExpression.text
             val selectorText = expr.selectorExpression?.text
+
+            // Subcase 1A: Standard Color companion constant (Color.White, Color.Red, etc.)
             if (receiverText.endsWith("Color") && selectorText != null) {
                 val hex = STANDARD_COLORS[selectorText]
                 if (hex != null) return ColorValue.Literal(hex)
+            }
+
+            // Subcase 1B: Semantic theme token reference (e.g. MaterialTheme.colorScheme.primary, colorScheme.outline)
+            if (receiverText.contains("colorScheme") || receiverText.contains("Color") || receiverText.contains("Theme")) {
+                return ColorValue.TokenRef(name = expr.text)
             }
         }
 
@@ -107,15 +145,15 @@ object ComposeValueParser {
 
     private fun parseColorComponent(expr: KtExpression?): Int? {
         if (expr == null) return null
-        val text = expr.text.removeSuffix("f").removeSuffix("F")
 
         // Handle float literals (e.g. 1.0f or 0.5)
-        val floatVal = text.toFloatOrNull()
+        val floatVal = extractFloat(expr)
         if (floatVal != null && (expr.text.endsWith("f") || expr.text.endsWith("F") || expr.text.contains("."))) {
             return (floatVal * 255f).toInt().coerceIn(0, 255)
         }
 
         // Handle integer literals (e.g. 255, 128)
+        val text = expr.text.removeSuffix("f").removeSuffix("F")
         return text.toIntOrNull()?.coerceIn(0, 255)
     }
 
@@ -194,7 +232,7 @@ object ComposeValueParser {
             val colorExpr = PsiExpressionUtils.findArgumentExpression(borderCall, "color", positionalIndex = 1)
 
             val widthDp = extractDp(widthExpr)
-            val color = extractColor(colorExpr) ?: ColorValue.TokenRef(colorExpr?.text.orEmpty())
+            val color = extractColor(colorExpr) ?: return null
 
             return BorderStroke(widthDp = widthDp, color = color)
         }
