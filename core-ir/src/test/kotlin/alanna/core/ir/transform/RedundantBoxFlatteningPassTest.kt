@@ -1,0 +1,343 @@
+package alanna.core.ir.transform
+
+import alanna.core.ir.Alignment
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
+import alanna.core.ir.SourceLocation
+import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextNode
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotSame
+import kotlin.test.assertTrue
+
+class RedundantBoxFlatteningPassTest {
+
+    // =========================================================================
+    // 1. Single Redundant Box Flattening (Parameterized across child types)
+    // =========================================================================
+
+    @ParameterizedTest(name = "flattens redundant Box wrapping single {0}")
+    @MethodSource("singleChildNodes")
+    fun `flattenRedundantBoxes flattens redundant Box wrapping single child and reports location`(
+        childTypeName: String,
+        childNode: LayoutNode
+    ) {
+        // Arrange
+        val boxLocation = SourceLocation("Screen.kt", 42, 5)
+        val redundantBox = ContainerNode(
+            direction = LayoutDirection.STACK,
+            sourceLocation = boxLocation,
+            children = listOf(childNode)
+        )
+        val reportedLocations = mutableListOf<SourceLocation>()
+
+        // Act
+        val result = redundantBox.flattenRedundantBoxes { reportedLocations.add(it) }
+
+        // Assert
+        assertEquals(childNode, result)
+        assertEquals(listOf(boxLocation), reportedLocations)
+    }
+
+    // =========================================================================
+    // 2. Chained / Cascading Redundant Boxes (Transitive Reduction)
+    // =========================================================================
+
+    @Test
+    fun `flattenRedundantBoxes flattens multiple nested chained redundant Boxes transitively`() {
+        // Arrange: Box1 { Box2 { Box3 { Text } } }
+        val loc1 = SourceLocation("NestedScreen.kt", 10, 5)
+        val loc2 = SourceLocation("NestedScreen.kt", 11, 9)
+        val loc3 = SourceLocation("NestedScreen.kt", 12, 13)
+        val leafText = TextNode(text = "Deep Content", fontSizeSp = 14f)
+
+        val box3 = ContainerNode(direction = LayoutDirection.STACK, sourceLocation = loc3, children = listOf(leafText))
+        val box2 = ContainerNode(direction = LayoutDirection.STACK, sourceLocation = loc2, children = listOf(box3))
+        val box1 = ContainerNode(direction = LayoutDirection.STACK, sourceLocation = loc1, children = listOf(box2))
+
+        val reportedLocations = mutableListOf<SourceLocation>()
+
+        // Act
+        val result = box1.flattenRedundantBoxes { reportedLocations.add(it) }
+
+        // Assert: All 3 redundant wrappers are pruned, returning the inner leaf TextNode
+        assertEquals(leafText, result)
+        // Locations reported post-order (bottom-up: loc3, loc2, loc1)
+        assertEquals(listOf(loc3, loc2, loc1), reportedLocations)
+    }
+
+    // =========================================================================
+    // 3. Redundant Box as Child inside a Container
+    // =========================================================================
+
+    @Test
+    fun `flattenRedundantBoxes flattens redundant Box child inside container without affecting siblings`() {
+        // Arrange: Column { Text("A"), Box { Text("B") }, Text("C") }
+        val boxLocation = SourceLocation("ListScreen.kt", 25, 9)
+        val textA = TextNode(text = "A", fontSizeSp = 14f)
+        val textB = TextNode(text = "B", fontSizeSp = 14f)
+        val textC = TextNode(text = "C", fontSizeSp = 14f)
+
+        val childBox = ContainerNode(
+            direction = LayoutDirection.STACK,
+            sourceLocation = boxLocation,
+            children = listOf(textB)
+        )
+
+        val column = ContainerNode(
+            direction = LayoutDirection.VERTICAL,
+            children = listOf(textA, childBox, textC)
+        )
+
+        val reportedLocations = mutableListOf<SourceLocation>()
+
+        // Act
+        val result = assertIs<ContainerNode>(column.flattenRedundantBoxes { reportedLocations.add(it) })
+
+        // Assert: Column now directly has [Text("A"), Text("B"), Text("C")]
+        assertEquals(3, result.children.size)
+        assertEquals(listOf(textA, textB, textC), result.children)
+        assertEquals(listOf(boxLocation), reportedLocations)
+    }
+
+    // =========================================================================
+    // 4. Safety Invariants: Non-Redundant Boxes that MUST NEVER be flattened
+    // =========================================================================
+
+    @ParameterizedTest(name = "preserves Box with {0}")
+    @MethodSource("nonRedundantBoxes")
+    fun `flattenRedundantBoxes preserves non-redundant Boxes with styling, constraints, or alignments`(
+        scenarioName: String,
+        nonRedundantBox: ContainerNode
+    ) {
+        // Arrange
+        val reportedLocations = mutableListOf<SourceLocation>()
+
+        // Act
+        val result = nonRedundantBox.flattenRedundantBoxes { reportedLocations.add(it) }
+
+        // Assert: Box must be preserved intact and no warnings emitted
+        assertEquals(nonRedundantBox, result)
+        assertTrue(reportedLocations.isEmpty())
+    }
+
+    // =========================================================================
+    // 5. Direction Invariance: Column and Row with 1 child are NEVER flattened
+    // =========================================================================
+
+    @ParameterizedTest(name = "preserves single-child container with direction={0}")
+    @CsvSource(
+        "VERTICAL",
+        "HORIZONTAL"
+    )
+    fun `flattenRedundantBoxes preserves single-child Column and Row containers`(
+        direction: LayoutDirection
+    ) {
+        // Arrange: Column { Text } or Row { Text }
+        val container = ContainerNode(
+            direction = direction,
+            children = listOf(TextNode(text = "Item", fontSizeSp = 14f))
+        )
+        val reportedLocations = mutableListOf<SourceLocation>()
+
+        // Act
+        val result = container.flattenRedundantBoxes { reportedLocations.add(it) }
+
+        // Assert: Linear containers define an axis and are not redundant wrappers
+        assertEquals(container, result)
+        assertTrue(reportedLocations.isEmpty())
+    }
+
+    // =========================================================================
+    // 6. ChoiceNode Recursion & Tree Immutability
+    // =========================================================================
+
+    @Test
+    fun `flattenRedundantBoxes recursively flattens redundant Boxes inside ChoiceNode branches immutably`() {
+        // Arrange
+        val boxLocation = SourceLocation("ChoiceScreen.kt", 15, 9)
+        val branchChild = TextNode(text = "Branch Item", fontSizeSp = 14f)
+        val redundantBranchBox = ContainerNode(
+            direction = LayoutDirection.STACK,
+            sourceLocation = boxLocation,
+            children = listOf(branchChild)
+        )
+
+        val choice = ChoiceNode(
+            branches = listOf(redundantBranchBox, TextNode(text = "Alternative", fontSizeSp = 14f))
+        )
+
+        val reportedLocations = mutableListOf<SourceLocation>()
+
+        // Act
+        val result = assertIs<ChoiceNode>(choice.flattenRedundantBoxes { reportedLocations.add(it) })
+
+        // Assert
+        assertNotSame(choice, result)
+        assertEquals(branchChild, result.branches[0])
+        assertEquals(listOf(boxLocation), reportedLocations)
+        // Original choice remains unchanged
+        assertIs<ContainerNode>(choice.branches[0])
+    }
+
+    // =========================================================================
+    // Test Data Sources
+    // =========================================================================
+
+    companion object {
+        @JvmStatic
+        fun singleChildNodes(): List<Arguments> = listOf(
+            Arguments.of(
+                "ContainerNode (Column)",
+                ContainerNode(
+                    direction = LayoutDirection.VERTICAL,
+                    children = listOf(TextNode(text = "Inside Column", fontSizeSp = 14f))
+                )
+            ),
+            Arguments.of(
+                "TextNode",
+                TextNode(text = "Standalone Text", fontSizeSp = 16f)
+            ),
+            Arguments.of(
+                "LeafNode (Icon)",
+                LeafNode(kind = LeafKind.ICON, name = "SearchIcon")
+            )
+        )
+
+        @JvmStatic
+        fun nonRedundantBoxes(): List<Arguments> {
+            val child = TextNode(text = "Child", fontSizeSp = 14f)
+            return listOf(
+                Arguments.of(
+                    "Background color",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        style = StyleProperties(background = BackgroundStyle.Solid(ColorValue.Literal("#FFFF0000"))),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Border stroke",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        style = StyleProperties(border = BorderStroke(1f, ColorValue.Literal("#FF000000"))),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Corner radius",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        style = StyleProperties(cornerRadius = CornerRadius.all(8f)),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Elevation",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        style = StyleProperties(elevationDp = 4f),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Padding insets",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        padding = PaddingValues.all(16f),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Fixed horizontal constraint",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        constraints = SizingConstraints(horizontal = SizingRule.FIXED(200f)),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Fixed vertical constraint",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        constraints = SizingConstraints(vertical = SizingRule.FIXED(100f)),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Fill constraint (fillMaxSize / fillMaxWidth)",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        constraints = SizingConstraints(horizontal = SizingRule.FILL(1f)),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Centered alignment (contentAlignment = Alignment.Center)",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        alignment = Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Zero children (empty Box)",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        children = emptyList()
+                    )
+                ),
+                Arguments.of(
+                    "Multiple children (layered Box)",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        children = listOf(child, TextNode(text = "Overlay", fontSizeSp = 12f))
+                    )
+                ),
+                Arguments.of(
+                    "Optional flag (isOptional = true)",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        isOptional = true,
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Synthetic padding locations",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        paddingLocations = mapOf("top" to listOf(SourceLocation("S.kt", 1, 1))),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Synthetic spacing locations",
+                    ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        spacingLocations = listOf(SourceLocation("S.kt", 1, 1)),
+                        children = listOf(child)
+                    )
+                )
+            )
+        }
+    }
+}
