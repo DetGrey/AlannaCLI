@@ -4,6 +4,33 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
+ * Dual representation of dimensions and spacing (ADR-05, FR-07, FR-15).
+ * Supports either an explicit dp literal or a semantic design token reference
+ * (e.g., `AppTokens.spacing.small`).
+ */
+@Serializable
+sealed interface DimensionValue {
+    val valueDp: Float?
+
+    @Serializable
+    @SerialName("literal")
+    data class Literal(val dp: Float) : DimensionValue {
+        override val valueDp: Float get() = dp
+    }
+
+    @Serializable
+    @SerialName("token")
+    data class TokenRef(
+        val name: String,
+        val resolvedDp: Float? = null,
+        val suggestedDp: Float? = null
+    ) : DimensionValue {
+        override val valueDp: Float? get() = resolvedDp
+        val isSuggested: Boolean get() = resolvedDp == null && suggestedDp != null
+    }
+}
+
+/**
  * Direction of layout containers.
  * Corresponds to Column (VERTICAL), Row (HORIZONTAL), and Box (STACK) in Compose.
  */
@@ -39,6 +66,12 @@ sealed interface SizingRule {
     @Serializable
     @SerialName("fixed")
     data class FIXED(val valueDp: Float) : SizingRule
+
+    @Serializable
+    @SerialName("tokenFixed")
+    data class TokenFixed(val token: DimensionValue.TokenRef) : SizingRule {
+        val valueDp: Float get() = token.valueDp ?: 0f
+    }
 }
 
 /**
@@ -59,6 +92,12 @@ sealed interface Spacing {
     data class Variable(val valuesDp: List<Float>) : Spacing {
         override val defaultDp: Float get() = valuesDp.firstOrNull() ?: 0f
     }
+
+    @Serializable
+    @SerialName("token")
+    data class Token(val token: DimensionValue.TokenRef) : Spacing {
+        override val defaultDp: Float get() = token.valueDp ?: 0f
+    }
 }
 
 /**
@@ -69,7 +108,8 @@ data class PaddingValues(
     val topDp: Float = 0f,
     val startDp: Float = 0f,
     val bottomDp: Float = 0f,
-    val endDp: Float = 0f
+    val endDp: Float = 0f,
+    val token: DimensionValue.TokenRef? = null
 ) {
     companion object {
         fun all(valueDp: Float): PaddingValues = PaddingValues(

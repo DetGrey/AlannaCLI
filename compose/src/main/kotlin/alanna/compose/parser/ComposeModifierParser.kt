@@ -3,6 +3,7 @@ package alanna.compose.parser
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -49,7 +50,8 @@ object ComposeModifierParser {
                         topDp = accumulatedPadding.topDp + p.topDp,
                         startDp = accumulatedPadding.startDp + p.startDp,
                         bottomDp = accumulatedPadding.bottomDp + p.bottomDp,
-                        endDp = accumulatedPadding.endDp + p.endDp
+                        endDp = accumulatedPadding.endDp + p.endDp,
+                        token = p.token ?: accumulatedPadding.token
                     )
                 }
                 "size" -> {
@@ -59,11 +61,11 @@ object ComposeModifierParser {
                 }
                 "width" -> {
                     val w = parseSingleDimension(call, "width")
-                    if (w != null) horizontalSizing = SizingRule.FIXED(w)
+                    if (w != null) horizontalSizing = w
                 }
                 "height" -> {
                     val h = parseSingleDimension(call, "height")
-                    if (h != null) verticalSizing = SizingRule.FIXED(h)
+                    if (h != null) verticalSizing = h
                 }
                 "fillMaxWidth" -> {
                     val fraction = parseFraction(call)
@@ -213,7 +215,17 @@ object ComposeModifierParser {
         // 1. Uniform padding: all (named or positional index 0 when 1 argument)
         val allExpr = PsiExpressionUtils.findArgumentExpression(call, "all", positionalIndex = 0)
         if (call.valueArguments.size == 1 && allExpr != null) {
-            return PaddingValues.all(ComposeValueParser.extractDp(allExpr))
+            return when (val dim = ComposeValueParser.extractDimension(allExpr)) {
+                is DimensionValue.TokenRef -> PaddingValues(
+                    topDp = dim.valueDp ?: 0f,
+                    startDp = dim.valueDp ?: 0f,
+                    bottomDp = dim.valueDp ?: 0f,
+                    endDp = dim.valueDp ?: 0f,
+                    token = dim
+                )
+                is DimensionValue.Literal -> PaddingValues.all(dim.dp)
+                null -> PaddingValues.all(0f)
+            }
         }
 
         // 2. Symmetric: horizontal, vertical
@@ -250,23 +262,31 @@ object ComposeModifierParser {
         val wExpr = PsiExpressionUtils.findArgumentExpression(call, "width", positionalIndex = 0)
         val hExpr = PsiExpressionUtils.findArgumentExpression(call, "height", positionalIndex = 1)
         if (wExpr != null && hExpr != null && (call.valueArguments.size == 2 || PsiExpressionUtils.findArgument(call, "width") != null)) {
-            val w = SizingRule.FIXED(ComposeValueParser.extractDp(wExpr))
-            val h = SizingRule.FIXED(ComposeValueParser.extractDp(hExpr))
+            val w = parseSizingRule(wExpr)
+            val h = parseSizingRule(hExpr)
             return Pair(w, h)
         }
 
         val sExpr = PsiExpressionUtils.findArgumentExpression(call, "size", positionalIndex = 0)
         if (sExpr != null) {
-            val rule = SizingRule.FIXED(ComposeValueParser.extractDp(sExpr))
+            val rule = parseSizingRule(sExpr)
             return Pair(rule, rule)
         }
 
         return Pair(null, null)
     }
 
-    private fun parseSingleDimension(call: KtCallExpression, paramName: String): Float? {
-        val expr = PsiExpressionUtils.findArgumentExpression(call, paramName, positionalIndex = 0)
-        return expr?.let { ComposeValueParser.extractDp(it) }
+    private fun parseSingleDimension(call: KtCallExpression, paramName: String): SizingRule? {
+        val expr = PsiExpressionUtils.findArgumentExpression(call, paramName, positionalIndex = 0) ?: return null
+        return parseSizingRule(expr)
+    }
+
+    private fun parseSizingRule(expr: KtExpression?): SizingRule {
+        return when (val dim = ComposeValueParser.extractDimension(expr)) {
+            is DimensionValue.TokenRef -> SizingRule.TokenFixed(dim)
+            is DimensionValue.Literal -> SizingRule.FIXED(dim.dp)
+            null -> SizingRule.FIXED(0f)
+        }
     }
 
     private fun parseNamedFloat(call: KtCallExpression, paramName: String, default: Float = 1f): Float {

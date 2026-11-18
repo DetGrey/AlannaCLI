@@ -3,6 +3,7 @@ package alanna.compose.parser
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
@@ -13,6 +14,7 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -415,5 +418,279 @@ class ComposeIrTransformerTest {
         assertEquals("primary", token.name)
         assertEquals("#FF6650A4", token.resolvedHex)
         assertEquals("#FFD0BCFF", token.resolvedDarkHex)
+    }
+
+    @ParameterizedTest(name = "unwraps unstyled wrapper {0} transparently")
+    @ValueSource(strings = [
+        "AnimatedLoadingContent(isLoading = false)",
+        "AnimatedVisibility(visible = true)",
+        "BoxWithConstraints"
+    ])
+    fun `unwraps unstyled logic and animation wrappers transparently without styling`(
+        wrapperCall: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "LogicWrapperScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun LogicWrapperScreen() {
+                $wrapperCall {
+                    Text(text = "Unwrapped text")
+                }
+            }
+            """
+        )
+
+        val textNode = assertInstanceOf(TextNode::class.java, root)
+        assertEquals("Unwrapped text", textNode.text)
+    }
+
+    @Test
+    fun `wraps styled custom wrapper in ContainerNode with stack direction`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "StyledWrapperScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun StyledWrapperScreen() {
+                CustomCard(modifier = Modifier.padding(16.dp)) {
+                    Text(text = "Inside custom card")
+                }
+            }
+            """
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(LayoutDirection.STACK, container.direction)
+        assertEquals("CustomCard", container.name)
+        assertEquals(16f, container.padding.topDp)
+        assertEquals(1, container.children.size)
+        val textNode = assertInstanceOf(TextNode::class.java, container.children.first())
+        assertEquals("Inside custom card", textNode.text)
+    }
+
+    @Test
+    fun `treats external custom component without lambda as opaque LeafNode`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "LeafScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun LeafScreen() {
+                CustomTopBar(title = "Header")
+            }
+            """
+        )
+
+        val leafNode = assertInstanceOf(LeafNode::class.java, root)
+        assertEquals("CustomTopBar", leafNode.name)
+    }
+
+    @ParameterizedTest(name = "extracts template child from {0} loop")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "listOf(\"Alice\", \"Bob\").forEach { name -> Text(text = name) } | name",
+            "for (item in listOf(\"A\", \"B\")) { Text(text = item) }          | item",
+            "repeat(3) { Text(text = \"repeated\") }                           | repeated"
+        ]
+    )
+    fun `extracts single template instance across loop variants into parent container`(
+        loopCode: String,
+        expectedText: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "LoopScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun LoopScreen() {
+                Column {
+                    $loopCode
+                }
+            }
+            """
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(1, container.children.size)
+        val child = assertInstanceOf(TextNode::class.java, container.children.first())
+        assertEquals(expectedText, child.text)
+    }
+
+    @Test
+    fun `maps if-else expression into ChoiceNode with both alternative branches`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "IfElseScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun IfElseScreen(isEditing: Boolean) {
+                Column {
+                    if (isEditing) {
+                        Text(text = "Edit Mode")
+                    } else {
+                        Text(text = "View Mode")
+                    }
+                }
+            }
+            """
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(1, container.children.size)
+        val choice = assertInstanceOf(ChoiceNode::class.java, container.children.first())
+        assertFalse(choice.isOptional)
+        assertEquals(2, choice.branches.size)
+        assertEquals("Edit Mode", assertInstanceOf(TextNode::class.java, choice.branches[0]).text)
+        assertEquals("View Mode", assertInstanceOf(TextNode::class.java, choice.branches[1]).text)
+    }
+
+    @Test
+    fun `maps single if statement into child nodes marked with isOptional true`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "SingleIfScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun SingleIfScreen(hasError: Boolean) {
+                Column {
+                    if (hasError) {
+                        Text(text = "Error message")
+                    }
+                }
+            }
+            """
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(1, container.children.size)
+        val textNode = assertInstanceOf(TextNode::class.java, container.children.first())
+        assertTrue(textNode.isOptional)
+        assertEquals("Error message", textNode.text)
+    }
+
+    @Test
+    fun `maps when expression into ChoiceNode with branches for each entry`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "WhenScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun WhenScreen(state: Int) {
+                Column {
+                    when (state) {
+                        1 -> Text(text = "Step 1")
+                        2 -> Text(text = "Step 2")
+                        else -> Text(text = "Finished")
+                    }
+                }
+            }
+            """
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(1, container.children.size)
+        val choice = assertInstanceOf(ChoiceNode::class.java, container.children.first())
+        assertFalse(choice.isOptional)
+        assertEquals(3, choice.branches.size)
+        assertEquals("Step 1", assertInstanceOf(TextNode::class.java, choice.branches[0]).text)
+        assertEquals("Step 2", assertInstanceOf(TextNode::class.java, choice.branches[1]).text)
+        assertEquals("Finished", assertInstanceOf(TextNode::class.java, choice.branches[2]).text)
+    }
+
+    @Test
+    fun `transforms real-world LifeTogether FamilyScreen extracting full hierarchy across wrappers and loops`(
+        psi: PsiTestEnvironment
+    ) {
+        val lifetogetherPath = Path.of("../compose_examples/lt_family.kt")
+        val parsed = psi.parser.parseFile(lifetogetherPath)
+        val resolution = psi.resolver.resolve(parsed, overrideTargetName = "FamilyScreen")
+
+        val transformer = ComposeIrTransformer()
+        val root = transformer.transform(parsed, resolution)
+
+        // Root is Scaffold container
+        val scaffoldContainer = assertInstanceOf(ContainerNode::class.java, root)
+        assertTrue(scaffoldContainer.children.isNotEmpty())
+
+        // Find the topBar (AppTopBar)
+        val topBar = scaffoldContainer.children.first()
+        assertInstanceOf(LeafNode::class.java, topBar)
+        assertEquals("AppTopBar", (topBar as LeafNode).name)
+
+        // Content contains the LazyColumn (unwrapped from AnimatedLoadingContent) and the dialog ChoiceNode
+        val bodyContent = scaffoldContainer.children.drop(1)
+        assertTrue(bodyContent.size >= 2)
+
+        val lazyColumn = assertInstanceOf(ContainerNode::class.java, bodyContent.first())
+        assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction)
+        assertEquals("LazyColumn", lazyColumn.name)
+
+        // LazyColumn contains 2 items: the main content Column and the bottom Spacer
+        assertEquals(2, lazyColumn.children.size)
+        val mainColumn = assertInstanceOf(ContainerNode::class.java, lazyColumn.children.first())
+        assertEquals(LayoutDirection.VERTICAL, mainColumn.direction)
+
+        // Main Column contains Box, inlined FamilyTogetherSinceRow, TextHeadingMedium, members.forEach ProfileDetails, Spacers, and SettingsItems
+        assertTrue(mainColumn.children.size >= 5)
+
+        // Dialog handling is extracted as a ChoiceNode
+        val dialogChoice = assertInstanceOf(ChoiceNode::class.java, bodyContent[1])
+        assertTrue(dialogChoice.branches.isNotEmpty())
     }
 }

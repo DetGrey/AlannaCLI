@@ -4,6 +4,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DimensionValue
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -69,6 +70,58 @@ class ComposeValueParserTest {
         val extracted = ComposeValueParser.extractDp(arg)
 
         assertEquals(expectedDp, extracted)
+    }
+
+    @ParameterizedTest(name = "extracts DimensionValue Literal from {0} -> {1}f")
+    @CsvSource(
+        "16.dp, 16.0",
+        "8.5.dp, 8.5",
+        "24f, 24.0",
+        "32, 32.0"
+    )
+    fun `extracts DimensionValue Literal across numeric and dp expressions`(
+        dimensionCode: String,
+        expectedDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "Spacer(width = $dimensionCode)")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        val dimension = ComposeValueParser.extractDimension(arg)
+
+        val literal = assertInstanceOf(DimensionValue.Literal::class.java, dimension)
+        assertEquals(expectedDp, literal.dp)
+        assertEquals(expectedDp, literal.valueDp)
+    }
+
+    @ParameterizedTest(name = "extracts TokenRef from {0} -> name={1}, suggestedDp={2}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "LifeTogetherTokens.spacing.small   | small              | 8.0",
+            "Spacing.medium                     | medium             | 16.0",
+            "LocalSpacing.current.large         | large              | 24.0",
+            "AppDimens.xLarge                   | xLarge             | 32.0",
+            "TouchTarget.touchTargetMinimum     | touchTargetMinimum | 48.0"
+        ]
+    )
+    fun `extracts DimensionValue TokenRef with suggestedDp across design token variants`(
+        tokenExpr: String,
+        expectedName: String,
+        expectedSuggestedDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "Spacer(width = $tokenExpr)")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        val dimension = ComposeValueParser.extractDimension(arg)
+
+        val token = assertInstanceOf(DimensionValue.TokenRef::class.java, dimension)
+        assertEquals(expectedName, token.name)
+        assertNull(token.resolvedDp)
+        assertNull(token.valueDp)
+        assertEquals(expectedSuggestedDp, token.suggestedDp)
+        assertTrue(token.isSuggested)
     }
 
     @Test

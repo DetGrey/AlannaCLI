@@ -10,9 +10,11 @@ import alanna.core.ir.SizingRule
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -407,7 +409,7 @@ class ComposeModifierParserTest {
     }
 
     @Test
-    fun `handles unresolved design token safely with warning and fallback`(
+    fun `resolves standard spacing design token with suggested value and TokenRef`(
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
@@ -427,8 +429,46 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        // Non-literal token cannot be statically resolved without multi-file analysis; defaults safely to 0f
-        assertEquals(PaddingValues.all(0f), values.padding)
+        assertEquals(0f, values.padding.topDp)
+        assertEquals(0f, values.padding.startDp)
+        assertNotNull(values.padding.token)
+        val token = values.padding.token!!
+        assertEquals("medium", token.name)
+        assertNull(token.resolvedDp)
+        assertNull(token.valueDp)
+        assertEquals(16f, token.suggestedDp)
+        assertTrue(token.isSuggested)
+    }
+
+    @Test
+    fun `handles unknown design token safely with null suggestion and 0f fallback`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+
+            fun TestScreen() {
+                Box(modifier = Modifier.padding(Spacing.customUnknown))
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(0f, values.padding.topDp)
+        assertNotNull(values.padding.token)
+        val token = values.padding.token!!
+        assertEquals("customUnknown", token.name)
+        assertNull(token.resolvedDp)
+        assertNull(token.valueDp)
+        assertNull(token.suggestedDp)
+        assertFalse(token.isSuggested)
     }
 
     @Test

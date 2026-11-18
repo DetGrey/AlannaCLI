@@ -122,9 +122,13 @@ object PsiExpressionUtils {
             if (lambda != null) return lambda
         }
 
-        // 4. Fallback: last lambda in value arguments
+        // 4. Fallback: last lambda in value arguments (excluding event callbacks like onClick, onLeftClick, etc.)
         return call.valueArguments
             .reversed()
+            .filter { arg ->
+                val name = getArgumentName(arg)
+                name == null || !(name.startsWith("on") && name.length > 2 && name[2].isUpperCase())
+            }
             .firstNotNullOfOrNull { unwrapLambda(it.getArgumentExpression()) }
     }
 

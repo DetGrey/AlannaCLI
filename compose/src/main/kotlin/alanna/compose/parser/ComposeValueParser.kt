@@ -3,6 +3,7 @@ package alanna.compose.parser
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DimensionValue
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -31,19 +32,29 @@ object ComposeValueParser {
     )
 
     /**
-     * Extracts a numeric dp value from expressions like `16.dp`, `8.5.dp`, or numeric literals.
-     * Returns 0f if the expression cannot be evaluated or is null.
+     * Standard Material 3 8-dp grid spacing token values used as layout approximation suggestions
+     * when design token references cannot be resolved statically at compile time (FR-10, FR-11).
      */
-    fun extractDp(expr: KtExpression?): Float {
-        return extractDpOrNull(expr) ?: 0f
-    }
+    private val STANDARD_SPACING_TOKENS: Map<String, Float> = mapOf(
+        "none" to 0f,
+        "extrasmall" to 4f,
+        "xsmall" to 4f,
+        "small" to 8f,
+        "medium" to 16f,
+        "large" to 24f,
+        "extralarge" to 32f,
+        "xlarge" to 32f,
+        "xxlarge" to 40f,
+        "touchtargetminimum" to 48f
+    )
 
     /**
-     * Extracts a numeric dp value from expressions like `16.dp`, `8.5.dp`, or numeric literals.
-     * Returns null if the expression is non-literal or unresolved (e.g. design token references
-     * like `Spacing.medium`), issuing a non-fatal warning to avoid falsely reporting errors.
+     * Extracts a [DimensionValue] from expressions:
+     * - Returns [DimensionValue.Literal] for numeric dp expressions (`16.dp`, `8.5.dp`, `16`).
+     * - Returns [DimensionValue.TokenRef] for design tokens or theme references (e.g. `AppTokens.spacing.small`, `Spacing.medium`).
+     * - Returns null if the expression cannot be parsed as a dimension.
      */
-    fun extractDpOrNull(expr: KtExpression?): Float? {
+    fun extractDimension(expr: KtExpression?): DimensionValue? {
         if (expr == null) return null
 
         // Case 1: Dot-qualified extension: 16.dp or 16.5.dp
@@ -52,23 +63,48 @@ object ComposeValueParser {
             if (selectorText == "dp") {
                 val receiver = expr.receiverExpression
                 val value = receiver.text.toFloatOrNull()
-                if (value != null) return value
+                if (value != null) return DimensionValue.Literal(value)
             }
 
-            // Non-literal or design token reference (e.g. Spacing.medium, Dimens.paddingLarge)
-            // TODO: Investigate whether multi-file AST resolution or theme token scanning can be supported without exceeding latency constraints (NFR-01/NFR-02).
-            return null
+            // Case 2: Dot-qualified token reference (e.g. LifeTogetherTokens.spacing.small, Spacing.medium)
+            val tokenName = extractTokenName(expr)
+            val suggestedDp = STANDARD_SPACING_TOKENS[tokenName.lowercase()]
+
+            // TODO: Emit non-fatal warning in CLI runner for suggested tokens (FR-10, FR-11)
+            return DimensionValue.TokenRef(
+                name = tokenName,
+                resolvedDp = null,
+                suggestedDp = suggestedDp
+            )
         }
 
-        // Case 2: Constant literal: 16 or 16f
+        // Case 3: Constant numeric literal: 16 or 16f
         if (expr is KtConstantExpression) {
             val value = expr.text.removeSuffix("f").removeSuffix("F").toFloatOrNull()
-            if (value != null) return value
+            if (value != null) return DimensionValue.Literal(value)
         }
 
-        // Case 3: Other expressions (e.g. variable reference `myPadding`)
-        // TODO: Multi-file or intra-scope variable resolution
+        // Case 4: Identifier reference (e.g. smallPadding or spacingSmall)
+        val name = PsiExpressionUtils.unpackName(expr)
+        if (name != null && expr !is KtConstantExpression && expr !is KtStringTemplateExpression) {
+            val suggestedDp = STANDARD_SPACING_TOKENS[name.lowercase()]
+            // TODO: Emit non-fatal warning in CLI runner for suggested tokens (FR-10, FR-11)
+            return DimensionValue.TokenRef(
+                name = name,
+                resolvedDp = null,
+                suggestedDp = suggestedDp
+            )
+        }
+
         return null
+    }
+
+    /**
+     * Extracts a numeric dp value from expressions like `16.dp`, `8.5.dp`, or numeric literals.
+     * Returns 0f if the expression cannot be evaluated or is null.
+     */
+    fun extractDp(expr: KtExpression?): Float {
+        return extractDimension(expr)?.valueDp ?: 0f
     }
 
     /**

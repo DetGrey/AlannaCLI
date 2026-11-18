@@ -20,7 +20,10 @@ import org.jetbrains.kotlin.diagnostics.PsiDiagnosticUtils
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtForExpression
+import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtWhenExpression
 import java.nio.file.Path
 
 /**
@@ -36,6 +39,10 @@ class ComposeIrTransformer(
     private val themeFinder: ThemeFinder? = null,
     private val themeParser: ComposeThemeParser = ComposeThemeParser()
 ) {
+
+    companion object {
+        private val LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed", "repeat")
+    }
 
     /**
      * Transforms the target Composable from [parsedFile] into a canonical [LayoutNode] hierarchy.
@@ -133,12 +140,74 @@ class ComposeIrTransformer(
         expr: KtExpression,
         context: TransformContext
     ): List<LayoutNode> {
-        // In Compose, UI elements are declared through function calls (direct or dot-qualified)
+        // Case 1: For-in collection loop (Single Template Extraction jf. FR-01)
+        if (expr is KtForExpression) {
+            return when (val body = expr.body) {
+                is KtBlockExpression -> extractNodesFromBlock(body, context)
+                is KtExpression -> parseExpression(body, context)
+                else -> emptyList()
+            }
+        }
+
+        // Case 2: Conditional branching via if expression (A.21 Regel 5)
+        if (expr is KtIfExpression) {
+            val thenNodes = expr.then?.let { parseBranchExpression(it, context) }.orEmpty()
+            val elseExpr = expr.`else`
+            val location = extractSourceLocation(expr, context.filePath, context.document)
+
+            // Subcase 2A: Single if without else -> elements are conditionally present (isOptional = true)
+            if (elseExpr == null) {
+                return thenNodes.map { it.asOptional() }
+            }
+
+            // Subcase 2B: Binary if-else branching -> mutually exclusive states represented via ChoiceNode
+            val elseNodes = parseBranchExpression(elseExpr, context)
+            val thenBranch = wrapBranchNodes(thenNodes, location)
+            val elseBranch = wrapBranchNodes(elseNodes, location)
+            val branches = listOfNotNull(thenBranch, elseBranch)
+
+            return if (branches.isNotEmpty()) {
+                listOf(
+                    ChoiceNode(
+                        branches = branches,
+                        isOptional = false,
+                        sourceLocation = location
+                    )
+                )
+            } else {
+                emptyList()
+            }
+        }
+
+        // Case 3: Conditional branching via when expression (ChoiceNode mapping)
+        if (expr is KtWhenExpression) {
+            val branches = mutableListOf<LayoutNode>()
+            for (entry in expr.entries) {
+                val entryExpr = entry.expression ?: continue
+                val entryNodes = parseBranchExpression(entryExpr, context)
+                val entryLocation = extractSourceLocation(entry, context.filePath, context.document)
+                wrapBranchNodes(entryNodes, entryLocation)?.let { branches.add(it) }
+            }
+            if (branches.isEmpty()) return emptyList()
+
+            val location = extractSourceLocation(expr, context.filePath, context.document)
+            val hasElse = expr.elseExpression != null
+            return listOf(
+                ChoiceNode(
+                    branches = branches,
+                    isOptional = !hasElse,
+                    sourceLocation = location
+                )
+            )
+        }
+
+        // Case 4: Composable function calls (direct or dot-qualified)
         val call = PsiExpressionUtils.unpackCall(expr)
         if (call != null) {
             return parseCallExpression(call, context)
         }
-        // Non-call expressions (e.g. variable assignments, loop headers) do not produce layout nodes
+
+        // Non-call expressions (e.g. variable assignments) do not produce layout nodes
         return emptyList()
     }
 
@@ -147,26 +216,39 @@ class ComposeIrTransformer(
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+
+        // Single Template Extraction for standard Kotlin iteration loops (FR-01)
+        if (calleeName in LOOP_CALLEE_NAMES) {
+            val lambda = PsiExpressionUtils.findLambda(call)
+            val body = lambda?.bodyExpression
+            return if (body != null) {
+                extractNodesFromBlock(body, context)
+            } else {
+                emptyList()
+            }
+        }
+
         // Extract 1-based source code location (line, column) for precise diagnostics
         val location = extractSourceLocation(call, context.filePath, context.document)
 
         // Dispatch registered composable handlers via O(1) registry lookup (OCP)
         val handler = handlerRegistry.get(calleeName)
-        val nodes = handler?.handle(call, location, context)
-            ?: handleNonPrimitiveCall(calleeName, call, location, context)
-
-        // Extract and merge modifiers (padding, dimensional constraints, styling) into primary layout node
-        val modifierValues = ComposeModifierParser.parse(call)
-        return if (modifierValues.isEmpty || nodes.isEmpty()) {
-            nodes
-        } else {
-            listOf(modifierValues.applyTo(nodes.first())) + nodes.drop(1)
+        if (handler != null) {
+            val nodes = handler.handle(call, location, context)
+            val modifierValues = ComposeModifierParser.parse(call)
+            return if (modifierValues.isEmpty || nodes.isEmpty()) {
+                nodes
+            } else {
+                listOf(modifierValues.applyTo(nodes.first())) + nodes.drop(1)
+            }
         }
+
+        return handleNonPrimitiveCall(calleeName, call, location, context)
     }
 
     private fun handleNonPrimitiveCall(
         calleeName: String,
-        call: KtCallExpression, //TODO needed for later task so keep
+        call: KtCallExpression,
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
@@ -191,22 +273,89 @@ class ComposeIrTransformer(
             } finally {
                 context.inliningStack.remove(calleeName)
             }
-            return inlinedNodes
+
+            val modifierValues = ComposeModifierParser.parse(call)
+            return if (modifierValues.isEmpty || inlinedNodes.isEmpty()) {
+                inlinedNodes
+            } else {
+                listOf(modifierValues.applyTo(inlinedNodes.first())) + inlinedNodes.drop(1)
+            }
         }
 
-        // 2. PascalCase call outside intra-file map is treated as an external custom component (opaque leaf)
+        // 2. PascalCase call outside intra-file map
         if (calleeName.firstOrNull()?.isUpperCase() == true) {
-            return listOf(
-                LeafNode(
-                    kind = LeafKind.GENERIC,
-                    name = calleeName,
-                    sourceLocation = location
-                )
+            val lambda = PsiExpressionUtils.findLambda(call)
+            if (lambda != null) {
+                val body = lambda.bodyExpression
+                val children = if (body != null) {
+                    extractNodesFromBlock(body, context)
+                } else {
+                    emptyList()
+                }
+
+                val modifierValues = ComposeModifierParser.parse(call)
+                val hasVisualStyling = modifierValues.background != null ||
+                    modifierValues.border != null ||
+                    modifierValues.cornerRadius != null
+                val hasPadding = modifierValues.padding.let {
+                    it.topDp > 0f || it.startDp > 0f || it.bottomDp > 0f || it.endDp > 0f || it.token != null
+                }
+
+                // If wrapper has visual styles or padding, emit ContainerNode(STACK).
+                // If it is a logical/animation wrapper without styling (e.g. AnimatedLoadingContent), unwrap children transparently.
+                return if (hasVisualStyling || hasPadding) {
+                    val container = ContainerNode(
+                        direction = LayoutDirection.STACK,
+                        name = calleeName,
+                        children = children,
+                        sourceLocation = location
+                    )
+                    listOf(modifierValues.applyTo(container))
+                } else {
+                    children
+                }
+            }
+
+            val leaf = LeafNode(
+                kind = LeafKind.GENERIC,
+                name = calleeName,
+                sourceLocation = location
             )
+            val modifierValues = ComposeModifierParser.parse(call)
+            return if (modifierValues.isEmpty) listOf(leaf) else listOf(modifierValues.applyTo(leaf))
         }
 
         // 3. Lowercase non-UI function call (e.g. println, remember, Log.d) -> ignore
         return emptyList()
+    }
+
+    private fun parseBranchExpression(
+        branchExpr: KtExpression,
+        context: TransformContext
+    ): List<LayoutNode> {
+        return when (branchExpr) {
+            is KtBlockExpression -> extractNodesFromBlock(branchExpr, context)
+            else -> parseExpression(branchExpr, context)
+        }
+    }
+
+    private fun wrapBranchNodes(nodes: List<LayoutNode>, location: SourceLocation?): LayoutNode? {
+        return when (nodes.size) {
+            0 -> null
+            1 -> nodes.first()
+            else -> ContainerNode(
+                direction = LayoutDirection.STACK,
+                children = nodes,
+                sourceLocation = location
+            )
+        }
+    }
+
+    private fun LayoutNode.asOptional(): LayoutNode = when (this) {
+        is ContainerNode -> copy(isOptional = true)
+        is LeafNode -> copy(isOptional = true)
+        is TextNode -> copy(isOptional = true)
+        is ChoiceNode -> copy(isOptional = true)
     }
 
     private fun extractSourceLocation(

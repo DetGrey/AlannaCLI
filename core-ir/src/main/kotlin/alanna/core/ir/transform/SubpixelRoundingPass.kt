@@ -86,6 +86,11 @@ fun LayoutNode.roundSubpixels(
 private fun Spacing.roundSubpixels(stepDp: Float): Spacing = when (this) {
     is Spacing.Uniform -> Spacing.Uniform(valueDp.roundToDp(stepDp))
     is Spacing.Variable -> Spacing.Variable(valuesDp.map { it.roundToDp(stepDp) })
+    is Spacing.Token -> {
+        val roundedResolved = token.resolvedDp?.roundToDp(stepDp)
+        val roundedSuggested = token.suggestedDp?.roundToDp(stepDp)
+        Spacing.Token(token.copy(resolvedDp = roundedResolved, suggestedDp = roundedSuggested))
+    }
 }
 
 private fun PaddingValues.roundSubpixels(stepDp: Float): PaddingValues = copy(
@@ -102,6 +107,11 @@ private fun SizingConstraints.roundSubpixels(stepDp: Float): SizingConstraints =
 
 private fun SizingRule.roundSubpixels(stepDp: Float): SizingRule = when (this) {
     is SizingRule.FIXED -> SizingRule.FIXED(valueDp.roundToDp(stepDp))
+    is SizingRule.TokenFixed -> {
+        val roundedResolved = token.resolvedDp?.roundToDp(stepDp)
+        val roundedSuggested = token.suggestedDp?.roundToDp(stepDp)
+        SizingRule.TokenFixed(token.copy(resolvedDp = roundedResolved, suggestedDp = roundedSuggested))
+    }
     is SizingRule.FILL -> this
     SizingRule.HUG -> this
 }

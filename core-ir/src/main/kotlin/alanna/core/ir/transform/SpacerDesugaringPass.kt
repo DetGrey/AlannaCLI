@@ -134,6 +134,7 @@ private fun extractFixedSpacerDp(node: LayoutNode, direction: LayoutDirection): 
 
     return when (constraint) {
         is SizingRule.FIXED -> constraint.valueDp
+        is SizingRule.TokenFixed -> constraint.valueDp
         is SizingRule.FILL, SizingRule.HUG -> null
     }
 }
@@ -224,6 +225,7 @@ private fun calculateUpdatedSpacing(
         val baseDp = when (currentSpacing) {
             is Spacing.Uniform -> currentSpacing.valueDp
             is Spacing.Variable -> currentSpacing.valuesDp.getOrElse(index) { currentSpacing.defaultDp }
+            is Spacing.Token -> currentSpacing.defaultDp
         }
         baseDp + spacerContribution
     }

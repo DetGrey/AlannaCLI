@@ -24,7 +24,7 @@ data class ModifierValues(
     val border: BorderStroke? = null
 ) {
     val isEmpty: Boolean
-        get() = padding.topDp == 0f && padding.startDp == 0f && padding.bottomDp == 0f && padding.endDp == 0f &&
+        get() = padding.topDp == 0f && padding.startDp == 0f && padding.bottomDp == 0f && padding.endDp == 0f && padding.token == null &&
             horizontalSizing == null && verticalSizing == null &&
             background == null && cornerRadius == null && border == null
 
@@ -50,7 +50,8 @@ data class ModifierValues(
                     topDp = node.padding.topDp + padding.topDp,
                     startDp = node.padding.startDp + padding.startDp,
                     bottomDp = node.padding.bottomDp + padding.bottomDp,
-                    endDp = node.padding.endDp + padding.endDp
+                    endDp = node.padding.endDp + padding.endDp,
+                    token = padding.token ?: node.padding.token
                 )
                 node.copy(
                     padding = mergedPadding,

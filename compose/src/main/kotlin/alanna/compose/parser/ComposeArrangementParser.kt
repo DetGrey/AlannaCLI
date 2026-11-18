@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.Spacing
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -54,14 +55,18 @@ object ComposeArrangementParser {
     private fun parseSpacedByCall(call: KtCallExpression): ParsedArrangement {
         // 1. Spacing resolution: check named parameter "space" first, then positional first argument
         val spacingExpr = PsiExpressionUtils.findArgumentExpression(call, "space", positionalIndex = 0)
-        val spacingValueDp = ComposeValueParser.extractDp(spacingExpr)
+        val spacing = when (val dimension = ComposeValueParser.extractDimension(spacingExpr)) {
+            is DimensionValue.Literal -> Spacing.Uniform(dimension.dp)
+            is DimensionValue.TokenRef -> Spacing.Token(dimension)
+            null -> Spacing.Uniform(0f)
+        }
 
         // 2. Alignment resolution: check optional named parameter "alignment" first, then positional second argument
         val alignmentExpr = PsiExpressionUtils.findArgumentExpression(call, "alignment", positionalIndex = 1)
         val primaryAlignment = ComposeAlignmentParser.parsePrimaryAlignment(alignmentExpr)
 
         return ParsedArrangement(
-            spacing = Spacing.Uniform(spacingValueDp),
+            spacing = spacing,
             alignment = primaryAlignment
         )
     }
