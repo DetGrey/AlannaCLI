@@ -5,7 +5,12 @@ import alanna.figma.cache.FigmaCache
 import alanna.figma.cache.InMemoryFigmaCache
 import alanna.figma.model.FigmaJsonParser
 import alanna.figma.model.FigmaNode
+import alanna.figma.target.FigmaTarget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.Closeable
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 
 /**
  * Transparent ingestion service and repository coordinating local caching and remote Figma REST API calls (ADR-03, FR-04).
@@ -87,6 +92,51 @@ class FigmaIngestionService(
             token = token
         )
         return FigmaJsonParser.extractDocument(json, nodeId)
+    }
+
+    /**
+     * Fetches raw Figma node JSON payload with transparent cache fallback based on a [FigmaTarget].
+     */
+    suspend fun fetchNodeJson(
+        target: FigmaTarget,
+        refresh: Boolean = false,
+        noCache: Boolean = false,
+        token: String? = null
+    ): String = when (target) {
+        is FigmaTarget.LocalFile -> withContext(Dispatchers.IO) {
+            Files.readString(target.jsonPath, StandardCharsets.UTF_8)
+        }
+        is FigmaTarget.Remote -> fetchNodeJson(
+            fileKey = target.fileKey,
+            nodeId = target.nodeId,
+            refresh = refresh,
+            noCache = noCache,
+            token = token
+        )
+    }
+
+    /**
+     * Fetches and parses the target root [FigmaNode] AST document based on a [FigmaTarget].
+     */
+    suspend fun fetchParsedDocument(
+        target: FigmaTarget,
+        refresh: Boolean = false,
+        noCache: Boolean = false,
+        token: String? = null
+    ): FigmaNode = when (target) {
+        is FigmaTarget.LocalFile -> {
+            val json = withContext(Dispatchers.IO) {
+                Files.readString(target.jsonPath, StandardCharsets.UTF_8)
+            }
+            FigmaJsonParser.extractDocument(json, target.nodeId)
+        }
+        is FigmaTarget.Remote -> fetchParsedDocument(
+            fileKey = target.fileKey,
+            nodeId = target.nodeId,
+            refresh = refresh,
+            noCache = noCache,
+            token = token
+        )
     }
 
     override fun close() {

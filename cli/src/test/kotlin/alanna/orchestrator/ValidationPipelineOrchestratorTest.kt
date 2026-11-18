@@ -1,0 +1,211 @@
+package alanna.orchestrator
+
+import alanna.compose.psi.PsiEnvironmentManager
+import alanna.figma.api.FigmaIngestionService
+import alanna.figma.api.FigmaRestClient
+import alanna.figma.cache.InMemoryFigmaCache
+import alanna.figma.target.FigmaTarget
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.DisplayName
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class ValidationPipelineOrchestratorTest {
+
+    private lateinit var psiEnvironment: PsiEnvironmentManager
+    private lateinit var inMemoryCache: InMemoryFigmaCache
+    private lateinit var ingestionService: FigmaIngestionService
+    private lateinit var orchestrator: ValidationPipelineOrchestrator
+
+    @BeforeEach
+    fun setUp() {
+        psiEnvironment = PsiEnvironmentManager()
+        inMemoryCache = InMemoryFigmaCache()
+        ingestionService = FigmaIngestionService(
+            restClient = FigmaRestClient.create(token = "dummy_token"),
+            diskCache = inMemoryCache,
+            inMemoryCache = inMemoryCache
+        )
+        orchestrator = ValidationPipelineOrchestrator(
+            environmentManager = psiEnvironment,
+            figmaIngestionService = ingestionService
+        )
+    }
+
+    @AfterEach
+    fun tearDown() {
+        orchestrator.close()
+    }
+
+    @Test
+    @DisplayName("execute successfully generates canonical IR for valid Compose source and local Figma JSON")
+    fun `execute returns Success for valid Compose and Figma targets`(@TempDir tempDir: Path) {
+        val composeFile = tempDir.resolve("ValidScreen.kt")
+        Files.writeString(
+            composeFile,
+            """
+            package com.example.ui
+
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun ValidScreen() {
+                Column {
+                    Text("Welcome")
+                }
+            }
+            """.trimIndent()
+        )
+
+        val figmaJsonFile = tempDir.resolve("figma_node.json")
+        Files.writeString(
+            figmaJsonFile,
+            """
+            {
+              "name": "Test Screen",
+              "nodes": {
+                "1:2": {
+                  "document": {
+                    "id": "1:2",
+                    "name": "ScreenFrame",
+                    "type": "FRAME",
+                    "layoutMode": "VERTICAL",
+                    "itemSpacing": 16.0,
+                    "children": [
+                      {
+                        "id": "1:3",
+                        "name": "Title",
+                        "type": "TEXT",
+                        "characters": "Welcome"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        )
+
+        val config = ValidationConfig(
+            sourcePath = composeFile,
+            target = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2")
+        )
+
+        val result = orchestrator.execute(config)
+
+        assertIs<PipelineResult.Success>(result)
+        assertNotNull(result.composeIr)
+        assertNotNull(result.figmaIr)
+    }
+
+    @Test
+    @DisplayName("execute returns ConfigurationError when source file does not exist")
+    fun `execute returns ConfigurationError for missing source file`(@TempDir tempDir: Path) {
+        val nonExistent = tempDir.resolve("NonExistent.kt")
+        val config = ValidationConfig(
+            sourcePath = nonExistent,
+            target = FigmaTarget.Remote(fileKey = "key", nodeId = "1:1")
+        )
+
+        val result = orchestrator.execute(config)
+
+        assertIs<PipelineResult.ConfigurationError>(result)
+        assertTrue(result.message.contains("Kotlin source file not found"))
+    }
+
+    @Test
+    @DisplayName("execute fails fast on Kotlin syntax error and does not invoke Figma ingestion")
+    fun `execute returns SourceError on syntax error`(@TempDir tempDir: Path) {
+        val brokenFile = tempDir.resolve("BrokenSyntax.kt")
+        Files.writeString(
+            brokenFile,
+            """
+            package com.example.ui
+
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun BrokenSyntax( // Missing closing parenthesis and body
+            """.trimIndent()
+        )
+
+        val config = ValidationConfig(
+            sourcePath = brokenFile,
+            target = FigmaTarget.Remote(fileKey = "nonExistentKey", nodeId = "1:1")
+        )
+
+        val result = orchestrator.execute(config)
+
+        assertIs<PipelineResult.SourceError>(result)
+        assertNotNull(result.location)
+        assertEquals(brokenFile.toString(), result.location.file)
+        assertTrue(result.message.contains("Kotlin syntax error"))
+    }
+
+    @Test
+    @DisplayName("execute returns SourceError when no Composable function is found")
+    fun `execute returns SourceError when no Composable is present`(@TempDir tempDir: Path) {
+        val noComposableFile = tempDir.resolve("NoComposable.kt")
+        Files.writeString(
+            noComposableFile,
+            """
+            package com.example.ui
+
+            fun regularFunction() {
+                println("No UI here")
+            }
+            """.trimIndent()
+        )
+
+        val config = ValidationConfig(
+            sourcePath = noComposableFile,
+            target = FigmaTarget.Remote(fileKey = "key", nodeId = "1:1")
+        )
+
+        val result = orchestrator.execute(config)
+
+        assertIs<PipelineResult.SourceError>(result)
+        assertTrue(result.message.contains("Failed to resolve target Composable"))
+    }
+
+    @Test
+    @DisplayName("execute returns FigmaError when target node is missing in local JSON")
+    fun `execute returns FigmaError on missing node in JSON`(@TempDir tempDir: Path) {
+        val composeFile = tempDir.resolve("Screen.kt")
+        Files.writeString(
+            composeFile,
+            """
+            package com.example.ui
+            import androidx.compose.runtime.Composable
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun Screen() {
+                Text("Hi")
+            }
+            """.trimIndent()
+        )
+
+        val emptyJson = tempDir.resolve("empty.json")
+        Files.writeString(emptyJson, """{ "name": "Doc", "nodes": {} }""")
+
+        val config = ValidationConfig(
+            sourcePath = composeFile,
+            target = FigmaTarget.LocalFile(emptyJson, nodeId = "99:99")
+        )
+
+        val result = orchestrator.execute(config)
+
+        assertIs<PipelineResult.FigmaError>(result)
+        assertTrue(result.message.contains("Node ID '99:99'"))
+    }
+}

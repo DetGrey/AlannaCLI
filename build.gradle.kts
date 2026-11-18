@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
 }
 
+allprojects {
+    version = "0.1.0"
+}
+
 subprojects {
     // Common configuration when the Kotlin JVM plugin is active in the module
     plugins.withId("org.jetbrains.kotlin.jvm") {

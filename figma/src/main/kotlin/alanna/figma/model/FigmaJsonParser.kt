@@ -43,14 +43,26 @@ object FigmaJsonParser {
      * Extracts the target root [FigmaNode] document from a `/nodes` API response for the given [nodeId].
      *
      * Supports both colon-separated API notation (e.g., "1:65") and hyphen-separated URL notation (e.g., "1-65").
+     * If [nodeId] is null and the response contains exactly one node, that node is automatically extracted.
      *
      * @param jsonString Raw JSON string of the `/nodes` response.
-     * @param nodeId The target node identifier (e.g., "1:65" or "1-65").
+     * @param nodeId The target node identifier (e.g., "1:65" or "1-65"), or null if single node is expected.
      * @return The unwrapped root [FigmaNode] of the requested component.
-     * @throws IllegalArgumentException If [nodeId] is not present in the response payload.
+     * @throws IllegalArgumentException If [nodeId] is not present or if multiple nodes exist and [nodeId] is null.
      */
-    fun extractDocument(jsonString: String, nodeId: String): FigmaNode {
+    fun extractDocument(jsonString: String, nodeId: String? = null): FigmaNode {
         val response = parseNodesResponse(jsonString)
+
+        if (nodeId == null) {
+            if (response.nodes.size == 1) {
+                return response.nodes.values.first().document
+            }
+            val availableKeys = response.nodes.keys.joinToString(", ")
+            throw IllegalArgumentException(
+                "Multiple nodes found in Figma response, please specify a node ID. Available node IDs: [$availableKeys]"
+            )
+        }
+
         val normalizedId = nodeId.replace('-', ':')
         val directMatch = response.nodes[nodeId] ?: response.nodes[normalizedId]
 

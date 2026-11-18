@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to the Alanna CLI project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-11-18 (Alpha)
+
+Initial Alpha release for Sprint 5 (Model 1: Ingestion, PSI AST & Canonical IR).
+
+### Added
+- Multi-module Gradle architecture (`:core-ir`, `:compose`, `:figma`, `:cli`).
+- Canonical immutable Intermediate Representation (`LayoutNode`, `StyleProperties`, `Constraints`) in `:core-ir`.
+- Static Kotlin Jetpack Compose AST parser (`KotlinFileParser`) with fail-fast syntax checking via `kotlin-compiler-embeddable` in `:compose`.
+- Target composable resolver with convention matching and override support (`TargetComposableResolver`).
+- Compose IR transformer with modifier parsing, semantic theme token extraction, and constant folding (`ComposeIrTransformer`).
+- Immutable Parr Pattern 15 rewrite passes:
+  - Spacer Desugaring (`desugarSpacers`)
+  - Redundant Box Flattening (`flattenRedundantBoxes`)
+  - Subpixel Rounding (`roundSubpixels`)
+- Offline-first Figma REST API client and transparent XDG disk cache manager (`FigmaIngestionService`, `DiskFigmaCache`) in `:figma`.
+- Figma URL regex parser (`FigmaTargetParser`) supporting direct browser links (`/design/` and `/file/`), node-id normalization, and offline `.json` test screens.
+- Fail-Fast pipeline orchestrator (`ValidationPipelineOrchestrator`) coordinating sequential ingestion and transformation.
+- Clikt CLI runner (`AlannaCommand`) supporting hybrid positional and named arguments, `--refresh`, `--no-cache`, and exit codes 0/1.
+- Dynamic version synchronization from Gradle build system (`AlannaVersion`).
