@@ -1,0 +1,646 @@
+package alanna.core.ir.transform
+
+import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
+import alanna.core.ir.SourceLocation
+import alanna.core.ir.Spacing
+import alanna.core.ir.TextNode
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotSame
+import kotlin.test.assertTrue
+
+class SpacerDesugaringPassTest {
+
+    // =========================================================================
+    // 1. Intermediate Spacers (Uniform Spacing & Document Order)
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}, axisDp={1} -> Uniform({1})")
+    @CsvSource(
+        "VERTICAL, 16.0",
+        "HORIZONTAL, 12.0",
+        "VERTICAL, 8.0"
+    )
+    fun `desugarSpacers converts uniform intermediate spacers to container spacing and removes them from children`(
+        direction: LayoutDirection,
+        axisDp: Float
+    ) {
+        // Arrange
+        val loc1 = SourceLocation("Screen.kt", 10, 5)
+        val loc2 = SourceLocation("Screen.kt", 12, 5)
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            children = listOf(
+                createText("Header"),
+                createFixedSpacer(direction, axisDp, loc1),
+                createText("Body"),
+                createFixedSpacer(direction, axisDp, loc2),
+                createText("Footer")
+            )
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert
+        assertEquals(Spacing.Uniform(axisDp), desugared.spacing)
+        assertEquals(listOf(loc1, loc2), desugared.spacingLocations)
+        assertEquals(3, desugared.children.size)
+        assertEquals(listOf("Header", "Body", "Footer"), desugared.children.map { (it as TextNode).text })
+    }
+
+    // =========================================================================
+    // 2. Single Edge Spacers (Padding conversion across all 4 edges)
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}, isLeading={1}, expectedEdge={2}")
+    @CsvSource(
+        "VERTICAL, true, top",
+        "VERTICAL, false, bottom",
+        "HORIZONTAL, true, start",
+        "HORIZONTAL, false, end"
+    )
+    fun `desugarSpacers converts edge spacers to synthetic edge padding and preserves source locations`(
+        direction: LayoutDirection,
+        isLeading: Boolean,
+        expectedEdge: String
+    ) {
+        // Arrange
+        val spacerLocation = SourceLocation("EdgeScreen.kt", 25, 9)
+        val spacerDp = 24.0f
+        val spacer = createFixedSpacer(direction, spacerDp, spacerLocation)
+        val content = createText("Content")
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            children = if (isLeading) listOf(spacer, content) else listOf(content, spacer)
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert
+        assertEquals(1, desugared.children.size)
+        assertEquals("Content", (desugared.children.first() as TextNode).text)
+
+        val expectedPadding = when (expectedEdge) {
+            "top" -> PaddingValues(topDp = spacerDp)
+            "bottom" -> PaddingValues(bottomDp = spacerDp)
+            "start" -> PaddingValues(startDp = spacerDp)
+            "end" -> PaddingValues(endDp = spacerDp)
+            else -> PaddingValues()
+        }
+        assertEquals(expectedPadding, desugared.padding)
+
+        val edgeLocations = desugared.paddingLocations[expectedEdge]
+        assertEquals(listOf(spacerLocation), edgeLocations)
+    }
+
+    // =========================================================================
+    // 3. Multiple Consecutive Edge Spacers (Document Order & Accumulation)
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}, isLeading={1}, expectedEdge={2}")
+    @CsvSource(
+        "VERTICAL, true, top",
+        "VERTICAL, false, bottom",
+        "HORIZONTAL, true, start",
+        "HORIZONTAL, false, end"
+    )
+    fun `desugarSpacers accumulates multiple consecutive edge spacers and preserves document order`(
+        direction: LayoutDirection,
+        isLeading: Boolean,
+        expectedEdge: String
+    ) {
+        // Arrange
+        val loc1 = SourceLocation("Screen.kt", 40, 5)
+        val loc2 = SourceLocation("Screen.kt", 41, 5)
+        val spacer1 = createFixedSpacer(direction, 16f, loc1)
+        val spacer2 = createFixedSpacer(direction, 8f, loc2)
+        val content = createText("Title")
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            children = if (isLeading) listOf(spacer1, spacer2, content) else listOf(content, spacer1, spacer2)
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert
+        val expectedPadding = when (expectedEdge) {
+            "top" -> PaddingValues(topDp = 24f)
+            "bottom" -> PaddingValues(bottomDp = 24f)
+            "start" -> PaddingValues(startDp = 24f)
+            "end" -> PaddingValues(endDp = 24f)
+            else -> PaddingValues()
+        }
+        assertEquals(expectedPadding, desugared.padding)
+        // Verify document order is preserved (loc1 then loc2) even for trailing edge
+        assertEquals(listOf(loc1, loc2), desugared.paddingLocations[expectedEdge])
+        assertEquals(1, desugared.children.size)
+    }
+
+    // =========================================================================
+    // 4. Accumulation with Existing Container Padding (All 4 edges)
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}, isLeading={1}, expectedEdge={2}")
+    @CsvSource(
+        "VERTICAL, true, top",
+        "VERTICAL, false, bottom",
+        "HORIZONTAL, true, start",
+        "HORIZONTAL, false, end"
+    )
+    fun `desugarSpacers accumulates edge spacers on top of existing container padding`(
+        direction: LayoutDirection,
+        isLeading: Boolean,
+        expectedEdge: String
+    ) {
+        // Arrange: Base container padding: 10, 12, 14, 16
+        val loc = SourceLocation("Screen.kt", 30, 5)
+        val spacer = createFixedSpacer(direction, 20f, loc)
+        val content = createText("Main")
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            padding = PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 14f, endDp = 16f),
+            children = if (isLeading) listOf(spacer, content) else listOf(content, spacer)
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert: 20dp added to the specific edge
+        val expectedPadding = when (expectedEdge) {
+            "top" -> PaddingValues(topDp = 30f, startDp = 12f, bottomDp = 14f, endDp = 16f)
+            "bottom" -> PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 34f, endDp = 16f)
+            "start" -> PaddingValues(topDp = 10f, startDp = 32f, bottomDp = 14f, endDp = 16f)
+            "end" -> PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 14f, endDp = 36f)
+            else -> rawContainer.padding
+        }
+        assertEquals(expectedPadding, desugared.padding)
+        assertEquals(listOf(loc), desugared.paddingLocations[expectedEdge])
+    }
+
+    // =========================================================================
+    // 5. Simultaneous Leading AND Trailing Edge Spacers
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}")
+    @CsvSource(
+        "VERTICAL",
+        "HORIZONTAL"
+    )
+    fun `desugarSpacers converts both leading and trailing spacers simultaneously`(
+        direction: LayoutDirection
+    ) {
+        // Arrange
+        val leadLoc = SourceLocation("Screen.kt", 1, 5)
+        val trailLoc = SourceLocation("Screen.kt", 5, 5)
+        val leadSpacer = createFixedSpacer(direction, 16f, leadLoc)
+        val trailSpacer = createFixedSpacer(direction, 24f, trailLoc)
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            children = listOf(leadSpacer, createText("Center"), trailSpacer)
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert
+        val (leadingEdge, trailingEdge) = when (direction) {
+            LayoutDirection.VERTICAL -> "top" to "bottom"
+            LayoutDirection.HORIZONTAL -> "start" to "end"
+            LayoutDirection.STACK -> "" to ""
+        }
+        val expectedPadding = when (direction) {
+            LayoutDirection.VERTICAL -> PaddingValues(topDp = 16f, bottomDp = 24f)
+            LayoutDirection.HORIZONTAL -> PaddingValues(startDp = 16f, endDp = 24f)
+            LayoutDirection.STACK -> PaddingValues()
+        }
+
+        assertEquals(expectedPadding, desugared.padding)
+        assertEquals(listOf(leadLoc), desugared.paddingLocations[leadingEdge])
+        assertEquals(listOf(trailLoc), desugared.paddingLocations[trailingEdge])
+        assertEquals(1, desugared.children.size)
+    }
+
+    // =========================================================================
+    // 6. Additive Spacing with Existing Arrangement (spacedBy + Spacer)
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}, baseDp={1}, spacerDp={2}, isAllGaps={3}")
+    @CsvSource(
+        "VERTICAL, 8.0, 16.0, true",
+        "VERTICAL, 8.0, 16.0, false",
+        "HORIZONTAL, 12.0, 6.0, true",
+        "HORIZONTAL, 12.0, 6.0, false"
+    )
+    fun `desugarSpacers adds spacer dimensions to existing container spacing`(
+        direction: LayoutDirection,
+        baseDp: Float,
+        spacerDp: Float,
+        isAllGaps: Boolean
+    ) {
+        // Arrange: Container already has an explicit Arrangement.spacedBy(baseDp)
+        val loc1 = SourceLocation("Screen.kt", 11, 5)
+        val loc2 = SourceLocation("Screen.kt", 13, 5)
+
+        val children = if (isAllGaps) {
+            listOf(
+                createText("A"),
+                createFixedSpacer(direction, spacerDp, loc1),
+                createText("B"),
+                createFixedSpacer(direction, spacerDp, loc2),
+                createText("C")
+            )
+        } else {
+            listOf(
+                createText("A"),
+                createFixedSpacer(direction, spacerDp, loc1),
+                createText("B"),
+                createText("C") // Gap without spacer -> retains baseDp
+            )
+        }
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            spacing = Spacing.Uniform(baseDp),
+            children = children
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert
+        val expectedSpacing = if (isAllGaps) {
+            Spacing.Uniform(baseDp + spacerDp)
+        } else {
+            Spacing.Variable(listOf(baseDp + spacerDp, baseDp))
+        }
+
+        assertEquals(expectedSpacing, desugared.spacing)
+        assertEquals(3, desugared.children.size)
+    }
+
+    // =========================================================================
+    // 7. Varying Intermediate Spacers (Variable Spacing)
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}")
+    @CsvSource(
+        "VERTICAL",
+        "HORIZONTAL"
+    )
+    fun `desugarSpacers converts varying intermediate spacers into Spacing Variable`(
+        direction: LayoutDirection
+    ) {
+        // Arrange
+        val loc1 = SourceLocation("Screen.kt", 50, 5)
+        val loc2 = SourceLocation("Screen.kt", 52, 5)
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            children = listOf(
+                createText("Section 1"),
+                createFixedSpacer(direction, 8f, loc1),
+                createText("Section 2"),
+                createFixedSpacer(direction, 24f, loc2),
+                createText("Section 3")
+            )
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert
+        val variableSpacing = assertIs<Spacing.Variable>(desugared.spacing)
+        assertEquals(listOf(8f, 24f), variableSpacing.valuesDp)
+        assertEquals(listOf(loc1, loc2), desugared.spacingLocations)
+        assertEquals(3, desugared.children.size)
+    }
+
+    // =========================================================================
+    // 8. Consecutive Spacers in Same Intermediate Gap
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}, s1={1}, s2={2} -> Uniform({3})")
+    @CsvSource(
+        "VERTICAL, 8.0, 8.0, 16.0",
+        "HORIZONTAL, 6.0, 10.0, 16.0",
+        "VERTICAL, 4.0, 12.0, 16.0"
+    )
+    fun `desugarSpacers sums multiple consecutive spacers in the same intermediate gap`(
+        direction: LayoutDirection,
+        s1: Float,
+        s2: Float,
+        expectedTotal: Float
+    ) {
+        // Arrange
+        val loc1 = SourceLocation("Screen.kt", 60, 5)
+        val loc2 = SourceLocation("Screen.kt", 61, 5)
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            children = listOf(
+                createText("Alpha"),
+                createFixedSpacer(direction, s1, loc1),
+                createFixedSpacer(direction, s2, loc2),
+                createText("Beta")
+            )
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert
+        assertEquals(Spacing.Uniform(expectedTotal), desugared.spacing)
+        assertEquals(listOf(loc1, loc2), desugared.spacingLocations)
+        assertEquals(2, desugared.children.size)
+    }
+
+    // =========================================================================
+    // 9. Flexible Weight Spacers (Preservation)
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}")
+    @CsvSource(
+        "VERTICAL",
+        "HORIZONTAL"
+    )
+    fun `desugarSpacers preserves flexible weight spacers as LeafNodes in children`(
+        direction: LayoutDirection
+    ) {
+        // Arrange
+        val flexSpacer = LeafNode(
+            kind = LeafKind.SPACER,
+            name = "Spacer",
+            sourceLocation = SourceLocation("FlexScreen.kt", 15, 9),
+            constraints = when (direction) {
+                LayoutDirection.VERTICAL -> SizingConstraints(vertical = SizingRule.FILL(1f))
+                LayoutDirection.HORIZONTAL -> SizingConstraints(horizontal = SizingRule.FILL(1f))
+                LayoutDirection.STACK -> SizingConstraints()
+            }
+        )
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            children = listOf(
+                createText("Top Bar"),
+                flexSpacer,
+                createText("Bottom Button")
+            )
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert
+        assertEquals(Spacing.Uniform(0f), desugared.spacing)
+        assertEquals(3, desugared.children.size)
+        val preservedSpacer = assertIs<LeafNode>(desugared.children[1])
+        assertTrue(preservedSpacer.isSpacer)
+        when (direction) {
+            LayoutDirection.VERTICAL -> assertEquals(SizingRule.FILL(1f), preservedSpacer.constraints.vertical)
+            LayoutDirection.HORIZONTAL -> assertEquals(SizingRule.FILL(1f), preservedSpacer.constraints.horizontal)
+            LayoutDirection.STACK -> Unit
+        }
+    }
+
+    // =========================================================================
+    // 10. Cross-Axis Fixed Spacers (Isolation)
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}")
+    @CsvSource(
+        "VERTICAL",
+        "HORIZONTAL"
+    )
+    fun `desugarSpacers ignores fixed spacer dimensions on the cross axis and preserves them`(
+        direction: LayoutDirection
+    ) {
+        // Arrange: In Column, spacer with fixed width but HUG height is on the cross-axis
+        val crossSpacer = LeafNode(
+            kind = LeafKind.SPACER,
+            name = "Spacer",
+            constraints = when (direction) {
+                LayoutDirection.VERTICAL -> SizingConstraints(
+                    horizontal = SizingRule.FIXED(100f),
+                    vertical = SizingRule.HUG
+                )
+                LayoutDirection.HORIZONTAL -> SizingConstraints(
+                    horizontal = SizingRule.HUG,
+                    vertical = SizingRule.FIXED(100f)
+                )
+                LayoutDirection.STACK -> SizingConstraints()
+            }
+        )
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            children = listOf(createText("A"), crossSpacer, createText("B"))
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert: Cross-axis spacer is not desugared into primary spacing
+        assertEquals(Spacing.Uniform(0f), desugared.spacing)
+        assertEquals(3, desugared.children.size)
+        assertTrue(desugared.spacingLocations.isEmpty())
+    }
+
+    // =========================================================================
+    // 11. Box (STACK) & Container with Only Spacers
+    // =========================================================================
+
+    @Test
+    fun `desugarSpacers preserves spacers inside Box with STACK direction`() {
+        // Arrange
+        val boxSpacer = createFixedSpacer(LayoutDirection.VERTICAL, 24f, SourceLocation("Box.kt", 5, 5))
+        val rawBox = ContainerNode(
+            direction = LayoutDirection.STACK,
+            children = listOf(boxSpacer, createText("Overlay"))
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawBox.desugarSpacers())
+
+        // Assert
+        assertEquals(2, desugared.children.size)
+        val preserved = assertIs<LeafNode>(desugared.children[0])
+        assertTrue(preserved.isSpacer)
+        assertEquals(Spacing.Uniform(0f), desugared.spacing)
+    }
+
+    @ParameterizedTest(name = "direction={0}, expectedEdge={1}")
+    @CsvSource(
+        "VERTICAL, top",
+        "HORIZONTAL, start"
+    )
+    fun `desugarSpacers converts container with only spacers entirely into leading padding`(
+        direction: LayoutDirection,
+        expectedEdge: String
+    ) {
+        // Arrange
+        val loc1 = SourceLocation("EmptyScreen.kt", 2, 5)
+        val loc2 = SourceLocation("EmptyScreen.kt", 3, 5)
+
+        val rawContainer = ContainerNode(
+            direction = direction,
+            children = listOf(
+                createFixedSpacer(direction, 10f, loc1),
+                createFixedSpacer(direction, 15f, loc2)
+            )
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
+
+        // Assert
+        val expectedPadding = when (expectedEdge) {
+            "top" -> PaddingValues(topDp = 25f)
+            "start" -> PaddingValues(startDp = 25f)
+            else -> PaddingValues()
+        }
+        assertEquals(expectedPadding, desugared.padding)
+        assertEquals(listOf(loc1, loc2), desugared.paddingLocations[expectedEdge])
+        assertTrue(desugared.children.isEmpty())
+    }
+
+    // =========================================================================
+    // 12. No-Op / Identity Invariant (Trees without Spacers)
+    // =========================================================================
+
+    @ParameterizedTest(name = "direction={0}")
+    @CsvSource(
+        "VERTICAL",
+        "HORIZONTAL",
+        "STACK"
+    )
+    fun `desugarSpacers preserves containers without spacers as identity invariant`(
+        direction: LayoutDirection
+    ) {
+        // Arrange
+        val cleanContainer = ContainerNode(
+            direction = direction,
+            spacing = Spacing.Uniform(8f),
+            padding = PaddingValues.all(16f),
+            children = listOf(createText("First"), createText("Second"))
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(cleanContainer.desugarSpacers())
+
+        // Assert
+        assertEquals(cleanContainer.spacing, desugared.spacing)
+        assertEquals(cleanContainer.padding, desugared.padding)
+        assertEquals(2, desugared.children.size)
+        assertTrue(desugared.spacingLocations.isEmpty())
+        assertTrue(desugared.paddingLocations.isEmpty())
+    }
+
+    @Test
+    fun `desugarSpacers returns non-container leaf and text nodes as identity`() {
+        // Arrange
+        val textNode = createText("Standalone Text")
+        val iconNode = LeafNode(kind = LeafKind.ICON, name = "Icon")
+
+        // Act & Assert
+        assertEquals(textNode, textNode.desugarSpacers())
+        assertEquals(iconNode, iconNode.desugarSpacers())
+    }
+
+    // =========================================================================
+    // 13. Recursive Nested Containers & Immutability
+    // =========================================================================
+
+    @Test
+    fun `desugarSpacers recursively transforms nested containers and choice branches immutably`() {
+        // Arrange
+        val nestedSpacerLoc = SourceLocation("Nested.kt", 8, 9)
+        val innerRow = ContainerNode(
+            direction = LayoutDirection.HORIZONTAL,
+            children = listOf(
+                createText("Left"),
+                createFixedSpacer(LayoutDirection.HORIZONTAL, 14f, nestedSpacerLoc),
+                createText("Right")
+            )
+        )
+
+        val choiceBranch = ContainerNode(
+            direction = LayoutDirection.VERTICAL,
+            children = listOf(
+                createFixedSpacer(LayoutDirection.VERTICAL, 18f, SourceLocation("Nested.kt", 20, 9)),
+                createText("Branch Item")
+            )
+        )
+
+        val outerColumn = ContainerNode(
+            direction = LayoutDirection.VERTICAL,
+            children = listOf(
+                innerRow,
+                ChoiceNode(branches = listOf(choiceBranch))
+            )
+        )
+
+        // Act
+        val desugared = assertIs<ContainerNode>(outerColumn.desugarSpacers())
+
+        // Assert
+        assertNotSame(outerColumn, desugared)
+
+        val desugaredRow = assertIs<ContainerNode>(desugared.children[0])
+        assertEquals(Spacing.Uniform(14f), desugaredRow.spacing)
+        assertEquals(listOf(nestedSpacerLoc), desugaredRow.spacingLocations)
+        assertEquals(2, desugaredRow.children.size)
+
+        val desugaredChoice = assertIs<ChoiceNode>(desugared.children[1])
+        val desugaredBranch = assertIs<ContainerNode>(desugaredChoice.branches[0])
+        assertEquals(18f, desugaredBranch.padding.topDp)
+        assertEquals(1, desugaredBranch.children.size)
+
+        // Verify original tree was untouched
+        assertEquals(3, (outerColumn.children[0] as ContainerNode).children.size)
+    }
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+
+    private fun createText(text: String): TextNode = TextNode(
+        text = text,
+        fontSizeSp = 14f
+    )
+
+    private fun createFixedSpacer(
+        direction: LayoutDirection,
+        valueDp: Float,
+        location: SourceLocation? = null
+    ): LeafNode = LeafNode(
+        kind = LeafKind.SPACER,
+        name = "Spacer",
+        sourceLocation = location,
+        constraints = when (direction) {
+            LayoutDirection.VERTICAL -> SizingConstraints(vertical = SizingRule.FIXED(valueDp))
+            LayoutDirection.HORIZONTAL -> SizingConstraints(horizontal = SizingRule.FIXED(valueDp))
+            LayoutDirection.STACK -> SizingConstraints(
+                horizontal = SizingRule.FIXED(valueDp),
+                vertical = SizingRule.FIXED(valueDp)
+            )
+        }
+    )
+}

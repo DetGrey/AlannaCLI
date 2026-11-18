@@ -39,6 +39,8 @@ data class ContainerNode(
     val padding: PaddingValues = PaddingValues(),
     val alignment: Alignment = Alignment(),
     val children: List<LayoutNode> = emptyList(),
+    val spacingLocations: List<SourceLocation> = emptyList(),
+    val paddingLocations: Map<String, List<SourceLocation>> = emptyMap(),
     override val id: String? = null,
     override val name: String? = null,
     override val sourceLocation: SourceLocation? = null,
