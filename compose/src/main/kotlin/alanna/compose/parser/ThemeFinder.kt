@@ -95,13 +95,26 @@ class ThemeFinder(
             // Convert package dot-notation to relative filesystem directory segments
             val relativeDir = matchedPackage.split('.').joinToString(File.separator)
 
-            // Search for directory matching the imported package under the project root
-            runCatching {
-                Files.walk(root, 12).asSequence()
-                    .filter { Files.isDirectory(it) && it.toString().endsWith(relativeDir) }
-                    .forEach { dir ->
-                        collectKotlinFiles(dir, candidatePaths)
-                    }
+            // Check standard source root directories first for direct O(1) resolution
+            val candidateSourceDirs = listOf(
+                root.resolve(relativeDir),
+                root.resolve("app").resolve("src").resolve("main").resolve("java").resolve(relativeDir),
+                root.resolve("app").resolve("src").resolve("main").resolve("kotlin").resolve(relativeDir),
+                root.resolve("src").resolve("main").resolve("java").resolve(relativeDir),
+                root.resolve("src").resolve("main").resolve("kotlin").resolve(relativeDir)
+            )
+            val matchedDir = candidateSourceDirs.firstOrNull { Files.isDirectory(it) }
+            if (matchedDir != null) {
+                collectKotlinFiles(matchedDir, candidatePaths)
+            } else {
+                // Fallback: search for directory matching the imported package under the project root, skipping ignored paths
+                runCatching {
+                    Files.walk(root, 12).asSequence()
+                        .filter { !isIgnoredPath(it) && Files.isDirectory(it) && it.toString().endsWith(relativeDir) }
+                        .forEach { dir ->
+                            collectKotlinFiles(dir, candidatePaths)
+                        }
+                }
             }
         }
     }
