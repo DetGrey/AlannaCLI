@@ -17,7 +17,7 @@ import alanna.core.ir.TextNode
  * canonical container spacing and edge padding (FR-06, NFR-03, NFR-07).
  *
  * Implements desugaring (Landin, 1964; Parr, 2010):
- * 1. Containers with [LayoutDirection.STACK] (Box) preserve spacers as graphical leaf nodes.
+ * 1. Boxes and flow containers preserve spacers as children.
  * 2. In linear containers ([LayoutDirection.VERTICAL] / [LayoutDirection.HORIZONTAL]):
  *    - Leading and trailing fixed-size spacers are converted into synthetic edge padding on the container
  *      (top/bottom for Column, start/end for Row), accumulating with existing padding and preserving
@@ -39,8 +39,7 @@ fun LayoutNode.desugarSpacers(): LayoutNode = when (this) {
 }
 
 private fun ContainerNode.desugarContainer(): ContainerNode {
-    // Boxes (STACK) do not have a linear primary axis for spacing; preserve spacers and recurse into children
-    if (direction == LayoutDirection.STACK || children.isEmpty()) {
+    if (direction == LayoutDirection.STACK || flow != null || children.isEmpty()) {
         return copy(children = children.map { it.desugarSpacers() })
     }
 

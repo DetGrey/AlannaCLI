@@ -14,6 +14,21 @@ class LayoutNodeSerializationTest {
     }
 
     @Test
+    fun `writes flow limits as objects and omits a limit that was not declared`() {
+        val flow = FlowLayout(lineSpacing = Spacing.Uniform(4f), lineArrangement = null, maxLines = FlowLimit(null))
+        val node = ContainerNode(direction = LayoutDirection.HORIZONTAL, flow = flow)
+        val encoded = json.encodeToString<LayoutNode>(node)
+        val expected = """
+            {"type":"container","direction":"HORIZONTAL","flow":{
+              "lineSpacing":{"type":"uniform","valueDp":4.0},"lineArrangement":null,"maxLines":{"value":null}
+            }}
+        """.trimIndent()
+
+        assertEquals(json.parseToJsonElement(expected), json.parseToJsonElement(encoded))
+        assertEquals(node, json.decodeFromString<LayoutNode>(encoded))
+    }
+
+    @Test
     fun `serializes a declared weight with both arguments even when one is unknown`() {
         val constraints = SizingConstraints(weight = LayoutWeight(value = null, fill = false))
         val expected = """{"weight":{"value":null,"fill":false}}"""

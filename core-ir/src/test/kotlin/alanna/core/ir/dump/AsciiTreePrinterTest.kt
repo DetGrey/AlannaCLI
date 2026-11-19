@@ -6,6 +6,8 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
+import alanna.core.ir.FlowLayout
+import alanna.core.ir.FlowLimit
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
@@ -26,6 +28,20 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 
 class AsciiTreePrinterTest {
+
+    @Test
+    fun `shows flow spacing placement and only the limits that were declared`() {
+        val node = ContainerNode(
+            direction = LayoutDirection.HORIZONTAL,
+            spacing = Spacing.Uniform(6f),
+            flow = FlowLayout(lineSpacing = Spacing.Uniform(4f), lineArrangement = null, maxLines = FlowLimit(null))
+        )
+
+        assertEquals(
+            "CONTAINER [HORIZONTAL] constraints=[H:HUG, V:HUG] spacing=6dp flow=wrap lineSpacing=4dp lineArrangement=unknown maxLines=unknown",
+            node.toAsciiTree()
+        )
+    }
 
     @Test
     fun `shows unknown layout weight separately from the axis rules`() {

@@ -1,9 +1,9 @@
 package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeTextStyle
+import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
-import alanna.compose.parser.extractIntegerLiteral
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
@@ -59,7 +59,7 @@ class TextHandler : ComposableCallHandler {
                 name = "Text",
                 textSourceKind = sourceKind,
                 typographyRole = role,
-                maxLines = extractIntegerLiteral(argument(call, "maxLines"))?.takeIf { it > 0 },
+                maxLines = ComposeValueParser.extractIntegerLiteral(argument(call, "maxLines"))?.takeIf { it > 0 },
                 overflow = extractOverflow(argument(call, "overflow"))
             )
         )

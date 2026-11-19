@@ -4,8 +4,12 @@ import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.FlowLayout
+import alanna.core.ir.FlowLimit
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.Spacing
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -63,33 +67,79 @@ class StandardContainerHandlerTest {
         assertTrue(container.children.isEmpty())
     }
 
-    @Test
-    fun `extracts spacing from horizontalArrangement on FlowRow`(
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) | HORIZONTAL",
+            "FlowColumn(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) | VERTICAL",
+            "FlowRow(Modifier, Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) | HORIZONTAL",
+            "FlowColumn(Modifier, Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) | VERTICAL"
+        ]
+    )
+    fun `maps flow spacing within and between lines on the correct axes`(
+        callCode: String,
+        direction: LayoutDirection,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "FlowRowSpacingScreen.kt",
-            """
-            package test
-            import androidx.compose.foundation.layout.Arrangement
-            import androidx.compose.foundation.layout.FlowRow
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-            import androidx.compose.ui.unit.dp
+        val flow = parseFlow(callCode, psi, tempDir)
 
-            @Composable
-            fun FlowRowSpacingScreen() {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Item")
-                }
-            }
-            """
+        assertEquals(
+            Triple(direction, Spacing.Uniform(6f), Spacing.Uniform(4f)),
+            Triple(flow.direction, flow.spacing, flow.flow?.lineSpacing)
         )
+    }
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(alanna.core.ir.Spacing.Uniform(12f), container.spacing)
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.Bottom) | CENTER",
+            "FlowColumn(horizontalArrangement = Arrangement.SpaceBetween) | SPACE_BETWEEN",
+            "FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom)) | END",
+            "FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp, getAlignment())) | ",
+            "FlowColumn(horizontalArrangement = getArrangement()) | ",
+            "FlowRow(verticalArrangement = Arrangement.SpaceAround) | ",
+            "FlowRow(Modifier, Arrangement.Start) | START"
+        ]
+    )
+    fun `reads how lines are placed independently of item alignment`(
+        callCode: String,
+        placement: PrimaryAlignment?,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val flow = parseFlow(callCode, psi, tempDir)
+
+        assertEquals(placement, requireNotNull(flow.flow).lineArrangement)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "FlowRow(maxItemsInEachRow = 3, maxLines = 2) | 3 | 2",
+            "FlowColumn(maxItemsInEachColumn = 4) | 4 | omitted",
+            "FlowRow(maxLines = getMaxLines()) | omitted | unknown",
+            "FlowColumn(Modifier, Arrangement.Top, Arrangement.Start, Alignment.Start, 4, 2) | 4 | 2",
+            "FlowRow(Modifier, Arrangement.Start, Arrangement.Top, Alignment.Top, 3, 0) | 3 | 0",
+            "FlowRow(maxItemsInEachRow = getItemLimit()) | unknown | omitted"
+        ]
+    )
+    fun `distinguishes absent flow limits from limits whose value is unknown`(
+        callCode: String,
+        items: String,
+        lines: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val flow = parseFlow(callCode, psi, tempDir)
+
+        assertEquals(
+            FlowLayout(maxItemsPerLine = expectedLimit(items), maxLines = expectedLimit(lines)),
+            flow.flow
+        )
     }
 
     @Test
@@ -111,4 +161,21 @@ class StandardContainerHandlerTest {
         val nodes = handler.handle(call, dummyLocation, context)
         assertTrue(nodes.isEmpty())
     }
+
+    private fun parseFlow(callCode: String, psi: PsiTestEnvironment, tempDir: Path): ContainerNode {
+        val call = psi.parseCall(tempDir, "$callCode { Text(\"Item\") }")
+        val context = TransformContext(
+            filePath = tempDir.resolve("Test.kt"),
+            document = null,
+            intraFileComposables = emptyMap(),
+            inliningStack = mutableSetOf(),
+            extractNodesFromBlock = { _, _ -> emptyList() },
+            parseExpression = { _, _ -> emptyList() },
+            extractSourceLocation = { _, _ -> dummyLocation }
+        )
+        return assertInstanceOf(ContainerNode::class.java, handler.handle(call, dummyLocation, context).single())
+    }
+
+    private fun expectedLimit(value: String): FlowLimit? =
+        if (value == "omitted") null else FlowLimit(value.toIntOrNull())
 }

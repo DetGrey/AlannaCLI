@@ -46,8 +46,26 @@ data class ContainerNode(
     override val sourceLocation: SourceLocation? = null,
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
-    override val isOptional: Boolean = false
+    override val isOptional: Boolean = false,
+    val flow: FlowLayout? = null
 ) : LayoutNode
+
+/**
+ * A flow wraps its children into rows or columns when they run out of room.
+ */
+@Serializable
+data class FlowLayout(
+    val lineSpacing: Spacing? = null,
+    val lineArrangement: PrimaryAlignment? = PrimaryAlignment.START,
+    val maxItemsPerLine: FlowLimit? = null,
+    val maxLines: FlowLimit? = null
+)
+
+/**
+ * The outer field is absent when no limit was set. A null value means we could not read the limit.
+ */
+@Serializable
+data class FlowLimit(val value: Int?)
 
 /**
  * Text and typography node (FR-09).

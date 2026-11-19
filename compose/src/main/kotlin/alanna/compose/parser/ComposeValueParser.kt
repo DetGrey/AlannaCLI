@@ -9,6 +9,7 @@ import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
+import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import kotlin.math.roundToInt
 
@@ -173,6 +174,19 @@ object ComposeValueParser {
             return expr.text.removeSuffix("f").removeSuffix("F").toFloatOrNull()
         }
         return null
+    }
+
+    /**
+     * Read numbers written in the code, such as 1 or 0x10.
+     */
+    internal fun extractIntegerLiteral(expression: KtExpression?): Int? {
+        val literal = expression?.let(KtPsiUtil::deparenthesize) as? KtConstantExpression ?: return null
+        val text = literal.text.replace("_", "")
+        return when {
+            text.startsWith("0x", ignoreCase = true) -> text.drop(2).toIntOrNull(16)
+            text.startsWith("0b", ignoreCase = true) -> text.drop(2).toIntOrNull(2)
+            else -> text.toIntOrNull()
+        }
     }
 
     /**

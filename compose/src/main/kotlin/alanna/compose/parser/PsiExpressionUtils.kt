@@ -112,10 +112,21 @@ object PsiExpressionUtils {
         arg.getArgumentName()?.asName?.asString()
 
     /**
-     * Finds a named value argument on a call matching [paramName].
+     * Finds a named argument or an unnamed argument at [positionalIndex].
      */
-    fun findArgument(call: KtCallExpression, paramName: String): KtValueArgument? =
-        call.valueArguments.find { getArgumentName(it) == paramName }
+    fun findArgument(
+        call: KtCallExpression,
+        paramName: String,
+        positionalIndex: Int? = null
+    ): KtValueArgument? {
+        val named = call.valueArguments.find { getArgumentName(it) == paramName }
+        if (named != null || positionalIndex == null) return named
+
+        // In FlowRow(Modifier) { ... }, the block is outside the parentheses and has no argument index here.
+        return call.valueArgumentList?.arguments?.getOrNull(positionalIndex)?.takeIf {
+            getArgumentName(it) == null
+        }
+    }
 
     /**
      * Resolves the expression for a parameter, checking named arguments first ([paramName]),
@@ -126,18 +137,7 @@ object PsiExpressionUtils {
         call: KtCallExpression,
         paramName: String,
         positionalIndex: Int? = null
-    ): KtExpression? {
-        val named = findArgument(call, paramName)
-        if (named != null) return named.getArgumentExpression()
-
-        if (positionalIndex != null && positionalIndex in call.valueArguments.indices) {
-            val arg = call.valueArguments[positionalIndex]
-            if (arg.getArgumentName() == null) {
-                return arg.getArgumentExpression()
-            }
-        }
-        return null
-    }
+    ): KtExpression? = findArgument(call, paramName, positionalIndex)?.getArgumentExpression()
 
     /**
      * Resolves an explicitly named lambda parameter on a call (e.g. `topBar = { ... }`, `placeholder = { ... }`).

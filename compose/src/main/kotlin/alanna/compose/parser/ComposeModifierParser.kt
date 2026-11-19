@@ -416,8 +416,7 @@ object ComposeModifierParser {
         val value = ComposeValueParser.extractFloat(readWeightArgument(valueExpr))?.takeIf { it.isFinite() && it > 0f }
 
         // A missing fill argument means true. A supplied argument we cannot read stays unknown.
-        val fillArg = PsiExpressionUtils.findArgument(call, "fill")
-            ?: call.valueArguments.getOrNull(1)?.takeIf { PsiExpressionUtils.getArgumentName(it) == null }
+        val fillArg = PsiExpressionUtils.findArgument(call, "fill", positionalIndex = 1)
         val fill = if (fillArg == null) {
             true
         } else {

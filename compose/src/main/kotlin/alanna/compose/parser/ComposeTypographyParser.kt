@@ -5,7 +5,6 @@ import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
@@ -137,7 +136,7 @@ private fun extractFontWeight(expression: KtExpression): Int? {
     if (call != null) {
         if (PsiExpressionUtils.unpackName(call) != "FontWeight") return null
         val argument = PsiExpressionUtils.findArgumentExpression(call, "weight", positionalIndex = 0)
-        return extractIntegerLiteral(argument)?.takeIf { it in 1..1000 }
+        return ComposeValueParser.extractIntegerLiteral(argument)?.takeIf { it in 1..1000 }
     }
 
     val reference = expression as? KtDotQualifiedExpression ?: return null
@@ -148,17 +147,6 @@ private fun extractFontWeight(expression: KtExpression): Int? {
     // FontWeight.W600 is another way to write weight 600.
     if (!name.startsWith("W")) return null
     return name.drop(1).toIntOrNull()?.takeIf { it in 100..900 && it % 100 == 0 }
-}
-
-internal fun extractIntegerLiteral(expression: KtExpression?): Int? {
-    // Read numbers written in the code, such as 1 or 0x10.
-    val literal = expression?.let(KtPsiUtil::deparenthesize) as? KtConstantExpression ?: return null
-    val text = literal.text.replace("_", "")
-    return when {
-        text.startsWith("0x", ignoreCase = true) -> text.drop(2).toIntOrNull(16)
-        text.startsWith("0b", ignoreCase = true) -> text.drop(2).toIntOrNull(2)
-        else -> text.toIntOrNull()
-    }
 }
 
 private fun extractTextColor(expression: KtExpression, themeTokens: ThemeTokensMap): ColorValue? {

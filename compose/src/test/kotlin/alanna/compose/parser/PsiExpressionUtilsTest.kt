@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 
 /**
@@ -36,6 +38,27 @@ class PsiExpressionUtilsTest {
         val posCall = psi.parseCall(tempDir, "example(100, 200)")
         assertEquals("100", PsiExpressionUtils.findArgumentExpression(posCall, "first", positionalIndex = 0)?.text)
         assertEquals("200", PsiExpressionUtils.findArgumentExpression(posCall, "second", positionalIndex = 1)?.text)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "example(10, 20, wanted = 30) | wanted = 30",
+            "example(10, other = 20) | ",
+            "example(10, { content() }) | { content() }",
+            "example(10) { content() } | "
+        ]
+    )
+    fun `findArgument prefers a name and only counts positions inside parentheses`(
+        source: String,
+        expectedArgument: String?,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, source)
+
+        assertEquals(expectedArgument, PsiExpressionUtils.findArgument(call, "wanted", positionalIndex = 1)?.text)
     }
 
     @Test

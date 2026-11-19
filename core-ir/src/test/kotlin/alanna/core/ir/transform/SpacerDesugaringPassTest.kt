@@ -3,6 +3,7 @@ package alanna.core.ir.transform
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.FlowLayout
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
@@ -22,6 +23,18 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 class SpacerDesugaringPassTest {
+
+    @ParameterizedTest
+    @CsvSource("HORIZONTAL", "VERTICAL")
+    fun `keeps fixed spacers as children of wrapping containers`(direction: LayoutDirection) {
+        val spacer = LeafNode(
+            kind = LeafKind.SPACER,
+            constraints = SizingConstraints(horizontal = SizingRule.FIXED(8f), vertical = SizingRule.FIXED(8f))
+        )
+        val flow = ContainerNode(direction = direction, children = listOf(spacer), flow = FlowLayout())
+
+        assertEquals(flow, flow.desugarSpacers())
+    }
 
     @Test
     fun `keeps a weighted spacer even when its width is fixed`() {

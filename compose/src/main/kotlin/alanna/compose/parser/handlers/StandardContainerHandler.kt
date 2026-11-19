@@ -2,14 +2,17 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeAlignmentParser
 import alanna.compose.parser.ComposeArrangementParser
+import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.FlowLimit
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtValueArgument
 
 /**
  * Call handler for standard and flow layout containers in Jetpack Compose:
@@ -34,11 +37,52 @@ class StandardContainerHandler : ComposableCallHandler {
         if (calleeName !in supportedCallees) return emptyList()
 
         return when (calleeName) {
-            "Column", "FlowColumn" -> listOf(parseColumn(call, calleeName, location, context))
-            "Row", "FlowRow" -> listOf(parseRow(call, calleeName, location, context))
+            "Column" -> listOf(parseColumn(call, calleeName, location, context))
+            "Row" -> listOf(parseRow(call, calleeName, location, context))
+            "FlowRow", "FlowColumn" -> listOf(parseFlow(call, calleeName, location, context))
             "Box" -> listOf(parseBox(call, location, context))
             else -> emptyList()
         }
+    }
+
+    private fun parseFlow(
+        call: KtCallExpression,
+        calleeName: String,
+        location: SourceLocation,
+        context: TransformContext
+    ): ContainerNode {
+        val isRow = calleeName == "FlowRow"
+        val withinLine = if (isRow) "horizontalArrangement" else "verticalArrangement"
+        val betweenLines = if (isRow) "verticalArrangement" else "horizontalArrangement"
+        val itemLimit = if (isRow) "maxItemsInEachRow" else "maxItemsInEachColumn"
+
+        // Both calls list the arrangement within a line first, then the arrangement between lines.
+        val items = ComposeArrangementParser.parseArrangementExpression(
+            PsiExpressionUtils.findArgumentExpression(call, withinLine, positionalIndex = 1)
+        )
+        val lines = ComposeArrangementParser.parseFlowLines(
+            PsiExpressionUtils.findArgumentExpression(call, betweenLines, positionalIndex = 2)
+        )
+        return ContainerNode(
+            direction = if (isRow) LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL,
+            spacing = items.spacing,
+            alignment = Alignment(primary = items.alignment),
+            children = ChildExtractionUtils.extractChildren(call, context),
+            sourceLocation = location,
+            name = calleeName,
+            // Item alignment is at position 3. The two limits come after it.
+            flow = lines.copy(
+                maxItemsPerLine = flowLimit(PsiExpressionUtils.findArgument(call, itemLimit, positionalIndex = 4)),
+                maxLines = flowLimit(PsiExpressionUtils.findArgument(call, "maxLines", positionalIndex = 5))
+            )
+        )
+    }
+
+    // Keep the field for an explicit limit even when its value comes from a call.
+    private fun flowLimit(argument: KtValueArgument?): FlowLimit? {
+        if (argument == null) return null
+        val value = ComposeValueParser.extractIntegerLiteral(argument.getArgumentExpression())
+        return FlowLimit(value?.takeIf { it >= 0 })
     }
 
     private fun parseColumn(

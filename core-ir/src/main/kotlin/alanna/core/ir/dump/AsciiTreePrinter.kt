@@ -122,6 +122,14 @@ object AsciiTreePrinter {
         if (node is ContainerNode) {
             formatSpacing(node.spacing, verbose)?.let { parts.add(it) }
             formatPadding(node.padding, verbose)?.let { parts.add(it) }
+            node.flow?.let { flow ->
+                // Show how the lines are placed and print only limits that the code declared.
+                parts.add("flow=wrap")
+                flow.lineSpacing?.let { parts.add("lineSpacing=${formatSpacingValue(it)}") }
+                parts.add("lineArrangement=${flow.lineArrangement ?: "unknown"}")
+                flow.maxItemsPerLine?.let { parts.add("maxItemsPerLine=${it.value ?: "unknown"}") }
+                flow.maxLines?.let { parts.add("maxLines=${it.value ?: "unknown"}") }
+            }
         }
 
         // 4. TextNode specific typography
@@ -165,10 +173,15 @@ object AsciiTreePrinter {
         is SizingRule.TokenFixed -> rule.token.name
     }
 
-    private fun formatSpacing(spacing: Spacing, verbose: Boolean): String? = when (spacing) {
-        is Spacing.Uniform -> if (spacing.valueDp > 0f) "spacing=${spacing.valueDp.formatClean()}dp" else if (verbose) "spacing=0dp" else null
-        is Spacing.Variable -> "spacing=[${spacing.valuesDp.joinToString(", ") { "${it.formatClean()}dp" }}]"
-        is Spacing.Token -> "spacing=${spacing.token.name}"
+    private fun formatSpacing(spacing: Spacing, verbose: Boolean): String? {
+        if (spacing is Spacing.Uniform && spacing.valueDp <= 0f) return if (verbose) "spacing=0dp" else null
+        return "spacing=${formatSpacingValue(spacing)}"
+    }
+
+    private fun formatSpacingValue(spacing: Spacing): String = when (spacing) {
+        is Spacing.Uniform -> "${spacing.valueDp.formatClean()}dp"
+        is Spacing.Variable -> "[${spacing.valuesDp.joinToString(", ") { "${it.formatClean()}dp" }}]"
+        is Spacing.Token -> spacing.token.name
     }
 
     private fun formatPadding(padding: PaddingValues, verbose: Boolean): String? {

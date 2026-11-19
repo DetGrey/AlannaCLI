@@ -71,14 +71,17 @@ object ComposeAlignmentParser {
      * @param expr The alignment expression, or null if omitted.
      * @return [PrimaryAlignment] mapped from the expression or [PrimaryAlignment.START] as default.
      */
-    fun parsePrimaryAlignment(expr: KtExpression?): PrimaryAlignment {
-        if (expr == null) return PrimaryAlignment.START
+    fun parsePrimaryAlignment(expr: KtExpression?): PrimaryAlignment =
+        parseKnownPrimaryAlignment(expr) ?: PrimaryAlignment.START
+
+    internal fun parseKnownPrimaryAlignment(expr: KtExpression?): PrimaryAlignment? {
+        if (expr == null) return null
         val name = extractAlignmentName(expr)
         return when (name) {
             "Center", "CenterHorizontally", "CenterVertically" -> PrimaryAlignment.CENTER
             "Bottom", "End" -> PrimaryAlignment.END
             "Top", "Start" -> PrimaryAlignment.START
-            else -> PrimaryAlignment.START
+            else -> null
         }
     }
 
