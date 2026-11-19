@@ -32,6 +32,77 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class ComposeModifierParserTest {
 
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = ';',
+        value = [
+            "Color(0x80FF0000); #80FF0000",
+            "badge; #80FF0000",
+            "Palette.badge; #FF00FF00",
+            "outer; #FF0000FF"
+        ]
+    )
+    fun `extracts solid background literals and visible same-file constants`(
+        paint: String,
+        hex: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "PaintScreen.kt", """
+            private val badge = Color.Black
+            private val outer = Color.Blue
+            private object Palette { val badge = Color.Green }
+
+            @Composable
+            fun PaintScreen() {
+                val badge = Color(255, 0, 0, 128)
+                Box(Modifier.background($paint))
+            }
+        """)
+
+        assertEquals(BackgroundStyle.Solid(ColorValue.Literal(hex)), root.style.background)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = ';',
+        value = [
+            "background(brush = Brush.linearGradient(colors)); Brush background is unsupported",
+            "background(Brush.linearGradient(colors)); Brush background is unsupported",
+            "background(brushPaint); Brush background is unsupported",
+            "background(runtimePaint()); Background paint could not be resolved",
+            "background(alias); Background paint could not be resolved",
+            "background(mutablePaint); Background paint could not be resolved",
+            "background(shadowed); Background paint could not be resolved",
+            "background(Color.Red.copy(alpha = opacity)); Color alpha override could not be evaluated",
+            "background(Color.Red.copy(alpha = 0.5f, red = 0.2f)); Color copy changes channels other than alpha",
+            "background(Color.Red).padding(8.dp).background(Color.Blue); Multiple background paints",
+            "background(Color.Red).then(Modifier.background(Color.Blue)); Multiple background paints",
+            "background(); Background paint is missing"
+        ]
+    )
+    fun `keeps unsupported and competing backgrounds in the IR`(
+        modifier: String,
+        reason: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "PaintScreen.kt", """
+            private val shadowed = Color.Green
+            private val base = Color.Red
+            private val alias = base
+
+            @Composable
+            fun PaintScreen(shadowed: Color) {
+                val brushPaint = Brush.linearGradient(colors)
+                var mutablePaint = Color.Blue
+                Box(Modifier.$modifier)
+            }
+        """)
+
+        assertEquals(BackgroundStyle.Unverified(reason), root.style.background)
+    }
+
     @ParameterizedTest(name = "extracts padding from Modifier.{0} -> top={1}, start={2}, bottom={3}, end={4}")
     @CsvSource(
         delimiter = ';',

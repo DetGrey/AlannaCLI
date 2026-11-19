@@ -1,6 +1,7 @@
 package alanna.orchestrator
 
 import alanna.compose.parser.ComposeIrTransformer
+import alanna.compose.parser.ThemeFinder
 import alanna.compose.psi.ComposableResolutionException
 import alanna.compose.psi.KotlinFileParser
 import alanna.compose.psi.KotlinSyntaxException
@@ -34,7 +35,9 @@ open class ValidationPipelineOrchestrator(
     private val environmentManager: PsiEnvironmentManager = PsiEnvironmentManager(),
     private val kotlinFileParser: KotlinFileParser = KotlinFileParser(environmentManager),
     private val composableResolver: TargetComposableResolver = TargetComposableResolver(),
-    private val composeTransformer: ComposeIrTransformer = ComposeIrTransformer(),
+    private val composeTransformer: ComposeIrTransformer = ComposeIrTransformer(
+        themeFinder = ThemeFinder(kotlinFileParser)
+    ),
     private val figmaIngestionService: FigmaIngestionService = FigmaIngestionService(FigmaRestClient.create()),
     private val figmaTransformer: FigmaIrTransformer = FigmaIrTransformer
 ) : PipelineOrchestrator {
@@ -128,8 +131,7 @@ open class ValidationPipelineOrchestrator(
         return try {
             val rawIr = composeTransformer.transform(
                 parsedFile = parsedFile,
-                resolution = resolution,
-                projectRoot = sourcePath.parent
+                resolution = resolution
             )
             IrResult.Success(rawIr.desugarSpacers().flattenRedundantBoxes())
         } catch (e: Exception) {

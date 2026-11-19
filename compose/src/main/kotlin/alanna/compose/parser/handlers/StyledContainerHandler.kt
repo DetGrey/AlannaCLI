@@ -3,6 +3,7 @@ package alanna.compose.parser.handlers
 import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
+import alanna.compose.parser.extractBackgroundPaint
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
@@ -83,22 +84,21 @@ class StyledContainerHandler : ComposableCallHandler {
     private fun extractBackground(call: KtCallExpression, calleeName: String): BackgroundStyle {
         if (calleeName == "Surface") {
             val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color")
-            val color = ComposeValueParser.extractColor(colorExpr)
-            return BackgroundStyle.Solid(color)
+            return colorExpr?.let(::extractBackgroundPaint) ?: BackgroundStyle.Solid()
         }
 
         // Card / ElevatedCard / OutlinedCard: check colors parameter
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
+            ?: return BackgroundStyle.Solid()
         val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
-        if (colorsCall != null) {
-            val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "containerColor", positionalIndex = 0)
-            val color = ComposeValueParser.extractColor(containerColorExpr)
-            if (color != null) {
-                return BackgroundStyle.Solid(color)
-            }
+        if (PsiExpressionUtils.unpackName(colorsCall) !in setOf("cardColors", "elevatedCardColors", "outlinedCardColors")) {
+            return BackgroundStyle.Unverified("Card container color could not be resolved")
         }
 
-        return BackgroundStyle.Solid(null)
+        val containerColorExpr = colorsCall?.let {
+            PsiExpressionUtils.findArgumentExpression(it, "containerColor", positionalIndex = 0)
+        }
+        return containerColorExpr?.let(::extractBackgroundPaint) ?: BackgroundStyle.Solid()
     }
 
     private fun defaultCornerRadiusFor(calleeName: String): CornerRadius {

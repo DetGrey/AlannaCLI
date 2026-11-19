@@ -111,7 +111,7 @@ object ComposeModifierParser {
                 }
                 "background" -> {
                     val (bg, shapeRadius) = parseBackground(call)
-                    if (bg != null) background = bg
+                    background = if (background == null) bg else BackgroundStyle.Unverified("Multiple background paints")
                     if (shapeRadius != null) cornerRadius = shapeRadius
                 }
                 "border" -> {
@@ -233,8 +233,10 @@ object ComposeModifierParser {
 
     private fun unrollModifierCalls(
         expr: KtExpression,
-        localDeclarations: Map<String, KtExpression> = emptyMap()
+        localDeclarations: Map<String, KtExpression>,
+        activeChains: MutableSet<KtExpression> = mutableSetOf()
     ): List<KtCallExpression> {
+        if (!activeChains.add(expr)) return emptyList()
         val calls = mutableListOf<KtCallExpression>()
         var current: KtExpression? = expr
         val visitedNames = mutableSetOf<String>()
@@ -243,7 +245,14 @@ object ComposeModifierParser {
             if (current is KtDotQualifiedExpression) {
                 val selector = current.selectorExpression
                 val call = PsiExpressionUtils.unpackCall(selector)
-                if (call != null) {
+                if (call != null && PsiExpressionUtils.unpackName(call) == "then") {
+                    val other = PsiExpressionUtils.findArgumentExpression(call, "other", positionalIndex = 0)
+                    if (other != null) {
+                        // Preserve paint order across statically visible chains joined by then().
+                        val nestedCalls = unrollModifierCalls(other, localDeclarations, activeChains)
+                        calls.addAll(nestedCalls.asReversed().filter { PsiExpressionUtils.unpackName(it) == "background" })
+                    }
+                } else if (call != null) {
                     calls.add(call)
                 }
                 current = current.receiverExpression
@@ -257,6 +266,7 @@ object ComposeModifierParser {
                 }
             }
         }
+        activeChains.remove(expr)
         return calls.asReversed()
     }
 
@@ -395,12 +405,15 @@ object ComposeModifierParser {
 
     private fun parseWeight(call: KtCallExpression): Float = parseNamedFloat(call, "weight")
 
-    private fun parseBackground(call: KtCallExpression): Pair<BackgroundStyle?, CornerRadius?> {
+    private fun parseBackground(call: KtCallExpression): Pair<BackgroundStyle, CornerRadius?> {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 0)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
 
-        val color = ComposeValueParser.extractColor(colorExpr)
-        val bg = color?.let { BackgroundStyle.Solid(it) }
+        val bg = if (PsiExpressionUtils.findArgument(call, "brush") != null) {
+            BackgroundStyle.Unverified("Brush background is unsupported")
+        } else {
+            extractBackgroundPaint(colorExpr)
+        }
         val shapeRadius = ComposeValueParser.extractCornerRadius(shapeExpr)
         return Pair(bg, shapeRadius)
     }

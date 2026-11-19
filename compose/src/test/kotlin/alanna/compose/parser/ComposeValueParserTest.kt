@@ -36,7 +36,10 @@ class ComposeValueParserTest {
         "'Color(255, 0, 0)', #FFFF0000",
         "'Color(0, 255, 0, 128)', #8000FF00",
         "'Color(0.0f, 1.0f, 0.0f)', #FF00FF00",
-        "'Color(1.0f, 0.0f, 0.0f, 0.5f)', #7FFF0000"
+        "'Color(1.0f, 0.0f, 0.0f, 0.5f)', #80FF0000",
+        "'Color(alpha = 128, blue = 0, red = 255, green = 0)', #80FF0000",
+        "'Color(0x80_FF_00_00L)', #80FF0000",
+        "'Color(0x112233)', #00112233"
     )
     fun `extracts Color from various literal representations`(
         colorExpression: String,

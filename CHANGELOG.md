@@ -28,3 +28,5 @@ Initial Alpha release for Sprint 5 (Model 1: Ingestion, PSI AST & Canonical IR).
 - `--dump-ir` CLI option with selective execution (`all`, `compose`, `figma`) for isolated debugging (FR-19).
 - Machine-readable `--json` serializable dump output for AI agents (FR-11, FR-19).
 - Data-driven test suites using JUnit 5 `@ParameterizedTest` (`@EnumSource`, `@MethodSource`, `@CsvSource`).
+- Compose IR extraction for solid backgrounds, including same-file color constants, static theme values, and explicit alpha overrides.
+- Unverified background reasons in Compose IR dumps for unsupported or competing paints.

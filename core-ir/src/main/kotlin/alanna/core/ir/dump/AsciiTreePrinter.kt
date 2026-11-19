@@ -1,6 +1,7 @@
 package alanna.core.ir.dump
 
 import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutNode
@@ -158,8 +159,21 @@ object AsciiTreePrinter {
         style.background.let { bg ->
             when (bg) {
                 is BackgroundStyle.Solid -> {
-                    bg.color?.hexValue?.let { parts.add("bg=$it") }
+                    when (val color = bg.color) {
+                        is ColorValue.Literal -> parts.add("bg=${color.hex}")
+                        is ColorValue.TokenRef -> {
+                            val values = listOfNotNull(
+                                color.resolvedHex?.let { "light=$it" },
+                                color.resolvedDarkHex?.let { "dark=$it" }
+                            )
+                            val details = if (values.isEmpty()) "unresolved" else values.joinToString(", ")
+                            parts.add("bg=${color.name} ($details)")
+                        }
+                        null -> Unit
+                    }
+                    bg.alphaOverride?.let { parts.add("alphaOverride=${it.formatClean()}") }
                 }
+                is BackgroundStyle.Unverified -> parts.add("bg=unverified (${bg.reason})")
                 is BackgroundStyle.Gradient -> {
                     parts.add("bg=gradient(${bg.orientation})")
                 }

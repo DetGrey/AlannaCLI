@@ -333,6 +333,49 @@ class ComposeIrTransformerTest {
     }
 
     @Test
+    fun `preserves an explicit card alpha override during theme folding`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "StatScreen.kt",
+            """
+            @Composable
+            fun StatScreen() {
+                Card(colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                )) {}
+            }
+            """,
+            themeTokens = ThemeTokensMap(dark = mapOf("surfaceVariant" to "#402D2D2D"))
+        )
+
+        assertEquals(
+            BackgroundStyle.Solid(ColorValue.TokenRef("surfaceVariant", resolvedDarkHex = "#402D2D2D"), 0.5f),
+            root.style.background
+        )
+    }
+
+    @Test
+    fun `does not overwrite the card fill with a modifier background`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "FilledCardScreen.kt", """
+            @Composable
+            fun FilledCardScreen() {
+                Card(
+                    modifier = Modifier.background(Color.Red),
+                    colors = CardDefaults.cardColors(containerColor = Color.Blue)
+                ) {}
+            }
+        """)
+
+        assertEquals(BackgroundStyle.Unverified("Multiple background paints"), root.style.background)
+    }
+
+    @Test
     fun `transforms Composable with unresolved token preserving token name and null hexes`(
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path

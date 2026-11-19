@@ -458,7 +458,8 @@ class ComposeIrTransformer(
 
     private fun foldStyle(style: StyleProperties, themeTokens: ThemeTokensMap): StyleProperties {
         val resolvedBg = when (val bg = style.background) {
-            is BackgroundStyle.Solid -> BackgroundStyle.Solid(themeTokens.resolveColor(bg.color))
+            is BackgroundStyle.Solid -> bg.copy(color = themeTokens.resolveColor(bg.color))
+            is BackgroundStyle.Unverified -> bg
             is BackgroundStyle.Gradient -> {
                 val resolvedColors = bg.colors.map { themeTokens.resolveColor(it) ?: it }
                 bg.copy(colors = resolvedColors)

@@ -108,6 +108,16 @@ class ValueObjectsTest {
     }
 
     @Test
+    fun `legacy solid background decodes without an alpha override`() {
+        val encoded = """{"type":"solid","color":{"type":"literal","hex":"#80FF0000"}}"""
+
+        assertEquals(
+            BackgroundStyle.Solid(ColorValue.Literal("#80FF0000")),
+            json.decodeFromString<BackgroundStyle>(encoded)
+        )
+    }
+
+    @Test
     fun `ColorValue correctly exposes hex value and preserves token references`() {
         val literal: ColorValue = ColorValue.Literal("#FF0000")
         val tokenResolved: ColorValue = ColorValue.TokenRef("primary", "#6750A4")

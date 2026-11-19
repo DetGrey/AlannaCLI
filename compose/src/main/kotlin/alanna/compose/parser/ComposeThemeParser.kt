@@ -1,6 +1,5 @@
 package alanna.compose.parser
 
-import alanna.core.ir.ColorValue
 import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -46,8 +45,8 @@ class ComposeThemeParser {
         for (prop in properties) {
             val name = prop.name ?: continue // Skip unnamed or malformed property declarations
             val initializer = prop.initializer ?: continue // Skip abstract or uninitialized properties
-            val color = ComposeValueParser.extractColor(initializer) // Parse literal Color expression
-            if (color is ColorValue.Literal) {
+            val color = ComposeValueParser.extractColorLiteral(initializer)
+            if (color != null) {
                 palette[name] = color.hex // Register resolved hex value in palette
             }
         }
@@ -120,8 +119,8 @@ class ComposeThemeParser {
             val argExpr = arg.getArgumentExpression() ?: continue
 
             // 1. Check if argument is a direct literal: Color(0xFF...) or Color.White
-            val literalColor = ComposeValueParser.extractColor(argExpr)
-            if (literalColor is ColorValue.Literal) {
+            val literalColor = ComposeValueParser.extractColorLiteral(argExpr)
+            if (literalColor != null) {
                 targetMap[paramName] = literalColor.hex
                 continue
             }

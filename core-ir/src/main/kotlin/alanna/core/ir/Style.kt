@@ -78,13 +78,20 @@ data class StyleProperties(
 )
 
 /**
- * Background styling (solid color or linear gradient).
+ * Background styling extracted from a design or UI declaration.
  */
 @Serializable
 sealed interface BackgroundStyle {
     @Serializable
     @SerialName("solid")
-    data class Solid(val color: ColorValue? = null) : BackgroundStyle
+    data class Solid(
+        val color: ColorValue? = null,
+        val alphaOverride: Float? = null
+    ) : BackgroundStyle
+
+    @Serializable
+    @SerialName("unverified")
+    data class Unverified(val reason: String) : BackgroundStyle
 
     /**
      * Linear gradient background representation (Could Have requirement; deferred for potential

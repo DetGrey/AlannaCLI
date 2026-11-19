@@ -42,7 +42,11 @@ data class ModifierValues(
             vertical = verticalSizing ?: node.constraints.vertical
         )
         val mergedStyle = node.style.copy(
-            background = background ?: node.style.background,
+            background = when {
+                background == null -> node.style.background
+                node.style.background == BackgroundStyle.Solid() -> background
+                else -> BackgroundStyle.Unverified("Multiple background paints")
+            },
             cornerRadius = cornerRadius ?: node.style.cornerRadius,
             border = border ?: node.style.border
         )

@@ -8,7 +8,9 @@ import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import kotlin.math.roundToInt
 
 /**
  * Utility functions for parsing literal values (dp dimensions, colors, shapes, borders)
@@ -31,6 +33,9 @@ object ComposeValueParser {
         "Magenta" to "#FFFF00FF",
         "Yellow" to "#FFFFFF00"
     )
+    private val COLOR_CHANNELS = listOf("red", "green", "blue", "alpha")
+    private val PACKED_HEX = Regex("0[xX]([0-9a-fA-F]+)[lL]?")
+    private val INTEGER_LITERAL = Regex("[+-]?[0-9]+")
 
     /**
      * Standard Material 3 8-dp grid spacing token values used as layout approximation suggestions
@@ -178,57 +183,12 @@ object ComposeValueParser {
      */
     fun extractColor(expr: KtExpression?): ColorValue? {
         if (expr == null) return null
+        extractColorLiteral(expr)?.let { return it }
 
-        // Case 1: Dot-qualified Color reference: Color.White, MaterialTheme.colorScheme.primary, DesignSystem.accent, etc.
         if (expr is KtDotQualifiedExpression) {
-            val receiverText = expr.receiverExpression.text
-            val selectorText = expr.selectorExpression?.text
-
-            // Subcase 1A: Standard Color companion constant (Color.White, Color.Red, etc.)
-            val isStandardColor = receiverText == "Color" || receiverText.endsWith(".Color")
-            if (isStandardColor && selectorText != null) {
-                val hex = STANDARD_COLORS[selectorText]
-                if (hex != null) return ColorValue.Literal(hex)
-            }
-
-            // Subcase 1B: Semantic design token or theme reference
-            val tokenName = extractTokenName(expr)
-            return ColorValue.TokenRef(name = tokenName)
+            return ColorValue.TokenRef(name = extractTokenName(expr))
         }
 
-        // Case 2: Direct call to Color(0xFF...) or Color(r, g, b) / Color(r, g, b, a)
-        val colorCall = PsiExpressionUtils.unpackCall(expr)
-        if (colorCall != null && PsiExpressionUtils.unpackName(colorCall) == "Color") {
-            val args = colorCall.valueArguments
-
-            // Subcase 2A: Single hex or long argument: Color(0xFF1E88E5)
-            if (args.size == 1) {
-                val firstArg = args.first().getArgumentExpression()
-                if (firstArg != null) {
-                    val text = firstArg.text.removeSuffix("L").removeSuffix("l").removeSuffix("u").removeSuffix("U")
-                    if (text.startsWith("0x") || text.startsWith("0X")) {
-                        val hex = text.substring(2).uppercase()
-                        val formattedHex = if (hex.length == 6) "FF$hex" else hex
-                        return ColorValue.Literal("#$formattedHex")
-                    }
-                }
-            }
-
-            // Subcase 2B: RGB or RGBA component arguments: Color(255, 0, 0) or Color(1.0f, 0.0f, 0.0f)
-            if (args.size in 3..4) {
-                val r = parseColorComponent(args[0].getArgumentExpression())
-                val g = parseColorComponent(args[1].getArgumentExpression())
-                val b = parseColorComponent(args[2].getArgumentExpression())
-                val a = if (args.size == 4) parseColorComponent(args[3].getArgumentExpression()) else 255
-
-                if (r != null && g != null && b != null && a != null) {
-                    val hex = String.format("%02X%02X%02X%02X", a, r, g, b)
-                    return ColorValue.Literal("#$hex")
-                }
-            }
-        }
-
-        // Case 3: Identifier reference to a color constant (e.g. Purple40, brandColor)
         val name = PsiExpressionUtils.unpackName(expr)
         if (name != null && expr !is KtConstantExpression && expr !is KtStringTemplateExpression) {
             return ColorValue.TokenRef(name = name)
@@ -237,19 +197,57 @@ object ComposeValueParser {
         return null
     }
 
-    private fun parseColorComponent(expr: KtExpression?): Int? {
-        if (expr == null) return null
-
-        // Handle float literals (e.g. 1.0f or 0.5)
-        val floatVal = extractFloat(expr)
-        if (floatVal != null && (expr.text.endsWith("f") || expr.text.endsWith("F") || expr.text.contains("."))) {
-            return (floatVal * 255f).toInt().coerceIn(0, 255)
+    internal fun extractColorLiteral(expr: KtExpression?): ColorValue.Literal? {
+        if (expr is KtParenthesizedExpression) return extractColorLiteral(expr.expression)
+        if (expr is KtDotQualifiedExpression &&
+            expr.receiverExpression.text in setOf("Color", "androidx.compose.ui.graphics.Color")
+        ) {
+            return STANDARD_COLORS[expr.selectorExpression?.text]?.let { ColorValue.Literal(it) }
         }
 
-        // Handle integer literals (e.g. 255, 128)
-        val text = expr.text.removeSuffix("f").removeSuffix("F")
-        return text.toIntOrNull()?.coerceIn(0, 255)
+        val call = PsiExpressionUtils.unpackCall(expr) ?: return null
+        if (PsiExpressionUtils.unpackName(call) != "Color") return null
+        if (expr is KtDotQualifiedExpression && expr.receiverExpression.text != "androidx.compose.ui.graphics") {
+            return null
+        }
+
+        val args = call.valueArguments
+        if (args.size == 1) {
+            val arg = args.single()
+            if (PsiExpressionUtils.getArgumentName(arg) !in setOf(null, "color")) return null
+            val text = arg.getArgumentExpression()?.text?.replace("_", "") ?: return null
+            val hex = PACKED_HEX.matchEntire(text)
+            val packed = if (hex != null) {
+                hex.groupValues[1].toLongOrNull(16)
+            } else {
+                text.removeSuffix("L").removeSuffix("l").toLongOrNull()
+            }
+            return packed?.takeIf { it in Int.MIN_VALUE.toLong()..0xFFFF_FFFFL }?.let(::argb)
+        }
+
+        val channels = mutableMapOf<String, Int>()
+        for ((index, arg) in args.withIndex()) {
+            val name = PsiExpressionUtils.getArgumentName(arg) ?: COLOR_CHANNELS.getOrNull(index) ?: return null
+            if (name !in COLOR_CHANNELS || name in channels) return null
+            channels[name] = parseColorComponent(arg.getArgumentExpression()) ?: return null
+        }
+        val red = channels["red"] ?: return null
+        val green = channels["green"] ?: return null
+        val blue = channels["blue"] ?: return null
+        val alpha = channels["alpha"] ?: 255
+        return argb((alpha.toLong() shl 24) or (red.toLong() shl 16) or (green.toLong() shl 8) or blue.toLong())
     }
+
+    private fun parseColorComponent(expr: KtExpression?): Int? {
+        val text = expr?.text?.replace("_", "") ?: return null
+        if (INTEGER_LITERAL.matches(text)) return text.toIntOrNull()?.coerceIn(0, 255)
+        return text.removeSuffix("f").removeSuffix("F").toFloatOrNull()
+            ?.takeIf { it.isFinite() }
+            ?.let { (it.coerceIn(0f, 1f) * 255f).roundToInt() }
+    }
+
+    private fun argb(packed: Long): ColorValue.Literal =
+        ColorValue.Literal("#${(packed and 0xFFFF_FFFFL).toString(16).uppercase().padStart(8, '0')}")
 
     private fun extractTokenName(expr: KtDotQualifiedExpression): String {
         val selector = expr.selectorExpression
