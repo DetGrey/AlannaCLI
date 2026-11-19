@@ -4,20 +4,31 @@ import alanna.figma.target.FigmaTarget
 import java.nio.file.Path
 
 /**
- * Immutable configuration for a validation pipeline execution (FR-05).
+ * Selective execution mode for pipeline orchestrator (supporting selective IR dumping).
+ */
+enum class DumpTarget {
+    ALL,
+    COMPOSE,
+    FIGMA
+}
+
+/**
+ * Immutable configuration for a validation pipeline execution (FR-05, FR-19).
  *
- * @property sourcePath Filesystem path to the Kotlin Compose source file.
- * @property target The resolved Figma design target ([FigmaTarget.Remote] or [FigmaTarget.LocalFile]).
+ * @property sourcePath Optional filesystem path to the Kotlin Compose source file (required for [DumpTarget.ALL] and [DumpTarget.COMPOSE]).
+ * @property target Optional resolved Figma design target (required for [DumpTarget.ALL] and [DumpTarget.FIGMA]).
  * @property composableName Optional explicit target Composable function name override.
  * @property refresh Whether to force a live remote fetch from Figma API and update cache.
  * @property noCache Whether to enforce ephemeral zero-disk caching (RAM-only mode).
  * @property token Optional per-call Figma API access token override.
+ * @property dumpTarget Selective execution mode (defaults to [DumpTarget.ALL]).
  */
 data class ValidationConfig(
-    val sourcePath: Path,
-    val target: FigmaTarget,
+    val sourcePath: Path? = null,
+    val target: FigmaTarget? = null,
     val composableName: String? = null,
     val refresh: Boolean = false,
     val noCache: Boolean = false,
-    val token: String? = null
+    val token: String? = null,
+    val dumpTarget: DumpTarget = DumpTarget.ALL
 )

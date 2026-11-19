@@ -1,7 +1,10 @@
 package alanna.cli
 
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.dump.toAsciiTree
 import alanna.figma.target.FigmaTarget
 import alanna.figma.target.FigmaTargetParser
+import alanna.orchestrator.DumpTarget
 import alanna.orchestrator.PipelineOrchestrator
 import alanna.orchestrator.PipelineResult
 import alanna.orchestrator.ValidationConfig
@@ -13,11 +16,14 @@ import com.github.ajalt.clikt.parameters.arguments.argument
 import com.github.ajalt.clikt.parameters.arguments.optional
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.options.optionalValue
 import com.github.ajalt.clikt.parameters.options.versionOption
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.nio.file.Path
 
 /**
- * Alanna CLI entrypoint and argument parser (FR-05, ADR-02, ADR-04).
+ * Alanna CLI entrypoint and argument parser (FR-05, FR-11, FR-19, ADR-02, ADR-04).
  *
  * Implements a flexible hybrid parameter interface accepting both positional arguments
  * and explicit named flags for Compose source files and Figma targets.
@@ -86,9 +92,28 @@ class AlannaCommand(
         help = "Figma API access token (overrides FIGMA_TOKEN environment variable)"
     )
 
+    val dumpIrOption by option(
+        "--dump-ir",
+        help = "Dump normalized canonical IR trees [all|compose|figma] (FR-19)"
+    ).optionalValue("all")
+
+    val jsonOption by option(
+        "--json",
+        help = "Output in machine-readable JSON format for AI agents (FR-11, FR-19)"
+    ).flag(default = false)
+
     override fun run() {
-        val resolvedSource = resolveSourcePath()
-        val resolvedTarget = resolveFigmaTarget()
+        val dumpTarget = resolveDumpTarget()
+
+        val resolvedSource = when (dumpTarget) {
+            DumpTarget.FIGMA -> resolveSourcePathOrNull()
+            DumpTarget.COMPOSE, DumpTarget.ALL, null -> resolveSourcePath()
+        }
+
+        val resolvedTarget = when (dumpTarget) {
+            DumpTarget.COMPOSE -> resolveFigmaTargetOrNull()
+            DumpTarget.FIGMA, DumpTarget.ALL, null -> resolveFigmaTarget()
+        }
 
         val config = ValidationConfig(
             sourcePath = resolvedSource,
@@ -96,23 +121,38 @@ class AlannaCommand(
             composableName = composableOption,
             refresh = refresh,
             noCache = noCache,
-            token = tokenOption
+            token = tokenOption,
+            dumpTarget = dumpTarget ?: DumpTarget.ALL
         )
 
         val result = orchestratorFactory().use { orchestrator ->
             orchestrator.execute(config)
         }
 
-        handlePipelineResult(result)
+        handlePipelineResult(result, dumpTarget)
     }
 
-    private fun resolveSourcePath(): Path {
-        val rawSource = sourceOption ?: sourceArg
-            ?: throw UsageError("Missing Kotlin source file. Provide SOURCE argument or --source flag.")
+    private fun resolveDumpTarget(): DumpTarget? {
+        val raw = dumpIrOption ?: return null
+        return when (raw.trim().lowercase()) {
+            "compose" -> DumpTarget.COMPOSE
+            "figma" -> DumpTarget.FIGMA
+            "all", "" -> DumpTarget.ALL
+            else -> throw UsageError("Invalid --dump-ir target '$raw'. Expected 'all', 'compose', or 'figma'.")
+        }
+    }
+
+    private fun resolveSourcePathOrNull(): Path? {
+        val rawSource = sourceOption ?: sourceArg ?: return null
         return Path.of(rawSource)
     }
 
-    private fun resolveFigmaTarget(): FigmaTarget {
+    private fun resolveSourcePath(): Path {
+        return resolveSourcePathOrNull()
+            ?: throw UsageError("Missing Kotlin source file. Provide SOURCE argument or --source flag.")
+    }
+
+    private fun resolveFigmaTargetOrNull(): FigmaTarget? {
         urlOption?.takeIf { it.isNotBlank() }?.let { url ->
             return parseTargetOrThrow("Invalid Figma URL") { FigmaTargetParser.parseUrl(url) }
         }
@@ -129,7 +169,12 @@ class AlannaCommand(
             }
         }
 
-        throw UsageError("Missing Figma design target. Provide FIGMA_TARGET argument, --url, or --file and --node-id.")
+        return null
+    }
+
+    private fun resolveFigmaTarget(): FigmaTarget {
+        return resolveFigmaTargetOrNull()
+            ?: throw UsageError("Missing Figma design target. Provide FIGMA_TARGET argument, --url, or --file and --node-id.")
     }
 
     private inline fun parseTargetOrThrow(contextMessage: String, parseAction: () -> FigmaTarget): FigmaTarget {
@@ -140,25 +185,85 @@ class AlannaCommand(
         }
     }
 
-    private fun handlePipelineResult(result: PipelineResult) {
+    @Serializable
+    private data class IrDumpOutput(
+        val compose: LayoutNode? = null,
+        val figma: LayoutNode? = null
+    )
+
+    @Serializable
+    private data class JsonStatusOutput(
+        val status: String,
+        val message: String
+    )
+
+    private val jsonSerializer = Json {
+        prettyPrint = true
+        encodeDefaults = false
+    }
+
+    private fun handlePipelineResult(result: PipelineResult, dumpTarget: DumpTarget?) {
         when (result) {
             is PipelineResult.Success -> {
-                echo("Alanna: Canonical IR generated successfully for both Compose and Figma.")
+                if (dumpTarget != null) {
+                    if (jsonOption) {
+                        val output = when (dumpTarget) {
+                            DumpTarget.COMPOSE -> IrDumpOutput(compose = result.composeIr)
+                            DumpTarget.FIGMA -> IrDumpOutput(figma = result.figmaIr)
+                            DumpTarget.ALL -> IrDumpOutput(compose = result.composeIr, figma = result.figmaIr)
+                        }
+                        echo(jsonSerializer.encodeToString(output))
+                    } else {
+                        when (dumpTarget) {
+                            DumpTarget.COMPOSE -> {
+                                echo("=== Compose Canonical IR ===")
+                                echo(result.composeIr?.toAsciiTree() ?: "<Empty IR>")
+                            }
+                            DumpTarget.FIGMA -> {
+                                echo("=== Figma Canonical IR ===")
+                                echo(result.figmaIr?.toAsciiTree() ?: "<Empty IR>")
+                            }
+                            DumpTarget.ALL -> {
+                                echo("=== Compose Canonical IR ===")
+                                echo(result.composeIr?.toAsciiTree() ?: "<Empty IR>")
+                                echo("")
+                                echo("=== Figma Canonical IR ===")
+                                echo(result.figmaIr?.toAsciiTree() ?: "<Empty IR>")
+                            }
+                        }
+                    }
+                } else if (jsonOption) {
+                    echo(jsonSerializer.encodeToString(JsonStatusOutput("ok", "Canonical IR generated successfully for both Compose and Figma.")))
+                } else {
+                    echo("Alanna: Canonical IR generated successfully for both Compose and Figma.") //TODO Will show diff when that gets added
+                }
             }
 
             is PipelineResult.SourceError -> {
-                val locPrefix = result.location?.let { "${it.file}:${it.line}:${it.column}: " } ?: ""
-                echo("${locPrefix}error: ${result.message}", err = true)
+                if (jsonOption) {
+                    echo(jsonSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
+                } else {
+                    val locPrefix = result.location?.toCompilerPrefix() ?: ""
+                    echo("${locPrefix}error: ${result.message}", err = true)
+                }
                 throw ProgramResult(1)
             }
 
             is PipelineResult.FigmaError -> {
-                echo("error: [Figma Ingestion] ${result.message}", err = true)
+                if (jsonOption) {
+                    echo(jsonSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
+                } else {
+                    echo("error: [Figma Ingestion] ${result.message}", err = true)
+                }
                 throw ProgramResult(1)
             }
 
             is PipelineResult.ConfigurationError -> {
-                echo("error: [Configuration] ${result.message}", err = true)
+                if (jsonOption) {
+                    echo(jsonSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
+                } else {
+                    echo("error: [Configuration] ${result.message}", err = true)
+                }
                 throw ProgramResult(1)
             }
         }

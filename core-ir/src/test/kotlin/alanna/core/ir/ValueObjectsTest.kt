@@ -178,4 +178,47 @@ class ValueObjectsTest {
         assertEquals(circular, deserialized)
         assertTrue(deserialized.isCircular)
     }
+
+    @Test
+    fun `PaddingValues properties isZero isUniform and isSymmetric evaluate correctly`() {
+        val zero = PaddingValues()
+        assertTrue(zero.isZero)
+        assertTrue(zero.isUniform)
+        assertTrue(zero.isSymmetric)
+
+        val uniform = PaddingValues.all(16f)
+        assertFalse(uniform.isZero)
+        assertTrue(uniform.isUniform)
+        assertTrue(uniform.isSymmetric)
+
+        val symmetric = PaddingValues.symmetric(horizontalDp = 8f, verticalDp = 12f)
+        assertFalse(symmetric.isZero)
+        assertFalse(symmetric.isUniform)
+        assertTrue(symmetric.isSymmetric)
+
+        val asymmetric = PaddingValues(topDp = 1f, startDp = 2f, bottomDp = 3f, endDp = 4f)
+        assertFalse(asymmetric.isZero)
+        assertFalse(asymmetric.isUniform)
+        assertFalse(asymmetric.isSymmetric)
+    }
+
+    @Test
+    fun `CornerRadius isUniform evaluates correctly`() {
+        val uniform = CornerRadius.all(8f)
+        assertTrue(uniform.isUniform)
+
+        val asymmetric = CornerRadius(topStartDp = 8f, topEndDp = 4f)
+        assertFalse(asymmetric.isUniform)
+
+        val circular = CornerRadius.Circular
+        assertFalse(circular.isUniform)
+    }
+
+    @Test
+    fun `SourceLocation formatting helpers produce clickable compiler and bracketed strings`() {
+        val location = SourceLocation(file = "app/src/Screen.kt", line = 42, column = 16)
+        assertEquals("app/src/Screen.kt:42:16: ", location.toCompilerPrefix())
+        assertEquals("[app/src/Screen.kt:42:16]", location.toBracketedString())
+        assertEquals("app/src/Screen.kt:42:16", location.toString())
+    }
 }

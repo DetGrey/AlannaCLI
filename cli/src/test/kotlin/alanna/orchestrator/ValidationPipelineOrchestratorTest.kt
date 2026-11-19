@@ -10,11 +10,14 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ValidationPipelineOrchestratorTest {
@@ -207,5 +210,74 @@ class ValidationPipelineOrchestratorTest {
 
         assertIs<PipelineResult.FigmaError>(result)
         assertTrue(result.message.contains("Node ID '99:99'"))
+    }
+
+    @ParameterizedTest
+    @EnumSource(DumpTarget::class)
+    @DisplayName("execute respects DumpTarget by extracting only requested canonical IR trees")
+    fun `execute extracts requested IR trees according to DumpTarget`(
+        dumpTarget: DumpTarget,
+        @TempDir tempDir: Path
+    ) {
+        val composeFile = tempDir.resolve("Screen.kt")
+        Files.writeString(
+            composeFile,
+            """
+            package com.example.ui
+            import androidx.compose.runtime.Composable
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun Screen() {
+                Text("Content")
+            }
+            """.trimIndent()
+        )
+
+        val figmaJsonFile = tempDir.resolve("figma_node.json")
+        Files.writeString(
+            figmaJsonFile,
+            """
+            {
+              "name": "Doc",
+              "nodes": {
+                "1:2": {
+                  "document": {
+                    "id": "1:2",
+                    "name": "Frame",
+                    "type": "FRAME",
+                    "layoutMode": "VERTICAL"
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        )
+
+        val figmaTarget = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2")
+
+        val config = ValidationConfig(
+            sourcePath = if (dumpTarget == DumpTarget.FIGMA) null else composeFile,
+            target = if (dumpTarget == DumpTarget.COMPOSE) null else figmaTarget,
+            dumpTarget = dumpTarget
+        )
+
+        val result = orchestrator.execute(config)
+
+        assertIs<PipelineResult.Success>(result)
+        when (dumpTarget) {
+            DumpTarget.ALL -> {
+                assertNotNull(result.composeIr)
+                assertNotNull(result.figmaIr)
+            }
+            DumpTarget.COMPOSE -> {
+                assertNotNull(result.composeIr)
+                assertNull(result.figmaIr)
+            }
+            DumpTarget.FIGMA -> {
+                assertNull(result.composeIr)
+                assertNotNull(result.figmaIr)
+            }
+        }
     }
 }

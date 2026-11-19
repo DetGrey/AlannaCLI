@@ -12,9 +12,11 @@ import alanna.core.ir.transform.flattenRedundantBoxes
 import alanna.figma.api.FigmaApiException
 import alanna.figma.api.FigmaIngestionService
 import alanna.figma.api.FigmaRestClient
+import alanna.figma.target.FigmaTarget
 import alanna.figma.transform.FigmaIrTransformer
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * Coordinates the sequential, Fail-Fast UI validation pipeline (A.19 Component 3).
@@ -44,14 +46,29 @@ open class ValidationPipelineOrchestrator(
      * @return [PipelineResult] representing success or Fail-Fast errors.
      */
     override fun execute(config: ValidationConfig): PipelineResult {
-        val composeIr = when (val result = extractComposeIr(config)) {
-            is IrResult.Failure -> return result.error
-            is IrResult.Success -> result.ir
+        var composeIr: LayoutNode? = null
+        var figmaIr: LayoutNode? = null
+
+        // Step 1-4: Compose extraction if requested
+        if (config.dumpTarget == DumpTarget.ALL || config.dumpTarget == DumpTarget.COMPOSE) {
+            val sourcePath = config.sourcePath ?: return PipelineResult.ConfigurationError(
+                "Missing Kotlin source file path for Compose validation."
+            )
+            composeIr = when (val result = extractComposeIr(config, sourcePath)) {
+                is IrResult.Failure -> return result.error
+                is IrResult.Success -> result.ir
+            }
         }
 
-        val figmaIr = when (val result = extractFigmaIr(config)) {
-            is IrResult.Failure -> return result.error
-            is IrResult.Success -> result.ir
+        // Step 5-6: Figma extraction if requested (Fail-Fast: only runs after Kotlin code succeeds)
+        if (config.dumpTarget == DumpTarget.ALL || config.dumpTarget == DumpTarget.FIGMA) {
+            val target = config.target ?: return PipelineResult.ConfigurationError(
+                "Missing Figma design target for Figma validation."
+            )
+            figmaIr = when (val result = extractFigmaIr(config, target)) {
+                is IrResult.Failure -> return result.error
+                is IrResult.Success -> result.ir
+            }
         }
 
         return PipelineResult.Success(
@@ -60,32 +77,32 @@ open class ValidationPipelineOrchestrator(
         )
     }
 
-    private fun extractComposeIr(config: ValidationConfig): IrResult {
+    private fun extractComposeIr(config: ValidationConfig, sourcePath: Path): IrResult {
         // Step 1: Verify source file existence
-        if (!Files.exists(config.sourcePath) || !Files.isRegularFile(config.sourcePath)) {
+        if (!Files.exists(sourcePath) || !Files.isRegularFile(sourcePath)) {
             return IrResult.Failure(
                 PipelineResult.ConfigurationError(
-                    "Kotlin source file not found at '${config.sourcePath}'."
+                    "Kotlin source file not found at '$sourcePath'."
                 )
             )
         }
 
         // Step 2: Parse Kotlin source file (Fail-Fast on syntax errors)
         val parsedFile = try {
-            kotlinFileParser.parseFile(config.sourcePath)
+            kotlinFileParser.parseFile(sourcePath)
         } catch (e: KotlinSyntaxException) {
             val firstError = e.errors.firstOrNull()
             val location = firstError?.location
             return IrResult.Failure(
                 PipelineResult.SourceError(
-                    message = "Kotlin syntax error in '${config.sourcePath.fileName}':\n${e.formatCompilerErrors()}",
+                    message = "Kotlin syntax error in '${sourcePath.fileName}':\n${e.formatCompilerErrors()}",
                     location = location
                 )
             )
         } catch (e: Exception) {
             return IrResult.Failure(
                 PipelineResult.SourceError(
-                    message = "Failed to parse Kotlin source file '${config.sourcePath}': ${e.message}"
+                    message = "Failed to parse Kotlin source file '$sourcePath': ${e.message}"
                 )
             )
         }
@@ -96,7 +113,7 @@ open class ValidationPipelineOrchestrator(
         } catch (e: ComposableResolutionException) {
             return IrResult.Failure(
                 PipelineResult.SourceError(
-                    message = "Failed to resolve target Composable in '${config.sourcePath.fileName}': ${e.message}"
+                    message = "Failed to resolve target Composable in '${sourcePath.fileName}': ${e.message}"
                 )
             )
         } catch (e: Exception) {
@@ -112,7 +129,7 @@ open class ValidationPipelineOrchestrator(
             val rawIr = composeTransformer.transform(
                 parsedFile = parsedFile,
                 resolution = resolution,
-                projectRoot = config.sourcePath.parent
+                projectRoot = sourcePath.parent
             )
             IrResult.Success(rawIr.desugarSpacers().flattenRedundantBoxes())
         } catch (e: Exception) {
@@ -124,12 +141,12 @@ open class ValidationPipelineOrchestrator(
         }
     }
 
-    private fun extractFigmaIr(config: ValidationConfig): IrResult {
+    private fun extractFigmaIr(config: ValidationConfig, target: FigmaTarget): IrResult {
         // Step 5: Ingest Figma document (Fail-Fast: only triggered if Kotlin code is syntactically valid)
         val figmaRoot = try {
             runBlocking {
                 figmaIngestionService.fetchParsedDocument(
-                    target = config.target,
+                    target = target,
                     refresh = config.refresh,
                     noCache = config.noCache,
                     token = config.token
@@ -150,7 +167,7 @@ open class ValidationPipelineOrchestrator(
         } catch (e: Exception) {
             return IrResult.Failure(
                 PipelineResult.FigmaError(
-                    message = "Failed to ingest Figma design '${config.target}': ${e.message}"
+                    message = "Failed to ingest Figma design '$target': ${e.message}"
                 )
             )
         }

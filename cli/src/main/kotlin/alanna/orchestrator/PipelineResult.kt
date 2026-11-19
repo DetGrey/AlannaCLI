@@ -21,8 +21,8 @@ sealed interface PipelineResult {
      * @property figmaIr The normalized, canonical Figma layout tree.
      */
     data class Success(
-        val composeIr: LayoutNode,
-        val figmaIr: LayoutNode
+        val composeIr: LayoutNode? = null,
+        val figmaIr: LayoutNode? = null
     ) : PipelineResult
 
     /**

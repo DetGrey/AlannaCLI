@@ -111,6 +111,15 @@ data class PaddingValues(
     val endDp: Float = 0f,
     val token: DimensionValue.TokenRef? = null
 ) {
+    val isZero: Boolean
+        get() = startDp == 0f && topDp == 0f && endDp == 0f && bottomDp == 0f && token == null
+
+    val isUniform: Boolean
+        get() = startDp == endDp && topDp == bottomDp && startDp == topDp
+
+    val isSymmetric: Boolean
+        get() = startDp == endDp && topDp == bottomDp
+
     companion object {
         fun all(valueDp: Float): PaddingValues = PaddingValues(
             topDp = valueDp,

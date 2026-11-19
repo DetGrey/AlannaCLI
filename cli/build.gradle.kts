@@ -1,10 +1,16 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
     application
 }
 
 application {
+    applicationName = "alanna"
     mainClass.set("alanna.cli.MainKt")
+}
+
+tasks.named<JavaExec>("run") {
+    jvmArgs("-Dfile.encoding=UTF-8")
 }
 
 val generateVersionFile = tasks.register("generateVersionFile") {
@@ -30,6 +36,7 @@ dependencies {
     implementation(project(":core-ir"))
     implementation(project(":compose"))
     implementation(project(":figma"))
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.clikt)
     implementation(libs.ktor.client.core)
 

@@ -3,6 +3,7 @@ package alanna.cli
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
 import alanna.figma.target.FigmaTarget
+import alanna.orchestrator.DumpTarget
 import alanna.orchestrator.PipelineOrchestrator
 import alanna.orchestrator.PipelineResult
 import alanna.orchestrator.ValidationConfig
@@ -12,7 +13,12 @@ import com.github.ajalt.clikt.core.parse
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import java.nio.file.Path
+import java.util.stream.Stream
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -176,5 +182,89 @@ class AlannaCommandTest {
             command.parse(listOf("Screen.kt", "https://www.figma.com/design/key/Doc?node-id=1-65"))
         }
         assertEquals(1, result.statusCode)
+    }
+
+    @ParameterizedTest
+    @MethodSource("dumpIrArgumentCases")
+    @DisplayName("parses --dump-ir variants with correct DumpTarget and selective arguments")
+    fun `parses dump-ir variants correctly`(
+        args: List<String>,
+        expectedDumpTarget: DumpTarget,
+        expectSource: Boolean,
+        expectFigmaTarget: Boolean
+    ) {
+        var capturedOrchestrator: RecordingOrchestrator? = null
+        val command = AlannaCommand(orchestratorFactory = {
+            RecordingOrchestrator().also { capturedOrchestrator = it }
+        })
+
+        command.parse(args)
+
+        val config = capturedOrchestrator?.recordedConfig
+        assertNotNull(config)
+        assertEquals(expectedDumpTarget, config.dumpTarget)
+        if (expectSource) {
+            assertEquals(Path.of("Screen.kt"), config.sourcePath)
+        } else {
+            assertEquals(null, config.sourcePath)
+        }
+        if (expectFigmaTarget) {
+            assertNotNull(config.target)
+        } else {
+            assertEquals(null, config.target)
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "--dump-ir=compose, Missing Kotlin source file",
+        "--dump-ir=figma, Missing Figma design target"
+    )
+    @DisplayName("throws UsageError when selective --dump-ir target is missing required argument")
+    fun `throws UsageError when required argument for dump-ir target is missing`(
+        flag: String,
+        expectedErrorSubstring: String
+    ) {
+        val command = AlannaCommand()
+
+        val exception = assertThrows<UsageError> {
+            command.parse(listOf(flag))
+        }
+        assertEquals(exception.message?.contains(expectedErrorSubstring), true)
+    }
+
+    @Test
+    @DisplayName("throws UsageError on invalid --dump-ir target value")
+    fun `throws UsageError on invalid dump-ir target value`() {
+        val command = AlannaCommand()
+
+        val exception = assertThrows<UsageError> {
+            command.parse(listOf("Screen.kt", "figma.json", "--dump-ir=unknown"))
+        }
+        assertEquals(exception.message?.contains("Invalid --dump-ir target"), true)
+    }
+
+    companion object {
+        @JvmStatic
+        fun dumpIrArgumentCases(): Stream<Arguments> = Stream.of(
+            Arguments.of(
+                listOf("Screen.kt", "https://www.figma.com/design/testKey/Doc?node-id=1-65", "--dump-ir"),
+                DumpTarget.ALL,
+                true,
+                true
+            ),
+            Arguments.of(
+                listOf("Screen.kt", "--dump-ir=compose"),
+                DumpTarget.COMPOSE,
+                true,
+                false
+            ),
+            Arguments.of(
+                listOf("-u", "https://www.figma.com/design/testKey/Doc?node-id=1-65", "--dump-ir=figma"),
+                DumpTarget.FIGMA,
+                false,
+                true
+            )
+        )
     }
 }

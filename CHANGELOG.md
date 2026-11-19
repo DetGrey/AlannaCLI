@@ -24,3 +24,7 @@ Initial Alpha release for Sprint 5 (Model 1: Ingestion, PSI AST & Canonical IR).
 - Fail-Fast pipeline orchestrator (`ValidationPipelineOrchestrator`) coordinating sequential ingestion and transformation.
 - Clikt CLI runner (`AlannaCommand`) supporting hybrid positional and named arguments, `--refresh`, `--no-cache`, and exit codes 0/1.
 - Dynamic version synchronization from Gradle build system (`AlannaVersion`).
+- Recursive ASCII tree printer (`AsciiTreePrinter`) with box drawing glyphs (`├──`, `└──`) and rich metadata in `:core-ir` (FR-19).
+- `--dump-ir` CLI option with selective execution (`all`, `compose`, `figma`) for isolated debugging (FR-19).
+- Machine-readable `--json` serializable dump output for AI agents (FR-11, FR-19).
+- Data-driven test suites using JUnit 5 `@ParameterizedTest` (`@EnumSource`, `@MethodSource`, `@CsvSource`).
