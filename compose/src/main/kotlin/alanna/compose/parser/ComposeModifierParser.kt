@@ -4,11 +4,16 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPsiUtil
 
 /**
  * Parser for Jetpack Compose modifier chains (`Modifier.*`).
@@ -51,6 +56,7 @@ object ComposeModifierParser {
         var accumulatedPadding = PaddingValues()
         var horizontalSizing: SizingRule? = null
         var verticalSizing: SizingRule? = null
+        var weight: LayoutWeight? = null
         var background: BackgroundStyle? = null
         var cornerRadius: CornerRadius? = null
         var border: BorderStroke? = null
@@ -95,9 +101,7 @@ object ComposeModifierParser {
                     verticalSizing = SizingRule.FILL(fraction)
                 }
                 "weight" -> {
-                    val weight = parseWeight(call)
-                    horizontalSizing = SizingRule.FILL(weight)
-                    verticalSizing = SizingRule.FILL(weight)
+                    if (weight == null) weight = parseWeight(call)
                 }
                 "wrapContentWidth" -> {
                     horizontalSizing = SizingRule.HUG
@@ -138,7 +142,8 @@ object ComposeModifierParser {
             verticalSizing = verticalSizing,
             background = background,
             cornerRadius = cornerRadius,
-            border = border
+            border = border,
+            weight = weight
         )
     }
 
@@ -248,9 +253,12 @@ object ComposeModifierParser {
                 if (call != null && PsiExpressionUtils.unpackName(call) == "then") {
                     val other = PsiExpressionUtils.findArgumentExpression(call, "other", positionalIndex = 0)
                     if (other != null) {
-                        // Preserve paint order across statically visible chains joined by then().
+                        // Keep the order of backgrounds and weights added through then(Modifier...).
                         val nestedCalls = unrollModifierCalls(other, localDeclarations, activeChains)
-                        calls.addAll(nestedCalls.asReversed().filter { PsiExpressionUtils.unpackName(it) == "background" })
+                        calls.addAll(nestedCalls.asReversed().filter {
+                            val name = PsiExpressionUtils.unpackName(it)
+                            name == "background" || name == "weight"
+                        })
                     }
                 } else if (call != null) {
                     calls.add(call)
@@ -403,7 +411,31 @@ object ComposeModifierParser {
 
     private fun parseFraction(call: KtCallExpression): Float = parseNamedFloat(call, "fraction")
 
-    private fun parseWeight(call: KtCallExpression): Float = parseNamedFloat(call, "weight")
+    private fun parseWeight(call: KtCallExpression): LayoutWeight {
+        val valueExpr = PsiExpressionUtils.findArgumentExpression(call, "weight", positionalIndex = 0)
+        val value = ComposeValueParser.extractFloat(readWeightArgument(valueExpr))?.takeIf { it.isFinite() && it > 0f }
+
+        // A missing fill argument means true. A supplied argument we cannot read stays unknown.
+        val fillArg = PsiExpressionUtils.findArgument(call, "fill")
+            ?: call.valueArguments.getOrNull(1)?.takeIf { PsiExpressionUtils.getArgumentName(it) == null }
+        val fill = if (fillArg == null) {
+            true
+        } else {
+            val literal = readWeightArgument(fillArg.getArgumentExpression()) as? KtConstantExpression
+            literal?.text?.toBooleanStrictOrNull()
+        }
+        return LayoutWeight(value, fill)
+    }
+
+    private fun readWeightArgument(expression: KtExpression?): KtExpression? {
+        val argument = expression?.let(KtPsiUtil::deparenthesize) ?: return null
+        if (argument !is KtNameReferenceExpression) return argument
+
+        // For weight(share), read a preceding local val such as val share = 2f.
+        val property = PsiExpressionUtils.resolveSameFileDeclaration(argument) as? KtProperty ?: return null
+        if (!property.isLocal || property.isVar) return null
+        return property.initializer?.let(KtPsiUtil::deparenthesize)
+    }
 
     private fun parseBackground(call: KtCallExpression): Pair<BackgroundStyle, CornerRadius?> {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 0)

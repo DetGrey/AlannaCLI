@@ -12,6 +12,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
@@ -356,9 +357,9 @@ class ComposeIrTransformer(
                     modifierValues.cornerRadius != null
                 val hasPadding = modifierValues.hasPadding
 
-                // If wrapper has visual styles or padding, emit ContainerNode(STACK).
+                // Keep the wrapper when it has styles, padding, or weight of its own.
                 // If it is a logical/animation wrapper without styling (e.g. AnimatedLoadingContent), unwrap children transparently.
-                return if (hasVisualStyling || hasPadding) {
+                return if (hasVisualStyling || hasPadding || modifierValues.weight != null) {
                     val container = ContainerNode(
                         direction = LayoutDirection.STACK,
                         name = calleeName,
@@ -394,33 +395,45 @@ class ComposeIrTransformer(
         val first = nodes.first()
         val rest = nodes.drop(1)
 
+        if (first is ChoiceNode && modifierValues.weight != null) {
+            // Apply weight to the first node emitted by each alternative, just like a single inlined body.
+            val choice = modifierValues.copy(weight = null).applyTo(first) as ChoiceNode
+            val weightOnly = ModifierValues(weight = modifierValues.weight)
+            val branches = choice.branches.map { branch ->
+                branch.copy(nodes = applyModifierToNodes(branch.nodes, weightOnly, callLocation))
+            }
+            return listOf(choice.copy(branches = branches)) + rest
+        }
+
         // Case 1: Two-Layer Hierarchy for Buttons and Chips with internal padding and outer Modifier.padding
         if (first is ContainerNode && first.name in TWO_LAYER_COMPONENTS && !first.padding.isZero && modifierValues.hasPadding) {
-            val styledButton = modifierValues.copy(padding = PaddingValues()).applyTo(first)
-            val outerWrapper = ContainerNode(
-                direction = LayoutDirection.STACK,
-                padding = modifierValues.padding,
-                children = listOf(styledButton),
-                sourceLocation = callLocation,
-                isOptional = first.isOptional
-            )
-            return listOf(outerWrapper) + rest
+            return listOf(wrapWithModifierPadding(first, modifierValues, callLocation)) + rest
         }
 
         // Case 2: Option 1A - Synthetic Container Wrapping for LeafNode and TextNode with Modifier.padding
         if ((first is LeafNode || first is TextNode) && modifierValues.hasPadding) {
-            val styledLeaf = modifierValues.copy(padding = PaddingValues()).applyTo(first)
-            val wrapper = ContainerNode(
-                direction = LayoutDirection.STACK,
-                padding = modifierValues.padding,
-                children = listOf(styledLeaf),
-                sourceLocation = callLocation,
-                isOptional = first.isOptional
-            )
-            return listOf(wrapper) + rest
+            return listOf(wrapWithModifierPadding(first, modifierValues, callLocation)) + rest
         }
 
         return listOf(modifierValues.applyTo(first)) + rest
+    }
+
+    private fun wrapWithModifierPadding(
+        child: LayoutNode,
+        modifiers: ModifierValues,
+        location: SourceLocation
+    ): ContainerNode {
+        // The parent lays out the padding wrapper, so it carries the weight for the child.
+        val weight = modifiers.weight ?: child.constraints.weight
+        val innerNode = modifiers.copy(padding = PaddingValues()).applyTo(child, keepWeight = false)
+        return ContainerNode(
+            direction = LayoutDirection.STACK,
+            padding = modifiers.padding,
+            children = listOf(innerNode),
+            sourceLocation = location,
+            constraints = SizingConstraints(weight = weight),
+            isOptional = child.isOptional
+        )
     }
 
     private fun parseBranchExpression(

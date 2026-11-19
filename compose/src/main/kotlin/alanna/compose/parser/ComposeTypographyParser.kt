@@ -82,7 +82,7 @@ private fun resolveTypography(expression: KtExpression, files: Collection<KtFile
     typographyCall(reference, "Typography")?.let { return it }
 
     // For typography = AppType, look for AppType here before searching other theme files.
-    val declaration = resolveSameFileDeclaration(reference) ?: findThemeProperty(reference, files)
+    val declaration = PsiExpressionUtils.resolveSameFileDeclaration(reference) ?: findThemeProperty(reference, files)
     val property = declaration as? KtProperty ?: return null
     // Skip properties whose value can change or is worked out when the app runs.
     if (property.isVar || property.getter != null || property.hasModifier(KtTokens.OPEN_KEYWORD)) return null

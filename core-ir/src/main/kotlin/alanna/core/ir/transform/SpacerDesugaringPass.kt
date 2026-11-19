@@ -25,7 +25,7 @@ import alanna.core.ir.TextNode
  *    - Intermediate fixed-size spacers between content nodes are converted into container [Spacing]
  *      ([Spacing.Uniform] or [Spacing.Variable]), removed from [ContainerNode.children], and their
  *      [SourceLocation]s preserved in [ContainerNode.spacingLocations].
- *    - Dynamic/flexible spacers (such as `Modifier.weight(...)` with [SizingRule.FILL]) remain in
+ *    - Dynamic/flexible spacers (such as `Modifier.weight(...)`) remain in
  *      [ContainerNode.children] as flex elements.
  * 3. Recursively desugars child containers and choice branches immutably.
  */
@@ -127,6 +127,7 @@ private fun ContainerNode.desugarContainer(): ContainerNode {
  */
 private fun extractFixedSpacerDp(node: LayoutNode, direction: LayoutDirection): Float? {
     if (node !is LeafNode || node.kind != LeafKind.SPACER) return null
+    if (node.constraints.weight != null) return null
 
     val constraint = when (direction) {
         LayoutDirection.VERTICAL -> node.constraints.vertical

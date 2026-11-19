@@ -1,12 +1,24 @@
 package alanna.compose.parser
 
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
+import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtCatchClause
+import org.jetbrains.kotlin.psi.KtClass
+import org.jetbrains.kotlin.psi.KtClassBody
+import org.jetbrains.kotlin.psi.KtDeclaration
+import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtForExpression
+import org.jetbrains.kotlin.psi.KtFunction
 import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtObjectDeclaration
+import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
@@ -17,6 +29,55 @@ import org.jetbrains.kotlin.psi.KtValueArgument
  * and lambda resolution across the Compose parser pipeline.
  */
 object PsiExpressionUtils {
+
+    // Look up a name within this file. The caller can decide whether to search other files.
+    internal fun resolveSameFileDeclaration(reference: KtExpression): KtNamedDeclaration? = when (reference) {
+        is KtNameReferenceExpression -> visibleDeclaration(reference)
+        is KtDotQualifiedExpression -> {
+            // For Palette.badge, first find Palette and then look for badge inside it.
+            val name = (reference.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
+            val members = when (val owner = resolveSameFileDeclaration(reference.receiverExpression)) {
+                is KtObjectDeclaration -> owner.declarations
+                is KtClass -> owner.companionObjects.singleOrNull()?.declarations.orEmpty()
+                else -> emptyList()
+            }
+            members.singleOrNull { (it as? KtNamedDeclaration)?.name == name } as? KtNamedDeclaration
+        }
+        else -> null
+    }
+
+    private fun visibleDeclaration(reference: KtNameReferenceExpression): KtNamedDeclaration? {
+        val name = reference.getReferencedName()
+        val offset = reference.textRange.startOffset
+        // Look in the nearest block first, then move outward.
+        for (scope in generateSequence(reference.parent) { it.parent }) {
+            val declarations: List<KtDeclaration> = when (scope) {
+                // A local name only counts once its declaration has ended.
+                is KtBlockExpression -> scope.statements.filterIsInstance<KtDeclaration>()
+                    .filter { it.textRange.endOffset <= offset }
+                is KtFunction -> scope.valueParameters
+                is KtForExpression -> listOfNotNull(scope.loopParameter, scope.destructuringDeclaration)
+                is KtCatchClause -> listOfNotNull(scope.catchParameter)
+                is KtClassBody -> scope.declarations + (scope.parent as? KtClass)?.primaryConstructorParameters.orEmpty()
+                is KtFile -> scope.declarations
+                else -> continue
+            }
+            val matches = declarations.flatMap { declaration ->
+                when (declaration) {
+                    // A declaration like val (first, second) adds both names.
+                    is KtDestructuringDeclaration -> declaration.entries
+                    is KtParameter -> declaration.destructuringDeclaration?.entries ?: listOf(declaration)
+                    is KtNamedDeclaration -> listOf(declaration)
+                    else -> emptyList()
+                }
+            }.filter { it.name == name }
+            if (matches.isNotEmpty()) {
+                // Inside a block, take the closest earlier match. Elsewhere, require one match.
+                return if (scope is KtBlockExpression) matches.last() else matches.singleOrNull()
+            }
+        }
+        return null
+    }
 
     /**
      * Unpacks a [KtCallExpression] whether it is invoked directly or as the selector

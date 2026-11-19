@@ -6,6 +6,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingConstraints
@@ -21,7 +22,8 @@ data class ModifierValues(
     val verticalSizing: SizingRule? = null,
     val background: BackgroundStyle? = null,
     val cornerRadius: CornerRadius? = null,
-    val border: BorderStroke? = null
+    val border: BorderStroke? = null,
+    val weight: LayoutWeight? = null
 ) {
     val hasPadding: Boolean
         get() = !padding.isZero
@@ -29,17 +31,19 @@ data class ModifierValues(
     val isEmpty: Boolean
         get() = padding.topDp == 0f && padding.startDp == 0f && padding.bottomDp == 0f && padding.endDp == 0f && padding.token == null &&
             horizontalSizing == null && verticalSizing == null &&
-            background == null && cornerRadius == null && border == null
+            background == null && cornerRadius == null && border == null && weight == null
 
     /**
      * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
      */
-    fun applyTo(node: LayoutNode): LayoutNode {
-        if (isEmpty) return node
+    fun applyTo(node: LayoutNode, keepWeight: Boolean = true): LayoutNode {
+        if (isEmpty && (keepWeight || node.constraints.weight == null)) return node
 
+        // A padding wrapper can carry the weight for its inner node.
         val mergedConstraints = SizingConstraints(
             horizontal = horizontalSizing ?: node.constraints.horizontal,
-            vertical = verticalSizing ?: node.constraints.vertical
+            vertical = verticalSizing ?: node.constraints.vertical,
+            weight = if (keepWeight) weight ?: node.constraints.weight else null
         )
         val mergedStyle = node.style.copy(
             background = when {

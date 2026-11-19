@@ -113,6 +113,10 @@ object AsciiTreePrinter {
 
         // 2. Sizing constraints
         parts.add(formatConstraints(node.constraints))
+        node.constraints.weight?.let {
+            val value = it.value?.formatClean() ?: "unknown"
+            parts.add("layoutWeight=$value (fill=${it.fill ?: "unknown"})")
+        }
 
         // 3. Container specific metrics: spacing and padding
         if (node is ContainerNode) {

@@ -5,6 +5,7 @@ import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -263,10 +264,9 @@ class ComposeModifierParserTest {
         "fillMaxHeight(), 0.0, 1.0",
         "fillMaxHeight(0.5f), 0.0, 0.5",
         "fillMaxSize(), 1.0, 1.0",
-        "fillMaxSize(0.7f), 0.7, 0.7",
-        "weight(2.0f), 2.0, 2.0"
+        "fillMaxSize(0.7f), 0.7, 0.7"
     )
-    fun `extracts fill sizing rules from fill and weight modifiers`(
+    fun `extracts fill sizing rules from fillMax modifiers`(
         modifierCall: String,
         expectedHorizWeight: Float,
         expectedVertWeight: Float,
@@ -282,7 +282,6 @@ class ComposeModifierParserTest {
             import androidx.compose.foundation.layout.fillMaxWidth
             import androidx.compose.foundation.layout.fillMaxHeight
             import androidx.compose.foundation.layout.fillMaxSize
-            import androidx.compose.foundation.layout.weight
             import androidx.compose.ui.Modifier
 
             fun TestScreen() {
@@ -296,6 +295,86 @@ class ComposeModifierParserTest {
         val expectedVert = if (expectedVertWeight > 0f) SizingRule.FILL(expectedVertWeight) else null
         assertEquals(expectedHoriz, values.horizontalSizing)
         assertEquals(expectedVert, values.verticalSizing)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "weight(2f) | 2 | true",
+            "weight(2f, false) | 2 | false",
+            "weight(fill = false, weight = 2f) | 2 | false",
+            "weight(0f) | | true",
+            "weight(-2f, fill = false) | | false",
+            "weight(getShare(), fill = false) | | false",
+            "weight(2f, fill = getFill()) | 2 | ",
+            "weight(1f).weight(2f, fill = false) | 1 | true",
+            "then(Modifier.weight(getShare(), fill = false)).weight(2f) | | false"
+        ]
+    )
+    fun `reads the first weight call without guessing unknown arguments`(
+        modifier: String,
+        weight: Float?,
+        fill: Boolean?,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "Box(modifier = Modifier.$modifier)")
+
+        assertEquals(LayoutWeight(weight, fill), ComposeModifierParser.parse(call).weight)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "val share = 2f | | weight(share) | 2 | true",
+            "val share = 2f; val stretch = false | | weight(share, stretch) | 2 | false",
+            "val outside = 2f | | weight(outside) | 2 | true",
+            "| val outside = 2f | weight(outside) | 4 | true",
+            "var outside = 2f | | weight(outside) | | true",
+            "val alias = outside | | weight(alias) | | true",
+            "| | weight(globalShare) | | true"
+        ]
+    )
+    fun `reads one visible local val for weight and fill`(
+        before: String?,
+        after: String?,
+        modifier: String,
+        weight: Float?,
+        fill: Boolean?,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val parsed = psi.createAndParse(tempDir, "ModifierTest.kt", """
+            val globalShare = 5f
+            fun TestScreen() {
+                val outside = 4f
+                Row {
+                    ${before.orEmpty()}
+                    Box(modifier = Modifier.$modifier)
+                    ${after.orEmpty()}
+                }
+            }
+        """)
+        // Read the call inside Row so nearby declarations and their order are part of the test.
+        val screen = parsed.ktFile.declarations.filterIsInstance<KtNamedFunction>().single()
+        val row = screen.bodyBlockExpression!!.statements.filterIsInstance<KtCallExpression>().single()
+        val box = PsiExpressionUtils.findLambda(row)!!.bodyExpression!!.statements.filterIsInstance<KtCallExpression>().single()
+
+        assertEquals(LayoutWeight(weight, fill), ComposeModifierParser.parse(box).weight)
+    }
+
+    @Test
+    fun `keeps width and height rules independent of weight`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "Box(modifier = Modifier.height(48.dp).weight(2f).fillMaxWidth(0.5f))")
+        val values = ComposeModifierParser.parse(call)
+
+        assertEquals(Triple(SizingRule.FILL(0.5f), SizingRule.FIXED(48f), LayoutWeight(2f, true)),
+            Triple(values.horizontalSizing, values.verticalSizing, values.weight))
     }
 
     @ParameterizedTest(name = "extracts HUG constraint from Modifier.{0}")

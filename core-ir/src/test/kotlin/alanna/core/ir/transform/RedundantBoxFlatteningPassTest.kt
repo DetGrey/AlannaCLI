@@ -11,6 +11,7 @@ import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
@@ -31,6 +32,17 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 class RedundantBoxFlatteningPassTest {
+
+    @Test
+    fun `keeps a box that carries weight for its parent`() {
+        val box = ContainerNode(
+            direction = LayoutDirection.STACK,
+            children = listOf(TextNode("Weighted", 14f)),
+            constraints = SizingConstraints(weight = LayoutWeight(1f, true))
+        )
+
+        assertEquals(box, box.flattenRedundantBoxes())
+    }
 
     // =========================================================================
     // 1. Single Redundant Box Flattening (Parameterized across child types)

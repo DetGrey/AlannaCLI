@@ -47,8 +47,15 @@ enum class LayoutDirection {
 @Serializable
 data class SizingConstraints(
     val horizontal: SizingRule = SizingRule.HUG,
-    val vertical: SizingRule = SizingRule.HUG
+    val vertical: SizingRule = SizingRule.HUG,
+    val weight: LayoutWeight? = null
 )
+
+/**
+ * A Row or Column uses this value to share space among its children.
+ */
+@Serializable
+data class LayoutWeight(val value: Float?, val fill: Boolean?)
 
 /**
  * Sizing rule for layout node dimensions (FILL, HUG, FIXED).

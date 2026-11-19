@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Breaking Compose IR output change. Each entry in `ChoiceNode.branches` is now an object with a required `nodes` array. For example, `{"branches":[{"type":"text","text":"Edit","fontSizeSp":14}]}` becomes `{"branches":[{"nodes":[{"type":"text","text":"Edit","fontSizeSp":14}]}]}`. An empty alternative is represented by `{"nodes":[]}`.
 - Preserve mutually exclusive UI paths after early returns, group UI emitted by the same condition, and extract UI from safe-call `let` blocks and `AlertDialog` slots.
 - Breaking Compose IR output change. Unknown text size and weight now serialize as `null` instead of fallback values. Text can also report its preview source kind, typography role, explicit line limit, and overflow setting.
+- Breaking Compose IR output change. `Modifier.weight` now uses `constraints.weight` with `value` and `fill`. Width and height rules come from their own modifiers.
 
 ## [0.1.0] - 2026-11-18 (Internal alpha milestone)
 

@@ -7,6 +7,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
@@ -936,6 +937,53 @@ class ComposeIrTransformerTest {
         // Dialog handling is extracted as a ChoiceNode
         val dialogChoice = assertInstanceOf(ChoiceNode::class.java, bodyContent[1])
         assertTrue(dialogChoice.branches.isNotEmpty())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [
+        "Text(\"Action\", modifier = Modifier.weight(2f, fill = false).padding(8.dp))",
+        "Button(onClick = {}, modifier = Modifier.weight(2f, fill = false).padding(8.dp)) { Text(\"Action\") }"
+    ])
+    fun `places weight on the padding wrapper that the parent lays out`(
+        childCall: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "WeightedScreen.kt", """
+            @Composable
+            fun WeightedScreen() {
+                Row { $childCall }
+            }
+        """)
+        val row = assertInstanceOf(ContainerNode::class.java, root)
+        val wrapper = assertInstanceOf(ContainerNode::class.java, row.children.single())
+
+        assertEquals(LayoutWeight(2f, false) to null, wrapper.constraints.weight to wrapper.children.single().constraints.weight)
+    }
+
+    @Test
+    fun `keeps an inlined call weight on the nodes emitted by its alternatives`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "WeightedChoiceScreen.kt", """
+            @Composable
+            fun WeightedChoiceScreen(show: Boolean) {
+                Row { ConditionalItem(show, Modifier.weight(2f)) }
+            }
+
+            @Composable
+            private fun ConditionalItem(show: Boolean, modifier: Modifier) {
+                if (show) Text("Visible", modifier) else {}
+            }
+        """)
+        val row = assertInstanceOf(ContainerNode::class.java, root)
+        val choice = assertInstanceOf(ChoiceNode::class.java, row.children.single())
+
+        assertEquals(
+            null to listOf(listOf(LayoutWeight(2f, true)), emptyList()),
+            choice.constraints.weight to choice.branches.map { branch -> branch.nodes.map { it.constraints.weight } }
+        )
     }
 
     @Test

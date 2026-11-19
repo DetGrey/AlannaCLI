@@ -4,6 +4,7 @@ import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
@@ -21,6 +22,17 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 class SpacerDesugaringPassTest {
+
+    @Test
+    fun `keeps a weighted spacer even when its width is fixed`() {
+        val spacer = LeafNode(
+            kind = LeafKind.SPACER,
+            constraints = SizingConstraints(horizontal = SizingRule.FIXED(8f), weight = LayoutWeight(1f, true))
+        )
+        val row = ContainerNode(direction = LayoutDirection.HORIZONTAL, children = listOf(spacer))
+
+        assertEquals(row, row.desugarSpacers())
+    }
 
     // =========================================================================
     // 1. Intermediate Spacers (Uniform Spacing & Document Order)

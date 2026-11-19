@@ -23,7 +23,7 @@ import alanna.core.ir.TextNode
  *    - Has exactly 1 child (`children.size == 1`).
  *    - Has default unstyled [StyleProperties] (no background, border, cornerRadius, elevation 0).
  *    - Has default [PaddingValues] (all edge insets are 0 dp).
- *    - Has default sizing constraints (both horizontal and vertical are [SizingRule.HUG]).
+ *    - Has default sizing constraints (both axes are [SizingRule.HUG] and there is no weight).
  *    - Has default [Alignment] (`primary = START`, `counter = START`).
  *    - Has not been marked as optional (`isOptional == false`).
  *    - Has no synthetic spacing or padding locations.
@@ -67,6 +67,7 @@ private fun ContainerNode.isRedundantBox(flattenedChildren: List<LayoutNode>): B
     if (style != StyleProperties()) return false
     if (padding != PaddingValues()) return false
     if (constraints.horizontal != SizingRule.HUG || constraints.vertical != SizingRule.HUG) return false
+    if (constraints.weight != null) return false
     if (alignment != Alignment()) return false
     if (spacingLocations.isNotEmpty() || paddingLocations.isNotEmpty()) return false
     return true

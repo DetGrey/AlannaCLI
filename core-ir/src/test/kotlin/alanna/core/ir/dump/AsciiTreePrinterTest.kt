@@ -7,6 +7,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
@@ -25,6 +26,16 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 
 class AsciiTreePrinterTest {
+
+    @Test
+    fun `shows unknown layout weight separately from the axis rules`() {
+        val node = LeafNode(constraints = SizingConstraints(weight = LayoutWeight(null, false)))
+
+        assertEquals(
+            "LEAF [GENERIC] constraints=[H:HUG, V:HUG] layoutWeight=unknown (fill=false)",
+            node.toAsciiTree()
+        )
+    }
 
     @Test
     fun `renders text source kind and declared line settings with unknown typography`() {

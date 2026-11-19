@@ -14,6 +14,15 @@ class LayoutNodeSerializationTest {
     }
 
     @Test
+    fun `serializes a declared weight with both arguments even when one is unknown`() {
+        val constraints = SizingConstraints(weight = LayoutWeight(value = null, fill = false))
+        val expected = """{"weight":{"value":null,"fill":false}}"""
+
+        assertEquals(json.parseToJsonElement(expected), json.parseToJsonElement(json.encodeToString(constraints)))
+        assertEquals(constraints, json.decodeFromString<SizingConstraints>(expected))
+    }
+
+    @Test
     fun `text typography preserves explicit unknown values and the legacy default weight`() {
         val unknown = TextNode(text = "saveChanges", fontSizeSp = null, fontWeight = null)
         val encoded = json.encodeToString<LayoutNode>(unknown)
