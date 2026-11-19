@@ -8,7 +8,9 @@ import alanna.core.ir.CornerRadius
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtProperty
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 
 /**
@@ -582,5 +585,145 @@ class ComposeModifierParserTest {
         val body = function.bodyBlockExpression ?: error("Missing body block")
         val statement = body.statements.first()
         return PsiExpressionUtils.unpackCall(statement) ?: error("Expected call expression")
+    }
+
+    @Test
+    fun `extracts padding when PaddingValues constructor is passed directly to Modifier padding`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.PaddingValues
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(
+                    modifier = Modifier.padding(
+                        PaddingValues(start = 8.dp, top = 4.dp, end = 16.dp, bottom = 20.dp)
+                    )
+                )
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(
+            PaddingValues(startDp = 8f, topDp = 4f, endDp = 16f, bottomDp = 20f),
+            values.padding
+        )
+    }
+
+    @ParameterizedTest(name = "treats scaffold inset variable {0} as 0dp transparent padding")
+    @ValueSource(strings = ["padding", "innerPadding", "contentPadding"])
+    fun `treats scaffold inset parameter as transparent zero padding`(
+        insetName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+
+            fun TestScreen() {
+                Box(modifier = Modifier.padding($insetName))
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(PaddingValues(), values.padding)
+    }
+
+    @Test
+    fun `evaluates binary arithmetic expressions on dp literals in padding`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(
+                    modifier = Modifier.padding(
+                        start = 16.dp + 8.dp,
+                        top = 24.dp - 4.dp,
+                        end = 8.dp * 2,
+                        bottom = 10.dp
+                    )
+                )
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(
+            PaddingValues(startDp = 24f, topDp = 20f, endDp = 16f, bottomDp = 10f),
+            values.padding
+        )
+    }
+
+    @Test
+    fun `resolves local val declarations for dimensions and base modifier chains`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val (call, decls) = parseCallWithDeclarations(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.fillMaxWidth
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                val horizontalPadding = 16.dp
+                val base = Modifier.fillMaxWidth()
+                Box(modifier = base.padding(horizontal = horizontalPadding, vertical = 8.dp))
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call, decls)
+        assertEquals(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 8f), values.padding)
+        assertEquals(SizingRule.FILL(), values.horizontalSizing)
+    }
+
+    private fun parseCallWithDeclarations(
+        psi: PsiTestEnvironment,
+        tempDir: Path,
+        sourceCode: String
+    ): Pair<KtCallExpression, Map<String, KtExpression>> {
+        val parsed = psi.createAndParse(tempDir, "ModifierDeclTest.kt", sourceCode)
+        val function = parsed.ktFile.declarations.filterIsInstance<KtNamedFunction>().first()
+        val body = function.bodyBlockExpression ?: error("Missing body block")
+        val decls = body.statements.filterIsInstance<KtProperty>().mapNotNull { prop ->
+            val name = prop.name ?: return@mapNotNull null
+            val init = prop.initializer ?: return@mapNotNull null
+            name to init
+        }.toMap()
+        val call = body.statements.firstNotNullOf { PsiExpressionUtils.unpackCall(it) }
+        return call to decls
     }
 }

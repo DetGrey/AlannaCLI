@@ -12,6 +12,7 @@ import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
@@ -43,11 +44,15 @@ class ChipHandler : ComposableCallHandler {
 
         val style = extractStyleProperties(call)
         val children = extractChipChildren(call, context)
+        val hasLeadingIcon = PsiExpressionUtils.findArgumentExpression(call, "leadingIcon") != null
+        val contentPadding = ChildExtractionUtils.extractContentPadding(call, context.localDeclarations)
+        val chipPadding = contentPadding ?: defaultPaddingForChip(hasLeadingIcon)
 
         return listOf(
             ContainerNode(
                 direction = LayoutDirection.HORIZONTAL,
                 alignment = Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+                padding = chipPadding,
                 children = children,
                 sourceLocation = location,
                 style = style,
@@ -55,6 +60,14 @@ class ChipHandler : ComposableCallHandler {
             )
         )
     }
+
+    private fun defaultPaddingForChip(hasLeadingIcon: Boolean): PaddingValues =
+        PaddingValues(
+            startDp = if (hasLeadingIcon) 8f else 16f,
+            topDp = 8f,
+            endDp = 16f,
+            bottomDp = 8f
+        )
 
     private fun extractChipChildren(
         call: KtCallExpression,

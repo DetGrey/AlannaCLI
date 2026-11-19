@@ -244,6 +244,18 @@ class AlannaCommandTest {
         assertEquals(exception.message?.contains("Invalid --dump-ir target"), true)
     }
 
+    @Test
+    @DisplayName("parses -v and --verbose flags correctly")
+    fun `parses verbose flags correctly`() {
+        val command = AlannaCommand(orchestratorFactory = { RecordingOrchestrator() })
+        command.parse(listOf("Screen.kt", "figma.json", "--verbose"))
+        assertEquals(true, command.verboseOption)
+
+        val commandShort = AlannaCommand(orchestratorFactory = { RecordingOrchestrator() })
+        commandShort.parse(listOf("Screen.kt", "figma.json", "-v"))
+        assertEquals(true, commandShort.verboseOption)
+    }
+
     companion object {
         @JvmStatic
         fun dumpIrArgumentCases(): Stream<Arguments> = Stream.of(

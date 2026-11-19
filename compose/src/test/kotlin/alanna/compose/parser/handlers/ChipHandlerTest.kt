@@ -9,6 +9,7 @@ import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -139,5 +140,52 @@ class ChipHandlerTest {
         assertNotNull(chip.style.border)
         assertEquals(1f, chip.style.border?.widthDp)
         assertEquals(ColorValue.TokenRef("outline"), chip.style.border?.color)
+    }
+
+    @Test
+    fun `applies default padding for chip with and without leading icon`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ChipPaddingScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.AssistChip
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Column
+
+            @Composable
+            fun ChipPaddingScreen() {
+                Column {
+                    AssistChip(
+                        onClick = {},
+                        label = { Text("No Icon") }
+                    )
+                    AssistChip(
+                        onClick = {},
+                        leadingIcon = { Icon() },
+                        label = { Text("With Icon") }
+                    )
+                }
+            }
+            """
+        )
+
+        val column = assertInstanceOf(ContainerNode::class.java, root)
+        val chipNoIcon = assertInstanceOf(ContainerNode::class.java, column.children[0])
+        val chipWithIcon = assertInstanceOf(ContainerNode::class.java, column.children[1])
+
+        assertEquals(
+            PaddingValues(startDp = 16f, topDp = 8f, endDp = 16f, bottomDp = 8f),
+            chipNoIcon.padding
+        )
+        assertEquals(
+            PaddingValues(startDp = 8f, topDp = 8f, endDp = 16f, bottomDp = 8f),
+            chipWithIcon.padding
+        )
     }
 }

@@ -1,12 +1,16 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.ComposeModifierParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.PaddingValues
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtExpression
 
 /**
- * Utility functions for extracting child [LayoutNode] declarations from Compose lambda arguments.
+ * Utility functions for extracting child [LayoutNode] declarations and layout properties
+ * from Compose lambda and value arguments.
  */
 object ChildExtractionUtils {
 
@@ -43,5 +47,36 @@ object ChildExtractionUtils {
         val lambda = PsiExpressionUtils.findNamedLambda(call, paramName)
         val block = lambda?.bodyExpression ?: return emptyList()
         return context.extractNodesFromBlock(block, context)
+    }
+
+    /**
+     * Extracts and parses the `contentPadding` argument if present on a container call
+     * (e.g. `LazyColumn(contentPadding = PaddingValues(...))` or `Button(contentPadding = ...)`).
+     */
+    fun extractContentPadding(
+        call: KtCallExpression,
+        localDeclarations: Map<String, KtExpression> = emptyMap()
+    ): PaddingValues? {
+        // 1. Locate the 'contentPadding' argument expression on the composable call
+        val argExpr = PsiExpressionUtils.findArgumentExpression(call, "contentPadding") ?: return null
+
+        // 2. Direct inline call: contentPadding = PaddingValues(...)
+        val callExpr = PsiExpressionUtils.unpackCall(argExpr)
+        if (callExpr != null && PsiExpressionUtils.unpackName(callExpr) == "PaddingValues") {
+            return ComposeModifierParser.parsePadding(callExpr, localDeclarations)
+        }
+
+        // 3. Local variable reference: contentPadding = myPaddingValues
+        val name = PsiExpressionUtils.unpackName(argExpr)
+        if (name != null && localDeclarations.containsKey(name)) {
+            val resolved = localDeclarations[name]
+            val resolvedCall = PsiExpressionUtils.unpackCall(resolved)
+            if (resolvedCall != null && PsiExpressionUtils.unpackName(resolvedCall) == "PaddingValues") {
+                return ComposeModifierParser.parsePadding(resolvedCall, localDeclarations)
+            }
+        }
+
+        // 4. Return null if contentPadding is omitted or unsupported
+        return null
     }
 }

@@ -25,11 +25,12 @@ object AsciiTreePrinter {
      * Renders the given [root] layout node into an ASCII tree string.
      *
      * @param root The root of the layout tree.
+     * @param verbose When true, includes default zero metrics (spacing=0dp, padding=0dp).
      * @return Formatted multiline ASCII tree representation.
      */
-    fun render(root: LayoutNode): String {
+    fun render(root: LayoutNode, verbose: Boolean = false): String {
         val builder = StringBuilder()
-        renderNode(root, builder, prefix = "", isTail = true, isRoot = true)
+        renderNode(root, builder, prefix = "", isTail = true, isRoot = true, verbose = verbose)
         return builder.toString().trimEnd()
     }
 
@@ -38,10 +39,11 @@ object AsciiTreePrinter {
         builder: StringBuilder,
         prefix: String,
         isTail: Boolean,
-        isRoot: Boolean
+        isRoot: Boolean,
+        verbose: Boolean
     ) {
         val branch = if (isRoot) "" else if (isTail) "└── " else "├── "
-        builder.append(prefix).append(branch).append(formatNodeSummary(node)).append("\n")
+        builder.append(prefix).append(branch).append(formatNodeSummary(node, verbose)).append("\n")
 
         val childPrefix = if (isRoot) {
             ""
@@ -57,11 +59,11 @@ object AsciiTreePrinter {
 
         children.forEachIndexed { index, child ->
             val isLast = (index == children.size - 1)
-            renderNode(child, builder, childPrefix, isTail = isLast, isRoot = false)
+            renderNode(child, builder, childPrefix, isTail = isLast, isRoot = false, verbose = verbose)
         }
     }
 
-    private fun formatNodeSummary(node: LayoutNode): String {
+    private fun formatNodeSummary(node: LayoutNode, verbose: Boolean): String {
         val parts = mutableListOf<String>()
 
         // 1. Node type & identification
@@ -90,8 +92,8 @@ object AsciiTreePrinter {
 
         // 3. Container specific metrics: spacing and padding
         if (node is ContainerNode) {
-            formatSpacing(node.spacing)?.let { parts.add(it) }
-            formatPadding(node.padding)?.let { parts.add(it) }
+            formatSpacing(node.spacing, verbose)?.let { parts.add(it) }
+            formatPadding(node.padding, verbose)?.let { parts.add(it) }
         }
 
         // 4. TextNode specific typography
@@ -128,14 +130,14 @@ object AsciiTreePrinter {
         is SizingRule.TokenFixed -> rule.token.name
     }
 
-    private fun formatSpacing(spacing: Spacing): String? = when (spacing) {
-        is Spacing.Uniform -> if (spacing.valueDp > 0f) "spacing=${spacing.valueDp.formatClean()}dp" else null
+    private fun formatSpacing(spacing: Spacing, verbose: Boolean): String? = when (spacing) {
+        is Spacing.Uniform -> if (spacing.valueDp > 0f) "spacing=${spacing.valueDp.formatClean()}dp" else if (verbose) "spacing=0dp" else null
         is Spacing.Variable -> "spacing=[${spacing.valuesDp.joinToString(", ") { "${it.formatClean()}dp" }}]"
         is Spacing.Token -> "spacing=${spacing.token.name}"
     }
 
-    private fun formatPadding(padding: PaddingValues): String? {
-        if (padding.isZero) return null
+    private fun formatPadding(padding: PaddingValues, verbose: Boolean): String? {
+        if (padding.isZero) return if (verbose) "padding=0dp" else null
         padding.token?.let { return "padding=${it.name}" }
 
         val start = padding.startDp.formatClean()
@@ -183,4 +185,4 @@ object AsciiTreePrinter {
 /**
  * Extension function rendering this [LayoutNode] as an ASCII tree.
  */
-fun LayoutNode.toAsciiTree(): String = AsciiTreePrinter.render(this)
+fun LayoutNode.toAsciiTree(verbose: Boolean = false): String = AsciiTreePrinter.render(this, verbose)

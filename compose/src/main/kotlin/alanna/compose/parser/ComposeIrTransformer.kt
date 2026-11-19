@@ -10,6 +10,7 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
@@ -23,6 +24,7 @@ import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtWhenExpression
 import java.nio.file.Path
 
@@ -42,6 +44,21 @@ class ComposeIrTransformer(
 
     companion object {
         private val LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed", "repeat")
+        private val TWO_LAYER_COMPONENTS: Set<String> = setOf(
+            "Button",
+            "ElevatedButton",
+            "FilledTonalButton",
+            "OutlinedButton",
+            "TextButton",
+            "FloatingActionButton",
+            "SmallFloatingActionButton",
+            "LargeFloatingActionButton",
+            "ExtendedFloatingActionButton",
+            "AssistChip",
+            "FilterChip",
+            "InputChip",
+            "SuggestionChip"
+        )
     }
 
     /**
@@ -128,10 +145,22 @@ class ComposeIrTransformer(
         block: KtBlockExpression,
         context: TransformContext
     ): List<LayoutNode> {
+        val blockDeclarations = block.statements.filterIsInstance<KtProperty>().mapNotNull { prop ->
+            val name = prop.name ?: return@mapNotNull null
+            val init = prop.initializer ?: return@mapNotNull null
+            name to init
+        }.toMap()
+
+        val activeContext = if (blockDeclarations.isNotEmpty()) {
+            context.copy(localDeclarations = context.localDeclarations + blockDeclarations)
+        } else {
+            context
+        }
+
         val nodes = mutableListOf<LayoutNode>()
         // In PSI AST, statements inside a block are child KtExpression nodes (e.g. calls, assignments)
         for (statement in block.statements) {
-            nodes.addAll(parseExpression(statement, context))
+            nodes.addAll(parseExpression(statement, activeContext))
         }
         return nodes
     }
@@ -235,12 +264,8 @@ class ComposeIrTransformer(
         val handler = handlerRegistry.get(calleeName)
         if (handler != null) {
             val nodes = handler.handle(call, location, context)
-            val modifierValues = ComposeModifierParser.parse(call)
-            return if (modifierValues.isEmpty || nodes.isEmpty()) {
-                nodes
-            } else {
-                listOf(modifierValues.applyTo(nodes.first())) + nodes.drop(1)
-            }
+            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations)
+            return applyModifierToNodes(nodes, modifierValues, location)
         }
 
         return handleNonPrimitiveCall(calleeName, call, location, context)
@@ -274,12 +299,8 @@ class ComposeIrTransformer(
                 context.inliningStack.remove(calleeName)
             }
 
-            val modifierValues = ComposeModifierParser.parse(call)
-            return if (modifierValues.isEmpty || inlinedNodes.isEmpty()) {
-                inlinedNodes
-            } else {
-                listOf(modifierValues.applyTo(inlinedNodes.first())) + inlinedNodes.drop(1)
-            }
+            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations)
+            return applyModifierToNodes(inlinedNodes, modifierValues, location)
         }
 
         // 2. PascalCase call outside intra-file map
@@ -293,13 +314,11 @@ class ComposeIrTransformer(
                     emptyList()
                 }
 
-                val modifierValues = ComposeModifierParser.parse(call)
+                val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations)
                 val hasVisualStyling = modifierValues.background != null ||
                     modifierValues.border != null ||
                     modifierValues.cornerRadius != null
-                val hasPadding = modifierValues.padding.let {
-                    it.topDp > 0f || it.startDp > 0f || it.bottomDp > 0f || it.endDp > 0f || it.token != null
-                }
+                val hasPadding = modifierValues.hasPadding
 
                 // If wrapper has visual styles or padding, emit ContainerNode(STACK).
                 // If it is a logical/animation wrapper without styling (e.g. AnimatedLoadingContent), unwrap children transparently.
@@ -310,7 +329,7 @@ class ComposeIrTransformer(
                         children = children,
                         sourceLocation = location
                     )
-                    listOf(modifierValues.applyTo(container))
+                    applyModifierToNodes(listOf(container), modifierValues, location)
                 } else {
                     children
                 }
@@ -321,12 +340,51 @@ class ComposeIrTransformer(
                 name = calleeName,
                 sourceLocation = location
             )
-            val modifierValues = ComposeModifierParser.parse(call)
-            return if (modifierValues.isEmpty) listOf(leaf) else listOf(modifierValues.applyTo(leaf))
+            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations)
+            return applyModifierToNodes(listOf(leaf), modifierValues, location)
         }
 
         // 3. Lowercase non-UI function call (e.g. println, remember, Log.d) -> ignore
         return emptyList()
+    }
+
+    private fun applyModifierToNodes(
+        nodes: List<LayoutNode>,
+        modifierValues: ModifierValues,
+        callLocation: SourceLocation
+    ): List<LayoutNode> {
+        if (nodes.isEmpty() || modifierValues.isEmpty) return nodes
+
+        val first = nodes.first()
+        val rest = nodes.drop(1)
+
+        // Case 1: Two-Layer Hierarchy for Buttons and Chips with internal padding and outer Modifier.padding
+        if (first is ContainerNode && first.name in TWO_LAYER_COMPONENTS && !first.padding.isZero && modifierValues.hasPadding) {
+            val styledButton = modifierValues.copy(padding = PaddingValues()).applyTo(first)
+            val outerWrapper = ContainerNode(
+                direction = LayoutDirection.STACK,
+                padding = modifierValues.padding,
+                children = listOf(styledButton),
+                sourceLocation = callLocation,
+                isOptional = first.isOptional
+            )
+            return listOf(outerWrapper) + rest
+        }
+
+        // Case 2: Option 1A - Synthetic Container Wrapping for LeafNode and TextNode with Modifier.padding
+        if ((first is LeafNode || first is TextNode) && modifierValues.hasPadding) {
+            val styledLeaf = modifierValues.copy(padding = PaddingValues()).applyTo(first)
+            val wrapper = ContainerNode(
+                direction = LayoutDirection.STACK,
+                padding = modifierValues.padding,
+                children = listOf(styledLeaf),
+                sourceLocation = callLocation,
+                isOptional = first.isOptional
+            )
+            return listOf(wrapper) + rest
+        }
+
+        return listOf(modifierValues.applyTo(first)) + rest
     }
 
     private fun parseBranchExpression(

@@ -15,6 +15,7 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
@@ -166,5 +167,22 @@ class AsciiTreePrinterTest {
         assertTrue(output.contains("spacing=16.5dp"))
         assertTrue(output.contains("padding=12.25dp"))
         assertTrue(output.contains("fontSize=14.5sp"))
+    }
+
+    @Test
+    @DisplayName("Verbose mode includes default zero spacing and padding")
+    fun verboseModeIncludesZeroMetrics() {
+        val node = ContainerNode(
+            direction = LayoutDirection.VERTICAL,
+            name = "DefaultBox"
+        )
+
+        val nonVerboseOutput = node.toAsciiTree(verbose = false)
+        assertFalse(nonVerboseOutput.contains("spacing=0dp"))
+        assertFalse(nonVerboseOutput.contains("padding=0dp"))
+
+        val verboseOutput = node.toAsciiTree(verbose = true)
+        assertTrue(verboseOutput.contains("spacing=0dp"))
+        assertTrue(verboseOutput.contains("padding=0dp"))
     }
 }

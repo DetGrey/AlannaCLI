@@ -12,6 +12,7 @@ import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
@@ -49,17 +50,29 @@ class ButtonHandler : ComposableCallHandler {
 
         val style = extractStyleProperties(call, calleeName)
         val children = ChildExtractionUtils.extractChildren(call, context)
+        val contentPadding = ChildExtractionUtils.extractContentPadding(call, context.localDeclarations)
+        val buttonPadding = contentPadding ?: defaultPaddingForButton(calleeName)
 
         return listOf(
             ContainerNode(
                 direction = LayoutDirection.HORIZONTAL,
                 alignment = Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+                padding = buttonPadding,
                 children = children,
                 sourceLocation = location,
                 style = style,
                 name = calleeName
             )
         )
+    }
+
+    private fun defaultPaddingForButton(calleeName: String): PaddingValues = when (calleeName) {
+        "Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton",
+        "FloatingActionButton", "SmallFloatingActionButton", "LargeFloatingActionButton", "ExtendedFloatingActionButton" ->
+            PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f)
+        "TextButton" ->
+            PaddingValues.symmetric(horizontalDp = 12f, verticalDp = 8f)
+        else -> PaddingValues()
     }
 
     private fun extractStyleProperties(call: KtCallExpression, calleeName: String): StyleProperties {

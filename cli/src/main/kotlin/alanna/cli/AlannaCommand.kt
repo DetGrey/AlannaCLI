@@ -103,6 +103,11 @@ class AlannaCommand(
         help = "Output in machine-readable JSON format for AI agents (FR-11, FR-19)"
     ).flag(default = false)
 
+    val verboseOption by option(
+        "-v", "--verbose",
+        help = "Include default zero metrics in ASCII and JSON dumps"
+    ).flag(default = false)
+
     override fun run() {
         val dumpTarget = resolveDumpTarget()
 
@@ -203,7 +208,13 @@ class AlannaCommand(
         encodeDefaults = false
     }
 
+    private val verboseJsonSerializer = Json {
+        prettyPrint = true
+        encodeDefaults = true
+    }
+
     private fun handlePipelineResult(result: PipelineResult, dumpTarget: DumpTarget?) {
+        val activeSerializer = if (verboseOption) verboseJsonSerializer else jsonSerializer
         when (result) {
             is PipelineResult.Success -> {
                 if (dumpTarget != null) {
@@ -213,28 +224,28 @@ class AlannaCommand(
                             DumpTarget.FIGMA -> IrDumpOutput(figma = result.figmaIr)
                             DumpTarget.ALL -> IrDumpOutput(compose = result.composeIr, figma = result.figmaIr)
                         }
-                        echo(jsonSerializer.encodeToString(output))
+                        echo(activeSerializer.encodeToString(output))
                     } else {
                         when (dumpTarget) {
                             DumpTarget.COMPOSE -> {
                                 echo("=== Compose Canonical IR ===")
-                                echo(result.composeIr?.toAsciiTree() ?: "<Empty IR>")
+                                echo(result.composeIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
                             }
                             DumpTarget.FIGMA -> {
                                 echo("=== Figma Canonical IR ===")
-                                echo(result.figmaIr?.toAsciiTree() ?: "<Empty IR>")
+                                echo(result.figmaIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
                             }
                             DumpTarget.ALL -> {
                                 echo("=== Compose Canonical IR ===")
-                                echo(result.composeIr?.toAsciiTree() ?: "<Empty IR>")
+                                echo(result.composeIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
                                 echo("")
                                 echo("=== Figma Canonical IR ===")
-                                echo(result.figmaIr?.toAsciiTree() ?: "<Empty IR>")
+                                echo(result.figmaIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
                             }
                         }
                     }
                 } else if (jsonOption) {
-                    echo(jsonSerializer.encodeToString(JsonStatusOutput("ok", "Canonical IR generated successfully for both Compose and Figma.")))
+                    echo(activeSerializer.encodeToString(JsonStatusOutput("ok", "Canonical IR generated successfully for both Compose and Figma.")))
                 } else {
                     echo("Alanna: Canonical IR generated successfully for both Compose and Figma.") //TODO Will show diff when that gets added
                 }
@@ -242,7 +253,7 @@ class AlannaCommand(
 
             is PipelineResult.SourceError -> {
                 if (jsonOption) {
-                    echo(jsonSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
+                    echo(activeSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
                 } else {
                     val locPrefix = result.location?.toCompilerPrefix() ?: ""
                     echo("${locPrefix}error: ${result.message}", err = true)
@@ -252,7 +263,7 @@ class AlannaCommand(
 
             is PipelineResult.FigmaError -> {
                 if (jsonOption) {
-                    echo(jsonSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
+                    echo(activeSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
                 } else {
                     echo("error: [Figma Ingestion] ${result.message}", err = true)
                 }
@@ -261,7 +272,7 @@ class AlannaCommand(
 
             is PipelineResult.ConfigurationError -> {
                 if (jsonOption) {
-                    echo(jsonSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
+                    echo(activeSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
                 } else {
                     echo("error: [Configuration] ${result.message}", err = true)
                 }

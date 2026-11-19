@@ -22,5 +22,6 @@ data class TransformContext(
     val extractNodesFromBlock: (KtBlockExpression, TransformContext) -> List<LayoutNode>,
     val parseExpression: (KtExpression, TransformContext) -> List<LayoutNode>,
     val extractSourceLocation: (PsiElement, TransformContext) -> SourceLocation,
-    val themeTokens: ThemeTokensMap = ThemeTokensMap()
+    val themeTokens: ThemeTokensMap = ThemeTokensMap(),
+    val localDeclarations: Map<String, KtExpression> = emptyMap()
 )

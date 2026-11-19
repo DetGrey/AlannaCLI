@@ -9,6 +9,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -164,5 +165,71 @@ class ButtonHandlerTest {
         val button = assertInstanceOf(ContainerNode::class.java, root)
         val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, button.style.background)
         assertNotNull(solid.color)
+    }
+
+    @Test
+    fun `applies default padding for Button and TextButton` (
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "DefaultButtonPaddingScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Button
+            import androidx.compose.material3.Text
+            import androidx.compose.material3.TextButton
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Column
+
+            @Composable
+            fun DefaultButtonPaddingScreen() {
+                Column {
+                    Button(onClick = {}) { Text("Standard") }
+                    TextButton(onClick = {}) { Text("Text") }
+                }
+            }
+            """
+        )
+
+        val column = assertInstanceOf(ContainerNode::class.java, root)
+        val standardButton = assertInstanceOf(ContainerNode::class.java, column.children[0])
+        val textButton = assertInstanceOf(ContainerNode::class.java, column.children[1])
+
+        assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), standardButton.padding)
+        assertEquals(PaddingValues.symmetric(horizontalDp = 12f, verticalDp = 8f), textButton.padding)
+    }
+
+    @Test
+    fun `extracts explicit contentPadding on Button` (
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ContentPaddingButtonScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.PaddingValues
+            import androidx.compose.material3.Button
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun ContentPaddingButtonScreen() {
+                Button(
+                    onClick = {},
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Text("Custom")
+                }
+            }
+            """
+        )
+
+        val button = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 4f), button.padding)
     }
 }

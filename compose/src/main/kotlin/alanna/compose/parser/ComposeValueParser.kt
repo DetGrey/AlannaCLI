@@ -4,6 +4,7 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
+import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -50,12 +51,51 @@ object ComposeValueParser {
 
     /**
      * Extracts a [DimensionValue] from expressions:
+     * - Evaluates binary arithmetic on dp expressions (`16.dp + 8.dp`, `8.dp * 2`).
      * - Returns [DimensionValue.Literal] for numeric dp expressions (`16.dp`, `8.5.dp`, `16`).
+     * - Resolves local constant variables from [localDeclarations] if present.
      * - Returns [DimensionValue.TokenRef] for design tokens or theme references (e.g. `AppTokens.spacing.small`, `Spacing.medium`).
      * - Returns null if the expression cannot be parsed as a dimension.
      */
-    fun extractDimension(expr: KtExpression?): DimensionValue? {
+    fun extractDimension(
+        expr: KtExpression?,
+        localDeclarations: Map<String, KtExpression> = emptyMap()
+    ): DimensionValue? {
         if (expr == null) return null
+
+        // Case 0: Binary arithmetic expression (e.g. 16.dp + 8.dp, 8.dp * 2)
+        if (expr is KtBinaryExpression) {
+            val left = extractDimension(expr.left, localDeclarations)
+            val right = extractDimension(expr.right, localDeclarations)
+            val op = expr.operationReference.text
+
+            if (left is DimensionValue.Literal && right is DimensionValue.Literal) {
+                return when (op) {
+                    "+" -> DimensionValue.Literal(left.dp + right.dp)
+                    "-" -> DimensionValue.Literal((left.dp - right.dp).coerceAtLeast(0f))
+                    "*" -> DimensionValue.Literal(left.dp * right.dp)
+                    "/" -> if (right.dp != 0f) DimensionValue.Literal(left.dp / right.dp) else null
+                    else -> null
+                }
+            }
+
+            val rightFloat = extractFloat(expr.right)
+            if (left is DimensionValue.Literal && rightFloat != null) {
+                return when (op) {
+                    "*" -> DimensionValue.Literal(left.dp * rightFloat)
+                    "/" -> if (rightFloat != 0f) DimensionValue.Literal(left.dp / rightFloat) else null
+                    else -> null
+                }
+            }
+
+            val leftFloat = extractFloat(expr.left)
+            if (leftFloat != null && right is DimensionValue.Literal) {
+                return when (op) {
+                    "*" -> DimensionValue.Literal(leftFloat * right.dp)
+                    else -> null
+                }
+            }
+        }
 
         // Case 1: Dot-qualified extension: 16.dp or 16.5.dp
         if (expr is KtDotQualifiedExpression) {
@@ -84,9 +124,18 @@ object ComposeValueParser {
             if (value != null) return DimensionValue.Literal(value)
         }
 
-        // Case 4: Identifier reference (e.g. smallPadding or spacingSmall)
+        // Case 4: Identifier reference (e.g. smallPadding or local val)
         val name = PsiExpressionUtils.unpackName(expr)
         if (name != null && expr !is KtConstantExpression && expr !is KtStringTemplateExpression) {
+            // First check local variable declarations table
+            if (localDeclarations.containsKey(name)) {
+                val resolved = localDeclarations[name]
+                if (resolved != null && resolved != expr) {
+                    val resolvedDim = extractDimension(resolved, localDeclarations)
+                    if (resolvedDim != null) return resolvedDim
+                }
+            }
+
             val suggestedDp = STANDARD_SPACING_TOKENS[name.lowercase()]
             // TODO: Emit non-fatal warning in CLI runner for suggested tokens (FR-10, FR-11)
             return DimensionValue.TokenRef(
@@ -103,8 +152,11 @@ object ComposeValueParser {
      * Extracts a numeric dp value from expressions like `16.dp`, `8.5.dp`, or numeric literals.
      * Returns 0f if the expression cannot be evaluated or is null.
      */
-    fun extractDp(expr: KtExpression?): Float {
-        return extractDimension(expr)?.valueDp ?: 0f
+    fun extractDp(
+        expr: KtExpression?,
+        localDeclarations: Map<String, KtExpression> = emptyMap()
+    ): Float {
+        return extractDimension(expr, localDeclarations)?.valueDp ?: 0f
     }
 
     /**

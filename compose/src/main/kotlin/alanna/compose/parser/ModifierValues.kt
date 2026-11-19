@@ -23,6 +23,9 @@ data class ModifierValues(
     val cornerRadius: CornerRadius? = null,
     val border: BorderStroke? = null
 ) {
+    val hasPadding: Boolean
+        get() = !padding.isZero
+
     val isEmpty: Boolean
         get() = padding.topDp == 0f && padding.startDp == 0f && padding.bottomDp == 0f && padding.endDp == 0f && padding.token == null &&
             horizontalSizing == null && verticalSizing == null &&

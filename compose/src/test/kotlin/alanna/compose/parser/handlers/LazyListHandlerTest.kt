@@ -4,6 +4,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -162,5 +163,34 @@ class LazyListHandlerTest {
         val row = assertInstanceOf(TextNode::class.java, container.children[1])
         assertEquals("List Title", header.text)
         assertEquals("List Row", row.text)
+    }
+
+    @Test
+    fun `extracts contentPadding parameter on LazyColumn`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "LazyColumnPaddingScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.PaddingValues
+            import androidx.compose.foundation.lazy.LazyColumn
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun LazyColumnPaddingScreen() {
+                LazyColumn(contentPadding = PaddingValues(16.dp)) {
+                    item { Text("Padded list item") }
+                }
+            }
+            """
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(PaddingValues.all(16f), container.padding)
     }
 }

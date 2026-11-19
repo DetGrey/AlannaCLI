@@ -693,4 +693,74 @@ class ComposeIrTransformerTest {
         val dialogChoice = assertInstanceOf(ChoiceNode::class.java, bodyContent[1])
         assertTrue(dialogChoice.branches.isNotEmpty())
     }
+
+    @Test
+    fun `wraps padded TextNode in synthetic STACK ContainerNode preserving padding`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "PaddedTextScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+            import androidx.compose.foundation.layout.padding
+
+            @Composable
+            fun PaddedTextScreen() {
+                Text("Padded Text", modifier = Modifier.padding(16.dp))
+            }
+            """
+        )
+
+        val wrapper = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(LayoutDirection.STACK, wrapper.direction)
+        assertEquals(PaddingValues.all(16f), wrapper.padding)
+        assertEquals(1, wrapper.children.size)
+        val text = assertInstanceOf(TextNode::class.java, wrapper.children[0])
+        assertEquals("Padded Text", text.text)
+    }
+
+    @Test
+    fun `creates two layer hierarchy when Button has outer Modifier padding`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "TwoLayerButtonScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Button
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+            import androidx.compose.foundation.layout.padding
+
+            @Composable
+            fun TwoLayerButtonScreen() {
+                Button(
+                    onClick = {},
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Text("Submit")
+                }
+            }
+            """
+        )
+
+        val outer = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(LayoutDirection.STACK, outer.direction)
+        assertEquals(PaddingValues.all(16f), outer.padding)
+
+        assertEquals(1, outer.children.size)
+        val button = assertInstanceOf(ContainerNode::class.java, outer.children[0])
+        assertEquals("Button", button.name)
+        assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), button.padding)
+    }
 }
