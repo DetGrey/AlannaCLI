@@ -610,6 +610,7 @@ class ComposeIrTransformerTest {
                 Column {
                     if (isEditing) {
                         Text(text = "Edit Mode")
+                        Text(text = "Form")
                     } else {
                         Text(text = "View Mode")
                     }
@@ -622,9 +623,10 @@ class ComposeIrTransformerTest {
         assertEquals(1, container.children.size)
         val choice = assertInstanceOf(ChoiceNode::class.java, container.children.first())
         assertFalse(choice.isOptional)
-        assertEquals(2, choice.branches.size)
-        assertEquals("Edit Mode", assertInstanceOf(TextNode::class.java, choice.branches[0]).text)
-        assertEquals("View Mode", assertInstanceOf(TextNode::class.java, choice.branches[1]).text)
+        assertEquals(
+            listOf(listOf("Edit Mode", "Form"), listOf("View Mode")),
+            choice.branches.map { branch -> branch.nodes.map { assertInstanceOf(TextNode::class.java, it).text } }
+        )
     }
 
     @Test
@@ -679,7 +681,7 @@ class ComposeIrTransformerTest {
                     when (state) {
                         1 -> Text(text = "Step 1")
                         2 -> Text(text = "Step 2")
-                        else -> Text(text = "Finished")
+                        else -> {}
                     }
                 }
             }
@@ -690,10 +692,163 @@ class ComposeIrTransformerTest {
         assertEquals(1, container.children.size)
         val choice = assertInstanceOf(ChoiceNode::class.java, container.children.first())
         assertFalse(choice.isOptional)
-        assertEquals(3, choice.branches.size)
-        assertEquals("Step 1", assertInstanceOf(TextNode::class.java, choice.branches[0]).text)
-        assertEquals("Step 2", assertInstanceOf(TextNode::class.java, choice.branches[1]).text)
-        assertEquals("Finished", assertInstanceOf(TextNode::class.java, choice.branches[2]).text)
+        assertEquals(
+            listOf(listOf("Step 1"), listOf("Step 2"), emptyList()),
+            choice.branches.map { branch -> branch.nodes.map { assertInstanceOf(TextNode::class.java, it).text } }
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["if (present)", "value?.let"])
+    fun `keeps multiple nodes under one shared condition`(
+        condition: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "GroupedScreen.kt", """
+            @Composable
+            fun GroupedScreen(present: Boolean, value: String?) {
+                $condition {
+                    Text("First")
+                    if (present) Text("Nested")
+                }
+            }
+        """)
+
+        val choice = assertInstanceOf(ChoiceNode::class.java, root)
+        val branches = choice.branches.map { branch ->
+            branch.nodes.map { node -> assertInstanceOf(TextNode::class.java, node).let { it.text to it.isOptional } }
+        }
+        assertEquals(listOf(listOf("First" to false, "Nested" to true), emptyList()), branches)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = ';',
+        value = [
+            "if (present) Text(value) else {}; 1; 0",
+            "if (present) {} else Text(value); 0; 1"
+        ]
+    )
+    fun `preserves the position of an explicit empty if alternative`(
+        expression: String,
+        thenCount: Int,
+        elseCount: Int,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "EmptyBranchScreen.kt", """
+            @Composable
+            fun EmptyBranchScreen(present: Boolean, value: String) {
+                $expression
+            }
+        """)
+
+        val choice = assertInstanceOf(ChoiceNode::class.java, root)
+        assertEquals(listOf(thenCount, elseCount), choice.branches.map { it.nodes.size })
+    }
+
+    @Test
+    fun `makes a single safe let child optional and skips nonvisual let content`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "SafeLetScreen.kt", """
+            @Composable
+            fun SafeLetScreen(value: String?) {
+                value?.let { println(it) }
+                value?.let { Text(it) }
+            }
+        """)
+
+        assertTrue(assertInstanceOf(TextNode::class.java, root).isOptional)
+    }
+
+    @Test
+    fun `nests guard continuations and keeps preceding UI outside the choice`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "GuardScreen.kt", """
+            @Composable
+            fun GuardScreen(loading: Boolean, missing: Boolean) {
+                Scaffold(content = {
+                    Text("Header")
+                    if (loading) {
+                        Text("Loading")
+                        return@Scaffold
+                    }
+                    if (missing) return@Scaffold
+                    Text("Main")
+                })
+            }
+        """)
+
+        val children = assertInstanceOf(ContainerNode::class.java, root).children
+        val loading = assertInstanceOf(ChoiceNode::class.java, children[1])
+        val missing = assertInstanceOf(ChoiceNode::class.java, loading.branches[1].nodes.single())
+        val alternatives = listOf(
+            listOf(children[0]),
+            loading.branches[0].nodes,
+            missing.branches[0].nodes,
+            missing.branches[1].nodes
+        )
+        assertEquals(
+            listOf(listOf("Header"), listOf("Loading"), emptyList(), listOf("Main")),
+            alternatives.map { nodes -> nodes.map { assertInstanceOf(TextNode::class.java, it).text } }
+        )
+    }
+
+    @Test
+    fun `keeps the outer continuation after a return targeting an inner lambda`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "InnerReturnScreen.kt", """
+            @Composable
+            fun InnerReturnScreen(skip: Boolean) {
+                Column {
+                    if (skip) {
+                        Box inner@ {
+                            Text("Inner")
+                            return@inner
+                        }
+                    }
+                    Text("Main")
+                }
+            }
+        """)
+
+        val children = assertInstanceOf(ContainerNode::class.java, root).children
+        assertEquals("Main" to false, assertInstanceOf(TextNode::class.java, children.last()).let { it.text to it.isOptional })
+    }
+
+    @Test
+    fun `keeps alert dialog visual slots together under the original condition`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "DialogScreen.kt", """
+            @Composable
+            fun DialogScreen(show: Boolean) {
+                if (show) {
+                    AlertDialog(
+                        onDismissRequest = { DismissEvent() },
+                        title = { Text("Title") },
+                        text = { Text("Body") },
+                        dismissButton = { Text("Cancel") },
+                        confirmButton = { Text("Confirm") }
+                    )
+                }
+            }
+        """)
+
+        val dialog = assertInstanceOf(ContainerNode::class.java, root)
+        val actions = assertInstanceOf(ContainerNode::class.java, dialog.children.last())
+        val slotTexts = listOf(dialog.children.dropLast(1), actions.children).map { nodes ->
+            nodes.map { assertInstanceOf(TextNode::class.java, it).text }
+        }
+        assertEquals(true to listOf(listOf("Title", "Body"), listOf("Cancel", "Confirm")), dialog.isOptional to slotTexts)
     }
 
     @Test

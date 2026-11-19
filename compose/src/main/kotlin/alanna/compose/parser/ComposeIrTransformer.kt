@@ -4,6 +4,7 @@ import alanna.compose.parser.handlers.ComposableHandlerRegistry
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.TargetComposableResolution
 import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
@@ -18,13 +19,22 @@ import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.com.intellij.openapi.editor.Document
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.diagnostics.PsiDiagnosticUtils
+import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtForExpression
+import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtLabeledExpression
+import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtReturnExpression
+import org.jetbrains.kotlin.psi.KtSafeQualifiedExpression
+import org.jetbrains.kotlin.psi.KtValueArgument
+import org.jetbrains.kotlin.psi.KtValueArgumentList
 import org.jetbrains.kotlin.psi.KtWhenExpression
 import java.nio.file.Path
 
@@ -145,7 +155,8 @@ class ComposeIrTransformer(
         block: KtBlockExpression,
         context: TransformContext
     ): List<LayoutNode> {
-        val blockDeclarations = block.statements.filterIsInstance<KtProperty>().mapNotNull { prop ->
+        val statements = block.statements
+        val blockDeclarations = statements.filterIsInstance<KtProperty>().mapNotNull { prop ->
             val name = prop.name ?: return@mapNotNull null
             val init = prop.initializer ?: return@mapNotNull null
             name to init
@@ -157,12 +168,60 @@ class ComposeIrTransformer(
             context
         }
 
-        val nodes = mutableListOf<LayoutNode>()
-        // In PSI AST, statements inside a block are child KtExpression nodes (e.g. calls, assignments)
-        for (statement in block.statements) {
-            nodes.addAll(parseExpression(statement, activeContext))
+        return extractStatements(block, statements, 0, activeContext)
+    }
+
+    private fun extractStatements(
+        block: KtBlockExpression,
+        statements: List<KtExpression>,
+        startIndex: Int,
+        context: TransformContext
+    ): List<LayoutNode> = buildList {
+        for (index in startIndex until statements.size) {
+            val statement = statements[index]
+            // An unconditional return makes the rest of this block unreachable.
+            if (statement is KtReturnExpression && returnsFromBlock(statement, block)) break
+
+            // Handle guards that end the current block before parsing ordinary conditionals.
+            if (statement is KtIfExpression && statement.`else` == null) {
+                val then = statement.then
+                val lastStatement = if (then is KtBlockExpression) then.statements.lastOrNull() else then
+                if (then != null && lastStatement is KtReturnExpression && returnsFromBlock(lastStatement, block)) {
+                    // The remaining statements are reachable only when the guard is false.
+                    val exitNodes = parseBranchExpression(then, context)
+                    val continuation = extractStatements(block, statements, index + 1, context)
+                    addAll(createChoice(statement, listOf(exitNodes, continuation), context))
+                    break
+                }
+            }
+
+            // Append ordinary statements in source order, including UI before any guard.
+            addAll(parseExpression(statement, context))
         }
-        return nodes
+    }
+
+    private fun returnsFromBlock(returnExpr: KtReturnExpression, block: KtBlockExpression): Boolean {
+        val label = returnExpr.getLabelName()
+        val owner = block.parent
+        // An unlabeled return exits a function body.
+        if (owner is KtNamedFunction) return label == null
+        // A local return from a lambda must target a label.
+        if (owner !is KtFunctionLiteral || label == null) return false
+
+        var lambda: KtExpression = owner.parent as? KtLambdaExpression ?: return false
+        // Skip syntax wrappers to find the lambda's label or argument.
+        while (lambda.parent is KtParenthesizedExpression || lambda.parent is KtAnnotatedExpression) {
+            lambda = lambda.parent as KtExpression
+        }
+        // An explicit lambda label controls which return matches this block.
+        val explicitLabel = lambda.parent as? KtLabeledExpression
+        if (explicitLabel != null) return explicitLabel.name == label
+
+        // A lambda argument can use its directly enclosing call name as an implicit return label.
+        val argument = lambda.parent as? KtValueArgument ?: return false
+        val parent = argument.parent
+        val call = (if (parent is KtValueArgumentList) parent.parent else parent) as? KtCallExpression
+        return PsiExpressionUtils.unpackName(call) == label
     }
 
     private fun parseExpression(
@@ -178,59 +237,34 @@ class ComposeIrTransformer(
             }
         }
 
-        // Case 2: Conditional branching via if expression (A.21 Regel 5)
+        // Case 2: Conditional branching via an if expression (A.21 Rule 5).
         if (expr is KtIfExpression) {
             val thenNodes = expr.then?.let { parseBranchExpression(it, context) }.orEmpty()
-            val elseExpr = expr.`else`
-            val location = extractSourceLocation(expr, context.filePath, context.document)
-
-            // Subcase 2A: Single if without else -> elements are conditionally present (isOptional = true)
-            if (elseExpr == null) {
-                return thenNodes.map { it.asOptional() }
-            }
-
-            // Subcase 2B: Binary if-else branching -> mutually exclusive states represented via ChoiceNode
-            val elseNodes = parseBranchExpression(elseExpr, context)
-            val thenBranch = wrapBranchNodes(thenNodes, location)
-            val elseBranch = wrapBranchNodes(elseNodes, location)
-            val branches = listOfNotNull(thenBranch, elseBranch)
-
-            return if (branches.isNotEmpty()) {
-                listOf(
-                    ChoiceNode(
-                        branches = branches,
-                        isOptional = false,
-                        sourceLocation = location
-                    )
-                )
-            } else {
-                emptyList()
-            }
+            // Without else, one node is optional and multiple nodes share a choice with an empty alternative.
+            val elseExpr = expr.`else` ?: return conditionalNodes(expr, thenNodes, context)
+            // With else, preserve both mutually exclusive alternatives, including an empty branch.
+            return createChoice(expr, listOf(thenNodes, parseBranchExpression(elseExpr, context)), context)
         }
 
-        // Case 3: Conditional branching via when expression (ChoiceNode mapping)
+        // Case 3: Preserve each when entry as a separate choice branch, including entries that emit no UI.
         if (expr is KtWhenExpression) {
-            val branches = mutableListOf<LayoutNode>()
-            for (entry in expr.entries) {
-                val entryExpr = entry.expression ?: continue
-                val entryNodes = parseBranchExpression(entryExpr, context)
-                val entryLocation = extractSourceLocation(entry, context.filePath, context.document)
-                wrapBranchNodes(entryNodes, entryLocation)?.let { branches.add(it) }
+            val alternatives = expr.entries.map { entry ->
+                entry.expression?.let { parseBranchExpression(it, context) }.orEmpty()
             }
-            if (branches.isEmpty()) return emptyList()
-
-            val location = extractSourceLocation(expr, context.filePath, context.document)
-            val hasElse = expr.elseExpression != null
-            return listOf(
-                ChoiceNode(
-                    branches = branches,
-                    isOptional = !hasElse,
-                    sourceLocation = location
-                )
-            )
+            // Without else, the choice may be absent when no entry matches.
+            return createChoice(expr, alternatives, context, isOptional = expr.elseExpression == null)
         }
 
-        // Case 4: Composable function calls (direct or dot-qualified)
+        // Case 4: The lambda of a safe-call let emits UI only if the receiver is non-null.
+        if (expr is KtSafeQualifiedExpression) {
+            val call = expr.selectorExpression as? KtCallExpression ?: return emptyList()
+            // Other safe-call selectors are outside the supported UI pattern.
+            if (PsiExpressionUtils.unpackName(call) != "let") return emptyList()
+            val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
+            return conditionalNodes(expr, extractNodesFromBlock(body, context), context)
+        }
+
+        // Case 5: Composable function calls (direct or dot-qualified)
         val call = PsiExpressionUtils.unpackCall(expr)
         if (call != null) {
             return parseCallExpression(call, context)
@@ -397,16 +431,30 @@ class ComposeIrTransformer(
         }
     }
 
-    private fun wrapBranchNodes(nodes: List<LayoutNode>, location: SourceLocation?): LayoutNode? {
-        return when (nodes.size) {
-            0 -> null
-            1 -> nodes.first()
-            else -> ContainerNode(
-                direction = LayoutDirection.STACK,
-                children = nodes,
-                sourceLocation = location
+    private fun conditionalNodes(
+        expression: KtExpression,
+        nodes: List<LayoutNode>,
+        context: TransformContext
+    ): List<LayoutNode> = when (nodes.size) {
+        0 -> emptyList()
+        1 -> listOf(nodes.single().asOptional())
+        else -> createChoice(expression, listOf(nodes, emptyList()), context)
+    }
+
+    private fun createChoice(
+        expression: KtExpression,
+        alternatives: List<List<LayoutNode>>,
+        context: TransformContext,
+        isOptional: Boolean = false
+    ): List<LayoutNode> {
+        if (alternatives.all { it.isEmpty() }) return emptyList()
+        return listOf(
+            ChoiceNode(
+                branches = alternatives.map(::ChoiceBranch),
+                sourceLocation = extractSourceLocation(expression, context.filePath, context.document),
+                isOptional = isOptional
             )
-        }
+        )
     }
 
     private fun LayoutNode.asOptional(): LayoutNode = when (this) {
@@ -450,7 +498,9 @@ class ComposeIrTransformer(
             }
             is ChoiceNode -> {
                 val resolvedStyle = foldStyle(node.style, themeTokens)
-                val resolvedBranches = node.branches.map { foldThemeTokens(it, themeTokens) }
+                val resolvedBranches = node.branches.map { branch ->
+                    branch.copy(nodes = branch.nodes.map { foldThemeTokens(it, themeTokens) })
+                }
                 node.copy(style = resolvedStyle, branches = resolvedBranches)
             }
         }

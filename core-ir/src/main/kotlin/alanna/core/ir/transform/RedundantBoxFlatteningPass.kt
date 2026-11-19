@@ -36,7 +36,9 @@ fun LayoutNode.flattenRedundantBoxes(
     is ContainerNode -> flattenContainer(onRedundantBox)
     is TextNode -> this
     is LeafNode -> this
-    is ChoiceNode -> copy(branches = branches.map { it.flattenRedundantBoxes(onRedundantBox) })
+    is ChoiceNode -> copy(branches = branches.map { branch ->
+        branch.copy(nodes = branch.nodes.map { it.flattenRedundantBoxes(onRedundantBox) })
+    })
 }
 
 private fun ContainerNode.flattenContainer(

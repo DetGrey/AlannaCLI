@@ -33,7 +33,9 @@ fun LayoutNode.desugarSpacers(): LayoutNode = when (this) {
     is ContainerNode -> desugarContainer()
     is TextNode -> this
     is LeafNode -> this
-    is ChoiceNode -> copy(branches = branches.map { it.desugarSpacers() })
+    is ChoiceNode -> copy(branches = branches.map { branch ->
+        branch.copy(nodes = branch.nodes.map { it.desugarSpacers() })
+    })
 }
 
 private fun ContainerNode.desugarContainer(): ContainerNode {

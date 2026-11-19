@@ -76,7 +76,10 @@ object IrTestFixtures {
     )
 
     fun sampleChoice(
-        branches: List<LayoutNode> = listOf(sampleText("Branch A"), sampleText("Branch B"))
+        branches: List<ChoiceBranch> = listOf(
+            ChoiceBranch(listOf(sampleText("Branch A"))),
+            ChoiceBranch(listOf(sampleText("Branch B")))
+        )
     ): ChoiceNode = ChoiceNode(
         branches = branches
     )

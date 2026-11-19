@@ -24,7 +24,7 @@ class ComposableHandlerRegistry(
         /**
          * Creates the default suite of composable call handlers covering standard and flow containers,
          * lazy lists, visual leaf elements, text, styled containers, buttons, text fields,
-         * scaffolds, app bars, chips, and badges.
+         * scaffolds, app bars, dialogs, chips, and badges.
          */
         fun defaultHandlers(): List<ComposableCallHandler> = listOf(
             StandardContainerHandler(),
@@ -36,6 +36,7 @@ class ComposableHandlerRegistry(
             TextFieldHandler(),
             ScaffoldHandler(),
             AppBarHandler(),
+            AlertDialogHandler(),
             ChipHandler(),
             BadgeHandler()
         )

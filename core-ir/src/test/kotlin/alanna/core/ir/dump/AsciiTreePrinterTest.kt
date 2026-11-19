@@ -1,5 +1,7 @@
 package alanna.core.ir.dump
 
+import alanna.core.ir.ChoiceBranch
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
@@ -21,6 +23,23 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 
 class AsciiTreePrinterTest {
+
+    @Test
+    fun `renders branches as separate groups and labels empty alternatives`() {
+        val choice = ChoiceNode(
+            listOf(ChoiceBranch(listOf(TextNode("Edit", 14f))), ChoiceBranch(emptyList()))
+        )
+
+        assertEquals(
+            """
+            CHOICE [2 branches] constraints=[H:HUG, V:HUG]
+            ├── BRANCH 1
+            │   └── TEXT "Edit" constraints=[H:HUG, V:HUG] fontSize=14sp
+            └── BRANCH 2 (empty)
+            """.trimIndent(),
+            choice.toAsciiTree()
+        )
+    }
 
     @Test
     @DisplayName("Single container root renders without tree branch glyphs")

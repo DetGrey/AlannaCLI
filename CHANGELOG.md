@@ -5,9 +5,15 @@ All notable changes to the Alanna CLI project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - 2026-11-18 (Alpha)
+## [Unreleased]
 
-Initial Alpha release for Sprint 5 (Model 1: Ingestion, PSI AST & Canonical IR).
+### Changed
+- Breaking Compose IR output change. Each entry in `ChoiceNode.branches` is now an object with a required `nodes` array. For example, `{"branches":[{"type":"text","text":"Edit","fontSizeSp":14}]}` becomes `{"branches":[{"nodes":[{"type":"text","text":"Edit","fontSizeSp":14}]}]}`. An empty alternative is represented by `{"nodes":[]}`.
+- Preserve mutually exclusive UI paths after early returns, group UI emitted by the same condition, and extract UI from safe-call `let` blocks and `AlertDialog` slots.
+
+## [0.1.0] - 2026-11-18 (Internal alpha milestone)
+
+Internal milestone for Sprint 5 (Model 1: Ingestion, PSI AST & Canonical IR).
 
 ### Added
 - Multi-module Gradle architecture (`:core-ir`, `:compose`, `:figma`, `:cli`).

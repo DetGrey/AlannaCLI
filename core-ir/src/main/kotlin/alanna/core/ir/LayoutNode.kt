@@ -105,12 +105,12 @@ data class LeafNode(
 
 /**
  * Choice node representing conditional branching in layout trees (e.g., if-else and when expressions in Compose).
- * Contains a list of alternative branches (subtrees).
+ * Contains an ordered list of alternatives.
  */
 @Serializable
 @SerialName("choice")
 data class ChoiceNode(
-    val branches: List<LayoutNode>,
+    val branches: List<ChoiceBranch>,
     override val id: String? = null,
     override val name: String? = null,
     override val sourceLocation: SourceLocation? = null,
@@ -118,3 +118,9 @@ data class ChoiceNode(
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false
 ) : LayoutNode
+
+/**
+ * Ordered UI nodes emitted by one alternative. An empty list means that this branch emits no UI.
+ */
+@Serializable
+data class ChoiceBranch(val nodes: List<LayoutNode>)

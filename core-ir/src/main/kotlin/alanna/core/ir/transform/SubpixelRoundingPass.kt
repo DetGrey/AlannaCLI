@@ -78,7 +78,9 @@ fun LayoutNode.roundSubpixels(
         is ChoiceNode -> copy(
             constraints = constraints.roundSubpixels(step),
             style = style.roundSubpixels(step),
-            branches = branches.map { it.roundSubpixels(granularity) }
+            branches = branches.map { branch ->
+                branch.copy(nodes = branch.nodes.map { it.roundSubpixels(granularity) })
+            }
         )
     }
 }

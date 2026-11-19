@@ -1,0 +1,47 @@
+package alanna.compose.parser.handlers
+
+import alanna.compose.parser.TransformContext
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.SourceLocation
+import org.jetbrains.kotlin.psi.KtCallExpression
+
+/** Extracts the visual slots of a Material AlertDialog. */
+class AlertDialogHandler : ComposableCallHandler { //TODO skal måske senere blive til en DialogHandler som kan klare flere forskellige
+    override val supportedCallees: Set<String> = setOf("AlertDialog")
+
+    override fun handle(
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val title = ChildExtractionUtils.extractSlot(call, "title", context)
+        val body = ChildExtractionUtils.extractSlot(call, "text", context)
+        val actions = ChildExtractionUtils.extractSlot(call, "dismissButton", context) +
+            ChildExtractionUtils.extractSlot(call, "confirmButton", context)
+
+        val children = buildList {
+            addAll(title)
+            addAll(body)
+            if (actions.isNotEmpty()) {
+                add(
+                    ContainerNode(
+                        direction = LayoutDirection.HORIZONTAL,
+                        children = actions,
+                        name = "AlertDialogActions",
+                        sourceLocation = location
+                    )
+                )
+            }
+        }
+        return listOf(
+            ContainerNode(
+                direction = LayoutDirection.VERTICAL,
+                children = children,
+                name = "AlertDialog",
+                sourceLocation = location
+            )
+        )
+    }
+}

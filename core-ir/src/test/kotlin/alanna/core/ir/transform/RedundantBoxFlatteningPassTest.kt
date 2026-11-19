@@ -3,6 +3,7 @@ package alanna.core.ir.transform
 import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
+import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
@@ -183,7 +184,10 @@ class RedundantBoxFlatteningPassTest {
         )
 
         val choice = ChoiceNode(
-            branches = listOf(redundantBranchBox, TextNode(text = "Alternative", fontSizeSp = 14f))
+            branches = listOf(
+                ChoiceBranch(listOf(redundantBranchBox)),
+                ChoiceBranch(listOf(TextNode(text = "Alternative", fontSizeSp = 14f)))
+            )
         )
 
         val reportedLocations = mutableListOf<SourceLocation>()
@@ -193,10 +197,10 @@ class RedundantBoxFlatteningPassTest {
 
         // Assert
         assertNotSame(choice, result)
-        assertEquals(branchChild, result.branches[0])
+        assertEquals(branchChild, result.branches[0].nodes.single())
         assertEquals(listOf(boxLocation), reportedLocations)
         // Original choice remains unchanged
-        assertIs<ContainerNode>(choice.branches[0])
+        assertIs<ContainerNode>(choice.branches[0].nodes.single())
     }
 
     // =========================================================================

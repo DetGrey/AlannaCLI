@@ -52,15 +52,30 @@ object AsciiTreePrinter {
             prefix + if (isTail) "    " else "│   "
         }
 
-        val children = when (node) {
-            is ContainerNode -> node.children
-            is ChoiceNode -> node.branches
-            else -> emptyList()
-        }
+        when (node) {
+            is ContainerNode -> renderChildren(node.children, builder, childPrefix, verbose)
+            is ChoiceNode -> node.branches.forEachIndexed { index, alternative ->
+                val isLast = index == node.branches.lastIndex
+                val connector = if (isLast) "└── " else "├── "
+                builder.append(childPrefix).append(connector).append("BRANCH ").append(index + 1)
+                if (alternative.nodes.isEmpty()) builder.append(" (empty)")
+                builder.append('\n')
 
+                val branchPrefix = childPrefix + if (isLast) "    " else "│   "
+                renderChildren(alternative.nodes, builder, branchPrefix, verbose)
+            }
+            else -> Unit
+        }
+    }
+
+    private fun renderChildren(
+        children: List<LayoutNode>,
+        builder: StringBuilder,
+        prefix: String,
+        verbose: Boolean
+    ) {
         children.forEachIndexed { index, child ->
-            val isLast = (index == children.size - 1)
-            renderNode(child, builder, childPrefix, isTail = isLast, isRoot = false, verbose = verbose)
+            renderNode(child, builder, prefix, isTail = index == children.lastIndex, isRoot = false, verbose = verbose)
         }
     }
 

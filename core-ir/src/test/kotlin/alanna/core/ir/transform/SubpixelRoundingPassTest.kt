@@ -1,6 +1,7 @@
 package alanna.core.ir.transform
 
 import alanna.core.ir.BorderStroke
+import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
@@ -141,17 +142,16 @@ class SubpixelRoundingPassTest {
 
     @Test
     fun `roundSubpixels handles Variable spacing and ChoiceNode branches recursively`() {
+        val container = ContainerNode(
+            direction = LayoutDirection.HORIZONTAL,
+            spacing = Spacing.Variable(listOf(7.8f, 15.6f, 23.4f))
+        )
         val choice = ChoiceNode(
-            branches = listOf(
-                ContainerNode(
-                    direction = LayoutDirection.HORIZONTAL,
-                    spacing = Spacing.Variable(listOf(7.8f, 15.6f, 23.4f))
-                )
-            )
+            branches = listOf(ChoiceBranch(listOf(container)))
         )
 
         val rounded = assertIs<ChoiceNode>(choice.roundSubpixels(RoundingGranularity.ONE_DP))
-        val branchContainer = assertIs<ContainerNode>(rounded.branches[0])
+        val branchContainer = assertIs<ContainerNode>(rounded.branches[0].nodes.single())
         assertEquals(Spacing.Variable(listOf(8f, 16f, 23f)), branchContainer.spacing)
     }
 

@@ -58,22 +58,22 @@ class LayoutNodeSerializationTest {
 
     @Test
     fun `ChoiceNode preserves conditional branches and branch order`() {
-        val choice = IrTestFixtures.sampleChoice(
-            branches = listOf(
-                IrTestFixtures.sampleText(text = "Logged In", fontSizeSp = 14f),
-                IrTestFixtures.sampleText(text = "Guest User", fontSizeSp = 14f)
+        val wire = """
+            {"type":"choice","branches":[
+              {"nodes":[{"type":"text","text":"Heading","fontSizeSp":14.0},
+                        {"type":"text","text":"Form","fontSizeSp":14.0}]},
+              {"nodes":[]}
+            ]}
+        """.trimIndent()
+        val expected = IrTestFixtures.sampleChoice(
+            listOf(
+                ChoiceBranch(listOf(TextNode("Heading", 14f), TextNode("Form", 14f))),
+                ChoiceBranch(emptyList())
             )
         )
 
-        val jsonOutput = json.encodeToString<LayoutNode>(choice)
-        assertTrue(jsonOutput.contains("\"type\": \"choice\""))
-
-        val deserialized = json.decodeFromString<LayoutNode>(jsonOutput)
-        assertEquals(choice, deserialized)
-        assertIs<ChoiceNode>(deserialized)
-        assertEquals(2, deserialized.branches.size)
-        assertEquals("Logged In", (deserialized.branches[0] as TextNode).text)
-        assertEquals("Guest User", (deserialized.branches[1] as TextNode).text)
+        assertEquals(expected, json.decodeFromString<LayoutNode>(wire))
+        assertEquals(json.parseToJsonElement(wire), json.parseToJsonElement(json.encodeToString<LayoutNode>(expected)))
     }
 
     @Test
@@ -84,7 +84,7 @@ class LayoutNodeSerializationTest {
         )
         val leafBranch = IrTestFixtures.sampleLeaf(name = "AlternativeLeaf")
         val choice = ChoiceNode(
-            branches = listOf(containerBranch, leafBranch)
+            branches = listOf(ChoiceBranch(listOf(containerBranch)), ChoiceBranch(listOf(leafBranch)))
         )
 
         val jsonOutput = json.encodeToString<LayoutNode>(choice)
@@ -93,8 +93,8 @@ class LayoutNodeSerializationTest {
         assertEquals(choice, deserialized)
         assertIs<ChoiceNode>(deserialized)
         assertEquals(2, deserialized.branches.size)
-        assertIs<ContainerNode>(deserialized.branches[0])
-        assertIs<LeafNode>(deserialized.branches[1])
+        assertIs<ContainerNode>(deserialized.branches[0].nodes.single())
+        assertIs<LeafNode>(deserialized.branches[1].nodes.single())
     }
 
     @Test

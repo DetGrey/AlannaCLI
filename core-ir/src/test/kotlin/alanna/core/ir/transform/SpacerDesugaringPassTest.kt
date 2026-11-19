@@ -1,5 +1,6 @@
 package alanna.core.ir.transform
 
+import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
@@ -593,7 +594,7 @@ class SpacerDesugaringPassTest {
             direction = LayoutDirection.VERTICAL,
             children = listOf(
                 innerRow,
-                ChoiceNode(branches = listOf(choiceBranch))
+                ChoiceNode(branches = listOf(ChoiceBranch(listOf(choiceBranch))))
             )
         )
 
@@ -609,7 +610,7 @@ class SpacerDesugaringPassTest {
         assertEquals(2, desugaredRow.children.size)
 
         val desugaredChoice = assertIs<ChoiceNode>(desugared.children[1])
-        val desugaredBranch = assertIs<ContainerNode>(desugaredChoice.branches[0])
+        val desugaredBranch = assertIs<ContainerNode>(desugaredChoice.branches[0].nodes.single())
         assertEquals(18f, desugaredBranch.padding.topDp)
         assertEquals(1, desugaredBranch.children.size)
 
