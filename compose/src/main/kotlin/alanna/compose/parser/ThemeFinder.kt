@@ -129,7 +129,7 @@ class ThemeFinder(
 
         // Traverse upwards through ancestor directories (e.g. components -> feature -> ui)
         while (current != null && current != root && levelsUp < 6) {
-            // Check if Theme.kt or Color.kt exists directly at this directory level
+            // Look for theme files in this folder before moving up.
             collectMatchingKotlinFiles(current, candidatePaths)
 
             // Check if an immediate theme/ subfolder exists at this level
@@ -169,9 +169,8 @@ class ThemeFinder(
     }
 
     private fun isThemeCandidateFile(path: Path): Boolean {
-        val fileName = path.name
         // Match standard Jetpack Compose theme naming conventions
-        if (fileName.contains("Theme", ignoreCase = true) || fileName.contains("Color", ignoreCase = true)) {
+        if (hasThemeFileName(path)) {
             return true
         }
 
@@ -187,14 +186,19 @@ class ThemeFinder(
 
     private fun collectMatchingKotlinFiles(dir: Path, candidatePaths: MutableSet<Path>) {
         if (!Files.isDirectory(dir)) return
-        // Collect .kt files in directory whose name indicates theme or color definitions
+        // Collect files with names such as Theme.kt, Color.kt, and Type.kt.
         runCatching {
             Files.list(dir).asSequence()
                 .filter { it.isRegularFile() && it.extension == "kt" }
-                .filter { it.name.contains("Theme", ignoreCase = true) || it.name.contains("Color", ignoreCase = true) }
+                .filter { hasThemeFileName(it) }
                 .forEach { candidatePaths.add(it) }
         }
     }
+
+    // Include Type.kt because apps often define their text styles there.
+    private fun hasThemeFileName(path: Path): Boolean =
+        path.name.equals("Type.kt", ignoreCase = true) ||
+            listOf("Theme", "Color", "Typography").any { path.name.contains(it, ignoreCase = true) }
 
     private fun collectKotlinFiles(dir: Path, candidatePaths: MutableSet<Path>) {
         if (!Files.isDirectory(dir)) return

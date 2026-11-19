@@ -14,6 +14,21 @@ class LayoutNodeSerializationTest {
     }
 
     @Test
+    fun `text typography preserves explicit unknown values and the legacy default weight`() {
+        val unknown = TextNode(text = "saveChanges", fontSizeSp = null, fontWeight = null)
+        val encoded = json.encodeToString<LayoutNode>(unknown)
+        assertEquals(
+            json.parseToJsonElement("""{"type":"text","text":"saveChanges","fontSizeSp":null,"fontWeight":null}"""),
+            json.parseToJsonElement(encoded)
+        )
+        assertEquals(unknown, json.decodeFromString<LayoutNode>(encoded))
+
+        // Old JSON that leaves out weight still reads as 400. Writing null means the weight is unknown.
+        val legacy = json.decodeFromString<LayoutNode>("""{"type":"text","text":"Save","fontSizeSp":14.0}""")
+        assertEquals(400, assertIs<TextNode>(legacy).fontWeight)
+    }
+
+    @Test
     fun `TC-01 Top Navigation Bar benchmark round-trip preserves complete hierarchy and polymorphism`() {
         val root: LayoutNode = IrTestFixtures.tc01TopNavigationBar
 

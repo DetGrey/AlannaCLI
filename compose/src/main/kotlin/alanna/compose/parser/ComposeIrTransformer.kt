@@ -87,10 +87,11 @@ class ComposeIrTransformer(
         themeTokens: ThemeTokensMap? = null,
         projectRoot: Path? = null
     ): LayoutNode {
-        val effectiveTokens = themeTokens ?: themeFinder?.let { finder ->
-            val themeFiles = finder.findThemeFiles(parsedFile, projectRoot)
-            themeParser.parse(themeFiles)
-        } ?: ThemeTokensMap()
+        // Look for colors and text styles in the same theme files.
+        val themeFiles = themeFinder?.findThemeFiles(parsedFile, projectRoot) ?: listOf(parsedFile.ktFile)
+        val effectiveTokens = themeTokens
+            ?: if (themeFinder != null) themeParser.parse(themeFiles)
+            else ThemeTokensMap()
 
         // Retrieve the IntelliJ Document to enable character offset to line/column translation
         val document = parsedFile.ktFile.viewProvider.document
@@ -103,7 +104,8 @@ class ComposeIrTransformer(
             extractNodesFromBlock = ::extractNodesFromBlock,
             parseExpression = ::parseExpression,
             extractSourceLocation = { elem, ctx -> extractSourceLocation(elem, ctx.filePath, ctx.document) },
-            themeTokens = effectiveTokens
+            themeTokens = effectiveTokens,
+            typographyStyles = parseThemeTypography(themeFiles, effectiveTokens)
         )
 
         val targetFunction = resolution.target
@@ -488,9 +490,7 @@ class ComposeIrTransformer(
                 node.copy(style = resolvedStyle, children = resolvedChildren)
             }
             is TextNode -> {
-                val resolvedColor = themeTokens.resolveColor(node.color)
-                val resolvedStyle = foldStyle(node.style, themeTokens)
-                node.copy(color = resolvedColor, style = resolvedStyle)
+                node.copy(style = foldStyle(node.style, themeTokens))
             }
             is LeafNode -> {
                 val resolvedStyle = foldStyle(node.style, themeTokens)

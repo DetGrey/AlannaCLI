@@ -13,6 +13,7 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
+import alanna.core.ir.TextSourceKind
 
 /**
  * Renders a canonical [LayoutNode] hierarchy as a human-readable ASCII tree (FR-19).
@@ -90,7 +91,14 @@ object AsciiTreePrinter {
             is TextNode -> {
                 val escapedText = node.text.replace("\n", "\\n")
                 val preview = if (escapedText.length > 30) escapedText.take(27) + "..." else escapedText
-                parts.add("TEXT \"$preview\"")
+                // Show labels such as Expression(book?.title) when we know where the text came from.
+                val source = when (node.textSourceKind) {
+                    TextSourceKind.LITERAL -> "Literal(\"$preview\")"
+                    TextSourceKind.RESOURCE_REFERENCE -> "ResourceReference($preview)"
+                    TextSourceKind.EXPRESSION -> "Expression($preview)"
+                    null -> "\"$preview\""
+                }
+                parts.add("TEXT $source")
             }
             is LeafNode -> {
                 parts.add("LEAF [${node.kind}]")
@@ -114,11 +122,18 @@ object AsciiTreePrinter {
 
         // 4. TextNode specific typography
         if (node is TextNode) {
-            parts.add("fontSize=${node.fontSizeSp.formatClean()}sp")
-            if (node.fontWeight != 400) {
-                parts.add("weight=${node.fontWeight}")
+            node.typographyRole?.let { parts.add("typography=$it") }
+            val size = node.fontSizeSp?.let { "${it.formatClean()}sp" } ?: "unknown"
+            parts.add("fontSize=$size")
+            // Show weight=400 for Compose previews too, so it is clear the weight is known.
+            if (node.fontWeight != 400 || node.textSourceKind != null) {
+                parts.add("weight=${node.fontWeight ?: "unknown"}")
             }
-            node.color?.hexValue?.let { parts.add("color=$it") }
+            // Show the color name even if the theme does not give us its hex value.
+            val color = node.color?.let { if (node.textSourceKind == null) it.hexValue else formatColor(it) }
+            color?.let { parts.add("color=$it") }
+            node.maxLines?.let { parts.add("maxLines=$it") }
+            node.overflow?.let { parts.add("overflow=$it") }
             if (node.textAlign != TextAlign.START) {
                 parts.add("align=${node.textAlign}")
             }
@@ -174,18 +189,7 @@ object AsciiTreePrinter {
         style.background.let { bg ->
             when (bg) {
                 is BackgroundStyle.Solid -> {
-                    when (val color = bg.color) {
-                        is ColorValue.Literal -> parts.add("bg=${color.hex}")
-                        is ColorValue.TokenRef -> {
-                            val values = listOfNotNull(
-                                color.resolvedHex?.let { "light=$it" },
-                                color.resolvedDarkHex?.let { "dark=$it" }
-                            )
-                            val details = if (values.isEmpty()) "unresolved" else values.joinToString(", ")
-                            parts.add("bg=${color.name} ($details)")
-                        }
-                        null -> Unit
-                    }
+                    bg.color?.let { parts.add("bg=${formatColor(it)}") }
                     bg.alphaOverride?.let { parts.add("alphaOverride=${it.formatClean()}") }
                 }
                 is BackgroundStyle.Unverified -> parts.add("bg=unverified (${bg.reason})")
@@ -205,6 +209,19 @@ object AsciiTreePrinter {
         }
 
         return if (parts.isNotEmpty()) parts.joinToString(" ") else null
+    }
+
+    // Show a hex color or a color name with any known light and dark values.
+    private fun formatColor(color: ColorValue): String = when (color) {
+        is ColorValue.Literal -> color.hex
+        is ColorValue.TokenRef -> {
+            val values = listOfNotNull(
+                color.resolvedHex?.let { "light=$it" },
+                color.resolvedDarkHex?.let { "dark=$it" }
+            )
+            val details = if (values.isEmpty()) "unresolved" else values.joinToString(", ")
+            "${color.name} ($details)"
+        }
     }
 
     private fun Float.formatClean(): String =

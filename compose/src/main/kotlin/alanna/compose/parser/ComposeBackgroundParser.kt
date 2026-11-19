@@ -57,7 +57,7 @@ private fun extractPaint(expression: KtExpression, resolveReference: Boolean): B
     }
 
     if (resolveReference) {
-        val property = resolveDeclaration(expression) as? KtProperty
+        val property = resolveSameFileDeclaration(expression) as? KtProperty
         // Mutable, custom getter, and overridable properties can return a different paint at runtime.
         val initializer = property?.takeUnless {
             it.isVar || it.getter != null || it.hasModifier(KtTokens.OPEN_KEYWORD)
@@ -96,12 +96,13 @@ private fun isBrushExpression(expression: KtExpression): Boolean {
     return receiver.text in setOf("Brush", "androidx.compose.ui.graphics.Brush")
 }
 
-private fun resolveDeclaration(reference: KtExpression): KtNamedDeclaration? = when (reference) {
+// Look up a name within this file. The caller can decide whether to search other files.
+internal fun resolveSameFileDeclaration(reference: KtExpression): KtNamedDeclaration? = when (reference) {
     is KtNameReferenceExpression -> visibleDeclaration(reference)
     is KtDotQualifiedExpression -> {
         // Resolve qualified names such as Palette.badge through an object or companion in the same file.
         val name = (reference.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
-        val members = when (val owner = resolveDeclaration(reference.receiverExpression)) {
+        val members = when (val owner = resolveSameFileDeclaration(reference.receiverExpression)) {
             is KtObjectDeclaration -> owner.declarations
             is KtClass -> owner.companionObjects.singleOrNull()?.declarations.orEmpty()
             else -> emptyList()

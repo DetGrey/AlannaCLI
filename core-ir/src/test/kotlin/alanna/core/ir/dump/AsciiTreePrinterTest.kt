@@ -16,6 +16,8 @@ import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
+import alanna.core.ir.TextOverflow
+import alanna.core.ir.TextSourceKind
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -23,6 +25,24 @@ import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 
 class AsciiTreePrinterTest {
+
+    @Test
+    fun `renders text source kind and declared line settings with unknown typography`() {
+        // The title sets a line limit and ellipsis even though its size and weight are unknown.
+        val title = TextNode(
+            text = "book?.title",
+            fontSizeSp = null,
+            fontWeight = null,
+            textSourceKind = TextSourceKind.EXPRESSION,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        assertEquals(
+            "TEXT Expression(book?.title) constraints=[H:HUG, V:HUG] fontSize=unknown weight=unknown maxLines=1 overflow=Ellipsis",
+            title.toAsciiTree()
+        )
+    }
 
     @Test
     fun `renders branches as separate groups and labels empty alternatives`() {

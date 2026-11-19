@@ -375,6 +375,52 @@ class ComposeIrTransformerTest {
         assertEquals(BackgroundStyle.Unverified("Multiple background paints"), root.style.background)
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            " | 22 | 600",
+            "MaterialTheme(typography = OtherType) {} | | "
+        ]
+    )
+    fun `resolves typography only from an unambiguous active theme definition`(
+        extraThemeCall: String?,
+        fontSize: Float?,
+        fontWeight: Int?,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeDir = tempDir.resolve("ui").resolve("theme")
+        Files.createDirectories(themeDir)
+        // The test theme has two sets of styles. Only those passed to MaterialTheme should count.
+        Files.writeString(themeDir.resolve("Type.kt"), """
+            package test.ui.theme
+            val AppType = Typography(displaySmall = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold))
+            val OtherType = Typography(displaySmall = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Black))
+        """.trimIndent())
+        Files.writeString(themeDir.resolve("Theme.kt"), """
+            package test.ui.theme
+            @Composable
+            fun AppTheme() {
+                MaterialTheme(typography = AppType) {}
+                ${extraThemeCall.orEmpty()}
+            }
+        """.trimIndent())
+
+        val parsed = psi.createAndParse(tempDir, "TypographyScreen.kt", """
+            package test
+            @Composable
+            fun TypographyScreen() {
+                Text(book.title, style = MaterialTheme.typography.displaySmall)
+            }
+        """)
+        val transformer = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
+        val root = transformer.transform(parsed, psi.resolver.resolve(parsed), projectRoot = tempDir)
+        val text = assertInstanceOf(TextNode::class.java, root)
+
+        assertEquals(Triple("displaySmall", fontSize, fontWeight), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
+    }
+
     @Test
     fun `transforms Composable with unresolved token preserving token name and null hexes`(
         psi: PsiTestEnvironment,

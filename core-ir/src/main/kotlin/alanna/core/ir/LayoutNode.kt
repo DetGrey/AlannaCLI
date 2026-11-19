@@ -56,10 +56,16 @@ data class ContainerNode(
 @SerialName("text")
 data class TextNode(
     val text: String,
-    val fontSizeSp: Float,
-    val fontWeight: Int = 400,
+    // Use null for unknown size or weight. If old JSON leaves out weight, read it as 400.
+    val fontSizeSp: Float?,
+    val fontWeight: Int? = 400,
     val color: ColorValue? = null,
     val textAlign: TextAlign = TextAlign.START,
+    // Keep track of where the preview came from and which text settings were written in the code.
+    val textSourceKind: TextSourceKind? = null,
+    val typographyRole: String? = null,
+    val maxLines: Int? = null,
+    val overflow: TextOverflow? = null,
     override val id: String? = null,
     override val name: String? = null,
     override val sourceLocation: SourceLocation? = null,
@@ -70,6 +76,22 @@ data class TextNode(
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false
 ) : LayoutNode
+
+@Serializable
+enum class TextSourceKind {
+    LITERAL,
+    RESOURCE_REFERENCE,
+    EXPRESSION
+}
+
+@Serializable
+enum class TextOverflow {
+    Clip,
+    Ellipsis,
+    StartEllipsis,
+    MiddleEllipsis,
+    Visible
+}
 
 /**
  * Distinct semantic kinds for leaf nodes in the IR hierarchy.
