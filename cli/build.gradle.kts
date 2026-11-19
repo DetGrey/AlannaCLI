@@ -39,6 +39,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.clikt)
     implementation(libs.ktor.client.core)
+    runtimeOnly(libs.slf4j.nop)
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.jupiter)

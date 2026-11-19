@@ -215,10 +215,12 @@ class ValueObjectsTest {
     }
 
     @Test
-    fun `SourceLocation formatting helpers produce clickable compiler and bracketed strings`() {
+    fun `SourceLocation stores coordinates and serializes correctly`() {
         val location = SourceLocation(file = "app/src/Screen.kt", line = 42, column = 16)
-        assertEquals("app/src/Screen.kt:42:16: ", location.toCompilerPrefix())
-        assertEquals("[app/src/Screen.kt:42:16]", location.toBracketedString())
-        assertEquals("app/src/Screen.kt:42:16", location.toString())
+        assertEquals("app/src/Screen.kt", location.file)
+        assertEquals(42, location.line)
+        assertEquals(16, location.column)
+        val serialized = json.encodeToString(location)
+        assertEquals(location, json.decodeFromString<SourceLocation>(serialized))
     }
 }

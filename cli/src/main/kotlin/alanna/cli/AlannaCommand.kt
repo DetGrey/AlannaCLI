@@ -2,6 +2,7 @@ package alanna.cli
 
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
+import alanna.core.ir.dump.toCompilerPrefix
 import alanna.figma.target.FigmaTarget
 import alanna.figma.target.FigmaTargetParser
 import alanna.orchestrator.DumpTarget

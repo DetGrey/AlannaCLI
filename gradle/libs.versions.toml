@@ -4,6 +4,7 @@ kotlinx-serialization = "1.12.0"
 ktor = "3.6.1"
 clikt = "5.1.0"
 junit = "5.11.3"
+slf4j = "2.0.20"
 
 [libraries]
 # Core Kotlin
@@ -22,6 +23,9 @@ ktor-client-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 
 # Clikt CLI
 clikt = { module = "com.github.ajalt.clikt:clikt", version.ref = "clikt" }
+
+# SLF4J (No-Op logger to suppress missing provider warnings)
+slf4j-nop = { module = "org.slf4j:slf4j-nop", version.ref = "slf4j" }
 
 # JUnit 5
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }

@@ -26,21 +26,7 @@ data class SourceLocation(
     val file: String,
     val line: Int,
     val column: Int
-) {
-    /**
-     * Formats the source location as an IDE-clickable compiler diagnostic prefix (FR-10).
-     * Example: `app/src/Screen.kt:15:4: `
-     */
-    fun toCompilerPrefix(): String = "$file:$line:$column: "
-
-    /**
-     * Formats the source location in bracketed link format for inspection dumps.
-     * Example: `[app/src/Screen.kt:15:4]`
-     */
-    fun toBracketedString(): String = "[$file:$line:$column]"
-
-    override fun toString(): String = "$file:$line:$column"
-}
+)
 
 /**
  * Container node corresponding to Column, Row, or Box in Jetpack Compose and AutoLayout in Figma.
