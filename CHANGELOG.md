@@ -8,11 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- MaterialTheme shape tokens (e.g. `MaterialTheme.shapes.large`) are now statically resolved to concrete `CornerRadius` values via project-specific `Shape.kt` discovery in `ThemeFinder` and `ComposeThemeParser`, falling back to standard Material 3 `ShapeDefaults`.
 - Compose IR now extracts `Modifier.aspectRatio` into `SizingConstraints.aspectRatio`, supports binary fraction expressions (such as `2f / 3f` and `16f / 9f`) via `ComposeValueParser.extractFloat`, and statically derives the opposite fixed dimension when one dimension is fixed literal dp.
 - Compose IR now tracks lazy-list scope across conditional branches (`if`, `when`, `let`), extracting nested `item`, `items`, and `itemsIndexed` templates with their original conditions and declaration ordering.
 - Compose IR now identifies wrapping layouts from `FlowRow` and `FlowColumn` and reports line spacing, line placement, and declared limits in JSON and ASCII.
 
 ### Fixed
+- Fixed issue where `MaterialTheme.shapes.*` tokens in `.clip()`, `Card(shape = ...)`, buttons, chips, and text fields fell back to `Unknown("Clip shape could not be read")` instead of resolving to concrete corner radius values.
 - Composable functions with modifier parameters (e.g. `modifier: Modifier = Modifier`) are now recognized as valid modifier receivers in `hasUnreadableModifier`, preserving the component's internal sizing constraints, styling, and padding instead of marking them as unreadable.
 - Official Compose window insets (e.g. `imePadding`, `systemBarsPadding`) and scroll modifiers (e.g. `verticalScroll`, `horizontalScroll`) are now recognized as layout-neutral in `ComposeModifierParser`, preventing them from invalidating sizing constraints (such as `fillMaxSize`) or polluting padding with unknown flags.
 - Fixed regression where `Modifier.aspectRatio` triggered fail-safe checks in `hasUnreadableModifier`, invalidating valid sizing constraints (e.g. `width(100.dp)`) across modifier chains.

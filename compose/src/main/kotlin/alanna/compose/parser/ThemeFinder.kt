@@ -195,10 +195,11 @@ class ThemeFinder(
         }
     }
 
-    // Include Type.kt because apps often define their text styles there.
+    // Include Type.kt and Shape.kt because apps often define typography and shape tokens there.
     private fun hasThemeFileName(path: Path): Boolean =
         path.name.equals("Type.kt", ignoreCase = true) ||
-            listOf("Theme", "Color", "Typography").any { path.name.contains(it, ignoreCase = true) }
+            path.name.equals("Shape.kt", ignoreCase = true) ||
+            listOf("Theme", "Color", "Typography", "Shape").any { path.name.contains(it, ignoreCase = true) }
 
     private fun collectKotlinFiles(dir: Path, candidatePaths: MutableSet<Path>) {
         if (!Files.isDirectory(dir)) return

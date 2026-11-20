@@ -47,7 +47,7 @@ class ChipHandler : ComposableCallHandler {
         val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
-        val style = extractStyleProperties(call)
+        val style = extractStyleProperties(call, context)
         val children = extractChipChildren(call, context)
         val hasLeadingIcon = PsiExpressionUtils.findArgumentExpression(call, "leadingIcon") != null
         val contentPadding = ChildExtractionUtils.extractContentPadding(call, context.localDeclarations)
@@ -101,11 +101,11 @@ class ChipHandler : ComposableCallHandler {
     /**
      * Reads the chip's shape, border, and background and supplies the component defaults the parser models.
      */
-    private fun extractStyleProperties(call: KtCallExpression): StyleProperties {
+    private fun extractStyleProperties(call: KtCallExpression, context: TransformContext): StyleProperties {
         // 1. CornerRadius resolution (shape parameter, defaults to 8dp in M3)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
         val cornerRadius = if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr).knownOrUnknown("Shape could not be read")
+            ComposeValueParser.extractCornerRadius(shapeExpr, context.themeTokens).knownOrUnknown("Shape could not be read")
         } else {
             IrValue.Known(CornerRadius.all(8f))
         }

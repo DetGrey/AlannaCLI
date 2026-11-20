@@ -350,7 +350,7 @@ class ComposeIrTransformer(
         val handler = handlerRegistry.get(calleeName)
         if (handler != null) {
             val nodes = handler.handle(call, location, context)
-            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations)
+            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations, context.themeTokens)
             return applyModifierToNodes(nodes, modifierValues, location)
         }
 
@@ -389,7 +389,7 @@ class ComposeIrTransformer(
                 context.inliningStack.remove(calleeName)
             }
 
-            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations)
+            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations, context.themeTokens)
             return applyModifierToNodes(inlinedNodes, modifierValues, location)
         }
 
@@ -404,7 +404,7 @@ class ComposeIrTransformer(
                     emptyList()
                 }
 
-                val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations)
+                val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations, context.themeTokens)
                 val hasVisualStyling = modifierValues.background != null ||
                     modifierValues.border != null ||
                     modifierValues.cornerRadius != null
@@ -430,7 +430,7 @@ class ComposeIrTransformer(
                 name = calleeName,
                 sourceLocation = location
             )
-            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations)
+            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations, context.themeTokens)
             return applyModifierToNodes(listOf(leaf), modifierValues, location)
         }
 

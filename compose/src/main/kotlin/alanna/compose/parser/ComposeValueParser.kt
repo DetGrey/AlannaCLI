@@ -5,6 +5,7 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
+import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
@@ -57,6 +58,19 @@ object ComposeValueParser {
         "xlarge" to 32f,
         "xxlarge" to 40f,
         "touchtargetminimum" to 48f
+    )
+
+    /**
+     * Standard Material 3 ShapeDefaults corner radius tokens used as fallback approximation
+     * when theme shape definitions are not explicitly parsed (FR-15, Rule 3).
+     */
+    private val STANDARD_SHAPE_TOKENS: Map<String, CornerRadius> = mapOf(
+        "extraSmall" to CornerRadius.all(4f),
+        "small" to CornerRadius.all(8f),
+        "medium" to CornerRadius.all(12f),
+        "large" to CornerRadius.all(16f),
+        "extraLarge" to CornerRadius.all(28f),
+        "full" to CornerRadius.Circular
     )
 
     /**
@@ -345,21 +359,28 @@ object ComposeValueParser {
     }
 
     /**
-     * Extracts a [CornerRadius] from shape expressions such as `RoundedCornerShape(16.dp)`
-     * or `CircleShape` (including dot-qualified variants).
+     * Extracts a [CornerRadius] from shape expressions such as `RoundedCornerShape(16.dp)`,
+     * `CircleShape`, or design tokens like `MaterialTheme.shapes.large` (FR-15, Rule 3).
+     *
+     * @param expr The shape expression from AST.
+     * @param themeTokens In-scope theme tokens for resolving project-specific shape tokens.
+     * @return Resolved [CornerRadius], or null if unsupported.
      */
-    fun extractCornerRadius(expr: KtExpression?): CornerRadius? {
-        if (expr == null) return null
+    fun extractCornerRadius(
+        expr: KtExpression?,
+        themeTokens: ThemeTokensMap = ThemeTokensMap()
+    ): CornerRadius? {
+        val unwrapped = if (expr != null) KtPsiUtil.deparenthesize(expr) ?: expr else return null
 
-        // Case 1: CircleShape
-        val shapeName = PsiExpressionUtils.unpackName(expr)
+        // Case 1: CircleShape or RectangleShape
+        val shapeName = PsiExpressionUtils.unpackName(unwrapped)
         if (shapeName == "RectangleShape") return CornerRadius()
         if (shapeName == "CircleShape") {
             return CornerRadius.Circular
         }
 
         // Case 2: Call to RoundedCornerShape(...) (unpacked from direct or dot-qualified expression)
-        val shapeCall = PsiExpressionUtils.unpackCall(expr)
+        val shapeCall = PsiExpressionUtils.unpackCall(unwrapped)
         if (shapeCall != null && PsiExpressionUtils.unpackName(shapeCall) == "RoundedCornerShape") {
             val args = shapeCall.valueArguments
             if (args.isEmpty()) return null
@@ -402,6 +423,29 @@ object ComposeValueParser {
                 bottomEndDp = bottomEnd,
                 bottomStartDp = bottomStart
             )
+        }
+
+        // Case 3: Shape token reference, e.g. MaterialTheme.shapes.large or AppShapes.large
+        if (unwrapped is KtDotQualifiedExpression) {
+            val selectorName = (unwrapped.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
+                ?: PsiExpressionUtils.unpackName(unwrapped.selectorExpression)
+            if (selectorName != null) {
+                val receiverText = unwrapped.receiverExpression.text
+                val isShapeReceiver = receiverText.endsWith("shapes", ignoreCase = true) ||
+                    receiverText.contains("shapes.", ignoreCase = true) ||
+                    receiverText.endsWith("Shapes")
+                if (isShapeReceiver) {
+                    val resolved = themeTokens.shapes[selectorName] ?: STANDARD_SHAPE_TOKENS[selectorName]
+                    if (resolved != null) return resolved
+                }
+            }
+        }
+
+        // Case 4: Direct reference to a named shape token or shape property (e.g. CardShape)
+        if (unwrapped is KtNameReferenceExpression) {
+            val tokenName = unwrapped.getReferencedName()
+            val resolved = themeTokens.shapes[tokenName] ?: STANDARD_SHAPE_TOKENS[tokenName]
+            if (resolved != null) return resolved
         }
 
         return null

@@ -8,6 +8,7 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
+import alanna.core.ir.ThemeTokensMap
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -183,6 +184,72 @@ class ComposeValueParserTest {
         assertNotNull(radius)
         assertEquals(CornerRadius.Circular, radius)
         assertTrue(radius.isCircular)
+    }
+
+    /**
+     * Checks that MaterialTheme shape tokens resolve to custom theme values when present.
+     */
+    @Test
+    fun `extracts CornerRadius from MaterialTheme shapes token with custom theme`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
+            tempDir,
+            "Box(shape = MaterialTheme.shapes.large)"
+        )
+        val shapeArg = call.valueArguments.first().getArgumentExpression()
+        val customTokens = ThemeTokensMap(
+            shapes = mapOf("large" to CornerRadius.all(20f))
+        )
+        val radius = ComposeValueParser.extractCornerRadius(shapeArg, customTokens)
+
+        assertEquals(CornerRadius.all(20f), radius)
+    }
+
+    /**
+     * Checks that MaterialTheme shape tokens fall back to standard Material 3 ShapeDefaults.
+     */
+    @ParameterizedTest(name = "MaterialTheme.shapes.{0} -> {1}dp")
+    @CsvSource(
+        "extraSmall, 4.0",
+        "small, 8.0",
+        "medium, 12.0",
+        "large, 16.0",
+        "extraLarge, 28.0"
+    )
+    fun `resolves standard Material 3 shape tokens as fallback`(
+        tokenName: String,
+        expectedDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
+            tempDir,
+            "Box(shape = MaterialTheme.shapes.$tokenName)"
+        )
+        val shapeArg = call.valueArguments.first().getArgumentExpression()
+        val radius = ComposeValueParser.extractCornerRadius(shapeArg)
+
+        assertEquals(CornerRadius.all(expectedDp), radius)
+    }
+
+    /**
+     * Checks that the full shape token resolves to Circular.
+     */
+    @Test
+    fun `resolves standard Material 3 full shape token as Circular`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(
+            tempDir,
+            "Box(shape = MaterialTheme.shapes.full)"
+        )
+        val shapeArg = call.valueArguments.first().getArgumentExpression()
+        val radius = ComposeValueParser.extractCornerRadius(shapeArg)
+
+        assertEquals(CornerRadius.Circular, radius)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -7,26 +8,29 @@ import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtProperty
 
 /**
- * Syntactically extracts semantic design tokens from Jetpack Compose theme and color definition
- * files (e.g. `Theme.kt`, `Color.kt`, `DesignSystem.kt`) via Kotlin PSI AST (FR-15, Rule 3).
+ * Syntactically extracts semantic design tokens from Jetpack Compose theme, color, and shape
+ * definition files (e.g. `Theme.kt`, `Color.kt`, `Shape.kt`, `DesignSystem.kt`) via Kotlin PSI AST (FR-15, Rule 3).
  *
- * Implements a two-pass constant-folding pipeline:
+ * Implements a constant-folding pipeline:
  * 1. Palette Extraction: Resolves top-level color constants (`val Purple40 = Color(0xFF6650a4)`).
- * 2. ColorScheme Parsing: Resolves semantic token mappings from `lightColorScheme(...)` and `darkColorScheme(...)`.
+ * 2. ColorScheme Parsing: Resolves semantic color token mappings from `lightColorScheme(...)` and `darkColorScheme(...)`.
+ * 3. Shape Parsing: Resolves semantic shape tokens from `Shapes(...)` constructor calls and shape properties.
  */
 class ComposeThemeParser {
 
     /**
      * Parses the provided Kotlin AST files and returns a normalized [ThemeTokensMap].
      *
-     * @param files Theme and color definition files.
-     * @return [ThemeTokensMap] containing light and dark token hex values.
+     * @param files Theme, color, and shape definition files.
+     * @return [ThemeTokensMap] containing light and dark token hex values and resolved shapes.
      */
     fun parse(files: Collection<KtFile>): ThemeTokensMap {
         if (files.isEmpty()) return ThemeTokensMap()
 
         val palette = extractPalette(files)
-        return parseColorSchemes(files, palette)
+        val colorSchemes = parseColorSchemes(files, palette)
+        val shapes = extractShapes(files)
+        return colorSchemes.copy(shapes = shapes)
     }
 
     /**
@@ -134,7 +138,85 @@ class ComposeThemeParser {
         }
     }
 
+    /**
+     * Extracts shape token mappings from calls to `Shapes(...)` and shape property declarations.
+     */
+    private fun extractShapes(files: Collection<KtFile>): Map<String, CornerRadius> {
+        val shapeDefinitions = mutableMapOf<String, CornerRadius>()
+        val properties = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtProperty::class.java) }
+
+        // Pass 1: Extract top-level properties initializing shapes (e.g. val LargeCorner = RoundedCornerShape(20.dp))
+        for (prop in properties) {
+            val name = prop.name ?: continue
+            val initializer = prop.initializer ?: continue
+            val radius = ComposeValueParser.extractCornerRadius(initializer)
+            if (radius != null) {
+                shapeDefinitions[name] = radius
+            }
+        }
+
+        val resolvedShapes = mutableMapOf<String, CornerRadius>()
+
+        // Pass 2: Find calls to Shapes(...) constructor
+        val calls = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtCallExpression::class.java) }
+        for (call in calls) {
+            val calleeName = PsiExpressionUtils.unpackName(call) ?: continue
+            if (calleeName != "Shapes") continue
+
+            val args = call.valueArguments
+            val positionalParams = if (args.size <= 3 && args.none { it.getArgumentName() != null }) {
+                STANDARD_M2_SHAPES_PARAMS
+            } else {
+                STANDARD_SHAPES_PARAMS
+            }
+
+            for ((index, arg) in args.withIndex()) {
+                val paramName = PsiExpressionUtils.getArgumentName(arg)
+                    ?: positionalParams.getOrNull(index)
+                    ?: continue
+
+                val argExpr = arg.getArgumentExpression() ?: continue
+
+                // Check if argument is a direct shape expression: RoundedCornerShape(...) or CircleShape
+                val directRadius = ComposeValueParser.extractCornerRadius(argExpr)
+                if (directRadius != null) {
+                    resolvedShapes[paramName] = directRadius
+                    continue
+                }
+
+                // Check if argument references a top-level shape property
+                val refName = PsiExpressionUtils.unpackName(argExpr) ?: argExpr.text.substringAfterLast('.')
+                val referencedRadius = shapeDefinitions[refName]
+                if (referencedRadius != null) {
+                    resolvedShapes[paramName] = referencedRadius
+                }
+            }
+        }
+
+        return resolvedShapes
+    }
+
     companion object {
+        /**
+         * Standard Material 3 Shapes constructor parameter order used for positional fallback.
+         */
+        private val STANDARD_SHAPES_PARAMS = listOf(
+            "extraSmall",
+            "small",
+            "medium",
+            "large",
+            "extraLarge"
+        )
+
+        /**
+         * Standard Material 2 Shapes constructor parameter order used for positional fallback.
+         */
+        private val STANDARD_M2_SHAPES_PARAMS = listOf(
+            "small",
+            "medium",
+            "large"
+        )
+
         /**
          * Standard Material 3 ColorScheme constructor parameter order used for positional fallback.
          */

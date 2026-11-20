@@ -14,6 +14,7 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.SizingRule
+import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
@@ -624,6 +625,40 @@ class ComposeModifierParserTest {
 
         val values = ComposeModifierParser.parse(call)
         assertEquals(CornerRadius.Circular, values.cornerRadius?.knownValue())
+    }
+
+    /**
+     * Checks that the modifier parser extracts clip shape with MaterialTheme shapes token into cornerRadius.
+     */
+    @Test
+    fun `extracts clip with MaterialTheme shapes token into cornerRadius`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.material3.MaterialTheme
+            import androidx.compose.ui.draw.clip
+            import androidx.compose.ui.Modifier
+
+            fun TestScreen() {
+                Box(modifier = Modifier.clip(MaterialTheme.shapes.large))
+            }
+            """
+        )
+
+        val customTokens = ThemeTokensMap(
+            shapes = mapOf("large" to CornerRadius.all(20f))
+        )
+        val values = ComposeModifierParser.parse(call, themeTokens = customTokens)
+        assertEquals(CornerRadius.all(20f), values.cornerRadius?.knownValue())
+
+        val defaultValues = ComposeModifierParser.parse(call)
+        assertEquals(CornerRadius.all(16f), defaultValues.cornerRadius?.knownValue())
     }
 
     /**

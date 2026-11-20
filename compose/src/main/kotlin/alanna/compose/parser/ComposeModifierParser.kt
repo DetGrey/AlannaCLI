@@ -9,6 +9,7 @@ import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
+import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -39,10 +40,11 @@ object ComposeModifierParser {
      */
     fun parse(
         call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression> = emptyMap()
+        localDeclarations: Map<String, KtExpression> = emptyMap(),
+        themeTokens: ThemeTokensMap = ThemeTokensMap()
     ): ModifierValues {
         val modifierExpr = findModifierExpression(call, localDeclarations)
-        return parseExpression(modifierExpr, localDeclarations)
+        return parseExpression(modifierExpr, localDeclarations, themeTokens)
     }
 
     /**
@@ -50,7 +52,8 @@ object ComposeModifierParser {
      */
     fun parseExpression(
         modifierExpr: KtExpression?,
-        localDeclarations: Map<String, KtExpression> = emptyMap()
+        localDeclarations: Map<String, KtExpression> = emptyMap(),
+        themeTokens: ThemeTokensMap = ThemeTokensMap()
     ): ModifierValues {
         if (modifierExpr == null) return ModifierValues()
 
@@ -114,17 +117,17 @@ object ComposeModifierParser {
                     verticalSizing = IrValue.Known(SizingRule.HUG)
                 }
                 "background" -> {
-                    val (bg, shapeRadius) = parseBackground(call)
+                    val (bg, shapeRadius) = parseBackground(call, themeTokens)
                     background = if (background == null) bg else IrValue.Unknown("Multiple background paints")
                     if (shapeRadius != null) cornerRadius = shapeRadius
                 }
                 "border" -> {
-                    val (b, shapeRadius) = parseBorder(call)
+                    val (b, shapeRadius) = parseBorder(call, themeTokens)
                     border = b
                     if (shapeRadius != null) cornerRadius = shapeRadius
                 }
                 "clip" -> {
-                    val clipRadius = parseClip(call)
+                    val clipRadius = parseClip(call, themeTokens)
                     cornerRadius = clipRadius
                 }
                 "shadow" -> {
@@ -551,7 +554,10 @@ object ComposeModifierParser {
     /**
      * Reads a modifier's paint and the corner radius supplied by its optional shape.
      */
-    private fun parseBackground(call: KtCallExpression): Pair<IrValue<BackgroundStyle>, IrValue<CornerRadius>?> {
+    private fun parseBackground(
+        call: KtCallExpression,
+        themeTokens: ThemeTokensMap = ThemeTokensMap()
+    ): Pair<IrValue<BackgroundStyle>, IrValue<CornerRadius>?> {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 0)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
 
@@ -560,20 +566,23 @@ object ComposeModifierParser {
         } else {
             extractBackgroundPaint(colorExpr)
         }
-        val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it).knownOrUnknown("Shape could not be read") }
+        val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it, themeTokens).knownOrUnknown("Shape could not be read") }
         return Pair(bg, shapeRadius)
     }
 
     /**
      * Reads the stroke and shape from `Modifier.border(...)` so each can be applied separately.
      */
-    private fun parseBorder(call: KtCallExpression): Pair<IrValue<BorderStroke>, IrValue<CornerRadius>?> {
+    private fun parseBorder(
+        call: KtCallExpression,
+        themeTokens: ThemeTokensMap = ThemeTokensMap()
+    ): Pair<IrValue<BorderStroke>, IrValue<CornerRadius>?> {
         // 1. Direct BorderStroke call or argument: border(border = BorderStroke(...))
         val borderArg = PsiExpressionUtils.findArgumentExpression(call, "border", positionalIndex = 0)
         val directBorder = ComposeValueParser.extractBorder(borderArg)
         if (directBorder != null) {
             val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
-            val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it).knownOrUnknown("Shape could not be read") }
+            val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it, themeTokens).knownOrUnknown("Shape could not be read") }
             return Pair(IrValue.Known(directBorder), shapeRadius)
         }
 
@@ -587,12 +596,15 @@ object ComposeModifierParser {
 
         val border = if (colorExpr != null) IrValue.Known(BorderStroke(widthDp, color))
         else IrValue.Unknown("Border could not be read")
-        val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it).knownOrUnknown("Shape could not be read") }
+        val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it, themeTokens).knownOrUnknown("Shape could not be read") }
         return Pair(border, shapeRadius)
     }
 
-    private fun parseClip(call: KtCallExpression): IrValue<CornerRadius> {
+    private fun parseClip(
+        call: KtCallExpression,
+        themeTokens: ThemeTokensMap = ThemeTokensMap()
+    ): IrValue<CornerRadius> {
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 0)
-        return ComposeValueParser.extractCornerRadius(shapeExpr).knownOrUnknown("Clip shape could not be read")
+        return ComposeValueParser.extractCornerRadius(shapeExpr, themeTokens).knownOrUnknown("Clip shape could not be read")
     }
 }

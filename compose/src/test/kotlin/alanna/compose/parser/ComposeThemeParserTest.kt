@@ -3,6 +3,7 @@ package alanna.compose.parser
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ColorValue
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.ThemeTokensMap
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -326,5 +327,68 @@ class ComposeThemeParserTest {
         val resolvedToken = assertInstanceOf(ColorValue.TokenRef::class.java, resolved)
         assertEquals(IrValue.Known("#FF6650A4"), resolvedToken.resolvedHex)
         assertEquals(IrValue.Known("#FFD0BCFF"), resolvedToken.resolvedDarkHex)
+    }
+
+    /**
+     * Checks that the theme parser extracts custom shapes from Shapes constructor calls with named arguments.
+     */
+    @Test
+    fun `parses Shapes constructor with named arguments and dp literals`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val file = psi.createAndParse(
+            tempDir,
+            "Shape.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.foundation.shape.RoundedCornerShape
+            import androidx.compose.material3.Shapes
+            import androidx.compose.ui.unit.dp
+
+            val AppShapes = Shapes(
+                small = RoundedCornerShape(12.dp),
+                medium = RoundedCornerShape(16.dp),
+                large = RoundedCornerShape(20.dp),
+                extraLarge = RoundedCornerShape(24.dp)
+            )
+            """
+        )
+
+        val tokens = themeParser.parse(file.ktFile)
+
+        assertEquals(CornerRadius.all(12f), tokens.resolveShape("small"))
+        assertEquals(CornerRadius.all(16f), tokens.resolveShape("medium"))
+        assertEquals(CornerRadius.all(20f), tokens.resolveShape("large"))
+        assertEquals(CornerRadius.all(24f), tokens.resolveShape("extraLarge"))
+    }
+
+    /**
+     * Checks that the theme parser resolves shape references from top-level shape property declarations.
+     */
+    @Test
+    fun `parses Shapes constructor with referenced top-level shapes`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val file = psi.createAndParse(
+            tempDir,
+            "Shape.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.foundation.shape.RoundedCornerShape
+            import androidx.compose.material3.Shapes
+            import androidx.compose.ui.unit.dp
+
+            val CardShape = RoundedCornerShape(20.dp)
+            val AppShapes = Shapes(
+                large = CardShape
+            )
+            """
+        )
+
+        val tokens = themeParser.parse(file.ktFile)
+
+        assertEquals(CornerRadius.all(20f), tokens.resolveShape("large"))
     }
 }

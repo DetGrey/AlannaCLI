@@ -42,7 +42,7 @@ class StyledContainerHandler : ComposableCallHandler {
         val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
-        val style = extractStyleProperties(call, calleeName)
+        val style = extractStyleProperties(call, calleeName, context)
         val children = ChildExtractionUtils.extractChildren(call, context)
 
         return listOf(
@@ -59,11 +59,11 @@ class StyledContainerHandler : ComposableCallHandler {
     /**
      * Reads shape, border, and background from the container and supplies supported defaults.
      */
-    private fun extractStyleProperties(call: KtCallExpression, calleeName: String): StyleProperties {
+    private fun extractStyleProperties(call: KtCallExpression, calleeName: String, context: TransformContext): StyleProperties {
         // 1. CornerRadius resolution (shape parameter)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
         val cornerRadius = if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr).knownOrUnknown("Shape could not be read")
+            ComposeValueParser.extractCornerRadius(shapeExpr, context.themeTokens).knownOrUnknown("Shape could not be read")
         } else {
             IrValue.Known(defaultCornerRadiusFor(calleeName))
         }

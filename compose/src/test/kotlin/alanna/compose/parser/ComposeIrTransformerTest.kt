@@ -7,6 +7,7 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -553,6 +554,64 @@ class ComposeIrTransformerTest {
         assertEquals("primary", token.name)
         assertEquals(IrValue.Known("#FF6650A4"), token.resolvedHex)
         assertEquals(IrValue.Known("#FFD0BCFF"), token.resolvedDarkHex)
+    }
+
+    /**
+     * Checks that the transformer discovers Shape.kt and resolves MaterialTheme.shapes.large to 20dp.
+     */
+    @Test
+    fun `transforms Composable and resolves shape tokens from discovered Shape file`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeDir = tempDir.resolve("ui").resolve("theme")
+        Files.createDirectories(themeDir)
+        val shapeFile = themeDir.resolve("Shape.kt")
+        Files.writeString(
+            shapeFile,
+            """
+            package test.ui.theme
+            import androidx.compose.foundation.shape.RoundedCornerShape
+            import androidx.compose.material3.Shapes
+            import androidx.compose.ui.unit.dp
+
+            val AppShapes = Shapes(
+                large = RoundedCornerShape(20.dp)
+            )
+            """.trimIndent()
+        )
+
+        val screenDir = tempDir.resolve("ui").resolve("screens")
+        Files.createDirectories(screenDir)
+        val screenFile = screenDir.resolve("HomeScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package test.ui.screens
+            import test.ui.theme.*
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.material3.MaterialTheme
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.draw.clip
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun HomeScreen() {
+                Box(modifier = Modifier.clip(MaterialTheme.shapes.large))
+            }
+            """.trimIndent()
+        )
+
+        val parsed = psi.parser.parseFile(screenFile)
+        val resolution = psi.resolver.resolve(parsed)
+
+        val transformerWithFinder = ComposeIrTransformer(
+            themeFinder = ThemeFinder(psi.parser)
+        )
+        val root = transformerWithFinder.transform(parsed, resolution, projectRoot = tempDir)
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(IrValue.Known(CornerRadius.all(20f)), container.style.cornerRadius)
     }
 
     /**

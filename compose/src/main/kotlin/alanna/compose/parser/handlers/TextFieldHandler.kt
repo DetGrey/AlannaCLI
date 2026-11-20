@@ -40,7 +40,7 @@ class TextFieldHandler : ComposableCallHandler {
         val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
-        val style = extractStyleProperties(call, calleeName)
+        val style = extractStyleProperties(call, calleeName, context)
         val children = extractFieldChildren(call, location, context)
 
         return listOf(
@@ -102,11 +102,11 @@ class TextFieldHandler : ComposableCallHandler {
     /**
      * Reads the text field's shape and border and records its state-dependent background as unknown.
      */
-    private fun extractStyleProperties(call: KtCallExpression, calleeName: String): StyleProperties {
+    private fun extractStyleProperties(call: KtCallExpression, calleeName: String, context: TransformContext): StyleProperties {
         // CornerRadius resolution (shape parameter)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
         val cornerRadius = if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr).knownOrUnknown("Shape could not be read")
+            ComposeValueParser.extractCornerRadius(shapeExpr, context.themeTokens).knownOrUnknown("Shape could not be read")
         } else {
             // TODO: Verify the default shapes supplied by Material text fields.
             IrValue.Unknown("Text field shape comes from the component")
