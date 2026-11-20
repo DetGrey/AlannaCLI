@@ -239,8 +239,11 @@ object ComposeModifierParser {
 
     /**
      * Standard Jetpack Compose modifier extension methods used to identify modifier call chains.
+     * Includes layout sizing/spacing, styling, and official platform/runtime modifiers
+     * (window insets, scroll, and interaction) that are safe to acknowledge without invalidating layout.
      */
     private val KNOWN_MODIFIER_METHODS: Set<String> = setOf(
+        // Sizing and alignment constraints (FR-07)
         "padding",
         "size",
         "width",
@@ -252,18 +255,47 @@ object ComposeModifierParser {
         "wrapContentWidth",
         "wrapContentHeight",
         "wrapContentSize",
+        "aspectRatio",
+        "align",
+
+        // Styling and decoration
         "background",
         "border",
         "clip",
         "offset",
-        "clickable",
         "shadow",
         "alpha",
-        "aspectRatio",
-        "align",
+        "zIndex",
+
+        // Scroll and container gestures
+        "verticalScroll",
+        "horizontalScroll",
+        "scrollable",
+
+        // Official platform Window Insets padding and consumption
+        "imePadding",
+        "systemBarsPadding",
+        "navigationBarsPadding",
+        "statusBarsPadding",
+        "captionBarPadding",
+        "waterfallPadding",
+        "displayCutoutPadding",
+        "safeDrawingPadding",
+        "safeGesturesPadding",
+        "safeContentPadding",
+        "systemGesturesPadding",
+        "mandatorySystemGesturesPadding",
+        "windowInsetsPadding",
+        "consumeWindowInsets",
+        "imeNestedScroll",
+
+        // Interaction, accessibility, and testing
+        "clickable",
+        "focusable",
+        "focusRequester",
+        "pointerInput",
         "testTag",
-        "semantics",
-        "zIndex"
+        "semantics"
     )
 
     /**

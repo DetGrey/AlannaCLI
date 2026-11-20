@@ -7,6 +7,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PaddingValues
@@ -1243,6 +1244,73 @@ class ComposeModifierParserTest {
         assertEquals(IrValue.Known(SizingRule.FIXED(100f)), root.constraints.horizontal)
         assertEquals(IrValue.Absent, root.constraints.vertical)
         assertInstanceOf(IrValue.Unknown::class.java, root.constraints.aspectRatio)
+    }
+
+    /**
+     * Checks that standard window insets (imePadding) and scroll modifiers (verticalScroll)
+     * are treated as layout-neutral without invalidating sizing constraints or polluting padding.
+     */
+    @Test
+    fun `preserves fillMaxSize and design padding across imePadding and verticalScroll`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "ScrollScreen.kt", """
+            @Composable
+            fun ScrollScreen() {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 16.dp)
+                ) {
+                    Box(modifier = Modifier.size(10.dp))
+                }
+            }
+        """)
+
+        assertEquals(IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))), root.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))), root.constraints.vertical)
+        assertEquals(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 16f), (root as ContainerNode).padding.knownValue())
+    }
+
+    /**
+     * Checks that standard window insets, scroll, and interaction modifiers do not trigger
+     * unreadable modifier chains when paired with sizing rules.
+     */
+    @ParameterizedTest(name = "recognizes {0} as layout-neutral modifier")
+    @ValueSource(strings = [
+        "imePadding()",
+        "systemBarsPadding()",
+        "navigationBarsPadding()",
+        "statusBarsPadding()",
+        "safeDrawingPadding()",
+        "consumeWindowInsets(PaddingValues(0.dp))",
+        "verticalScroll(rememberScrollState())",
+        "horizontalScroll(rememberScrollState())",
+        "scrollable(rememberScrollableState { 0f }, Orientation.Vertical)",
+        "focusable()",
+        "pointerInput(Unit) {}"
+    ])
+    fun `recognizes standard window insets and scroll modifiers as layout neutral`(
+        modifierCall: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "NeutralModifierScreen.kt", """
+            @Composable
+            fun NeutralModifierScreen() {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .$modifierCall
+                )
+            }
+        """)
+
+        assertEquals(IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))), root.constraints.horizontal)
+        assertEquals(IrValue.Absent, root.constraints.vertical)
     }
 
     private fun parseCallWithDeclarations(
