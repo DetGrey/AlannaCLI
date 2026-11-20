@@ -10,6 +10,7 @@ import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
 import alanna.core.ir.knownOrUnknown
+import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
@@ -63,6 +64,8 @@ object ComposeModifierParser {
         var cornerRadius: IrValue<CornerRadius>? = null
         var border: IrValue<BorderStroke>? = null
         var elevation: IrValue<Float>? = null
+        var aspectRatio: IrValue<Float>? = null
+        var matchHeightConstraintsFirst = false
 
         for (call in calls) {
             val name = PsiExpressionUtils.unpackName(call) ?: continue
@@ -131,8 +134,44 @@ object ComposeModifierParser {
                 "offset" -> {
                     // TODO later make a way to show code smells
                 }
+                "aspectRatio" -> {
+                    val ratioExpr = PsiExpressionUtils.findArgumentExpression(call, "ratio", 0)
+                    val ratioSource = PsiExpressionUtils.readOneLocalValue(ratioExpr) ?: ratioExpr
+                    aspectRatio = ComposeValueParser.extractFloat(ratioSource, localDeclarations)
+                        ?.takeIf { it.isFinite() && it > 0f }
+                        .knownOrUnknown("Aspect ratio could not be read")
+
+                    val matchHeightExpr = PsiExpressionUtils.findArgumentExpression(call, "matchHeightConstraintsFirst", 1)
+                    val matchHeightConstant = matchHeightExpr?.let { PsiExpressionUtils.readOneLocalValue(it) ?: it } as? KtConstantExpression
+                    matchHeightConstraintsFirst = matchHeightConstant?.text?.toBooleanStrictOrNull() ?: false
+                }
                 else -> {
                     // Non-layout modifiers (e.g. clickable, testTag) are safely ignored
+                }
+            }
+        }
+
+        // Statically derive missing fixed dimension if aspectRatio and one fixed literal dimension are known
+        val knownRatio = aspectRatio?.knownValue()
+        if (knownRatio != null && knownRatio > 0f) {
+            val hFixedDp = (horizontalSizing?.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()?.let {
+                (it as? DimensionValue.Literal)?.dp
+            }
+            val vFixedDp = (verticalSizing?.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()?.let {
+                (it as? DimensionValue.Literal)?.dp
+            }
+
+            if (!matchHeightConstraintsFirst) {
+                if (hFixedDp != null && (verticalSizing == null || verticalSizing == IrValue.Absent)) {
+                    verticalSizing = IrValue.Known(SizingRule.FIXED(hFixedDp / knownRatio))
+                } else if (vFixedDp != null && (horizontalSizing == null || horizontalSizing == IrValue.Absent)) {
+                    horizontalSizing = IrValue.Known(SizingRule.FIXED(vFixedDp * knownRatio))
+                }
+            } else {
+                if (vFixedDp != null && (horizontalSizing == null || horizontalSizing == IrValue.Absent)) {
+                    horizontalSizing = IrValue.Known(SizingRule.FIXED(vFixedDp * knownRatio))
+                } else if (hFixedDp != null && (verticalSizing == null || verticalSizing == IrValue.Absent)) {
+                    verticalSizing = IrValue.Known(SizingRule.FIXED(hFixedDp / knownRatio))
                 }
             }
         }
@@ -152,6 +191,7 @@ object ComposeModifierParser {
             border = border,
             elevationDp = elevation,
             weight = weight,
+            aspectRatio = aspectRatio,
             unreadableChain = unreadable
         )
     }
@@ -271,7 +311,7 @@ object ComposeModifierParser {
             if (name == "then") {
                 val other = PsiExpressionUtils.findArgumentExpression(call, "other", 0) ?: return true
                 if (hasUnreadableModifier(other, locals, next)) return true
-            } else if (name !in KNOWN_MODIFIER_METHODS || name == "aspectRatio") {
+            } else if (name !in KNOWN_MODIFIER_METHODS) {
                 return true
             }
             return hasUnreadableModifier(expression.receiverExpression, locals, next)

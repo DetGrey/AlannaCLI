@@ -187,12 +187,56 @@ object ComposeValueParser {
     }
 
     /**
-     * Extracts a floating-point numeric value from constant expressions (e.g. `0.5f`, `1.0`, `1`).
+     * Extracts a floating-point numeric value from expressions:
+     * - Literals (e.g. `0.5f`, `1.0`, `1`)
+     * - Parenthesized expressions (e.g. `(2f / 3f)`)
+     * - Unary prefix expressions (e.g. `-1.5f`)
+     * - Binary arithmetic expressions (e.g. `2f / 3f`, `16f / 9f`)
+     * - Local variable references via [localDeclarations]
+     *
+     * @param expr The PSI expression to evaluate.
+     * @param localDeclarations Optional map of locally declared values in scope.
+     * @return Evaluated float value, or `null` if expression could not be statically resolved.
      */
-    fun extractFloat(expr: KtExpression?): Float? {
-        if (expr == null) return null
-        if (expr is KtConstantExpression) {
-            return expr.text.removeSuffix("f").removeSuffix("F").toFloatOrNull()
+    fun extractFloat(
+        expr: KtExpression?,
+        localDeclarations: Map<String, KtExpression> = emptyMap()
+    ): Float? = extractFloat(expr, localDeclarations, emptySet())
+
+    private fun extractFloat(
+        expr: KtExpression?,
+        localDeclarations: Map<String, KtExpression>,
+        visited: Set<String>
+    ): Float? {
+        val unwrapped = expr?.let(KtPsiUtil::deparenthesize) ?: return null
+        if (unwrapped is KtConstantExpression) {
+            return unwrapped.text.removeSuffix("f").removeSuffix("F").toFloatOrNull()
+        }
+        if (unwrapped is KtPrefixExpression) {
+            val base = extractFloat(unwrapped.baseExpression, localDeclarations, visited) ?: return null
+            return when (unwrapped.operationReference.text) {
+                "-" -> -base
+                "+" -> base
+                else -> null
+            }
+        }
+        if (unwrapped is KtBinaryExpression) {
+            val left = extractFloat(unwrapped.left, localDeclarations, visited) ?: return null
+            val right = extractFloat(unwrapped.right, localDeclarations, visited) ?: return null
+            return when (unwrapped.operationReference.text) {
+                "/" -> if (right != 0f) left / right else null
+                "*" -> left * right
+                "+" -> left + right
+                "-" -> left - right
+                else -> null
+            }
+        }
+        val name = PsiExpressionUtils.unpackName(unwrapped)
+        if (name != null && unwrapped is KtNameReferenceExpression && name !in visited) {
+            val resolved = localDeclarations[name]
+            if (resolved != null && resolved != unwrapped) {
+                return extractFloat(resolved, localDeclarations, visited + name)
+            }
         }
         return null
     }

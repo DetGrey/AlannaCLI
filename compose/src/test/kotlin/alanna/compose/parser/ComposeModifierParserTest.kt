@@ -1142,6 +1142,109 @@ class ComposeModifierParserTest {
         assertEquals("bottomInsetMedium", bottomToken.name)
     }
 
+    /**
+     * Checks that aspectRatio is extracted and statically derives a fixed vertical dimension
+     * when a fixed horizontal dimension is provided.
+     */
+    @Test
+    fun `extracts aspectRatio and derives fixed vertical dimension when width is fixed`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "CoverScreen.kt", """
+            @Composable
+            fun CoverScreen() {
+                Box(
+                    modifier = Modifier
+                        .width(100.dp)
+                        .aspectRatio(2f / 3f)
+                )
+            }
+        """)
+
+        assertEquals(IrValue.Known(SizingRule.FIXED(100f)), root.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(150f)), root.constraints.vertical)
+        val ratio = assertInstanceOf(IrValue.Known::class.java, root.constraints.aspectRatio)
+        assertEquals(2f / 3f, ratio.value as Float, 0.0001f)
+    }
+
+    /**
+     * Checks that aspectRatio derives a fixed horizontal dimension when height is fixed
+     * and matchHeightConstraintsFirst is set to true.
+     */
+    @Test
+    fun `derives fixed horizontal dimension when height is fixed and matchHeightConstraintsFirst is true`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "CoverScreen.kt", """
+            @Composable
+            fun CoverScreen() {
+                Box(
+                    modifier = Modifier
+                        .height(150.dp)
+                        .aspectRatio(2f / 3f, matchHeightConstraintsFirst = true)
+                )
+            }
+        """)
+
+        assertEquals(IrValue.Known(SizingRule.FIXED(100f)), root.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(150f)), root.constraints.vertical)
+        val ratio = assertInstanceOf(IrValue.Known::class.java, root.constraints.aspectRatio)
+        assertEquals(2f / 3f, ratio.value as Float, 0.0001f)
+    }
+
+    /**
+     * Checks that adaptive sizing like fillMaxWidth preserves its rule and records aspectRatio
+     * without attempting to derive a fixed opposite dimension.
+     */
+    @Test
+    fun `preserves adaptive width and records aspectRatio without deriving fixed height`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "AdaptiveScreen.kt", """
+            @Composable
+            fun AdaptiveScreen() {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                )
+            }
+        """)
+
+        assertEquals(IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))), root.constraints.horizontal)
+        assertEquals(IrValue.Absent, root.constraints.vertical)
+        val ratio = assertInstanceOf(IrValue.Known::class.java, root.constraints.aspectRatio)
+        assertEquals(16f / 9f, ratio.value as Float, 0.0001f)
+    }
+
+    /**
+     * Checks that an unreadable aspect ratio argument does not invalidate valid width constraints
+     * and records an unknown aspectRatio value.
+     */
+    @Test
+    fun `handles unreadable aspect ratio argument safely without invalidating known width`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "DynamicScreen.kt", """
+            @Composable
+            fun DynamicScreen() {
+                Box(
+                    modifier = Modifier
+                        .width(100.dp)
+                        .aspectRatio(getDynamicRatio())
+                )
+            }
+        """)
+
+        assertEquals(IrValue.Known(SizingRule.FIXED(100f)), root.constraints.horizontal)
+        assertEquals(IrValue.Absent, root.constraints.vertical)
+        assertInstanceOf(IrValue.Unknown::class.java, root.constraints.aspectRatio)
+    }
+
     private fun parseCallWithDeclarations(
         psi: PsiTestEnvironment,
         tempDir: Path,

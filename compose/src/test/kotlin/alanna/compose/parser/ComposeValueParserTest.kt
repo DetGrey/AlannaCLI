@@ -315,4 +315,45 @@ class ComposeValueParserTest {
         val arg = call.valueArguments.first().getArgumentExpression()
         assertNull(ComposeValueParser.extractBorder(arg))
     }
+
+    /**
+     * Checks that extractFloat accurately evaluates numeric constants, parenthesized expressions,
+     * and binary arithmetic expressions (such as fraction-based aspect ratios).
+     */
+    @ParameterizedTest(name = "evaluates {0} -> {1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "1.5f | 1.5",
+            "2f / 3f | 0.6666667",
+            "16f / 9f | 1.7777778",
+            "(4f / 3f) | 1.3333334",
+            "10f * 2f | 20.0",
+            "1f + 0.5f | 1.5",
+            "2.5f - 1f | 1.5",
+            "-2.5f | -2.5"
+        ]
+    )
+    fun `evaluates floating point expressions and fractions`(
+        expression: String,
+        expected: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = psi.parseCall(tempDir, "RatioConsumer($expression)")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        val result = ComposeValueParser.extractFloat(arg)
+        assertNotNull(result)
+        assertEquals(expected, result, 0.0001f)
+    }
+
+    /**
+     * Checks that extractFloat safely returns null for invalid expressions such as division by zero.
+     */
+    @Test
+    fun `returns null for division by zero`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val call = psi.parseCall(tempDir, "RatioConsumer(1f / 0f)")
+        val arg = call.valueArguments.first().getArgumentExpression()
+        assertNull(ComposeValueParser.extractFloat(arg))
+    }
 }

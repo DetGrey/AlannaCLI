@@ -52,7 +52,8 @@ enum class LayoutDirection {
 data class SizingConstraints(
     val horizontal: IrValue<SizingRule> = IrValue.Absent,
     val vertical: IrValue<SizingRule> = IrValue.Absent,
-    val weight: IrValue<LayoutWeight> = IrValue.Absent
+    val weight: IrValue<LayoutWeight> = IrValue.Absent,
+    val aspectRatio: IrValue<Float> = IrValue.Absent
 )
 
 /**
