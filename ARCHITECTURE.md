@@ -1,0 +1,74 @@
+# Alanna CLI architecture
+
+Alanna extracts layout information from Jetpack Compose source and Figma designs into a shared intermediate representation (IR). The Compose path reads Kotlin syntax through PSI and can extract a layout without building the target Android project.
+
+## Modules and data flow
+
+| Module                | Responsibility                                                                | Main entry points                                                               |
+|-----------------------|-------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
+| `:cli` (cli/)         | Parses command-line arguments, coordinates extraction and writes IR output.   | `Main.kt`, `AlannaCommand.kt`, `ValidationPipelineOrchestrator.kt`              |
+| `:compose` (compose/) | Parses Kotlin, locates the target composable and maps its layout to IR.       | `KotlinFileParser.kt`, `TargetComposableResolver.kt`, `ComposeIrTransformer.kt` |
+| `:figma` (figma/)     | Loads Figma node data and converts the selected design to IR.                 | `FigmaTargetParser.kt`, `FigmaIngestionService.kt`, `FigmaIrTransformer.kt`     |
+| `:core-ir` (core-ir/) | Defines the shared layout model and provides normalization and tree printing. | `LayoutNode.kt`, `IrValue.kt`, `transform/`, `AsciiTreePrinter.kt`              |
+
+`:cli` depends on all three other modules. Both input modules depend on `:core-ir`, which has no dependency on either input module. The shared boundary between the two paths is `LayoutNode`.
+
+- **Compose** — `KotlinFileParser` parses the source, `TargetComposableResolver` selects the composable and `ComposeIrTransformer` builds the layout tree. The orchestrator applies spacer desugaring and redundant-box flattening.
+- **Figma** — `FigmaIngestionService` loads the requested design. `FigmaIrTransformer` builds the layout tree and the orchestrator applies redundant-box flattening.
+
+`ValidationPipelineOrchestrator` runs the requested path or both paths. When both are requested, Compose runs first and a Compose failure ends the run before Figma ingestion. The pipeline returns the normalized trees in `PipelineResult.Success`.
+
+## Where to start by task
+
+Source paths below start at the linked package directory. Each module's tests live under `src/test/kotlin`.
+
+### CLI and orchestration
+
+Source root [cli/src/main/kotlin/alanna](cli/src/main/kotlin/alanna).
+
+| Task                                                            | Start in                                                             | Relevant tests                          |
+|-----------------------------------------------------------------|----------------------------------------------------------------------|-----------------------------------------|
+| Change a flag, argument, or CLI output format                   | `cli/AlannaCommand.kt`                                               | `AlannaCommandTest.kt`                  |
+| Trace which extraction steps run and how failures propagate     | `orchestrator/ValidationPipelineOrchestrator.kt`                     | `ValidationPipelineOrchestratorTest.kt` |
+| Find the inputs and results passed across the pipeline boundary | `orchestrator/ValidationConfig.kt`, `orchestrator/PipelineResult.kt` | `ValidationPipelineOrchestratorTest.kt` |
+
+### Compose extraction
+
+Source root [compose/src/main/kotlin/alanna/compose](compose/src/main/kotlin/alanna/compose).
+
+| Task                                                                                     | Start in                                                                         | Relevant tests                                               |
+|------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|--------------------------------------------------------------|
+| Parse a Kotlin file or select the target composable                                      | `psi/KotlinFileParser.kt`, `psi/TargetComposableResolver.kt`                     | `KotlinFileParserTest.kt`, `TargetComposableResolverTest.kt` |
+| Find the project's theme files                                                           | `parser/ThemeFinder.kt`                                                          | `ThemeFinderTest.kt`                                         |
+| Extract colors and shapes from theme declarations                                        | `parser/ComposeThemeParser.kt`                                                   | `ComposeThemeParserTest.kt`                                  |
+| Interpret modifier chains such as `Modifier.weight(2f)`, or read a value such as `16.dp` | `parser/ComposeModifierParser.kt`, `parser/ComposeValueParser.kt`                | `ComposeModifierParserTest.kt`, `ComposeValueParserTest.kt`  |
+| Trace how a composable becomes an IR node                                                | `parser/ComposeIrTransformer.kt`, `parser/handlers/ComposableHandlerRegistry.kt` | `ComposeIrTransformerTest.kt`                                |
+| Trace how children are extracted or how lazy items are represented                       | `parser/handlers/ChildExtractionUtils.kt`, `parser/handlers/LazyListHandler.kt`  | `ComposeIrTransformerTest.kt`                                |
+| Follow text and typography extraction                                                    | `parser/handlers/TextHandler.kt`, `parser/ComposeTypographyParser.kt`            | `ComposeIrTransformerTest.kt`                                |
+
+### Figma ingestion and mapping
+
+Source root [figma/src/main/kotlin/alanna/figma](figma/src/main/kotlin/alanna/figma).
+
+| Task                                                         | Start in                                                                             | Relevant tests                                                  |
+|--------------------------------------------------------------|--------------------------------------------------------------------------------------|-----------------------------------------------------------------|
+| Interpret a Figma URL or local JSON target                   | `target/FigmaTargetParser.kt`                                                        | `FigmaTargetParserTest.kt`                                      |
+| Trace where Figma JSON comes from or how it is decoded       | `api/FigmaIngestionService.kt`, `api/FigmaRestClient.kt`, `model/FigmaJsonParser.kt` | `FigmaIngestionServiceTest.kt`                                  |
+| Find the cache directory or investigate disk cache behavior  | `cache/FigmaCachePathResolver.kt`, `cache/DiskFigmaCache.kt`                         | `DiskFigmaCacheTest.kt`                                         |
+| Investigate how Auto Layout, sizing, and alignment map to IR | `transform/FigmaIrTransformer.kt`, `transform/FigmaConstraintNormalizer.kt`          | `FigmaIrTransformerTest.kt`, `FigmaConstraintNormalizerTest.kt` |
+
+### Shared IR
+
+Source root [core-ir/src/main/kotlin/alanna/core/ir](core-ir/src/main/kotlin/alanna/core/ir).
+
+| Task                                                                     | Start in                                                                                                            | Relevant tests                                                                                    |
+|--------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| Find the shared node types, value states, or layout and style properties | `LayoutNode.kt`, `IrValue.kt`, `Geometry.kt`, `Style.kt`                                                            |                                                                                                   |
+| Investigate spacer desugaring, box flattening, or subpixel rounding      | `transform/SpacerDesugaringPass.kt`, `transform/RedundantBoxFlatteningPass.kt`, `transform/SubpixelRoundingPass.kt` | `SpacerDesugaringPassTest.kt`, `RedundantBoxFlatteningPassTest.kt`, `SubpixelRoundingPassTest.kt` |
+| Change how an IR tree or its source locations appear in text output      | `dump/AsciiTreePrinter.kt`, `dump/SourceLocationFormatter.kt`                                                       | `AsciiTreePrinterTest.kt`, `SourceLocationFormatterTest.kt`                                       |
+
+For a manual run, see the [CLI run guide](.docs/run_alanna.md) and `compose_examples/`. `figma_json_examples/` contains local, Git-ignored Figma inputs in the Bachelor workspace.
+
+## Planned architecture
+
+In the surrounding Bachelor workspace, `artifakter/A.19 Systemarkitektur og Modeller.md` describes the system design, and `sprint/Sprint 6 - Kodning II Valideringsmotor.md` tracks upcoming work, including diffing, file watching and multi-file Compose inlining.
