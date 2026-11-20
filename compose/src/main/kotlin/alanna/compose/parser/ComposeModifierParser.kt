@@ -12,11 +12,14 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
+import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtParameter
+import org.jetbrains.kotlin.psi.KtPsiUtil
 
 /**
  * Parser for Jetpack Compose modifier chains (`Modifier.*`).
@@ -294,8 +297,31 @@ object ComposeModifierParser {
 
         // Interaction, accessibility, and testing
         "clickable",
+        "combinedClickable",
+        "toggleable",
+        "triStateToggleable",
+        "selectable",
         "focusable",
         "focusRequester",
+        "focusTarget",
+        "pointerInput",
+        "testTag",
+        "semantics"
+    )
+
+    /**
+     * Standard Jetpack Compose modifier extension methods that strictly affect interaction,
+     * semantics, accessibility, or testing without altering layout geometry (size, padding) or visual style.
+     */
+    private val LAYOUT_NEUTRAL_MODIFIERS: Set<String> = setOf(
+        "clickable",
+        "combinedClickable",
+        "toggleable",
+        "triStateToggleable",
+        "selectable",
+        "focusable",
+        "focusRequester",
+        "focusTarget",
         "pointerInput",
         "testTag",
         "semantics"
@@ -330,6 +356,79 @@ object ComposeModifierParser {
     }
 
     /**
+     * Unpacks a branch expression by stripping parentheses and extracting the trailing expression
+     * from a block, matching Kotlin expression semantics.
+     *
+     * @param expr The raw expression or block from an if or else branch.
+     * @return The unwrapped result expression, or null if empty.
+     */
+    private fun unwrapBranchExpression(expr: KtExpression?): KtExpression? {
+        val deparenthesized = expr?.let(KtPsiUtil::deparenthesize) ?: return null
+        if (deparenthesized is KtBlockExpression) {
+            val lastStatement = deparenthesized.statements.lastOrNull() ?: return null
+            return unwrapBranchExpression(lastStatement)
+        }
+        return deparenthesized
+    }
+
+    /**
+     * Recursively verifies that an expression consists solely of layout-neutral modifiers
+     * (e.g. [LAYOUT_NEUTRAL_MODIFIERS] or base `Modifier`), ensuring it cannot affect
+     * sizing constraints, padding, or visual properties in the IR.
+     *
+     * @param expression The expression to check.
+     * @param locals Map of in-scope local variable declarations.
+     * @param visited Set of visited AST expressions to prevent infinite recursion.
+     * @return `true` if the expression is provably layout-neutral, `false` otherwise.
+     */
+    private fun isLayoutNeutralModifier(
+        expression: KtExpression?,
+        locals: Map<String, KtExpression>,
+        visited: Set<KtExpression>
+    ): Boolean {
+        if (expression == null || expression in visited) return false
+        val unwrapped = unwrapBranchExpression(expression) ?: return false
+
+        // Base Modifier or fully qualified androidx.compose.ui.Modifier receiver
+        if (unwrapped.text in setOf("Modifier", "androidx.compose.ui.Modifier")) return true
+
+        // Function parameter forwarding an incoming modifier
+        val declaration = PsiExpressionUtils.resolveSameFileDeclaration(unwrapped)
+        if (declaration is KtParameter && isModifierParameter(declaration)) return true
+
+        val next = visited + expression + unwrapped
+
+        // Chained dot-qualified call (e.g. Modifier.clickable { })
+        if (unwrapped is KtDotQualifiedExpression) {
+            val call = PsiExpressionUtils.unpackCall(unwrapped.selectorExpression) ?: return false
+            val name = PsiExpressionUtils.unpackName(call) ?: return false
+            return when (name) {
+                "then" -> {
+                    val other = PsiExpressionUtils.findArgumentExpression(call, "other", 0) ?: return false
+                    isLayoutNeutralModifier(other, locals, next) &&
+                        isLayoutNeutralModifier(unwrapped.receiverExpression, locals, next)
+                }
+                in LAYOUT_NEUTRAL_MODIFIERS -> {
+                    isLayoutNeutralModifier(unwrapped.receiverExpression, locals, next)
+                }
+                else -> false
+            }
+        }
+
+        // Nested if-else expression (e.g. else if cascade)
+        if (unwrapped is KtIfExpression) {
+            val thenExpr = unwrapBranchExpression(unwrapped.then) ?: return false
+            val elseExpr = unwrapBranchExpression(unwrapped.`else`) ?: return false
+            return isLayoutNeutralModifier(thenExpr, locals, next) &&
+                isLayoutNeutralModifier(elseExpr, locals, next)
+        }
+
+        // Local variable reference resolving to a modifier expression
+        val initializer = locals[unwrapped.text] ?: PsiExpressionUtils.readOneLocalValue(unwrapped)
+        return initializer != null && initializer != unwrapped && isLayoutNeutralModifier(initializer, locals, next)
+    }
+
+    /**
      * Checks whether a modifier chain contains code that could change the values we extracted.
      */
     private fun hasUnreadableModifier(
@@ -338,12 +437,23 @@ object ComposeModifierParser {
         visited: Set<KtExpression>
     ): Boolean {
         if (expression in visited) return true
-        if (expression.text in setOf("Modifier", "androidx.compose.ui.Modifier")) return false
-        val declaration = PsiExpressionUtils.resolveSameFileDeclaration(expression)
+        val unwrapped = unwrapBranchExpression(expression) ?: expression
+        if (unwrapped.text in setOf("Modifier", "androidx.compose.ui.Modifier")) return false
+        val declaration = PsiExpressionUtils.resolveSameFileDeclaration(unwrapped)
         if (declaration is KtParameter && isModifierParameter(declaration)) return false
-        val next = visited + expression
-        if (expression is KtDotQualifiedExpression) {
-            val call = PsiExpressionUtils.unpackCall(expression.selectorExpression) ?: return true
+        val next = visited + expression + unwrapped
+
+        // If the expression is an if-else construct, check whether both branches are provably layout-neutral
+        if (unwrapped is KtIfExpression) {
+            val thenExpr = unwrapBranchExpression(unwrapped.then)
+            val elseExpr = unwrapBranchExpression(unwrapped.`else`)
+            return !(thenExpr != null && elseExpr != null &&
+                    isLayoutNeutralModifier(thenExpr, locals, next) &&
+                    isLayoutNeutralModifier(elseExpr, locals, next))
+        }
+
+        if (unwrapped is KtDotQualifiedExpression) {
+            val call = PsiExpressionUtils.unpackCall(unwrapped.selectorExpression) ?: return true
             val name = PsiExpressionUtils.unpackName(call)
             if (name == "then") {
                 val other = PsiExpressionUtils.findArgumentExpression(call, "other", 0) ?: return true
@@ -351,10 +461,10 @@ object ComposeModifierParser {
             } else if (name !in KNOWN_MODIFIER_METHODS) {
                 return true
             }
-            return hasUnreadableModifier(expression.receiverExpression, locals, next)
+            return hasUnreadableModifier(unwrapped.receiverExpression, locals, next)
         }
-        val initializer = locals[expression.text] ?: PsiExpressionUtils.readOneLocalValue(expression)
-        return initializer == null || initializer == expression || hasUnreadableModifier(initializer, locals, next)
+        val initializer = locals[unwrapped.text] ?: PsiExpressionUtils.readOneLocalValue(unwrapped)
+        return initializer == null || initializer == unwrapped || hasUnreadableModifier(initializer, locals, next)
     }
 
     /**

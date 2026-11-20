@@ -1432,6 +1432,116 @@ class ComposeModifierParserTest {
         assertEquals(IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))), root.constraints.horizontal)
     }
 
+    /**
+     * Checks that declared sizing constraints and padding are preserved when conditional modifier
+     * branches (.then(if (...) ... else ...)) consist exclusively of layout-neutral modifiers.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = [
+        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.clickable { } else Modifier)",
+        "Modifier.fillMaxWidth().then(if (isEditing) { Modifier.clickable { } } else { Modifier })",
+        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.testTag(\"edit\") else Modifier)",
+        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.semantics { } else Modifier)",
+        "Modifier.fillMaxWidth().then(if (c1) Modifier.clickable { } else if (c2) Modifier.testTag(\"t\") else Modifier)",
+        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.clickable { }.testTag(\"btn\") else Modifier)"
+    ])
+    fun `preserves declared width when conditional modifier branches are layout-neutral`(
+        modifier: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "ConditionalModifierScreen.kt", """
+            @Composable
+            fun ConditionalModifierScreen(isEditing: Boolean, c1: Boolean, c2: Boolean) {
+                Box(modifier = $modifier)
+            }
+        """)
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(
+            IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))),
+            container.constraints.horizontal
+        )
+        assertEquals(IrValue.Known(PaddingValues()), container.padding)
+    }
+
+    /**
+     * Checks that layout-neutral conditional modifiers assigned to a local variable preserve sizing rules.
+     */
+    @Test
+    fun `preserves declared width when conditional modifier is referenced via local variable`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "LocalConditionalModifierScreen.kt", """
+            @Composable
+            fun LocalConditionalModifierScreen(isEditing: Boolean) {
+                val clickModifier = if (isEditing) {
+                    Modifier.clickable { }
+                } else {
+                    Modifier
+                }
+                Box(modifier = Modifier.fillMaxWidth().then(clickModifier))
+            }
+        """)
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(
+            IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))),
+            container.constraints.horizontal
+        )
+        assertEquals(IrValue.Known(PaddingValues()), container.padding)
+    }
+
+    /**
+     * Checks that conditional modifiers containing layout-affecting sizing or padding mark the chain as unreadable.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = [
+        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.padding(16.dp) else Modifier)",
+        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.width(100.dp) else Modifier)",
+        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.clickable { } else Modifier.background(Color.Red))",
+        "Modifier.fillMaxWidth().then(if (isEditing) getUnknownModifier() else Modifier)"
+    ])
+    fun `marks sizing as unreadable when conditional modifier branch contains layout-affecting rules`(
+        modifier: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "UnreadableConditionalScreen.kt", """
+            @Composable
+            fun UnreadableConditionalScreen(isEditing: Boolean) {
+                Box(modifier = $modifier)
+            }
+        """)
+
+        assertEquals(
+            IrValue.Unknown("Modifier chain could not be fully read"),
+            root.constraints.horizontal
+        )
+    }
+
+    /**
+     * Checks that an incomplete conditional modifier without an else branch is treated as unreadable.
+     */
+    @Test
+    fun `marks sizing as unreadable when conditional modifier lacks else branch`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "MissingElseScreen.kt", """
+            @Composable
+            fun MissingElseScreen(isEditing: Boolean) {
+                Box(modifier = Modifier.fillMaxWidth().then(if (isEditing) Modifier.clickable { }))
+            }
+        """)
+
+        assertEquals(
+            IrValue.Unknown("Modifier chain could not be fully read"),
+            root.constraints.horizontal
+        )
+    }
+
     private fun parseCallWithDeclarations(
         psi: PsiTestEnvironment,
         tempDir: Path,
