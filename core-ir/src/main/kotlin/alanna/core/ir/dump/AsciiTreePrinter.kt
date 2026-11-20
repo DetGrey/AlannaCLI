@@ -14,6 +14,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
@@ -75,6 +76,7 @@ object AsciiTreePrinter {
                 val branchPrefix = childPrefix + if (isLast) "    " else "│   "
                 renderChildren(alternative.nodes, builder, branchPrefix, verbose)
             }
+            is RepeatNode -> renderChildren(node.nodes, builder, childPrefix, verbose)
             else -> Unit
         }
     }
@@ -118,6 +120,13 @@ object AsciiTreePrinter {
             }
             is ChoiceNode -> {
                 parts.add("CHOICE [${node.branches.size} branches]")
+            }
+            is RepeatNode -> {
+                val countStr = when (val c = node.count) {
+                    is IrValue.Known -> c.value.toString()
+                    is IrValue.Unknown, IrValue.Absent -> "unknown"
+                }
+                parts.add("REPEAT [count=$countStr]")
             }
         }
 

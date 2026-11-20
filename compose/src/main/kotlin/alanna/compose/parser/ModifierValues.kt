@@ -10,6 +10,7 @@ import alanna.core.ir.LayoutWeight
 import alanna.core.ir.IrValue
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.map
@@ -83,6 +84,7 @@ data class ModifierValues(
             is LeafNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
             is TextNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
             is ChoiceNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
+            is RepeatNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
         }
     }
 }

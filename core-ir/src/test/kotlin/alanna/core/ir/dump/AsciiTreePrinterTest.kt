@@ -13,6 +13,7 @@ import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
@@ -97,6 +98,25 @@ class AsciiTreePrinterTest {
             └── BRANCH 2 (empty)
             """.trimIndent(),
             choice.toAsciiTree()
+        )
+    }
+
+    /**
+     * Checks that the ASCII printer formats RepeatNode with count and template child nodes.
+     */
+    @Test
+    fun `renders RepeatNode with count and template child nodes`() {
+        val repeatNode = RepeatNode(
+            nodes = listOf(TextNode("Item", IrValue.Known(16f))),
+            count = IrValue.Known(3)
+        )
+
+        assertEquals(
+            """
+            REPEAT [count=3] constraints=[H:absent, V:absent]
+            └── TEXT "Item" constraints=[H:absent, V:absent] fontSize=16sp align=unknown
+            """.trimIndent(),
+            repeatNode.toAsciiTree()
         )
     }
 

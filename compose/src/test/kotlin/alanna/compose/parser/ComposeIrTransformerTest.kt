@@ -10,11 +10,13 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
@@ -658,14 +660,17 @@ class ComposeIrTransformerTest {
     @CsvSource(
         delimiter = '|',
         value = [
-            "listOf(\"Alice\", \"Bob\").forEach { name -> Text(text = name) } | name",
-            "for (item in listOf(\"A\", \"B\")) { Text(text = item) }          | item",
-            "repeat(3) { Text(text = \"repeated\") }                           | repeated"
+            "listOf(\"Alice\", \"Bob\").forEach { name -> Text(text = name) } | name     | UNKNOWN | 0",
+            "for (item in listOf(\"A\", \"B\")) { Text(text = item) }          | item     | UNKNOWN | 0",
+            "repeat(3) { Text(text = \"repeated\") }                           | repeated | KNOWN   | 3",
+            "repeat(0) { Text(text = \"zero\") }                               | zero     | KNOWN   | 0"
         ]
     )
     fun `extracts single template instance across loop variants into parent container`(
         loopCode: String,
         expectedText: String,
+        countKind: String,
+        expectedCount: Int,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
@@ -689,8 +694,84 @@ class ComposeIrTransformerTest {
 
         val container = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(1, container.children.size)
-        val child = assertInstanceOf(TextNode::class.java, container.children.first())
+        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children.first())
+        if (countKind == "KNOWN") {
+            val count = assertInstanceOf(IrValue.Known::class.java, repeatNode.count)
+            assertEquals(expectedCount, count.value)
+        } else {
+            assertInstanceOf(IrValue.Unknown::class.java, repeatNode.count)
+        }
+        val child = assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
         assertEquals(expectedText, child.text)
+    }
+
+    /**
+     * Checks that a loop yielding no UI nodes does not emit a RepeatNode.
+     */
+    @Test
+    fun `loop yielding no UI nodes emits no RepeatNode`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "NoUiLoopScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Column
+
+            @Composable
+            fun NoUiLoopScreen() {
+                Column {
+                    repeat(3) {
+                        val x = it * 2
+                    }
+                }
+            }
+            """
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertTrue(container.children.isEmpty())
+    }
+
+    /**
+     * Checks that the transformer resolves local variable declarations when extracting repeat counts.
+     */
+    @Test
+    fun `resolves local variable declarations when extracting repeat counts`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "LocalRepeatScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun LocalRepeatScreen() {
+                val repeatTimes = 4
+                Column {
+                    repeat(repeatTimes) {
+                        Text(text = "Repeated")
+                    }
+                }
+            }
+            """
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(1, container.children.size)
+        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children.first())
+        val count = assertInstanceOf(IrValue.Known::class.java, repeatNode.count)
+        assertEquals(4, count.value)
+        val child = assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
+        assertEquals("Repeated", child.text)
     }
 
     /**
@@ -1212,7 +1293,9 @@ class ComposeIrTransformerTest {
         val emptyBox = assertInstanceOf(ContainerNode::class.java, booksChoice.branches[0].nodes.single())
         assertEquals("Box", emptyBox.name)
 
-        val bookCard = assertInstanceOf(LeafNode::class.java, booksChoice.branches[1].nodes.single())
+        val repeatNode = assertInstanceOf(RepeatNode::class.java, booksChoice.branches[1].nodes.single())
+        assertInstanceOf(IrValue.Unknown::class.java, repeatNode.count)
+        val bookCard = assertInstanceOf(LeafNode::class.java, repeatNode.nodes.single())
         assertEquals("BookCard", bookCard.name)
 
         // 6: PaginationRow (conditional item without else -> isOptional)
@@ -1224,6 +1307,57 @@ class ComposeIrTransformerTest {
         val filterSheet = assertInstanceOf(LeafNode::class.java, rootContainer.children[1])
         assertEquals("BookshelfFilterSheet", filterSheet.name)
         assertTrue(filterSheet.isOptional)
+    }
+
+    /**
+     * Checks that the transformer transforms real-world a-bookshelf BookDetailScreen preserving repeats in FlowRow and stats grid.
+     */
+    @Test
+    fun `transforms real-world a-bookshelf BookDetailScreen preserving repeats in FlowRow and stats grid`(
+        psi: PsiTestEnvironment
+    ) {
+        val detailPath = Path.of("../compose_examples/ab_bookdetails.kt")
+        val parsed = psi.parser.parseFile(detailPath)
+        val resolution = psi.resolver.resolve(parsed, overrideTargetName = "BookDetailScreen")
+
+        val transformer = ComposeIrTransformer()
+        val root = transformer.transform(parsed, resolution)
+
+        fun findNodes(node: LayoutNode, predicate: (LayoutNode) -> Boolean): List<LayoutNode> {
+            val result = mutableListOf<LayoutNode>()
+            if (predicate(node)) result.add(node)
+            when (node) {
+                is ContainerNode -> result.addAll(node.children.flatMap { findNodes(it, predicate) })
+                is ChoiceNode -> result.addAll(node.branches.flatMap { branch -> branch.nodes.flatMap { findNodes(it, predicate) } })
+                is RepeatNode -> result.addAll(node.nodes.flatMap { findNodes(it, predicate) })
+                else -> {}
+            }
+            return result
+        }
+
+        val allRepeats = findNodes(root) { it is RepeatNode }.filterIsInstance<RepeatNode>()
+        assertTrue(allRepeats.isNotEmpty())
+
+        // 1. Genres FlowRow repeat containing SuggestionChip template
+        val genresRepeat = allRepeats.first { repeat ->
+            repeat.nodes.any { child ->
+                (child is ContainerNode && child.name == "SuggestionChip") ||
+                    (child is LeafNode && child.name == "SuggestionChip")
+            }
+        }
+        assertInstanceOf(IrValue.Unknown::class.java, genresRepeat.count)
+        assertEquals(1, genresRepeat.nodes.size)
+
+        // 2. Stats grid for-loop repeat containing Row template
+        val statsGridRepeat = allRepeats.first { repeat ->
+            repeat.nodes.any { child ->
+                child is ContainerNode && (child.name == "Row" || child.direction == LayoutDirection.HORIZONTAL)
+            }
+        }
+        assertInstanceOf(IrValue.Unknown::class.java, statsGridRepeat.count)
+        assertEquals(1, statsGridRepeat.nodes.size)
+        val statRow = assertInstanceOf(ContainerNode::class.java, statsGridRepeat.nodes.single())
+        assertTrue(statRow.children.isNotEmpty())
     }
 
     /**

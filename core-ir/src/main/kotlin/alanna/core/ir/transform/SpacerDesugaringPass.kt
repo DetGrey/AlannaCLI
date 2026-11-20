@@ -8,6 +8,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
@@ -41,6 +42,7 @@ fun LayoutNode.desugarSpacers(): LayoutNode = when (this) {
     is ChoiceNode -> copy(branches = branches.map { branch ->
         branch.copy(nodes = branch.nodes.map { it.desugarSpacers() })
     })
+    is RepeatNode -> copy(nodes = nodes.map { it.desugarSpacers() })
 }
 
 /**

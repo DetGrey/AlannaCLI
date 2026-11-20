@@ -194,4 +194,32 @@ class LayoutNodeSerializationTest {
         assertEquals(LeafKind.IMAGE, deserialized.kind)
         assertTrue(deserialized.isImage)
     }
+
+    /**
+     * Checks that `RepeatNode` preserves template hierarchy and distinguishes known count, zero count, and unknown count.
+     */
+    @ParameterizedTest(name = "RepeatNode round-trips with {0}")
+    @ValueSource(strings = ["3", "0", "unknown"])
+    fun `RepeatNode round-trips with distinct count states`(countVariant: String) {
+        val count = when (countVariant) {
+            "3" -> IrValue.Known(3)
+            "0" -> IrValue.Known(0)
+            else -> IrValue.Unknown("Dynamic collection size")
+        }
+        val templateChild = IrTestFixtures.sampleText("Repeated Item")
+        val repeatNode = RepeatNode(
+            nodes = listOf(templateChild),
+            count = count
+        )
+
+        val encoded = json.encodeToString<LayoutNode>(repeatNode)
+        assertTrue(encoded.contains("\"type\": \"repeat\""))
+
+        val deserialized = json.decodeFromString<LayoutNode>(encoded)
+        assertEquals(repeatNode, deserialized)
+        assertIs<RepeatNode>(deserialized)
+        assertEquals(count, deserialized.count)
+        assertEquals(1, deserialized.nodes.size)
+        assertIs<TextNode>(deserialized.nodes.single())
+    }
 }

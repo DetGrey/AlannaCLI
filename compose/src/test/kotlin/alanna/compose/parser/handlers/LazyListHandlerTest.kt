@@ -4,9 +4,11 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownOrUnknown
@@ -174,7 +176,46 @@ class LazyListHandlerTest {
 
         val container = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(1, container.children.size)
-        assertInstanceOf(TextNode::class.java, container.children[0])
+        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children[0])
+        assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
+    }
+
+    /**
+     * Checks that the handler extracts an integer repetition count from items count parameter resolving local variables.
+     */
+    @ParameterizedTest(name = "extracts repeat count from items(count = N) in {0}")
+    @ValueSource(strings = ["LazyColumn", "LazyRow"])
+    fun `extracts repeat count from items count resolving local variables`(
+        calleeName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "${calleeName}CountScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.lazy.$calleeName
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ${calleeName}CountScreen() {
+                val totalItems = 5
+                $calleeName {
+                    items(count = totalItems) {
+                        Text("List Item")
+                    }
+                }
+            }
+            """
+        )
+
+        val container = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(1, container.children.size)
+        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children[0])
+        val count = assertInstanceOf(IrValue.Known::class.java, repeatNode.count)
+        assertEquals(5, count.value)
     }
 
     /**
@@ -214,7 +255,8 @@ class LazyListHandlerTest {
         val container = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(2, container.children.size)
         val header = assertInstanceOf(TextNode::class.java, container.children[0])
-        val row = assertInstanceOf(TextNode::class.java, container.children[1])
+        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children[1])
+        val row = assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
         assertEquals("List Title", header.text)
         assertEquals("List Row", row.text)
     }
@@ -338,7 +380,8 @@ class LazyListHandlerTest {
         val emptyText = assertInstanceOf(TextNode::class.java, choice.branches[0].nodes.single())
         assertEquals("Empty State", emptyText.text)
 
-        val bookText = assertInstanceOf(TextNode::class.java, choice.branches[1].nodes.single())
+        val repeatNode = assertInstanceOf(RepeatNode::class.java, choice.branches[1].nodes.single())
+        val bookText = assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
         assertEquals("Book Card", bookText.text)
     }
 
@@ -464,8 +507,9 @@ class LazyListHandlerTest {
 
         val container = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(1, container.children.size)
-        val text = assertInstanceOf(TextNode::class.java, container.children[0])
-        assertTrue(text.isOptional)
+        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children[0])
+        assertTrue(repeatNode.isOptional)
+        assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
     }
 
     /**
@@ -521,7 +565,8 @@ class LazyListHandlerTest {
         val innerContainer = assertInstanceOf(ContainerNode::class.java, outerContainer.children[1])
         assertEquals(expectedInnerDirection, innerContainer.direction)
         assertEquals(1, innerContainer.children.size)
-        val rowItem = assertInstanceOf(TextNode::class.java, innerContainer.children[0])
+        val repeatNode = assertInstanceOf(RepeatNode::class.java, innerContainer.children[0])
+        val rowItem = assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
         assertEquals("Row Item", rowItem.text)
     }
 

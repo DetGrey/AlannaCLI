@@ -157,3 +157,23 @@ data class ChoiceNode(
  */
 @Serializable
 data class ChoiceBranch(val nodes: List<LayoutNode>)
+
+/**
+ * Repeat node representing repeated UI elements from loops (e.g., for, forEach, repeat, and LazyList items).
+ * Contains an ordered list of template nodes for one iteration and a repetition count.
+ *
+ * @property nodes The template child nodes emitted for a single iteration.
+ * @property count The number of repetitions, or unknown when dynamic.
+ */
+@Serializable
+@SerialName("repeat")
+data class RepeatNode(
+    val nodes: List<LayoutNode>,
+    val count: IrValue<Int> = IrValue.Unknown(),
+    override val id: String? = null,
+    override val name: String? = null,
+    override val sourceLocation: SourceLocation? = null,
+    override val constraints: SizingConstraints = SizingConstraints(),
+    override val style: StyleProperties = StyleProperties(),
+    override val isOptional: Boolean = false
+) : LayoutNode

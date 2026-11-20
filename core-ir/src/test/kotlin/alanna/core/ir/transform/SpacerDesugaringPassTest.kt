@@ -11,6 +11,7 @@ import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
@@ -724,6 +725,28 @@ class SpacerDesugaringPassTest {
 
         // Verify original tree was untouched
         assertEquals(3, (outerColumn.children[0] as ContainerNode).children.size)
+    }
+
+    /**
+     * Checks that `desugarSpacers` preserves the repetition boundary and does not leak template spacers to parent containers.
+     */
+    @Test
+    fun `desugarSpacers preserves RepeatNode boundary without leaking spacers to parent container`() {
+        val spacerInsideLoop = createFixedSpacer(LayoutDirection.VERTICAL, 16f)
+        val textInsideLoop = createText("Repeated Item")
+        val repeatNode = RepeatNode(
+            nodes = listOf(spacerInsideLoop, textInsideLoop),
+            count = IrValue.Known(3)
+        )
+        val outerColumn = ContainerNode(
+            direction = LayoutDirection.VERTICAL,
+            children = listOf(repeatNode, createText("Footer"))
+        )
+
+        val desugared = assertIs<ContainerNode>(outerColumn.desugarSpacers())
+        assertEquals(IrValue.Known(Spacing.Uniform(0f)), desugared.spacing)
+        val desugaredRepeat = assertIs<RepeatNode>(desugared.children[0])
+        assertEquals(2, desugaredRepeat.nodes.size)
     }
 
     // =========================================================================

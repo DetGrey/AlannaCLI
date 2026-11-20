@@ -15,6 +15,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
@@ -26,6 +27,7 @@ import org.jetbrains.kotlin.diagnostics.PsiDiagnosticUtils
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
@@ -255,11 +257,13 @@ class ComposeIrTransformer(
     ): List<LayoutNode> {
         // Case 1: For-in collection loop (Single Template Extraction jf. FR-01)
         if (expr is KtForExpression) {
-            return when (val body = expr.body) {
+            val bodyNodes = when (val body = expr.body) {
                 is KtBlockExpression -> extractNodesFromBlock(body, context)
                 is KtExpression -> parseExpression(body, context)
                 else -> emptyList()
             }
+            val location = extractSourceLocation(expr, context.filePath, context.document)
+            return createRepeatNode(bodyNodes, IrValue.Unknown("Dynamic collection size"), location)
         }
 
         // Case 2: Conditional branching via an if expression (A.21 Rule 5).
@@ -312,18 +316,31 @@ class ComposeIrTransformer(
         if (context.inLazyListScope && calleeName in LAZY_ITEM_CALLEE_NAMES) {
             val lambda = PsiExpressionUtils.findLambda(call)
             val body = lambda?.bodyExpression ?: return emptyList()
-            return extractNodesFromBlock(body, context.copy(inLazyListScope = false))
+            val nodes = extractNodesFromBlock(body, context.copy(inLazyListScope = false))
+            if (calleeName == "item") {
+                return nodes
+            }
+            val location = extractSourceLocation(call, context.filePath, context.document)
+            val count = extractItemsCount(call, context.localDeclarations)
+            return createRepeatNode(nodes, count, location)
         }
 
         // Single Template Extraction for standard Kotlin iteration loops (FR-01)
         if (calleeName in LOOP_CALLEE_NAMES) {
             val lambda = PsiExpressionUtils.findLambda(call)
             val body = lambda?.bodyExpression
-            return if (body != null) {
+            val nodes = if (body != null) {
                 extractNodesFromBlock(body, context)
             } else {
                 emptyList()
             }
+            val location = extractSourceLocation(call, context.filePath, context.document)
+            val count = if (calleeName == "repeat") {
+                extractRepeatCount(call, context.localDeclarations)
+            } else {
+                IrValue.Unknown("Dynamic collection size")
+            }
+            return createRepeatNode(nodes, count, location)
         }
 
         // Extract 1-based source code location (line, column) for precise diagnostics
@@ -524,6 +541,7 @@ class ComposeIrTransformer(
         is LeafNode -> copy(isOptional = true)
         is TextNode -> copy(isOptional = true)
         is ChoiceNode -> copy(isOptional = true)
+        is RepeatNode -> copy(isOptional = true)
     }
 
     private fun extractSourceLocation(
@@ -566,6 +584,100 @@ class ComposeIrTransformer(
                 }
                 node.copy(style = resolvedStyle, branches = resolvedBranches)
             }
+            is RepeatNode -> {
+                val resolvedStyle = foldStyle(node.style, themeTokens)
+                val resolvedNodes = node.nodes.map { foldThemeTokens(it, themeTokens) }
+                node.copy(style = resolvedStyle, nodes = resolvedNodes)
+            }
+        }
+    }
+
+    /**
+     * Wraps the extracted template nodes in a [RepeatNode] if any UI was emitted.
+     * Loops yielding no UI emit no node.
+     *
+     * @param nodes The template child nodes emitted for a single iteration.
+     * @param count The known or unknown iteration count.
+     * @param location Source code position of the loop.
+     * @return List containing one [RepeatNode], or empty if no UI nodes were produced.
+     */
+    private fun createRepeatNode(
+        nodes: List<LayoutNode>,
+        count: IrValue<Int>,
+        location: SourceLocation
+    ): List<LayoutNode> {
+        if (nodes.isEmpty()) return emptyList()
+        return listOf(
+            RepeatNode(
+                nodes = nodes,
+                count = count,
+                sourceLocation = location
+            )
+        )
+    }
+
+    /**
+     * Resolves a non-negative integer literal from an expression, checking in-scope local
+     * declarations before falling back to single-file declaration resolution.
+     *
+     * @param expression The AST expression to unpack and resolve.
+     * @param localDeclarations In-scope local variable bindings.
+     * @return The non-negative integer value, or null if the expression cannot be statically resolved.
+     */
+    private fun resolvePositiveIntLiteral(
+        expression: KtExpression?,
+        localDeclarations: Map<String, KtExpression>
+    ): Int? {
+        if (expression == null) return null
+        val name = PsiExpressionUtils.unpackName(expression)
+        val source = (if (name != null) localDeclarations[name] else null)
+            ?: PsiExpressionUtils.readOneLocalValue(expression)
+            ?: expression
+        val text = (source as? KtConstantExpression)?.text ?: source.text
+        return text?.toIntOrNull()?.takeIf { it >= 0 }
+    }
+
+    /**
+     * Extracts an integer repetition count from a `repeat(times)` call.
+     *
+     * @param call The `repeat(...)` call expression.
+     * @param localDeclarations In-scope local variable bindings.
+     * @return [IrValue.Known] if an integer literal >= 0 is resolved, otherwise [IrValue.Unknown].
+     */
+    private fun extractRepeatCount(
+        call: KtCallExpression,
+        localDeclarations: Map<String, KtExpression>
+    ): IrValue<Int> {
+        val arg = PsiExpressionUtils.findArgumentExpression(call, "times", 0)
+            ?: return IrValue.Unknown("Missing repeat count")
+        val count = resolvePositiveIntLiteral(arg, localDeclarations)
+        return if (count != null) {
+            IrValue.Known(count)
+        } else {
+            IrValue.Unknown("Dynamic or non-literal repeat count: ${arg.text}")
+        }
+    }
+
+    /**
+     * Extracts an integer repetition count from a lazy list `items(count = N)` call.
+     *
+     * @param call The `items(...)` or `itemsIndexed(...)` call expression.
+     * @param localDeclarations In-scope local variable bindings.
+     * @return [IrValue.Known] if an integer literal >= 0 is resolved, otherwise [IrValue.Unknown].
+     */
+    private fun extractItemsCount(
+        call: KtCallExpression,
+        localDeclarations: Map<String, KtExpression>
+    ): IrValue<Int> {
+        val namedCount = PsiExpressionUtils.findArgumentExpression(call, "count")
+        val firstPositional = call.valueArguments.firstOrNull { it.getArgumentName() == null }?.getArgumentExpression()
+        val arg = namedCount ?: firstPositional
+            ?: return IrValue.Unknown("Dynamic collection size")
+        val count = resolvePositiveIntLiteral(arg, localDeclarations)
+        return if (count != null) {
+            IrValue.Known(count)
+        } else {
+            IrValue.Unknown("Dynamic collection size")
         }
     }
 

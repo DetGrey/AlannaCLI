@@ -9,6 +9,7 @@ import alanna.core.ir.map
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
@@ -85,6 +86,12 @@ fun LayoutNode.roundSubpixels(
             branches = branches.map { branch ->
                 branch.copy(nodes = branch.nodes.map { it.roundSubpixels(granularity) })
             }
+        )
+
+        is RepeatNode -> copy(
+            constraints = constraints.roundSubpixels(step),
+            style = style.roundSubpixels(step),
+            nodes = nodes.map { it.roundSubpixels(granularity) }
         )
     }
 }

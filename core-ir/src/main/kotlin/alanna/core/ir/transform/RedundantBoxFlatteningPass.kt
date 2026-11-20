@@ -8,6 +8,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
@@ -39,6 +40,7 @@ fun LayoutNode.flattenRedundantBoxes(
     is ChoiceNode -> copy(branches = branches.map { branch ->
         branch.copy(nodes = branch.nodes.map { it.flattenRedundantBoxes(onRedundantBox) })
     })
+    is RepeatNode -> copy(nodes = nodes.map { it.flattenRedundantBoxes(onRedundantBox) })
 }
 
 /**

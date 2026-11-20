@@ -17,6 +17,7 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
@@ -235,6 +236,34 @@ class RedundantBoxFlatteningPassTest {
         assertEquals(listOf(boxLocation), reportedLocations)
         // Original choice remains unchanged
         assertIs<ContainerNode>(choice.branches[0].nodes.single())
+    }
+
+    /**
+     * Checks that `flattenRedundantBoxes` recursively flattens redundant Boxes inside RepeatNode templates without removing RepeatNode.
+     */
+    @Test
+    fun `flattenRedundantBoxes recursively flattens redundant Boxes inside RepeatNode templates`() {
+        // Arrange
+        val boxLocation = SourceLocation("TestFile.kt", 15, 8)
+        val textInside = TextNode(text = "Repeated Item", fontSizeSp = IrValue.Known(14f))
+        val redundantBox = ContainerNode(
+            direction = LayoutDirection.STACK,
+            sourceLocation = boxLocation,
+            children = listOf(textInside)
+        )
+        val repeatNode = RepeatNode(
+            nodes = listOf(redundantBox),
+            count = IrValue.Known(5)
+        )
+        val reportedLocations = mutableListOf<SourceLocation>()
+
+        // Act
+        val result = assertIs<RepeatNode>(repeatNode.flattenRedundantBoxes { reportedLocations.add(it) })
+
+        // Assert
+        assertEquals(textInside, result.nodes.single())
+        assertEquals(IrValue.Known(5), result.count)
+        assertEquals(listOf(boxLocation), reportedLocations)
     }
 
     // =========================================================================
