@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compose IR now identifies wrapping layouts from `FlowRow` and `FlowColumn` and reports line spacing, line placement, and declared limits in JSON and ASCII.
 
 ### Fixed
+- Composable functions with modifier parameters (e.g. `modifier: Modifier = Modifier`) are now recognized as valid modifier receivers in `hasUnreadableModifier`, preserving the component's internal sizing constraints, styling, and padding instead of marking them as unreadable.
 - Official Compose window insets (e.g. `imePadding`, `systemBarsPadding`) and scroll modifiers (e.g. `verticalScroll`, `horizontalScroll`) are now recognized as layout-neutral in `ComposeModifierParser`, preventing them from invalidating sizing constraints (such as `fillMaxSize`) or polluting padding with unknown flags.
 - Fixed regression where `Modifier.aspectRatio` triggered fail-safe checks in `hasUnreadableModifier`, invalidating valid sizing constraints (e.g. `width(100.dp)`) across modifier chains.
 

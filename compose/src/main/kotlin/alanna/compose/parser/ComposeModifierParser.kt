@@ -336,6 +336,8 @@ object ComposeModifierParser {
     ): Boolean {
         if (expression in visited) return true
         if (expression.text in setOf("Modifier", "androidx.compose.ui.Modifier")) return false
+        val declaration = PsiExpressionUtils.resolveSameFileDeclaration(expression)
+        if (declaration is KtParameter && isModifierParameter(declaration)) return false
         val next = visited + expression
         if (expression is KtDotQualifiedExpression) {
             val call = PsiExpressionUtils.unpackCall(expression.selectorExpression) ?: return true
@@ -350,6 +352,22 @@ object ComposeModifierParser {
         }
         val initializer = locals[expression.text] ?: PsiExpressionUtils.readOneLocalValue(expression)
         return initializer == null || initializer == expression || hasUnreadableModifier(initializer, locals, next)
+    }
+
+    /**
+     * Checks whether a function parameter serves as an incoming Jetpack Compose modifier receiver.
+     */
+    private fun isModifierParameter(parameter: KtParameter): Boolean {
+        val type = parameter.typeReference?.text
+        if (type != null && type in setOf("Modifier", "androidx.compose.ui.Modifier")) {
+            return true
+        }
+        val defaultValue = parameter.defaultValue?.text
+        if (defaultValue != null && defaultValue in setOf("Modifier", "androidx.compose.ui.Modifier")) {
+            return true
+        }
+        val name = parameter.name.orEmpty()
+        return name.endsWith("modifier", ignoreCase = true)
     }
 
     /**

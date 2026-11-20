@@ -864,7 +864,11 @@ class ComposeModifierParserTest {
 
         val values = ComposeModifierParser.parse(call)
         assertEquals(expectedPaddingDp, values.padding.topDp)
-        assertTrue(values.padding.effectiveDp(PaddingEdge.TOP) is IrValue.Unknown)
+        if (modifierExpression.contains("myCustomExtension")) {
+            assertTrue(values.padding.effectiveDp(PaddingEdge.TOP) is IrValue.Unknown)
+        } else {
+            assertEquals(IrValue.Known(expectedPaddingDp), values.padding.effectiveDp(PaddingEdge.TOP))
+        }
     }
 
     private fun parseFirstCall(
@@ -1311,6 +1315,86 @@ class ComposeModifierParserTest {
 
         assertEquals(IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))), root.constraints.horizontal)
         assertEquals(IrValue.Absent, root.constraints.vertical)
+    }
+
+    /**
+     * Checks that composable helper functions with modifier parameters (modifier: Modifier = Modifier)
+     * preserve their internal styling, corner radius, and padding without being marked as unreadable.
+     */
+    @Test
+    fun `preserves internal component modifiers when receiver is a modifier parameter`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "BadgeScreen.kt", """
+            @Composable
+            fun BadgeScreen() {
+                InfoBadge(label = "Fiction")
+            }
+
+            @Composable
+            private fun InfoBadge(label: String, modifier: Modifier = Modifier) {
+                Box(
+                    modifier = modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Red)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(label)
+                }
+            }
+        """)
+
+        val box = root as ContainerNode
+        assertEquals(IrValue.Known(CornerRadius.all(999f)), box.style.cornerRadius)
+        assertEquals(IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFF0000"))), box.style.background)
+        assertEquals(PaddingValues.symmetric(horizontalDp = 8f, verticalDp = 3f), box.padding.knownValue())
+    }
+
+    /**
+     * Checks that a function that passes through its modifier parameter directly does not produce an unreadable chain.
+     */
+    @Test
+    fun `does not mark bare modifier parameter as unreadable`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "PassThroughScreen.kt", """
+            @Composable
+            fun PassThroughScreen() {
+                Wrapper(modifier = Modifier.fillMaxWidth())
+            }
+
+            @Composable
+            private fun Wrapper(modifier: Modifier = Modifier) {
+                Box(modifier = modifier)
+            }
+        """)
+
+        assertEquals(IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))), root.constraints.horizontal)
+    }
+
+    /**
+     * Checks that custom parameter names typed as Modifier are recognized as valid modifier receivers.
+     */
+    @Test
+    fun `recognizes custom parameter name typed as Modifier as valid receiver`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "CustomParamScreen.kt", """
+            @Composable
+            fun CustomParamScreen() {
+                CustomBadge()
+            }
+
+            @Composable
+            private fun CustomBadge(badgeModifier: Modifier = Modifier) {
+                Box(modifier = badgeModifier.fillMaxWidth())
+            }
+        """)
+
+        assertEquals(IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))), root.constraints.horizontal)
     }
 
     private fun parseCallWithDeclarations(
