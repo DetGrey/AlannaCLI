@@ -8,6 +8,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
+import alanna.core.ir.TextAlign
 import alanna.core.ir.TextOverflow
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.knownOrUnknown
@@ -65,6 +66,7 @@ class TextHandler : ComposableCallHandler {
                 fontSizeSp = finalStyle.fontSizeSp.knownOrUnknown(),
                 fontWeight = finalStyle.fontWeight.knownOrUnknown(),
                 color = finalStyle.color.knownOrUnknown(),
+                textAlign = readTextAlignment(argument(call, "textAlign") ?: copyCall?.let { argument(it, "textAlign") }),
                 sourceLocation = location,
                 name = "Text",
                 textSourceKind = sourceKind,
@@ -101,6 +103,22 @@ class TextHandler : ComposableCallHandler {
         }
         // For other expressions, show the code as written.
         return preview.text to TextSourceKind.EXPRESSION
+    }
+
+    /**
+     * Reads one of the explicit Compose text alignments. A missing value may be inherited.
+     */
+    private fun readTextAlignment(expression: KtExpression?): IrValue<TextAlign> {
+        val name = PsiExpressionUtils.readConstantName(expression, "androidx.compose.ui.text.style.TextAlign")
+        return when (name) {
+            "Start" -> TextAlign.START
+            "Center" -> TextAlign.CENTER
+            "End" -> TextAlign.END
+            "Left" -> TextAlign.LEFT
+            "Right" -> TextAlign.RIGHT
+            "Justify" -> TextAlign.JUSTIFY
+            else -> null
+        }.knownOrUnknown("Text alignment is inherited or could not be read")
     }
 
     private fun extractRole(expression: KtExpression?): String? {

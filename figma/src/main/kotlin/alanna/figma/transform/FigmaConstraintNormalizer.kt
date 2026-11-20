@@ -2,6 +2,7 @@ package alanna.figma.transform
 
 import alanna.core.ir.Alignment
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
@@ -18,8 +19,9 @@ import alanna.figma.model.FigmaVectorNode
  * Constraint Normalization Pass (FR-07).
  *
  * Translates Figma sizing semantics (`layoutSizingHorizontal`, `layoutSizingVertical`,
- * legacy `layoutGrow`, `layoutAlign = "STRETCH"`, and `absoluteBoundingBox` fallbacks)
+ * legacy `layoutGrow`, and `layoutAlign = "STRETCH"`)
  * into canonical [SizingConstraints] (`FILL`, `HUG`, `FIXED`) and container [Alignment].
+ * Bounds supply a measure once a rule establishes fixed sizing.
  */
 object FigmaConstraintNormalizer {
 
@@ -40,8 +42,7 @@ object FigmaConstraintNormalizer {
             layoutGrow = node.layoutGrow,
             layoutAlign = node.layoutAlign,
             boundingBox = node.absoluteBoundingBox,
-            parentLayoutMode = parentLayoutMode,
-            defaultIfAbsent = null
+            parentLayoutMode = parentLayoutMode
         )
 
         is FigmaInstanceNode -> resolveConstraints(
@@ -50,8 +51,7 @@ object FigmaConstraintNormalizer {
             layoutGrow = node.layoutGrow,
             layoutAlign = node.layoutAlign,
             boundingBox = node.absoluteBoundingBox,
-            parentLayoutMode = parentLayoutMode,
-            defaultIfAbsent = null
+            parentLayoutMode = parentLayoutMode
         )
 
         is FigmaTextNode -> resolveConstraints(
@@ -60,8 +60,7 @@ object FigmaConstraintNormalizer {
             layoutGrow = node.layoutGrow,
             layoutAlign = node.layoutAlign,
             boundingBox = node.absoluteBoundingBox,
-            parentLayoutMode = parentLayoutMode,
-            defaultIfAbsent = SizingRule.HUG
+            parentLayoutMode = parentLayoutMode
         )
 
         is FigmaVectorNode -> resolveConstraints(
@@ -70,11 +69,10 @@ object FigmaConstraintNormalizer {
             layoutGrow = node.layoutGrow,
             layoutAlign = node.layoutAlign,
             boundingBox = node.absoluteBoundingBox,
-            parentLayoutMode = parentLayoutMode,
-            defaultIfAbsent = null
+            parentLayoutMode = parentLayoutMode
         )
 
-        else -> SizingConstraints()
+        else -> SizingConstraints(horizontal = IrValue.Unknown(), vertical = IrValue.Unknown())
     }
 
     /**
@@ -113,11 +111,10 @@ object FigmaConstraintNormalizer {
     private fun resolveConstraints(
         layoutSizingHorizontal: String?,
         layoutSizingVertical: String?,
-        layoutGrow: Float,
+        layoutGrow: Float?,
         layoutAlign: String?,
         boundingBox: FigmaBoundingBox?,
-        parentLayoutMode: String?,
-        defaultIfAbsent: SizingRule?
+        parentLayoutMode: String?
     ): SizingConstraints {
         val horizontal = resolveAxisRule(
             explicitSizing = layoutSizingHorizontal,
@@ -126,8 +123,7 @@ object FigmaConstraintNormalizer {
             layoutGrow = layoutGrow,
             layoutAlign = layoutAlign,
             dimensionDp = boundingBox?.width,
-            parentLayoutMode = parentLayoutMode,
-            defaultIfAbsent = defaultIfAbsent
+            parentLayoutMode = parentLayoutMode
         )
         val vertical = resolveAxisRule(
             explicitSizing = layoutSizingVertical,
@@ -136,8 +132,7 @@ object FigmaConstraintNormalizer {
             layoutGrow = layoutGrow,
             layoutAlign = layoutAlign,
             dimensionDp = boundingBox?.height,
-            parentLayoutMode = parentLayoutMode,
-            defaultIfAbsent = defaultIfAbsent
+            parentLayoutMode = parentLayoutMode
         )
         return SizingConstraints(horizontal = horizontal, vertical = vertical)
     }
@@ -149,31 +144,36 @@ object FigmaConstraintNormalizer {
         explicitSizing: String?,
         axisLayoutMode: String,
         oppositeLayoutMode: String,
-        layoutGrow: Float,
+        layoutGrow: Float?,
         layoutAlign: String?,
         dimensionDp: Float?,
-        parentLayoutMode: String?,
-        defaultIfAbsent: SizingRule?
-    ): SizingRule {
+        parentLayoutMode: String?
+    ): IrValue<SizingRule> {
         val isPrimaryAxis = parentLayoutMode == axisLayoutMode
         val isCounterAxis = parentLayoutMode == oppositeLayoutMode
 
-        return when (explicitSizing) {
-            "FILL" -> {
-                val weight = if (isPrimaryAxis && layoutGrow > 0f) layoutGrow else 1f
-                SizingRule.FILL(weight = weight)
-            }
+        val growth = layoutGrow?.takeIf { it.isFinite() && it >= 0f }
+        // Bounds provide a measurement only after the rule has established fixed sizing.
+        val fixedMeasure = dimensionDp?.takeIf { it.isFinite() && it >= 0f }
+            ?.let { DimensionValue.Literal(it) }.knownOrUnknown("Figma fixed dimension is missing or invalid")
+        val rule = when (explicitSizing) {
+            "FILL" -> SizingRule.FILL(
+                growthWeight = if (isPrimaryAxis) {
+                    (if (layoutGrow == null) 1f else growth?.takeIf { it > 0f })
+                        .knownOrUnknown("Figma growth weight could not be read")
+                } else IrValue.Absent
+            )
             "HUG" -> SizingRule.HUG
-            "FIXED" -> dimensionDp?.let { SizingRule.FIXED(it) } ?: SizingRule.HUG
-            else -> {
-                when {
-                    isPrimaryAxis && layoutGrow > 0f -> SizingRule.FILL(weight = layoutGrow)
-                    isCounterAxis && layoutAlign == "STRETCH" -> SizingRule.FILL(weight = 1f)
-                    defaultIfAbsent != null -> defaultIfAbsent
-                    dimensionDp != null -> SizingRule.FIXED(dimensionDp)
-                    else -> SizingRule.HUG
-                }
+            "FIXED" -> SizingRule.FIXED(fixedMeasure)
+            null -> when {
+                isPrimaryAxis && growth != null && growth > 0f ->
+                    SizingRule.FILL(growthWeight = IrValue.Known(growth))
+                isPrimaryAxis && growth == 0f -> SizingRule.FIXED(fixedMeasure)
+                isCounterAxis && layoutAlign == "STRETCH" -> SizingRule.FILL()
+                else -> null
             }
+            else -> null
         }
+        return rule.knownOrUnknown("Figma sizing rule could not be established")
     }
 }

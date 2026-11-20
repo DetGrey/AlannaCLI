@@ -8,7 +8,6 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
-import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
@@ -24,7 +23,7 @@ import alanna.core.ir.TextNode
  *    - Has exactly 1 child (`children.size == 1`).
  *    - Has default unstyled [StyleProperties] (no background, border, cornerRadius, elevation 0).
  *    - Has default [PaddingValues] (all edge insets are 0 dp).
- *    - Has default sizing constraints (both axes are [SizingRule.HUG] and there is no weight).
+ *    - Has no explicit sizing constraints or weight.
  *    - Has default [Alignment] or neither axis applies, as on a Figma stack without Auto Layout.
  *    - Has not been marked as optional (`isOptional == false`).
  *    - Has no synthetic spacing or padding locations.
@@ -69,8 +68,8 @@ private fun ContainerNode.isRedundantBox(flattenedChildren: List<LayoutNode>): B
     if (flattenedChildren.size != 1) return false
     if (isOptional) return false
     if (style != StyleProperties()) return false
-    if (padding != PaddingValues()) return false
-    if (constraints.horizontal != SizingRule.HUG || constraints.vertical != SizingRule.HUG) return false
+    if (padding != IrValue.Known(PaddingValues()) && padding != IrValue.Absent) return false
+    if (constraints.horizontal != IrValue.Absent || constraints.vertical != IrValue.Absent) return false
     if (constraints.weight != IrValue.Absent) return false
     if (alignment != Alignment() && alignment != Alignment(IrValue.Absent, IrValue.Absent)) return false
     if (spacingLocations.isNotEmpty() || paddingLocations.isNotEmpty()) return false

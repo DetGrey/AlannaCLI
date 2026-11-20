@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.knownValue
 import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
@@ -74,7 +75,7 @@ class BadgeHandlerTest {
         assertEquals("Badge", badge.name)
         assertEquals(LayoutDirection.HORIZONTAL, badge.direction)
         assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), badge.alignment)
-        assertEquals(CornerRadius.Circular, badge.style.cornerRadius)
+        assertEquals(CornerRadius.Circular, badge.style.cornerRadius.knownValue())
 
         // Badge indicator text
         assertEquals(1, badge.children.size)
@@ -108,6 +109,6 @@ class BadgeHandlerTest {
         val badge = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals("Badge", badge.name)
         assertTrue(badge.children.isEmpty())
-        assertEquals(CornerRadius.Circular, badge.style.cornerRadius)
+        assertEquals(CornerRadius.Circular, badge.style.cornerRadius.knownValue())
     }
 }

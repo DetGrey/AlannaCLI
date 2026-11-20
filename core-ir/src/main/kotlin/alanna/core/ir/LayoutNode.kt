@@ -35,8 +35,8 @@ data class SourceLocation(
 @SerialName("container")
 data class ContainerNode(
     val direction: LayoutDirection,
-    val spacing: Spacing = Spacing.Uniform(0f),
-    val padding: PaddingValues = PaddingValues(),
+    val spacing: IrValue<Spacing> = IrValue.Known(Spacing.Uniform(0f)),
+    val padding: IrValue<PaddingValues> = IrValue.Known(PaddingValues()),
     val alignment: Alignment = Alignment(),
     val children: List<LayoutNode> = emptyList(),
     val spacingLocations: List<SourceLocation> = emptyList(),
@@ -47,7 +47,8 @@ data class ContainerNode(
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false,
-    val flow: FlowLayout? = null
+    val flow: FlowLayout? = null,
+    val scrollContentInsets: IrValue<PaddingValues> = IrValue.Absent
 ) : LayoutNode
 
 /**
@@ -74,7 +75,7 @@ data class TextNode(
     val fontSizeSp: IrValue<Float>,
     val fontWeight: IrValue<Int> = IrValue.Known(400),
     val color: IrValue<ColorValue> = IrValue.Absent,
-    val textAlign: TextAlign = TextAlign.START,
+    val textAlign: IrValue<TextAlign> = IrValue.Unknown(),
     val textSourceKind: TextSourceKind? = null,
     val typographyRole: String? = null,
     val maxLines: IrValue<Int> = IrValue.Absent,
@@ -82,10 +83,7 @@ data class TextNode(
     override val id: String? = null,
     override val name: String? = null,
     override val sourceLocation: SourceLocation? = null,
-    override val constraints: SizingConstraints = SizingConstraints(
-        horizontal = SizingRule.HUG,
-        vertical = SizingRule.HUG
-    ),
+    override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false
 ) : LayoutNode

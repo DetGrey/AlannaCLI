@@ -48,13 +48,13 @@ class ValueObjectsTest {
     @Test
     fun `Spacing handles uniform and variable spacing correctly`() {
         val uniform: Spacing = Spacing.Uniform(12f)
-        assertEquals(12f, uniform.defaultDp)
+        assertEquals(IrValue.Known(12f), uniform.gapDp(0))
 
         val variable: Spacing = Spacing.Variable(listOf(4f, 8f, 16f))
-        assertEquals(4f, variable.defaultDp)
+        assertEquals(IrValue.Known(4f), variable.gapDp(0))
 
         val emptyVariable: Spacing = Spacing.Variable(emptyList())
-        assertEquals(0f, emptyVariable.defaultDp)
+        assertEquals(IrValue.Unknown(), emptyVariable.gapDp(0))
 
         // Verify polymorphic round-trip serialization
         val uniformJson = json.encodeToString(uniform)
@@ -74,7 +74,7 @@ class ValueObjectsTest {
      */
     @Test
     fun `SizingRule supports fill, hug, and fixed dimensions polymorphically`() {
-        val fill: SizingRule = SizingRule.FILL(weight = 2.5f)
+        val fill: SizingRule = SizingRule.FILL(fraction = IrValue.Known(2.5f))
         val hug: SizingRule = SizingRule.HUG
         val fixed: SizingRule = SizingRule.FIXED(valueDp = 48f)
 
@@ -168,22 +168,22 @@ class ValueObjectsTest {
     @Test
     fun `CornerRadius supports defaults, uniform all helper, and per-corner round-trip serialization`() {
         val defaultRadius = CornerRadius()
-        assertEquals(0f, defaultRadius.topStartDp)
-        assertEquals(0f, defaultRadius.topEndDp)
-        assertEquals(0f, defaultRadius.bottomEndDp)
-        assertEquals(0f, defaultRadius.bottomStartDp)
+        assertEquals(0f, defaultRadius.topStartDp.knownValue())
+        assertEquals(0f, defaultRadius.topEndDp.knownValue())
+        assertEquals(0f, defaultRadius.bottomEndDp.knownValue())
+        assertEquals(0f, defaultRadius.bottomStartDp.knownValue())
 
         val uniform = CornerRadius.all(12f)
-        assertEquals(12f, uniform.topStartDp)
-        assertEquals(12f, uniform.topEndDp)
-        assertEquals(12f, uniform.bottomEndDp)
-        assertEquals(12f, uniform.bottomStartDp)
+        assertEquals(12f, uniform.topStartDp.knownValue())
+        assertEquals(12f, uniform.topEndDp.knownValue())
+        assertEquals(12f, uniform.bottomEndDp.knownValue())
+        assertEquals(12f, uniform.bottomStartDp.knownValue())
 
         val asymmetric = CornerRadius(
-            topStartDp = 16f,
-            topEndDp = 16f,
-            bottomEndDp = 0f,
-            bottomStartDp = 0f
+            topStartDp = IrValue.Known(16f),
+            topEndDp = IrValue.Known(16f),
+            bottomEndDp = IrValue.Known(0f),
+            bottomStartDp = IrValue.Known(0f)
         )
         val serialized = json.encodeToString(asymmetric)
         assertEquals(asymmetric, json.decodeFromString<CornerRadius>(serialized))
@@ -246,7 +246,7 @@ class ValueObjectsTest {
         val uniform = CornerRadius.all(8f)
         assertTrue(uniform.isUniform)
 
-        val asymmetric = CornerRadius(topStartDp = 8f, topEndDp = 4f)
+        val asymmetric = CornerRadius(topStartDp = IrValue.Known(8f), topEndDp = IrValue.Known(4f))
         assertFalse(asymmetric.isUniform)
 
         val circular = CornerRadius.Circular

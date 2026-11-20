@@ -1,12 +1,36 @@
 package alanna.core.ir
 
 import kotlinx.serialization.json.Json
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class LayoutNodeSerializationTest {
+
+    /**
+     * Checks that contributions and known, absent, and unknown values survive either dump format.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `round trips partially known layout and style`(verbose: Boolean) {
+        val format = if (verbose) Json { encodeDefaults = true } else json
+        val node = ContainerNode(
+            direction = LayoutDirection.VERTICAL,
+            spacing = IrValue.Known(Spacing.WithSpacers(IrValue.Unknown(), listOf(listOf(SpacerContribution(8f))))),
+            padding = IrValue.Known(PaddingValues(topDp = 4f,
+                contributions = mapOf(PaddingEdge.TOP to listOf(IrValue.Unknown())))),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(0f))),
+            style = StyleProperties(border = IrValue.Known(BorderStroke(
+                IrValue.Unknown(), IrValue.Known(ColorValue.Literal("#FFFF0000"))
+            )))
+        )
+        val encoded = format.encodeToString<LayoutNode>(node)
+
+        assertEquals(node, format.decodeFromString<LayoutNode>(encoded))
+    }
 
     private val json = Json {
         prettyPrint = true

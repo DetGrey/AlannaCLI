@@ -387,7 +387,7 @@ class FigmaSerializationTest {
         // Find Frame with AutoLayout and explicit padding
         val paddedFrames = mutableListOf<FigmaFrameNode>()
         fun collectPadded(node: FigmaNode) {
-            if (node is FigmaFrameNode && (node.paddingLeft > 0f || node.paddingTop > 0f)) {
+            if (node is FigmaFrameNode && ((node.paddingLeft ?: 0f) > 0f || (node.paddingTop ?: 0f) > 0f)) {
                 paddedFrames.add(node)
             }
             if (node is FigmaFrameNode) {
@@ -400,7 +400,7 @@ class FigmaSerializationTest {
 
         assertTrue(paddedFrames.isNotEmpty(), "Expected frames with explicit padding in reservation screen")
         val firstPadded = paddedFrames.first()
-        assertTrue(firstPadded.paddingLeft > 0f || firstPadded.paddingTop > 0f)
+        assertTrue((firstPadded.paddingLeft ?: 0f) > 0f || (firstPadded.paddingTop ?: 0f) > 0f)
     }
 
     /**

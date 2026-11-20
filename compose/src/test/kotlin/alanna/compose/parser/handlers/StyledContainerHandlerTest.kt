@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.knownValue
 import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
@@ -54,7 +55,7 @@ class StyledContainerHandlerTest {
 
         val card = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals("Card", card.name)
-        assertEquals(CornerRadius.all(16f), card.style.cornerRadius)
+        assertEquals(CornerRadius.all(16f), card.style.cornerRadius.knownValue())
     }
 
     /**
@@ -84,7 +85,7 @@ class StyledContainerHandlerTest {
 
         val card = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(calleeName, card.name)
-        assertEquals(CornerRadius.all(12f), card.style.cornerRadius)
+        assertEquals(CornerRadius.all(12f), card.style.cornerRadius.knownValue())
     }
 
     /**
@@ -115,9 +116,9 @@ class StyledContainerHandlerTest {
 
         val card = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals("OutlinedCard", card.name)
-        assertNotNull(card.style.border)
-        assertEquals(1f, card.style.border?.widthDp)
-        assertEquals(ColorValue.TokenRef("outline"), card.style.border?.color)
+        assertNotNull(card.style.border.knownValue())
+        assertEquals(1f, card.style.border.knownValue()?.widthDp?.knownValue())
+        assertEquals(ColorValue.TokenRef("outline"), card.style.border.knownValue()?.color?.knownValue())
     }
 
     /**

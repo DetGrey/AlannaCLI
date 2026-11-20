@@ -283,7 +283,7 @@ class RedundantBoxFlatteningPassTest {
                     "Border stroke",
                     ContainerNode(
                         direction = LayoutDirection.STACK,
-                        style = StyleProperties(border = BorderStroke(1f, ColorValue.Literal("#FF000000"))),
+                        style = StyleProperties(border = IrValue.Known(BorderStroke(1f, ColorValue.Literal("#FF000000")))),
                         children = listOf(child)
                     )
                 ),
@@ -291,7 +291,7 @@ class RedundantBoxFlatteningPassTest {
                     "Corner radius",
                     ContainerNode(
                         direction = LayoutDirection.STACK,
-                        style = StyleProperties(cornerRadius = CornerRadius.all(8f)),
+                        style = StyleProperties(cornerRadius = IrValue.Known(CornerRadius.all(8f))),
                         children = listOf(child)
                     )
                 ),
@@ -299,7 +299,7 @@ class RedundantBoxFlatteningPassTest {
                     "Elevation",
                     ContainerNode(
                         direction = LayoutDirection.STACK,
-                        style = StyleProperties(elevationDp = 4f),
+                        style = StyleProperties(elevationDp = IrValue.Known(4f)),
                         children = listOf(child)
                     )
                 ),
@@ -307,7 +307,7 @@ class RedundantBoxFlatteningPassTest {
                     "Padding insets",
                     ContainerNode(
                         direction = LayoutDirection.STACK,
-                        padding = PaddingValues.all(16f),
+                        padding = IrValue.Known(PaddingValues.all(16f)),
                         children = listOf(child)
                     )
                 ),
@@ -315,7 +315,7 @@ class RedundantBoxFlatteningPassTest {
                     "Fixed horizontal constraint",
                     ContainerNode(
                         direction = LayoutDirection.STACK,
-                        constraints = SizingConstraints(horizontal = SizingRule.FIXED(200f)),
+                        constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(200f))),
                         children = listOf(child)
                     )
                 ),
@@ -323,7 +323,7 @@ class RedundantBoxFlatteningPassTest {
                     "Fixed vertical constraint",
                     ContainerNode(
                         direction = LayoutDirection.STACK,
-                        constraints = SizingConstraints(vertical = SizingRule.FIXED(100f)),
+                        constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(100f))),
                         children = listOf(child)
                     )
                 ),
@@ -331,7 +331,7 @@ class RedundantBoxFlatteningPassTest {
                     "Fill constraint (fillMaxSize / fillMaxWidth)",
                     ContainerNode(
                         direction = LayoutDirection.STACK,
-                        constraints = SizingConstraints(horizontal = SizingRule.FILL(1f)),
+                        constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f)))),
                         children = listOf(child)
                     )
                 ),

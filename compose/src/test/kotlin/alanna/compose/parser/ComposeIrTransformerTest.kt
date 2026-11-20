@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.core.ir.knownValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle
@@ -282,13 +283,13 @@ class ComposeIrTransformerTest {
         )
 
         val column = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(PaddingValues.all(16f), column.padding)
-        assertEquals(SizingRule.FILL(1f), column.constraints.horizontal)
+        assertEquals(PaddingValues.all(16f), column.padding.knownValue())
+        assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), column.constraints.horizontal.knownValue())
 
         assertEquals(1, column.children.size)
         val spacer = assertInstanceOf(LeafNode::class.java, column.children.first())
         assertEquals(LeafKind.SPACER, spacer.kind)
-        assertEquals(SizingRule.FIXED(24f), spacer.constraints.vertical)
+        assertEquals(SizingRule.FIXED(24f), spacer.constraints.vertical.knownValue())
     }
 
     /**
@@ -340,9 +341,9 @@ class ComposeIrTransformerTest {
         assertEquals(IrValue.Known("#FFFFFFFF"), bgToken.resolvedHex)
         assertEquals(IrValue.Known("#FF121212"), bgToken.resolvedDarkHex)
 
-        val border = box.style.border
+        val border = box.style.border.knownValue()
         assertNotNull(border)
-        val borderToken = assertInstanceOf(ColorValue.TokenRef::class.java, border!!.color)
+        val borderToken = assertInstanceOf(ColorValue.TokenRef::class.java, border!!.color.knownValue())
         assertEquals("outline", borderToken.name)
         assertEquals(IrValue.Known("#FF79747E"), borderToken.resolvedHex)
         assertEquals(IrValue.Known("#FF938F99"), borderToken.resolvedDarkHex)
@@ -616,7 +617,7 @@ class ComposeIrTransformerTest {
         val container = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(LayoutDirection.STACK, container.direction)
         assertEquals("CustomCard", container.name)
-        assertEquals(16f, container.padding.topDp)
+        assertEquals(16f, container.padding.knownValue()!!.topDp)
         assertEquals(1, container.children.size)
         val textNode = assertInstanceOf(TextNode::class.java, container.children.first())
         assertEquals("Inside custom card", textNode.text)
@@ -1102,7 +1103,7 @@ class ComposeIrTransformerTest {
 
         val wrapper = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(LayoutDirection.STACK, wrapper.direction)
-        assertEquals(PaddingValues.all(16f), wrapper.padding)
+        assertEquals(PaddingValues.all(16f), wrapper.padding.knownValue())
         assertEquals(1, wrapper.children.size)
         val text = assertInstanceOf(TextNode::class.java, wrapper.children[0])
         assertEquals("Padded Text", text.text)
@@ -1142,11 +1143,11 @@ class ComposeIrTransformerTest {
 
         val outer = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(LayoutDirection.STACK, outer.direction)
-        assertEquals(PaddingValues.all(16f), outer.padding)
+        assertEquals(PaddingValues.all(16f), outer.padding.knownValue())
 
         assertEquals(1, outer.children.size)
         val button = assertInstanceOf(ContainerNode::class.java, outer.children[0])
         assertEquals("Button", button.name)
-        assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), button.padding)
+        assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), button.padding.knownValue())
     }
 }

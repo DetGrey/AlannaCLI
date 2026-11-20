@@ -1,10 +1,10 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
-import alanna.core.ir.SizingRule
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -63,17 +63,12 @@ class VisualLeafHandlerTest {
         }
     }
 
-    @ParameterizedTest(name = "transforms selection control {0} into LeafNode with fixed size {1}x{2}")
+    @ParameterizedTest(name = "{0} has no declared sizing axes")
     @CsvSource(
-        "Checkbox, 24.0, 24.0",
-        "TriStateCheckbox, 24.0, 24.0",
-        "RadioButton, 24.0, 24.0",
-        "Switch, 52.0, 32.0"
+        "Checkbox", "TriStateCheckbox", "RadioButton", "Switch"
     )
-    fun `transforms selection controls into LeafNode with fixed sizing constraints`(
+    fun `transforms selection controls into LeafNode without a declared sizing rule`(
         calleeName: String,
-        expectedWidth: Float,
-        expectedHeight: Float,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
@@ -95,7 +90,7 @@ class VisualLeafHandlerTest {
         val leaf = assertInstanceOf(LeafNode::class.java, root)
         assertEquals(LeafKind.ICON, leaf.kind)
         assertEquals(calleeName, leaf.name)
-        assertEquals(SizingRule.FIXED(expectedWidth), leaf.constraints.horizontal)
-        assertEquals(SizingRule.FIXED(expectedHeight), leaf.constraints.vertical)
+        assertEquals(IrValue.Absent, leaf.constraints.horizontal)
+        assertEquals(IrValue.Absent, leaf.constraints.vertical)
     }
 }

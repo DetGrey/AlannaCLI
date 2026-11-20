@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.knownValue
 import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
@@ -98,7 +99,7 @@ class StandardContainerHandlerTest {
 
         assertEquals(
             Triple(direction, Spacing.Uniform(6f), IrValue.Known(Spacing.Uniform(4f))),
-            Triple(flow.direction, flow.spacing, flow.flow?.lineSpacing)
+            Triple(flow.direction, flow.spacing.knownValue(), flow.flow?.lineSpacing)
         )
     }
 

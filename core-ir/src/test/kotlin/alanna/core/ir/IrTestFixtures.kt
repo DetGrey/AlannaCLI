@@ -13,14 +13,14 @@ object IrTestFixtures {
         id = "1:46",
         name = "Top Navigation Bar",
         direction = LayoutDirection.HORIZONTAL,
-        spacing = Spacing.Uniform(127f),
+        spacing = IrValue.Known(Spacing.Uniform(127f)),
         alignment = Alignment(
             primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN),
             counter = IrValue.Known(CounterAlignment.CENTER)
         ),
         constraints = SizingConstraints(
-            horizontal = SizingRule.FILL(weight = 1f),
-            vertical = SizingRule.FIXED(44f)
+            horizontal = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))),
+            vertical = IrValue.Known(SizingRule.FIXED(44f))
         ),
         children = listOf(
             TextNode(
@@ -39,11 +39,11 @@ object IrTestFixtures {
                 name = "SearchButtonContainer",
                 direction = LayoutDirection.STACK,
                 constraints = SizingConstraints(
-                    horizontal = SizingRule.FIXED(44f),
-                    vertical = SizingRule.FIXED(44f)
+                    horizontal = IrValue.Known(SizingRule.FIXED(44f)),
+                    vertical = IrValue.Known(SizingRule.FIXED(44f))
                 ),
                 style = StyleProperties(
-                    cornerRadius = CornerRadius.all(10f)
+                    cornerRadius = IrValue.Known(CornerRadius.all(10f))
                 ),
                 children = listOf(
                     LeafNode(

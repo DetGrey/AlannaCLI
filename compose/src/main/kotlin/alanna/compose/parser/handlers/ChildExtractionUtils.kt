@@ -5,6 +5,7 @@ import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.IrValue
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
 
@@ -55,15 +56,17 @@ object ChildExtractionUtils {
      */
     fun extractContentPadding(
         call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression> = emptyMap()
-    ): PaddingValues? {
+        localDeclarations: Map<String, KtExpression> = emptyMap(),
+        positionalIndex: Int? = null
+    ): IrValue<PaddingValues> {
         // 1. Locate the 'contentPadding' argument expression on the composable call
-        val argExpr = PsiExpressionUtils.findArgumentExpression(call, "contentPadding") ?: return null
+        val argExpr = PsiExpressionUtils.findArgumentExpression(call, "contentPadding", positionalIndex)
+            ?: return IrValue.Absent
 
         // 2. Direct inline call: contentPadding = PaddingValues(...)
         val callExpr = PsiExpressionUtils.unpackCall(argExpr)
         if (callExpr != null && PsiExpressionUtils.unpackName(callExpr) == "PaddingValues") {
-            return ComposeModifierParser.parsePadding(callExpr, localDeclarations)
+            return IrValue.Known(ComposeModifierParser.parsePadding(callExpr, localDeclarations))
         }
 
         // 3. Local variable reference: contentPadding = myPaddingValues
@@ -72,11 +75,11 @@ object ChildExtractionUtils {
             val resolved = localDeclarations[name]
             val resolvedCall = PsiExpressionUtils.unpackCall(resolved)
             if (resolvedCall != null && PsiExpressionUtils.unpackName(resolvedCall) == "PaddingValues") {
-                return ComposeModifierParser.parsePadding(resolvedCall, localDeclarations)
+                return IrValue.Known(ComposeModifierParser.parsePadding(resolvedCall, localDeclarations))
             }
         }
 
-        // 4. Return null if contentPadding is omitted or unsupported
-        return null
+        // A forwarded or calculated inset can depend on the runtime layout.
+        return IrValue.Unknown("Content padding could not be read")
     }
 }

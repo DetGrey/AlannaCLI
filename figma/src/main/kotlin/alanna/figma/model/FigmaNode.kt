@@ -34,11 +34,11 @@ data class FigmaFrameNode(
 
     // AutoLayout parameters
     val layoutMode: String? = null,
-    val itemSpacing: Float = 0f,
-    val paddingLeft: Float = 0f,
-    val paddingRight: Float = 0f,
-    val paddingTop: Float = 0f,
-    val paddingBottom: Float = 0f,
+    val itemSpacing: Float? = 0f,
+    val paddingLeft: Float? = 0f,
+    val paddingRight: Float? = 0f,
+    val paddingTop: Float? = 0f,
+    val paddingBottom: Float? = 0f,
     val primaryAxisAlignItems: String? = null,
     val counterAxisAlignItems: String? = null,
     val layoutWrap: String? = null,
@@ -47,15 +47,15 @@ data class FigmaFrameNode(
     val layoutSizingHorizontal: String? = null,
     val layoutSizingVertical: String? = null,
     val layoutAlign: String? = null,
-    val layoutGrow: Float = 0f,
+    val layoutGrow: Float? = null,
 
     // Geometry & Visual styling
     val absoluteBoundingBox: FigmaBoundingBox? = null,
     val fills: List<FigmaPaint>? = null,
-    val strokes: List<FigmaPaint> = emptyList(),
-    val strokeWeight: Float = 0f,
-    val cornerRadius: Float = 0f,
-    val rectangleCornerRadii: List<Float> = emptyList(),
+    val strokes: List<FigmaPaint>? = emptyList(),
+    val strokeWeight: Float? = null,
+    val cornerRadius: Float? = null,
+    val rectangleCornerRadii: List<Float?> = emptyList(),
     val clipsContent: Boolean = false
 ) : FigmaNode {
     /**
@@ -81,7 +81,7 @@ data class FigmaTextNode(
     val layoutSizingHorizontal: String? = null,
     val layoutSizingVertical: String? = null,
     val layoutAlign: String? = null,
-    val layoutGrow: Float = 0f,
+    val layoutGrow: Float? = null,
 
     // Geometry & Visual styling
     val absoluteBoundingBox: FigmaBoundingBox? = null,
@@ -102,15 +102,15 @@ data class FigmaVectorNode(
     val layoutSizingHorizontal: String? = null,
     val layoutSizingVertical: String? = null,
     val layoutAlign: String? = null,
-    val layoutGrow: Float = 0f,
+    val layoutGrow: Float? = null,
 
     // Geometry & Visual styling
     val absoluteBoundingBox: FigmaBoundingBox? = null,
     val fills: List<FigmaPaint>? = null,
-    val strokes: List<FigmaPaint> = emptyList(),
-    val strokeWeight: Float = 0f,
-    val cornerRadius: Float = 0f,
-    val rectangleCornerRadii: List<Float> = emptyList()
+    val strokes: List<FigmaPaint>? = emptyList(),
+    val strokeWeight: Float? = null,
+    val cornerRadius: Float? = null,
+    val rectangleCornerRadii: List<Float?> = emptyList()
 ) : FigmaNode
 
 /**
@@ -128,11 +128,11 @@ data class FigmaInstanceNode(
 
     // AutoLayout parameters
     val layoutMode: String? = null,
-    val itemSpacing: Float = 0f,
-    val paddingLeft: Float = 0f,
-    val paddingRight: Float = 0f,
-    val paddingTop: Float = 0f,
-    val paddingBottom: Float = 0f,
+    val itemSpacing: Float? = 0f,
+    val paddingLeft: Float? = 0f,
+    val paddingRight: Float? = 0f,
+    val paddingTop: Float? = 0f,
+    val paddingBottom: Float? = 0f,
     val primaryAxisAlignItems: String? = null,
     val counterAxisAlignItems: String? = null,
     val layoutWrap: String? = null,
@@ -141,13 +141,15 @@ data class FigmaInstanceNode(
     val layoutSizingHorizontal: String? = null,
     val layoutSizingVertical: String? = null,
     val layoutAlign: String? = null,
-    val layoutGrow: Float = 0f,
+    val layoutGrow: Float? = null,
 
     // Geometry & Visual styling
     val absoluteBoundingBox: FigmaBoundingBox? = null,
     val fills: List<FigmaPaint>? = null,
-    val cornerRadius: Float = 0f,
-    val rectangleCornerRadii: List<Float> = emptyList()
+    val strokes: List<FigmaPaint>? = emptyList(),
+    val strokeWeight: Float? = null,
+    val cornerRadius: Float? = null,
+    val rectangleCornerRadii: List<Float?> = emptyList()
 ) : FigmaNode {
     /**
      * Whether this instance explicitly activates Figma AutoLayout.

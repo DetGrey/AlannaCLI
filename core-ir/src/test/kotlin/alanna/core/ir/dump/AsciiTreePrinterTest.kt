@@ -36,12 +36,12 @@ class AsciiTreePrinterTest {
     fun `shows flow spacing placement and only the limits that were declared`() {
         val node = ContainerNode(
             direction = LayoutDirection.HORIZONTAL,
-            spacing = Spacing.Uniform(6f),
+            spacing = IrValue.Known(Spacing.Uniform(6f)),
             flow = FlowLayout(IrValue.Known(Spacing.Uniform(4f)), IrValue.Unknown(), maxLines = IrValue.Unknown())
         )
 
         assertEquals(
-            "CONTAINER [HORIZONTAL] constraints=[H:HUG, V:HUG] spacing=6dp flow=wrap lineSpacing=4dp lineArrangement=unknown maxLines=unknown",
+            "CONTAINER [HORIZONTAL] constraints=[H:absent, V:absent] spacing=6dp flow=wrap lineSpacing=4dp lineArrangement=unknown maxLines=unknown",
             node.toAsciiTree()
         )
     }
@@ -54,7 +54,7 @@ class AsciiTreePrinterTest {
         val node = LeafNode(constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Unknown(), IrValue.Known(false)))))
 
         assertEquals(
-            "LEAF [GENERIC] constraints=[H:HUG, V:HUG] layoutWeight=unknown (fill=false)",
+            "LEAF [GENERIC] constraints=[H:absent, V:absent] layoutWeight=unknown (fill=false)",
             node.toAsciiTree()
         )
     }
@@ -75,7 +75,7 @@ class AsciiTreePrinterTest {
         )
 
         assertEquals(
-            "TEXT Expression(book?.title) constraints=[H:HUG, V:HUG] fontSize=unknown weight=unknown maxLines=1 overflow=Ellipsis",
+            "TEXT Expression(book?.title) constraints=[H:absent, V:absent] fontSize=unknown weight=unknown maxLines=1 overflow=Ellipsis align=unknown",
             title.toAsciiTree()
         )
     }
@@ -91,9 +91,9 @@ class AsciiTreePrinterTest {
 
         assertEquals(
             """
-            CHOICE [2 branches] constraints=[H:HUG, V:HUG]
+            CHOICE [2 branches] constraints=[H:absent, V:absent]
             ├── BRANCH 1
-            │   └── TEXT "Edit" constraints=[H:HUG, V:HUG] fontSize=14sp
+            │   └── TEXT "Edit" constraints=[H:absent, V:absent] fontSize=14sp align=unknown
             └── BRANCH 2 (empty)
             """.trimIndent(),
             choice.toAsciiTree()
@@ -109,7 +109,7 @@ class AsciiTreePrinterTest {
         val root = ContainerNode(
             direction = LayoutDirection.VERTICAL,
             name = "RootColumn",
-            constraints = SizingConstraints(horizontal = SizingRule.FILL(), vertical = SizingRule.HUG)
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), vertical = IrValue.Known(SizingRule.HUG))
         )
 
         val output = root.toAsciiTree()
@@ -185,15 +185,15 @@ class AsciiTreePrinterTest {
             direction = LayoutDirection.VERTICAL,
             name = "Card",
             id = "1:42",
-            spacing = Spacing.Uniform(16f),
-            padding = PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 12f),
+            spacing = IrValue.Known(Spacing.Uniform(16f)),
+            padding = IrValue.Known(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 12f)),
             constraints = SizingConstraints(
-                horizontal = SizingRule.FILL(weight = 2f),
-                vertical = SizingRule.FIXED(200f)
+                horizontal = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(2f))),
+                vertical = IrValue.Known(SizingRule.FIXED(200f))
             ),
             style = StyleProperties(
                 background = IrValue.Known(alanna.core.ir.BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF"))),
-                cornerRadius = CornerRadius.all(8f)
+                cornerRadius = IrValue.Known(CornerRadius.all(8f))
             ),
             sourceLocation = SourceLocation(file = "Card.kt", line = 25, column = 4),
             children = listOf(
@@ -212,7 +212,7 @@ class AsciiTreePrinterTest {
 
         val rootLine = lines[0]
         assertTrue(rootLine.contains("CONTAINER [VERTICAL] \"Card\" (id=1:42)"))
-        assertTrue(rootLine.contains("constraints=[H:FILL(w=2), V:200dp]"))
+        assertTrue(rootLine.contains("constraints=[H:FILL(fraction=2.0), V:200dp]"))
         assertTrue(rootLine.contains("spacing=16dp"))
         assertTrue(rootLine.contains("padding=[H:24dp, V:12dp]"))
         assertTrue(rootLine.contains("bg=#FFFFFFFF"))
@@ -235,8 +235,8 @@ class AsciiTreePrinterTest {
     fun tokenDimensionsAndPaddingRepresented() {
         val node = ContainerNode(
             direction = LayoutDirection.HORIZONTAL,
-            padding = PaddingValues(topDp = 10f, startDp = 5f, endDp = 15f, bottomDp = 20f),
-            spacing = Spacing.Token(DimensionValue.TokenRef("Spacing.medium", 16f))
+            padding = IrValue.Known(PaddingValues(topDp = 10f, startDp = 5f, endDp = 15f, bottomDp = 20f)),
+            spacing = IrValue.Known(Spacing.Token(DimensionValue.TokenRef("Spacing.medium", IrValue.Known(16f))))
         )
 
         val output = node.toAsciiTree()
@@ -252,8 +252,8 @@ class AsciiTreePrinterTest {
     fun nonZeroDecimalsRetainFractions() {
         val node = ContainerNode(
             direction = LayoutDirection.VERTICAL,
-            spacing = Spacing.Uniform(16.5f),
-            padding = PaddingValues.all(12.25f),
+            spacing = IrValue.Known(Spacing.Uniform(16.5f)),
+            padding = IrValue.Known(PaddingValues.all(12.25f)),
             children = listOf(
                 TextNode(text = "Subpixel", fontSizeSp = IrValue.Known(14.5f))
             )

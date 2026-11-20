@@ -1,5 +1,6 @@
 package alanna.core.ir.transform
 
+import alanna.core.ir.knownValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceBranch
@@ -57,35 +58,35 @@ class SubpixelRoundingPassTest {
     fun `roundSubpixels rounds container spacing, padding, fixed bounds, and cornerRadius immutably`() {
         val rawTree = ContainerNode(
             direction = LayoutDirection.VERTICAL,
-            spacing = Spacing.Uniform(11.6f),
-            padding = PaddingValues(topDp = 15.9f, startDp = 19.4f, bottomDp = 16.2f, endDp = 19.5f),
+            spacing = IrValue.Known(Spacing.Uniform(11.6f)),
+            padding = IrValue.Known(PaddingValues(topDp = 15.9f, startDp = 19.4f, bottomDp = 16.2f, endDp = 19.5f)),
             constraints = SizingConstraints(
-                horizontal = SizingRule.FIXED(374.823f),
-                vertical = SizingRule.HUG
+                horizontal = IrValue.Known(SizingRule.FIXED(374.823f)),
+                vertical = IrValue.Known(SizingRule.HUG)
             ),
             style = StyleProperties(
-                cornerRadius = CornerRadius(
-                    topStartDp = 9.7f,
-                    topEndDp = 3.4f,
-                    bottomEndDp = 0f,
-                    bottomStartDp = 12.6f
-                ),
-                elevationDp = 3.6f
+                cornerRadius = IrValue.Known(CornerRadius(
+                    topStartDp = IrValue.Known(9.7f),
+                    topEndDp = IrValue.Known(3.4f),
+                    bottomEndDp = IrValue.Known(0f),
+                    bottomStartDp = IrValue.Known(12.6f)
+                )),
+                elevationDp = IrValue.Known(3.6f)
             ),
             children = listOf(
                 LeafNode(
                     kind = LeafKind.ICON,
                     constraints = SizingConstraints(
-                        horizontal = SizingRule.FIXED(1.328038f),
-                        vertical = SizingRule.FIXED(7.007331f)
+                        horizontal = IrValue.Known(SizingRule.FIXED(1.328038f)),
+                        vertical = IrValue.Known(SizingRule.FIXED(7.007331f))
                     )
                 ),
                 TextNode(
                     text = "Title",
                     fontSizeSp = IrValue.Known(15.5f), // fontSizeSp is preserved as typography
                     constraints = SizingConstraints(
-                        horizontal = SizingRule.FILL(1f),
-                        vertical = SizingRule.HUG
+                        horizontal = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))),
+                        vertical = IrValue.Known(SizingRule.HUG)
                     )
                 )
             )
@@ -95,25 +96,25 @@ class SubpixelRoundingPassTest {
 
         assertNotSame(rawTree, normalized)
         val container = assertIs<ContainerNode>(normalized)
-        assertEquals(Spacing.Uniform(12f), container.spacing)
-        assertEquals(PaddingValues(topDp = 16f, startDp = 19f, bottomDp = 16f, endDp = 20f), container.padding)
-        assertEquals(SizingRule.FIXED(375f), container.constraints.horizontal)
-        assertEquals(SizingRule.HUG, container.constraints.vertical)
+        assertEquals(Spacing.Uniform(12f), container.spacing.knownValue())
+        assertEquals(PaddingValues(topDp = 16f, startDp = 19f, bottomDp = 16f, endDp = 20f), container.padding.knownValue())
+        assertEquals(SizingRule.FIXED(375f), container.constraints.horizontal.knownValue())
+        assertEquals(SizingRule.HUG, container.constraints.vertical.knownValue())
         assertEquals(
-            CornerRadius(topStartDp = 10f, topEndDp = 3f, bottomEndDp = 0f, bottomStartDp = 13f),
-            container.style.cornerRadius
+            CornerRadius(topStartDp = IrValue.Known(10f), topEndDp = IrValue.Known(3f), bottomEndDp = IrValue.Known(0f), bottomStartDp = IrValue.Known(13f)),
+            container.style.cornerRadius.knownValue()
         )
-        assertEquals(4f, container.style.elevationDp)
+        assertEquals(4f, container.style.elevationDp.knownValue())
 
         val icon = assertIs<LeafNode>(container.children[0])
-        assertEquals(SizingRule.FIXED(1f), icon.constraints.horizontal)
-        assertEquals(SizingRule.FIXED(7f), icon.constraints.vertical)
+        assertEquals(SizingRule.FIXED(1f), icon.constraints.horizontal.knownValue())
+        assertEquals(SizingRule.FIXED(7f), icon.constraints.vertical.knownValue())
 
         val text = assertIs<TextNode>(container.children[1])
         assertEquals(IrValue.Known(15.5f), text.fontSizeSp)
 
         // Verify original tree remained unchanged
-        assertEquals(Spacing.Uniform(11.6f), rawTree.spacing)
+        assertEquals(Spacing.Uniform(11.6f), rawTree.spacing.knownValue())
     }
 
     /**
@@ -144,13 +145,13 @@ class SubpixelRoundingPassTest {
     ) {
         val leaf = LeafNode(
             style = StyleProperties(
-                border = BorderStroke(widthDp = widthDp, color = ColorValue.Literal("#FF000000"))
+                border = IrValue.Known(BorderStroke(widthDp = widthDp, color = ColorValue.Literal("#FF000000")))
             )
         )
 
         val rounded = assertIs<LeafNode>(leaf.roundSubpixels(RoundingGranularity.ONE_DP))
-        val border = checkNotNull(rounded.style.border) { "Expected border stroke after rounding" }
-        assertEquals(expectedWidthDp, border.widthDp)
+        val border = checkNotNull(rounded.style.border.knownValue()) { "Expected border stroke after rounding" }
+        assertEquals(expectedWidthDp, border.widthDp.knownValue())
     }
 
     /**
@@ -160,7 +161,7 @@ class SubpixelRoundingPassTest {
     fun `roundSubpixels handles Variable spacing and ChoiceNode branches recursively`() {
         val container = ContainerNode(
             direction = LayoutDirection.HORIZONTAL,
-            spacing = Spacing.Variable(listOf(7.8f, 15.6f, 23.4f))
+            spacing = IrValue.Known(Spacing.Variable(listOf(7.8f, 15.6f, 23.4f)))
         )
         val choice = ChoiceNode(
             branches = listOf(ChoiceBranch(listOf(container)))
@@ -168,7 +169,7 @@ class SubpixelRoundingPassTest {
 
         val rounded = assertIs<ChoiceNode>(choice.roundSubpixels(RoundingGranularity.ONE_DP))
         val branchContainer = assertIs<ContainerNode>(rounded.branches[0].nodes.single())
-        assertEquals(Spacing.Variable(listOf(8f, 16f, 23f)), branchContainer.spacing)
+        assertEquals(Spacing.Variable(listOf(8f, 16f, 23f)), branchContainer.spacing.knownValue())
     }
 
     /**
@@ -178,24 +179,24 @@ class SubpixelRoundingPassTest {
     fun `roundSubpixels preserves half-dp steps across containers, fixed bounds, and thick borders in HALF_DP mode`() {
         val container = ContainerNode(
             direction = LayoutDirection.VERTICAL,
-            spacing = Spacing.Uniform(12.4f),
-            padding = PaddingValues.all(15.7f),
+            spacing = IrValue.Known(Spacing.Uniform(12.4f)),
+            padding = IrValue.Known(PaddingValues.all(15.7f)),
             constraints = SizingConstraints(
-                horizontal = SizingRule.FIXED(48.3f),
-                vertical = SizingRule.HUG
+                horizontal = IrValue.Known(SizingRule.FIXED(48.3f)),
+                vertical = IrValue.Known(SizingRule.HUG)
             ),
             style = StyleProperties(
-                cornerRadius = CornerRadius.all(5.6f),
-                border = BorderStroke(widthDp = 2.4f, color = ColorValue.Literal("#FF000000"))
+                cornerRadius = IrValue.Known(CornerRadius.all(5.6f)),
+                border = IrValue.Known(BorderStroke(widthDp = 2.4f, color = ColorValue.Literal("#FF000000")))
             )
         )
 
         val rounded = assertIs<ContainerNode>(container.roundSubpixels(RoundingGranularity.HALF_DP))
-        assertEquals(Spacing.Uniform(12.5f), rounded.spacing)
-        assertEquals(PaddingValues.all(15.5f), rounded.padding)
-        assertEquals(SizingRule.FIXED(48.5f), rounded.constraints.horizontal)
-        assertEquals(CornerRadius.all(5.5f), rounded.style.cornerRadius)
-        assertEquals(2.5f, checkNotNull(rounded.style.border).widthDp)
+        assertEquals(Spacing.Uniform(12.5f), rounded.spacing.knownValue())
+        assertEquals(PaddingValues.all(15.5f), rounded.padding.knownValue())
+        assertEquals(SizingRule.FIXED(48.5f), rounded.constraints.horizontal.knownValue())
+        assertEquals(CornerRadius.all(5.5f), rounded.style.cornerRadius.knownValue())
+        assertEquals(2.5f, checkNotNull(rounded.style.border.knownValue()).widthDp.knownValue())
     }
 
     companion object {

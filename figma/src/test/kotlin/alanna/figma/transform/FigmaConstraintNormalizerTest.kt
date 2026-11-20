@@ -1,5 +1,6 @@
 package alanna.figma.transform
 
+import alanna.core.ir.IrValue
 import alanna.core.ir.Alignment
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.CounterAlignment
@@ -56,7 +57,7 @@ class FigmaConstraintNormalizerTest {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("omittedSizingFallbackCases")
-    fun `normalizeConstraints falls back by node type when explicit sizing is omitted`(
+    fun `normalizeConstraints leaves sizing unknown when only bounds are available`(
         @Suppress("UNUSED_PARAMETER") scenario: String,
         node: FigmaNode,
         parentLayoutMode: String?,
@@ -106,7 +107,7 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 320f, height = 140f)
                 ),
                 "VERTICAL",
-                SizingConstraints(horizontal = SizingRule.FILL(weight = 1f), vertical = SizingRule.HUG)
+                SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), vertical = IrValue.Known(SizingRule.HUG))
             ),
             Arguments.of(
                 "FIXED dimensions from boundingBox",
@@ -119,10 +120,10 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 320f, height = 140f)
                 ),
                 null,
-                SizingConstraints(horizontal = SizingRule.FIXED(320f), vertical = SizingRule.FIXED(140f))
+                SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(320f)), vertical = IrValue.Known(SizingRule.FIXED(140f)))
             ),
             Arguments.of(
-                "FIXED without boundingBox falls back to HUG",
+                "FIXED without bounds retains an unknown measure",
                 FigmaFrameNode(
                     id = "1:50",
                     name = "MissingBoundsFixed",
@@ -131,7 +132,7 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = null
                 ),
                 "VERTICAL",
-                SizingConstraints(horizontal = SizingRule.HUG, vertical = SizingRule.HUG)
+                SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(IrValue.Unknown("Figma fixed dimension is missing or invalid"))), vertical = IrValue.Known(SizingRule.FIXED(IrValue.Unknown("Figma fixed dimension is missing or invalid"))))
             ),
             Arguments.of(
                 "FILL preserves layoutGrow weight on primary axis",
@@ -143,7 +144,7 @@ class FigmaConstraintNormalizerTest {
                     layoutGrow = 2.0f
                 ),
                 "HORIZONTAL",
-                SizingConstraints(horizontal = SizingRule.FILL(weight = 2.0f), vertical = SizingRule.HUG)
+                SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL(growthWeight = IrValue.Known(2.0f))), vertical = IrValue.Known(SizingRule.HUG))
             ),
             Arguments.of(
                 "INSTANCE supports explicit HUG and FIXED rules",
@@ -155,7 +156,7 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 90f, height = 32f)
                 ),
                 "HORIZONTAL",
-                SizingConstraints(horizontal = SizingRule.HUG, vertical = SizingRule.FIXED(32f))
+                SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(SizingRule.FIXED(32f)))
             )
         )
 
@@ -174,10 +175,10 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 100f, height = 48f)
                 ),
                 "HORIZONTAL",
-                SizingConstraints(horizontal = SizingRule.FILL(weight = 1f), vertical = SizingRule.FILL(weight = 1f))
+                SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL(growthWeight = IrValue.Known(1f))), vertical = IrValue.Known(SizingRule.FILL()))
             ),
             Arguments.of(
-                "VERTICAL parent maps layoutGrow to FILL height and FIXED width",
+                "VERTICAL parent maps layoutGrow to FILL height and keeps width unknown",
                 FigmaFrameNode(
                     id = "1:12",
                     name = "LegacyColumnChild",
@@ -186,7 +187,7 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 200f, height = 80f)
                 ),
                 "VERTICAL",
-                SizingConstraints(horizontal = SizingRule.FIXED(200f), vertical = SizingRule.FILL(weight = 1f))
+                SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Known(SizingRule.FILL(growthWeight = IrValue.Known(1f))))
             ),
             Arguments.of(
                 "VERTICAL parent maps STRETCH to FILL width and FIXED height",
@@ -198,7 +199,7 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 200f, height = 80f)
                 ),
                 "VERTICAL",
-                SizingConstraints(horizontal = SizingRule.FILL(weight = 1f), vertical = SizingRule.FIXED(80f))
+                SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), vertical = IrValue.Known(SizingRule.FIXED(80f)))
             ),
             Arguments.of(
                 "VERTICAL parent preserves weighted layoutGrow",
@@ -209,7 +210,7 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 120f, height = 40f)
                 ),
                 "VERTICAL",
-                SizingConstraints(horizontal = SizingRule.FIXED(120f), vertical = SizingRule.FILL(weight = 2.5f))
+                SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Known(SizingRule.FILL(growthWeight = IrValue.Known(2.5f))))
             ),
             Arguments.of(
                 "STACK parent ignores legacy layoutGrow and STRETCH",
@@ -221,7 +222,7 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 180f, height = 64f)
                 ),
                 null,
-                SizingConstraints(horizontal = SizingRule.FIXED(180f), vertical = SizingRule.FIXED(64f))
+                SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Unknown("Figma sizing rule could not be established"))
             )
         )
 
@@ -231,7 +232,7 @@ class FigmaConstraintNormalizerTest {
         @JvmStatic
         fun omittedSizingFallbackCases(): List<Arguments> = listOf(
             Arguments.of(
-                "non-AutoLayout FRAME falls back to FIXED boundingBox",
+                "non-AutoLayout FRAME bounds do not establish sizing",
                 FigmaFrameNode(
                     id = "1:21",
                     name = "AbsoluteBox",
@@ -239,20 +240,20 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 375f, height = 812f)
                 ),
                 null,
-                SizingConstraints(horizontal = SizingRule.FIXED(375f), vertical = SizingRule.FIXED(812f))
+                SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Unknown("Figma sizing rule could not be established"))
             ),
             Arguments.of(
-                "INSTANCE without explicit sizing falls back to FIXED boundingBox",
+                "INSTANCE bounds without sizing leave both axes unknown",
                 FigmaInstanceNode(
                     id = "1:22",
                     name = "UnconstrainedInstance",
                     absoluteBoundingBox = FigmaBoundingBox(width = 90f, height = 32f)
                 ),
                 "HORIZONTAL",
-                SizingConstraints(horizontal = SizingRule.FIXED(90f), vertical = SizingRule.FIXED(32f))
+                SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Unknown("Figma sizing rule could not be established"))
             ),
             Arguments.of(
-                "VECTOR falls back to FIXED boundingBox",
+                "VECTOR bounds do not establish a sizing policy",
                 FigmaVectorNode(
                     id = "1:20",
                     name = "BatteryCap",
@@ -260,10 +261,10 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 1.328038f, height = 4f)
                 ),
                 null,
-                SizingConstraints(horizontal = SizingRule.FIXED(1.328038f), vertical = SizingRule.FIXED(4f))
+                SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Unknown("Figma sizing rule could not be established"))
             ),
             Arguments.of(
-                "TEXT defaults to HUG even with boundingBox",
+                "TEXT bounds do not establish HUG",
                 FigmaTextNode(
                     id = "1:30",
                     name = "Subtitle",
@@ -271,7 +272,7 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 64f, height = 20f)
                 ),
                 "VERTICAL",
-                SizingConstraints(horizontal = SizingRule.HUG, vertical = SizingRule.HUG)
+                SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Unknown("Figma sizing rule could not be established"))
             )
         )
     }

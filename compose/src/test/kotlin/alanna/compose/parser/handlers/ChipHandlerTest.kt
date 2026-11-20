@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.knownValue
 import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
@@ -146,10 +147,10 @@ class ChipHandlerTest {
         )
 
         val chip = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(CornerRadius.all(8f), chip.style.cornerRadius)
-        assertNotNull(chip.style.border)
-        assertEquals(1f, chip.style.border?.widthDp)
-        assertEquals(ColorValue.TokenRef("outline"), chip.style.border?.color)
+        assertEquals(CornerRadius.all(8f), chip.style.cornerRadius.knownValue())
+        assertNotNull(chip.style.border.knownValue())
+        assertEquals(1f, chip.style.border.knownValue()?.widthDp?.knownValue())
+        assertEquals(ColorValue.TokenRef("outline"), chip.style.border.knownValue()?.color?.knownValue())
     }
 
     /**
@@ -194,11 +195,11 @@ class ChipHandlerTest {
 
         assertEquals(
             PaddingValues(startDp = 16f, topDp = 8f, endDp = 16f, bottomDp = 8f),
-            chipNoIcon.padding
+            chipNoIcon.padding.knownValue()
         )
         assertEquals(
             PaddingValues(startDp = 8f, topDp = 8f, endDp = 16f, bottomDp = 8f),
-            chipWithIcon.padding
+            chipWithIcon.padding.knownValue()
         )
     }
 }

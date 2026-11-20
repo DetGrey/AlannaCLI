@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compose IR now identifies wrapping layouts from `FlowRow` and `FlowColumn` and reports line spacing, line placement, and declared limits in JSON and ASCII.
 
 ### Changed
+- Breaking IR output change. Compose and Figma preserve unknown layout distances, axis sizing, and visual values. Fixed sizing uses a single `measure` for literals and tokens. Padding keeps contributions per edge, and lazy content padding appears under `scrollContentInsets`.
 - Breaking Compose IR output change. Each entry in `ChoiceNode.branches` is now an object with a required `nodes` array. For example, `{"branches":[{"type":"text","text":"Edit","fontSizeSp":14}]}` becomes `{"branches":[{"nodes":[{"type":"text","text":"Edit","fontSizeSp":14}]}]}`. An empty alternative is represented by `{"nodes":[]}`.
 - Preserve mutually exclusive UI paths after early returns, group UI emitted by the same condition, and extract UI from safe-call `let` blocks and `AlertDialog` slots.
 - Breaking IR output change. Alignment, flow, typography, layout weight, and colors and backgrounds distinguish known, unknown, and absent values in Compose and Figma. Compact JSON labels unknown values with `{"type":"unknown"}` and can omit documented defaults. Verbose JSON labels all three states.

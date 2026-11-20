@@ -8,6 +8,7 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.IrValue
+import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.LayoutDirection
@@ -62,20 +63,21 @@ class StyledContainerHandler : ComposableCallHandler {
         // 1. CornerRadius resolution (shape parameter)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
         val cornerRadius = if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr) ?: defaultCornerRadiusFor(calleeName)
+            ComposeValueParser.extractCornerRadius(shapeExpr).knownOrUnknown("Shape could not be read")
         } else {
-            defaultCornerRadiusFor(calleeName)
+            IrValue.Known(defaultCornerRadiusFor(calleeName))
         }
 
         // 2. Border resolution (border parameter)
         val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border")
         val border = if (borderExpr != null) {
-            ComposeValueParser.extractBorder(borderExpr)
+            if (borderExpr.text == "null") IrValue.Absent
+            else ComposeValueParser.extractBorder(borderExpr).knownOrUnknown("Border could not be read")
         } else if (calleeName == "OutlinedCard") {
             // Material 3 OutlinedCard defaults to a 1dp outline token border
-            BorderStroke(1f, ColorValue.TokenRef("outline"))
+            IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outline")))
         } else {
-            null
+            IrValue.Absent
         }
 
         // 3. Background color resolution (color / colors parameter)
@@ -84,7 +86,8 @@ class StyledContainerHandler : ComposableCallHandler {
         return StyleProperties(
             background = background,
             cornerRadius = cornerRadius,
-            border = border
+            border = border,
+            elevationDp = readElevation(call, calleeName)
         )
     }
 
@@ -109,6 +112,18 @@ class StyledContainerHandler : ComposableCallHandler {
             PsiExpressionUtils.findArgumentExpression(it, "containerColor", positionalIndex = 0)
         }
         return containerColorExpr?.let(::extractBackgroundPaint) ?: IrValue.Unknown("Card color comes from the component")
+    }
+
+    /**
+     * Reads the geometric shadow elevation. A card's elevation can depend on its state.
+     */
+    private fun readElevation(call: KtCallExpression, calleeName: String): IrValue<Float> {
+        if (calleeName == "Surface") {
+            val argument = PsiExpressionUtils.findArgument(call, "shadowElevation")
+                ?: return IrValue.Known(0f)
+            return ComposeValueParser.extractDp(argument.getArgumentExpression())
+        }
+        return IrValue.Unknown("Card elevation comes from component state")
     }
 
     private fun defaultCornerRadiusFor(calleeName: String): CornerRadius {

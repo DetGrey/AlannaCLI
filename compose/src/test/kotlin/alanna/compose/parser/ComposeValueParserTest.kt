@@ -1,8 +1,11 @@
 package alanna.compose.parser
 
+import alanna.core.ir.knownValue
+import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ColorValue
+import alanna.core.ir.BorderStroke
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -23,6 +26,28 @@ import kotlin.test.assertNull
  */
 @ExtendWith(PsiTestExtension::class)
 class ComposeValueParserTest {
+
+    /**
+     * Checks that a readable corner survives when another corner cannot be extracted.
+     */
+    @Test
+    fun `keeps known corners beside unknown corners`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val call = psi.parseCall(tempDir, "Box(shape = RoundedCornerShape(topStart = 12.dp, topEnd = getRadius()))")
+        val radius = ComposeValueParser.extractCornerRadius(call.valueArguments.single().getArgumentExpression())
+        assertEquals(CornerRadius(topStartDp = IrValue.Known(12f),
+            topEndDp = IrValue.Unknown("Dimension could not be read")), radius)
+    }
+
+    /**
+     * Checks that a known stroke color survives when the stroke width is unknown.
+     */
+    @Test
+    fun `keeps a border color beside an unknown width`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val call = psi.parseCall(tempDir, "Card(border = BorderStroke(getWidth(), Color.Red)) {}")
+        val border = ComposeValueParser.extractBorder(PsiExpressionUtils.findArgumentExpression(call, "border"))
+        assertEquals(BorderStroke(IrValue.Unknown("Dimension could not be read"),
+            IrValue.Known(ColorValue.Literal("#FFFF0000"))), border)
+    }
 
     @ParameterizedTest(name = "extracts {0} -> {1}")
     @CsvSource(
@@ -72,7 +97,7 @@ class ComposeValueParserTest {
         val arg = call.valueArguments.first().getArgumentExpression()
         val extracted = ComposeValueParser.extractDp(arg)
 
-        assertEquals(expectedDp, extracted)
+        assertEquals(IrValue.Known(expectedDp), extracted)
     }
 
     @ParameterizedTest(name = "extracts DimensionValue Literal from {0} -> {1}f")
@@ -94,7 +119,7 @@ class ComposeValueParserTest {
 
         val literal = assertInstanceOf(DimensionValue.Literal::class.java, dimension)
         assertEquals(expectedDp, literal.dp)
-        assertEquals(expectedDp, literal.valueDp)
+        assertEquals(IrValue.Known(expectedDp), literal.valueDp)
     }
 
     @ParameterizedTest(name = "extracts TokenRef from {0} -> name={1}, suggestedDp={2}")
@@ -121,8 +146,8 @@ class ComposeValueParserTest {
 
         val token = assertInstanceOf(DimensionValue.TokenRef::class.java, dimension)
         assertEquals(expectedName, token.name)
-        assertNull(token.resolvedDp)
-        assertNull(token.valueDp)
+        assertEquals(IrValue.Unknown(), token.resolvedDp)
+        assertEquals(IrValue.Unknown(), token.valueDp)
         assertEquals(expectedSuggestedDp, token.suggestedDp)
         assertTrue(token.isSuggested)
     }
@@ -173,8 +198,8 @@ class ComposeValueParserTest {
         val border = ComposeValueParser.extractBorder(borderArg)
 
         assertNotNull(border)
-        assertEquals(2f, border.widthDp)
-        assertEquals(ColorValue.Literal("#FFFF0000"), border.color)
+        assertEquals(2f, border.widthDp.knownValue())
+        assertEquals(ColorValue.Literal("#FFFF0000"), border.color.knownValue())
     }
 
     @Test
@@ -190,21 +215,21 @@ class ComposeValueParserTest {
         val border = ComposeValueParser.extractBorder(borderArg)
 
         assertNotNull(border)
-        assertEquals(2f, border.widthDp)
-        val token = assertInstanceOf(ColorValue.TokenRef::class.java, border.color)
+        assertEquals(2f, border.widthDp.knownValue())
+        val token = assertInstanceOf(ColorValue.TokenRef::class.java, border.color.knownValue())
         assertEquals("outline", token.name)
     }
 
     @Test
-    fun `extractDp safely returns 0f for null and invalid expressions`(
+    fun `extractDp preserves uncertainty for null and invalid expressions`(
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
-        assertEquals(0f, ComposeValueParser.extractDp(null))
+        assertEquals(IrValue.Unknown("Dimension could not be read"), ComposeValueParser.extractDp(null))
 
         val call = psi.parseCall(tempDir, "Spacer(width = \"invalid\")")
         val arg = call.valueArguments.first().getArgumentExpression()
-        assertEquals(0f, ComposeValueParser.extractDp(arg))
+        assertEquals(IrValue.Unknown("Dimension could not be read"), ComposeValueParser.extractDp(arg))
     }
 
     @Test

@@ -6,6 +6,7 @@ import alanna.compose.parser.extractBackgroundPaint
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
 import alanna.core.ir.IrValue
+import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
@@ -56,7 +57,7 @@ class ButtonHandler : ComposableCallHandler {
         val style = extractStyleProperties(call, calleeName)
         val children = ChildExtractionUtils.extractChildren(call, context)
         val contentPadding = ChildExtractionUtils.extractContentPadding(call, context.localDeclarations)
-        val buttonPadding = contentPadding ?: defaultPaddingForButton(calleeName)
+        val buttonPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForButton(calleeName)) else contentPadding
 
         return listOf(
             ContainerNode(
@@ -90,20 +91,21 @@ class ButtonHandler : ComposableCallHandler {
         // 1. CornerRadius resolution (shape parameter)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
         val cornerRadius = if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr) ?: defaultCornerRadiusFor
+            ComposeValueParser.extractCornerRadius(shapeExpr).knownOrUnknown("Shape could not be read")
         } else {
-            defaultCornerRadiusFor
+            IrValue.Known(defaultCornerRadiusFor)
         }
 
         // 2. Border resolution (border parameter)
         val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border")
         val border = if (borderExpr != null) {
-            ComposeValueParser.extractBorder(borderExpr)
+            if (borderExpr.text == "null") IrValue.Absent
+            else ComposeValueParser.extractBorder(borderExpr).knownOrUnknown("Border could not be read")
         } else if (calleeName == "OutlinedButton") {
             // Material 3 OutlinedButton defaults to a 1dp outline token border
-            BorderStroke(1f, ColorValue.TokenRef("outline"))
+            IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outline")))
         } else {
-            null
+            IrValue.Absent
         }
 
         // 3. Background color resolution (colors parameter)

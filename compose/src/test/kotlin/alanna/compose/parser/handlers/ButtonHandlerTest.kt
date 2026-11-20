@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.knownValue
 import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
@@ -106,10 +107,10 @@ class ButtonHandlerTest {
         )
 
         val button = assertInstanceOf(ContainerNode::class.java, root)
-        val border = button.style.border
+        val border = button.style.border.knownValue()
         assertNotNull(border)
-        assertEquals(1f, border?.widthDp)
-        assertEquals(ColorValue.TokenRef("outline"), border?.color)
+        assertEquals(1f, border?.widthDp?.knownValue())
+        assertEquals(ColorValue.TokenRef("outline"), border?.color?.knownValue())
     }
 
     /**
@@ -141,7 +142,7 @@ class ButtonHandlerTest {
         )
 
         val button = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(CornerRadius.all(16f), button.style.cornerRadius)
+        assertEquals(CornerRadius.all(16f), button.style.cornerRadius.knownValue())
     }
 
     /**
@@ -210,8 +211,8 @@ class ButtonHandlerTest {
         val standardButton = assertInstanceOf(ContainerNode::class.java, column.children[0])
         val textButton = assertInstanceOf(ContainerNode::class.java, column.children[1])
 
-        assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), standardButton.padding)
-        assertEquals(PaddingValues.symmetric(horizontalDp = 12f, verticalDp = 8f), textButton.padding)
+        assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), standardButton.padding.knownValue())
+        assertEquals(PaddingValues.symmetric(horizontalDp = 12f, verticalDp = 8f), textButton.padding.knownValue())
     }
 
     @Test
@@ -243,6 +244,6 @@ class ButtonHandlerTest {
         )
 
         val button = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 4f), button.padding)
+        assertEquals(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 4f), button.padding.knownValue())
     }
 }

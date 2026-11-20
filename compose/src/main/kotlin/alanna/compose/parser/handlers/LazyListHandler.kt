@@ -9,7 +9,6 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
-import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -54,15 +53,14 @@ class LazyListHandler : ComposableCallHandler {
         val children = extractLazyChildren(call, context)
 
         // ContentPadding extraction (contentPadding = PaddingValues(...))
-        val contentPadding = ChildExtractionUtils.extractContentPadding(call, context.localDeclarations)
-            ?: PaddingValues()
+        val contentPadding = ChildExtractionUtils.extractContentPadding(call, context.localDeclarations, positionalIndex = 2)
 
         return listOf(
             ContainerNode(
                 direction = direction,
                 spacing = arrangement.spacing,
                 alignment = alignment,
-                padding = contentPadding,
+                scrollContentInsets = contentPadding,
                 children = children,
                 sourceLocation = location,
                 name = calleeName

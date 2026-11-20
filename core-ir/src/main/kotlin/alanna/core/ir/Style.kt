@@ -38,7 +38,10 @@ sealed interface ColorValue {
 enum class TextAlign {
     START,
     CENTER,
-    END
+    END,
+    LEFT,
+    RIGHT,
+    JUSTIFY
 }
 
 /**
@@ -48,14 +51,14 @@ enum class TextAlign {
  */
 @Serializable
 data class CornerRadius(
-    val topStartDp: Float = 0f,
-    val topEndDp: Float = 0f,
-    val bottomEndDp: Float = 0f,
-    val bottomStartDp: Float = 0f,
+    val topStartDp: IrValue<Float> = IrValue.Known(0f),
+    val topEndDp: IrValue<Float> = IrValue.Known(0f),
+    val bottomEndDp: IrValue<Float> = IrValue.Known(0f),
+    val bottomStartDp: IrValue<Float> = IrValue.Known(0f),
     val isCircular: Boolean = false
 ) {
-    val isZero: Boolean get() = !isCircular && topStartDp == 0f && topEndDp == 0f && bottomEndDp == 0f && bottomStartDp == 0f
-    val isUniform: Boolean get() = !isCircular && topStartDp == topEndDp && topStartDp == bottomEndDp && topStartDp == bottomStartDp
+    val isZero: Boolean get() = !isCircular && topStartDp == IrValue.Known(0f) && topEndDp == IrValue.Known(0f) && bottomEndDp == IrValue.Known(0f) && bottomStartDp == IrValue.Known(0f)
+    val isUniform: Boolean get() = !isCircular && topStartDp is IrValue.Known && topStartDp == topEndDp && topStartDp == bottomEndDp && topStartDp == bottomStartDp
 
     companion object {
         val Circular = CornerRadius(isCircular = true)
@@ -64,10 +67,10 @@ data class CornerRadius(
          * Creates a corner radius with the same value at all four corners.
          */
         fun all(valueDp: Float): CornerRadius = CornerRadius(
-            topStartDp = valueDp,
-            topEndDp = valueDp,
-            bottomEndDp = valueDp,
-            bottomStartDp = valueDp
+            topStartDp = IrValue.Known(valueDp),
+            topEndDp = IrValue.Known(valueDp),
+            bottomEndDp = IrValue.Known(valueDp),
+            bottomStartDp = IrValue.Known(valueDp)
         )
     }
 }
@@ -78,9 +81,9 @@ data class CornerRadius(
 @Serializable
 data class StyleProperties(
     val background: IrValue<BackgroundStyle> = IrValue.Absent,
-    val cornerRadius: CornerRadius = CornerRadius(),
-    val border: BorderStroke? = null,
-    val elevationDp: Float = 0f
+    val cornerRadius: IrValue<CornerRadius> = IrValue.Absent,
+    val border: IrValue<BorderStroke> = IrValue.Absent,
+    val elevationDp: IrValue<Float> = IrValue.Absent
 )
 
 /**
@@ -122,6 +125,11 @@ enum class GradientOrientation {
  */
 @Serializable
 data class BorderStroke(
-    val widthDp: Float,
-    val color: ColorValue
-)
+    val widthDp: IrValue<Float>,
+    val color: IrValue<ColorValue>
+) {
+    /**
+     * Creates a border with a known width and color.
+     */
+    constructor(widthDp: Float, color: ColorValue) : this(IrValue.Known(widthDp), IrValue.Known(color))
+}

@@ -12,6 +12,8 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.map
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.TextNode
 
 /**
@@ -19,20 +21,22 @@ import alanna.core.ir.TextNode
  */
 data class ModifierValues(
     val padding: PaddingValues = PaddingValues(),
-    val horizontalSizing: SizingRule? = null,
-    val verticalSizing: SizingRule? = null,
+    val horizontalSizing: IrValue<SizingRule>? = null,
+    val verticalSizing: IrValue<SizingRule>? = null,
     val background: IrValue<BackgroundStyle>? = null,
-    val cornerRadius: CornerRadius? = null,
-    val border: BorderStroke? = null,
-    val weight: LayoutWeight? = null
+    val cornerRadius: IrValue<CornerRadius>? = null,
+    val border: IrValue<BorderStroke>? = null,
+    val elevationDp: IrValue<Float>? = null,
+    val weight: LayoutWeight? = null,
+    val unreadableChain: IrValue.Unknown? = null
 ) {
     val hasPadding: Boolean
         get() = !padding.isZero
 
     val isEmpty: Boolean
-        get() = padding.topDp == 0f && padding.startDp == 0f && padding.bottomDp == 0f && padding.endDp == 0f && padding.token == null &&
+        get() = padding.isZero &&
             horizontalSizing == null && verticalSizing == null &&
-            background == null && cornerRadius == null && border == null && weight == null
+            background == null && cornerRadius == null && border == null && elevationDp == null && weight == null
 
     /**
      * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
@@ -53,18 +57,23 @@ data class ModifierValues(
                 else -> IrValue.Unknown("Multiple background paints")
             },
             cornerRadius = cornerRadius ?: node.style.cornerRadius,
-            border = border ?: node.style.border
+            border = border ?: node.style.border,
+            elevationDp = elevationDp ?: node.style.elevationDp
         )
 
         return when (node) {
             is ContainerNode -> {
-                val mergedPadding = PaddingValues(
-                    topDp = node.padding.topDp + padding.topDp,
-                    startDp = node.padding.startDp + padding.startDp,
-                    bottomDp = node.padding.bottomDp + padding.bottomDp,
-                    endDp = node.padding.endDp + padding.endDp,
-                    token = padding.token ?: node.padding.token
-                )
+                val mergedPadding = when (val existing = node.padding) {
+                    IrValue.Absent -> if (padding.isZero) unreadableChain ?: existing else IrValue.Known(padding)
+                    is IrValue.Unknown -> if (padding.isZero) existing else IrValue.Known(
+                        padding + PaddingValues(contributions = PaddingEdge.entries.associateWith { listOf(existing) })
+                    )
+                    is IrValue.Known -> existing.map { known ->
+                        if (padding.isZero && unreadableChain != null) {
+                            known + PaddingValues(contributions = PaddingEdge.entries.associateWith { listOf(unreadableChain) })
+                        } else known + padding
+                    }
+                }
                 node.copy(
                     padding = mergedPadding,
                     constraints = mergedConstraints,

@@ -1,20 +1,18 @@
 package alanna.compose.parser.handlers
 
-import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
-import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -145,10 +143,10 @@ class TextFieldHandlerTest {
     }
 
     /**
-     * Checks that the handler OutlinedTextField applies default 1dp border and 8dp corner radius.
+     * Checks that the handler OutlinedTextField keeps component shape and focus dependent border unknown.
      */
     @Test
-    fun `OutlinedTextField applies default 1dp border and 8dp corner radius`(
+    fun `OutlinedTextField keeps component shape and focus dependent border unknown`(
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
@@ -173,9 +171,7 @@ class TextFieldHandlerTest {
         )
 
         val field = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(CornerRadius.all(8f), field.style.cornerRadius)
-        assertNotNull(field.style.border)
-        assertEquals(1f, field.style.border?.widthDp)
-        assertEquals(ColorValue.TokenRef("outline"), field.style.border?.color)
+        assertTrue(field.style.cornerRadius is IrValue.Unknown)
+        assertTrue(field.style.border is IrValue.Unknown)
     }
 }

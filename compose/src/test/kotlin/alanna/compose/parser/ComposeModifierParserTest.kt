@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.core.ir.knownValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.knownOrUnknown
 import alanna.compose.testutils.PsiTestEnvironment
@@ -9,6 +10,8 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PaddingEdge
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.SizingRule
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -34,6 +37,55 @@ import java.nio.file.Path
  */
 @ExtendWith(PsiTestExtension::class)
 class ComposeModifierParserTest {
+
+    /**
+     * Checks that modifier chains distinguish a missing rule, an unreadable rule, and an unreadable measure.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = [
+        "Modifier | absent",
+        "Modifier.width(0.dp) | zero",
+        "Modifier.width(getWidth()) | measure",
+        "Modifier.then(getSizing()) | rule"
+    ])
+    fun `preserves the state of a width rule`(
+        modifier: String,
+        state: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "SizingScreen.kt", """
+            @Composable
+            fun SizingScreen() {
+                Box(modifier = $modifier)
+            }
+        """)
+        val expected = when (state) {
+            "absent" -> IrValue.Absent
+            "zero" -> IrValue.Known(SizingRule.FIXED(0f))
+            "measure" -> IrValue.Known(SizingRule.FIXED(IrValue.Unknown("Fixed measure could not be read")))
+            else -> IrValue.Unknown("Modifier chain could not be fully read")
+        }
+        assertEquals(expected, root.constraints.horizontal)
+    }
+
+    /**
+     * Checks that a top padding subtotal and token survive alongside an unreadable term.
+     */
+    @Test
+    fun `keeps all directional padding contributions`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val box = psi.parseCall(tempDir,
+            "Box(Modifier.padding(top = 4.dp).padding(top = Spacing.medium).padding(top = getExtra())) {}")
+        val padding = ComposeModifierParser.parse(box).padding
+        val expected = PaddingValues(
+            topDp = 4f,
+            contributions = mapOf(PaddingEdge.TOP to listOf(
+                IrValue.Known(DimensionValue.TokenRef("medium", suggestedDp = 16f)),
+                IrValue.Unknown("Padding value could not be read")
+            ))
+        )
+        assertEquals(expected, padding)
+    }
 
     /**
      * Checks that the modifier parser keeps the base background when the alpha is unknown.
@@ -256,8 +308,8 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        assertEquals(SizingRule.FIXED(expectedWidthDp), values.horizontalSizing)
-        assertEquals(SizingRule.FIXED(expectedHeightDp), values.verticalSizing)
+        assertEquals(SizingRule.FIXED(expectedWidthDp), values.horizontalSizing?.knownValue())
+        assertEquals(SizingRule.FIXED(expectedHeightDp), values.verticalSizing?.knownValue())
     }
 
     /**
@@ -292,11 +344,11 @@ class ComposeModifierParserTest {
 
         val values = ComposeModifierParser.parse(call)
         if (dimension == "width") {
-            assertEquals(SizingRule.FIXED(expectedDp), values.horizontalSizing)
-            assertNull(values.verticalSizing)
+            assertEquals(SizingRule.FIXED(expectedDp), values.horizontalSizing?.knownValue())
+            assertNull(values.verticalSizing?.knownValue())
         } else {
-            assertNull(values.horizontalSizing)
-            assertEquals(SizingRule.FIXED(expectedDp), values.verticalSizing)
+            assertNull(values.horizontalSizing?.knownValue())
+            assertEquals(SizingRule.FIXED(expectedDp), values.verticalSizing?.knownValue())
         }
     }
 
@@ -337,10 +389,10 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        val expectedHoriz = if (expectedHorizWeight > 0f) SizingRule.FILL(expectedHorizWeight) else null
-        val expectedVert = if (expectedVertWeight > 0f) SizingRule.FILL(expectedVertWeight) else null
-        assertEquals(expectedHoriz, values.horizontalSizing)
-        assertEquals(expectedVert, values.verticalSizing)
+        val expectedHoriz = if (expectedHorizWeight > 0f) SizingRule.FILL(fraction = IrValue.Known(expectedHorizWeight)) else null
+        val expectedVert = if (expectedVertWeight > 0f) SizingRule.FILL(fraction = IrValue.Known(expectedVertWeight)) else null
+        assertEquals(expectedHoriz, values.horizontalSizing?.knownValue())
+        assertEquals(expectedVert, values.verticalSizing?.knownValue())
     }
 
     /**
@@ -428,8 +480,8 @@ class ComposeModifierParserTest {
         val call = psi.parseCall(tempDir, "Box(modifier = Modifier.height(48.dp).weight(2f).fillMaxWidth(0.5f))")
         val values = ComposeModifierParser.parse(call)
 
-        assertEquals(Triple(SizingRule.FILL(0.5f), SizingRule.FIXED(48f), LayoutWeight(IrValue.Known(2f), IrValue.Known(true))),
-            Triple(values.horizontalSizing, values.verticalSizing, values.weight))
+        assertEquals(Triple(SizingRule.FILL(fraction = IrValue.Known(0.5f)), SizingRule.FIXED(48f), LayoutWeight(IrValue.Known(2f), IrValue.Known(true))),
+            Triple(values.horizontalSizing?.knownValue(), values.verticalSizing?.knownValue(), values.weight))
     }
 
     /**
@@ -464,8 +516,8 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        assertEquals(if (expectsHorizHug) SizingRule.HUG else null, values.horizontalSizing)
-        assertEquals(if (expectsVertHug) SizingRule.HUG else null, values.verticalSizing)
+        assertEquals(if (expectsHorizHug) SizingRule.HUG else null, values.horizontalSizing?.knownValue())
+        assertEquals(if (expectsVertHug) SizingRule.HUG else null, values.verticalSizing?.knownValue())
     }
 
     /**
@@ -502,7 +554,7 @@ class ComposeModifierParserTest {
         val values = ComposeModifierParser.parse(call)
         val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, (values.background as IrValue.Known).value)
         assertEquals(ColorValue.Literal("#FFFF0000"), solid.color)
-        assertEquals(CornerRadius.all(12f), values.cornerRadius)
+        assertEquals(CornerRadius.all(12f), values.cornerRadius?.knownValue())
     }
 
     /**
@@ -538,11 +590,11 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        val border = values.border
+        val border = values.border?.knownValue()
         assertNotNull(border)
-        assertEquals(2f, border?.widthDp)
-        assertEquals(ColorValue.Literal("#FF0000FF"), border?.color)
-        assertEquals(CornerRadius.all(8f), values.cornerRadius)
+        assertEquals(2f, border?.widthDp?.knownValue())
+        assertEquals(ColorValue.Literal("#FF0000FF"), border?.color?.knownValue())
+        assertEquals(CornerRadius.all(8f), values.cornerRadius?.knownValue())
     }
 
     /**
@@ -570,7 +622,7 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        assertEquals(CornerRadius.Circular, values.cornerRadius)
+        assertEquals(CornerRadius.Circular, values.cornerRadius?.knownValue())
     }
 
     /**
@@ -631,7 +683,7 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        assertEquals(SizingRule.FIXED(24f), values.verticalSizing)
+        assertEquals(SizingRule.FIXED(24f), values.verticalSizing?.knownValue())
     }
 
     /**
@@ -660,11 +712,11 @@ class ComposeModifierParserTest {
         val values = ComposeModifierParser.parse(call)
         assertEquals(0f, values.padding.topDp)
         assertEquals(0f, values.padding.startDp)
-        assertNotNull(values.padding.token)
-        val token = values.padding.token!!
+        val token = assertInstanceOf(DimensionValue.TokenRef::class.java,
+            values.padding.contributions.getValue(PaddingEdge.TOP).single().knownValue())
         assertEquals("medium", token.name)
-        assertNull(token.resolvedDp)
-        assertNull(token.valueDp)
+        assertEquals(IrValue.Unknown(), token.resolvedDp)
+        assertEquals(IrValue.Unknown(), token.valueDp)
         assertEquals(16f, token.suggestedDp)
         assertTrue(token.isSuggested)
     }
@@ -694,11 +746,11 @@ class ComposeModifierParserTest {
 
         val values = ComposeModifierParser.parse(call)
         assertEquals(0f, values.padding.topDp)
-        assertNotNull(values.padding.token)
-        val token = values.padding.token!!
+        val token = assertInstanceOf(DimensionValue.TokenRef::class.java,
+            values.padding.contributions.getValue(PaddingEdge.TOP).single().knownValue())
         assertEquals("customUnknown", token.name)
-        assertNull(token.resolvedDp)
-        assertNull(token.valueDp)
+        assertEquals(IrValue.Unknown(), token.resolvedDp)
+        assertEquals(IrValue.Unknown(), token.valueDp)
         assertNull(token.suggestedDp)
         assertFalse(token.isSuggested)
     }
@@ -732,7 +784,7 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        assertEquals(SizingRule.FIXED(200f), values.horizontalSizing)
+        assertEquals(SizingRule.FIXED(200f), values.horizontalSizing?.knownValue())
     }
 
     /**
@@ -810,7 +862,8 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        assertEquals(PaddingValues.all(expectedPaddingDp), values.padding)
+        assertEquals(expectedPaddingDp, values.padding.topDp)
+        assertTrue(values.padding.effectiveDp(PaddingEdge.TOP) is IrValue.Unknown)
     }
 
     private fun parseFirstCall(
@@ -862,11 +915,11 @@ class ComposeModifierParserTest {
     }
 
     /**
-     * Checks that the modifier parser treats scaffold inset parameter as transparent zero padding.
+     * Checks that the modifier parser keeps forwarded scaffold padding unknown.
      */
-    @ParameterizedTest(name = "treats scaffold inset variable {0} as 0dp transparent padding")
+    @ParameterizedTest(name = "keeps the {0} inset unknown")
     @ValueSource(strings = ["padding", "innerPadding", "contentPadding"])
-    fun `treats scaffold inset parameter as transparent zero padding`(
+    fun `keeps forwarded scaffold padding unknown`(
         insetName: String,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
@@ -887,7 +940,7 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        assertEquals(PaddingValues(), values.padding)
+        assertTrue(values.padding.effectiveDp(PaddingEdge.TOP) is IrValue.Unknown)
     }
 
     /**
@@ -957,7 +1010,7 @@ class ComposeModifierParserTest {
 
         val values = ComposeModifierParser.parse(call, decls)
         assertEquals(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 8f), values.padding)
-        assertEquals(SizingRule.FILL(), values.horizontalSizing)
+        assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), values.horizontalSizing?.knownValue())
     }
 
     private fun parseCallWithDeclarations(

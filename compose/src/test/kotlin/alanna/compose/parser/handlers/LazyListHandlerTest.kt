@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.knownValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
@@ -134,7 +135,7 @@ class LazyListHandlerTest {
         )
 
         val container = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(Spacing.Uniform(16f), container.spacing)
+        assertEquals(Spacing.Uniform(16f), container.spacing.knownValue())
     }
 
     /**
@@ -240,6 +241,6 @@ class LazyListHandlerTest {
         )
 
         val container = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(PaddingValues.all(16f), container.padding)
+        assertEquals(PaddingValues.all(16f), container.scrollContentInsets.knownValue())
     }
 }

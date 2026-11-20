@@ -4,12 +4,15 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
+import alanna.core.ir.knownValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
@@ -136,7 +139,8 @@ object AsciiTreePrinter {
             (if (row) primary else counter)?.let { parts.add("horizontal=$it") }
             (if (row) counter else primary)?.let { parts.add("vertical=$it") }
             formatSpacing(node.spacing, verbose)?.let { parts.add(it) }
-            formatPadding(node.padding, verbose)?.let { parts.add(it) }
+            formatPadding(node.padding, verbose)?.let { parts.add("padding=$it") }
+            formatPadding(node.scrollContentInsets, verbose)?.let { parts.add("scrollContentInsets=$it") }
             node.flow?.let { flow ->
                 // Show how the lines are placed and print only limits that the code declared.
                 parts.add("flow=wrap")
@@ -159,9 +163,7 @@ object AsciiTreePrinter {
             formatValue(node.color, verbose, ::formatColor)?.let { parts.add("color=$it") }
             formatValue(node.maxLines, verbose)?.let { parts.add("maxLines=$it") }
             formatValue(node.overflow, verbose)?.let { parts.add("overflow=$it") }
-            if (node.textAlign != TextAlign.START) {
-                parts.add("align=${node.textAlign}")
-            }
+            formatAxis(node.textAlign, TextAlign.START, verbose)?.let { parts.add("align=$it") }
         }
 
         // 5. Visual styling (background and corner radius)
@@ -174,46 +176,74 @@ object AsciiTreePrinter {
     }
 
     private fun formatConstraints(constraints: SizingConstraints): String {
-        val h = formatSizingRule(constraints.horizontal)
-        val v = formatSizingRule(constraints.vertical)
+        val h = formatValue(constraints.horizontal, true, ::formatSizingRule)
+        val v = formatValue(constraints.vertical, true, ::formatSizingRule)
         return "constraints=[H:$h, V:$v]"
     }
 
     private fun formatSizingRule(rule: SizingRule): String = when (rule) {
         is SizingRule.HUG -> "HUG"
-        is SizingRule.FILL -> if (rule.weight == 1f) "FILL" else "FILL(w=${rule.weight.formatClean()})"
-        is SizingRule.FIXED -> "${rule.valueDp.formatClean()}dp"
-        is SizingRule.TokenFixed -> rule.token.name
+        is SizingRule.FILL -> {
+            val fraction = formatAxis(rule.fraction, 1f, false)
+            val growth = formatAxis(rule.growthWeight, 1f, false)
+            when {
+                fraction != null -> "FILL(fraction=$fraction)"
+                growth != null -> "FILL(growth=$growth)"
+                else -> "FILL"
+            }
+        }
+        is SizingRule.FIXED -> formatValue(rule.measure, true, ::formatDimension) ?: "unknown"
     }
 
-    private fun formatSpacing(spacing: Spacing, verbose: Boolean): String? {
-        if (spacing is Spacing.Uniform && spacing.valueDp <= 0f) return if (verbose) "spacing=0dp" else null
-        return "spacing=${formatSpacingValue(spacing)}"
+    private fun formatSpacing(spacing: IrValue<Spacing>, verbose: Boolean): String? {
+        if (!verbose && spacing == IrValue.Known(Spacing.Uniform())) return null
+        return formatValue(spacing, verbose, ::formatSpacingValue)?.let { "spacing=$it" }
     }
 
     private fun formatSpacingValue(spacing: Spacing): String = when (spacing) {
         is Spacing.Uniform -> "${spacing.valueDp.formatClean()}dp"
         is Spacing.Variable -> "[${spacing.valuesDp.joinToString(", ") { "${it.formatClean()}dp" }}]"
-        is Spacing.Token -> spacing.token.name
+        is Spacing.Token -> formatDimension(spacing.token)
+        is Spacing.WithSpacers -> spacing.gaps.mapIndexed { index, contributions ->
+            val distance = formatValue(spacing.gapDp(index), true) { "${it.formatClean()}dp" }
+            val terms = contributions.joinToString(" + ") { "${it.dp.formatClean()}dp" }
+            if (terms.isEmpty()) distance else "$distance (spacers: $terms)"
+        }.joinToString(", ", "[", "]")
+    }
+
+    private fun formatDimension(value: DimensionValue): String = when (value) {
+        is DimensionValue.Literal -> "${value.dp.formatClean()}dp"
+        is DimensionValue.TokenRef -> {
+            val dp = formatValue(value.valueDp, true) { "${it.formatClean()}dp" }
+            val suggestion = value.suggestedDp?.let { ", suggested=${it.formatClean()}dp" }.orEmpty()
+            "${value.name} ($dp$suggestion)"
+        }
     }
 
     /**
      * Formats padding as a single value, paired axes, or four separate edges.
      */
-    private fun formatPadding(padding: PaddingValues, verbose: Boolean): String? {
-        if (padding.isZero) return if (verbose) "padding=0dp" else null
-        padding.token?.let { return "padding=${it.name}" }
-
-        val start = padding.startDp.formatClean()
-        val top = padding.topDp.formatClean()
-        val end = padding.endDp.formatClean()
-        val bottom = padding.bottomDp.formatClean()
-
-        return when {
-            padding.isUniform -> "padding=${start}dp"
-            padding.isSymmetric -> "padding=[H:${start}dp, V:${top}dp]"
-            else -> "padding=[L:${start}dp, T:${top}dp, R:${end}dp, B:${bottom}dp]"
+    private fun formatPadding(padding: IrValue<PaddingValues>, verbose: Boolean): String? {
+        if (!verbose && padding == IrValue.Known(PaddingValues())) return null
+        return formatValue(padding, verbose) { value ->
+            val start = formatPaddingEdge(value, PaddingEdge.START)
+            val top = formatPaddingEdge(value, PaddingEdge.TOP)
+            val end = formatPaddingEdge(value, PaddingEdge.END)
+            val bottom = formatPaddingEdge(value, PaddingEdge.BOTTOM)
+            when {
+                value.isUniform -> start
+                value.isSymmetric -> "[H:$start, V:$top]"
+                else -> "[L:$start, T:$top, R:$end, B:$bottom]"
+            }
         }
+    }
+
+    private fun formatPaddingEdge(padding: PaddingValues, edge: PaddingEdge): String {
+        val subtotal = padding.subtotalDp(edge)
+        val terms = padding.contributions[edge].orEmpty().mapNotNull { formatValue(it, false, ::formatDimension) }
+        return if (terms.isEmpty() || subtotal != 0f) {
+            (listOf("${subtotal.formatClean()}dp") + terms).joinToString(" + ")
+        } else terms.joinToString(" + ")
     }
 
     /**
@@ -232,14 +262,22 @@ object AsciiTreePrinter {
             }
         }?.let { parts.add("bg=$it") }
 
-        val corner = style.cornerRadius
-        if (!corner.isZero) {
-            when {
-                corner.isCircular -> parts.add("corner=Circle")
-                corner.isUniform -> parts.add("corner=${corner.topStartDp.formatClean()}dp")
-                else -> parts.add("corner=[${corner.topStartDp.formatClean()}, ${corner.topEndDp.formatClean()}, ${corner.bottomEndDp.formatClean()}, ${corner.bottomStartDp.formatClean()}]dp")
-            }
+        if (verbose || style.cornerRadius.knownValue()?.isZero != true) {
+            formatValue(style.cornerRadius, verbose) { corner ->
+                when {
+                    corner.isCircular -> "Circle"
+                    corner.isUniform -> formatValue(corner.topStartDp, true) { "${it.formatClean()}dp" }.orEmpty()
+                    else -> listOf(corner.topStartDp, corner.topEndDp, corner.bottomEndDp, corner.bottomStartDp)
+                        .joinToString(", ", "[", "]") { formatValue(it, true) { dp -> "${dp.formatClean()}dp" }.orEmpty() }
+                }
+            }?.let { parts.add("corner=$it") }
         }
+        formatValue(style.border, verbose) { border ->
+            val width = formatValue(border.widthDp, true) { "${it.formatClean()}dp" }
+            val color = formatValue(border.color, true, ::formatColor)
+            "$width $color"
+        }?.let { parts.add("border=$it") }
+        formatValue(style.elevationDp, verbose) { "${it.formatClean()}dp" }?.let { parts.add("elevation=$it") }
 
         return if (parts.isNotEmpty()) parts.joinToString(" ") else null
     }

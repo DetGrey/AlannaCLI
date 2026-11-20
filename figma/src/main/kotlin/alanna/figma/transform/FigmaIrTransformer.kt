@@ -11,6 +11,8 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PaddingEdge
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
@@ -146,8 +148,8 @@ object FigmaIrTransformer {
             primaryAxisAlignItems = node.primaryAxisAlignItems,
             counterAxisAlignItems = node.counterAxisAlignItems,
             fills = node.fills,
-            strokes = emptyList(),
-            strokeWeight = 0f,
+            strokes = node.strokes,
+            strokeWeight = node.strokeWeight,
             cornerRadius = node.cornerRadius,
             rectangleCornerRadii = node.rectangleCornerRadii,
             children = node.children,
@@ -214,18 +216,18 @@ object FigmaIrTransformer {
     private fun mapContainer(
         node: FigmaNode,
         layoutMode: String?,
-        itemSpacing: Float,
-        paddingLeft: Float,
-        paddingRight: Float,
-        paddingTop: Float,
-        paddingBottom: Float,
+        itemSpacing: Float?,
+        paddingLeft: Float?,
+        paddingRight: Float?,
+        paddingTop: Float?,
+        paddingBottom: Float?,
         primaryAxisAlignItems: String?,
         counterAxisAlignItems: String?,
         fills: List<FigmaPaint>?,
-        strokes: List<FigmaPaint>,
-        strokeWeight: Float,
-        cornerRadius: Float,
-        rectangleCornerRadii: List<Float>,
+        strokes: List<FigmaPaint>?,
+        strokeWeight: Float?,
+        cornerRadius: Float?,
+        rectangleCornerRadii: List<Float?>,
         children: List<FigmaNode>,
         parentLayoutMode: String?
     ): ContainerNode {
@@ -235,18 +237,23 @@ object FigmaIrTransformer {
             else -> LayoutDirection.STACK
         }
 
-        val spacing = if (direction == LayoutDirection.STACK) {
-            Spacing.Uniform(0f)
-        } else {
-            Spacing.Uniform(itemSpacing)
+        val spacing = when {
+            layoutMode == null || layoutMode == "NONE" -> IrValue.Absent
+            direction == LayoutDirection.STACK -> IrValue.Unknown("Figma layout mode is unsupported")
+            primaryAxisAlignItems == "SPACE_BETWEEN" -> IrValue.Absent
+            else -> itemSpacing?.takeIf { it.isFinite() }?.let { Spacing.Uniform(it) }
+                .knownOrUnknown("Figma item spacing is missing or invalid")
         }
 
-        val padding = PaddingValues(
-            topDp = paddingTop,
-            startDp = paddingLeft,
-            bottomDp = paddingBottom,
-            endDp = paddingRight
-        )
+        val padding = when {
+            layoutMode == null || layoutMode == "NONE" -> IrValue.Absent
+            direction == LayoutDirection.STACK -> IrValue.Unknown("Figma layout mode is unsupported")
+            else -> IrValue.Known(PaddingValues()
+                .withContribution(PaddingEdge.TOP, readPaddingMeasure(paddingTop))
+                .withContribution(PaddingEdge.START, readPaddingMeasure(paddingLeft))
+                .withContribution(PaddingEdge.BOTTOM, readPaddingMeasure(paddingBottom))
+                .withContribution(PaddingEdge.END, readPaddingMeasure(paddingRight)))
+        }
 
         val alignment = FigmaConstraintNormalizer.normalizeAlignment(
             primaryAxisAlignItems = primaryAxisAlignItems,
@@ -279,49 +286,54 @@ object FigmaIrTransformer {
         )
     }
 
-    private fun mapTextAlign(align: String?): TextAlign = when (align) {
+    private fun mapTextAlign(align: String?): IrValue<TextAlign> = when (align) {
+        "LEFT" -> TextAlign.LEFT
         "CENTER" -> TextAlign.CENTER
-        "RIGHT" -> TextAlign.END
-        else -> TextAlign.START
-    }
+        "RIGHT" -> TextAlign.RIGHT
+        "JUSTIFIED" -> TextAlign.JUSTIFY
+        else -> null
+    }.knownOrUnknown("Figma text alignment is missing or unsupported")
+
+    private fun readPaddingMeasure(value: Float?): IrValue<DimensionValue> =
+        value?.takeIf { it.isFinite() && it >= 0f }?.let { DimensionValue.Literal(it) }
+            .knownOrUnknown("Figma padding is missing or invalid")
 
     /**
      * Reads the fill, border, and corner radii for a Figma node.
      */
     private fun extractStyle(
         fills: List<FigmaPaint>?,
-        strokes: List<FigmaPaint>,
-        strokeWeight: Float,
-        cornerRadius: Float,
-        rectangleCornerRadii: List<Float>
+        strokes: List<FigmaPaint>?,
+        strokeWeight: Float?,
+        cornerRadius: Float?,
+        rectangleCornerRadii: List<Float?>
     ): StyleProperties {
         val background = readFillColor(fills).map { BackgroundStyle.Solid(it) }
-        val effectiveCornerRadius = if (rectangleCornerRadii.size == 4 && rectangleCornerRadii.any { it > 0f }) {
-            CornerRadius(
-                topStartDp = rectangleCornerRadii[0],
-                topEndDp = rectangleCornerRadii[1],
-                bottomEndDp = rectangleCornerRadii[2],
-                bottomStartDp = rectangleCornerRadii[3]
-            )
-        } else if (cornerRadius >= 999f) {
-            CornerRadius.Circular
-        } else if (cornerRadius > 0f) {
-            CornerRadius.all(cornerRadius)
+        val effectiveCornerRadius = if (rectangleCornerRadii.isNotEmpty()) {
+            val radii = (0..3).map { index ->
+                rectangleCornerRadii.getOrNull(index)?.takeIf { it.isFinite() && it >= 0f }
+                    .knownOrUnknown("Figma corner radius is missing or invalid")
+            }
+            IrValue.Known(CornerRadius(radii[0], radii[1], radii[2], radii[3]))
         } else {
-            CornerRadius()
+            cornerRadius?.takeIf { it.isFinite() && it >= 0f }?.let(CornerRadius::all)
+                .knownOrUnknown("Figma corner radius is missing or invalid")
         }
 
-        val borderColor = extractFirstSolidColor(strokes)
-        val border = if (strokeWeight > 0f && borderColor != null) {
-            BorderStroke(widthDp = strokeWeight, color = borderColor)
-        } else {
-            null
+        val border = when (val color = readFillColor(strokes, "stroke")) {
+            IrValue.Absent -> IrValue.Absent
+            else -> if (strokes == null) IrValue.Unknown("Figma did not provide strokes")
+            else IrValue.Known(BorderStroke(
+                strokeWeight?.takeIf { it.isFinite() && it >= 0f }.knownOrUnknown("Figma stroke width is missing or invalid"),
+                color
+            ))
         }
 
         return StyleProperties(
             background = background,
             cornerRadius = effectiveCornerRadius,
-            border = border
+            border = border,
+            elevationDp = IrValue.Unknown("Figma effects do not specify Compose elevation")
         )
     }
 
@@ -329,12 +341,12 @@ object FigmaIrTransformer {
      * Reads one visible solid fill as a color.
      * An empty list confirms absence. Missing or unreadable fill data stays unknown.
      */
-    private fun readFillColor(paints: List<FigmaPaint>?): IrValue<ColorValue> {
+    private fun readFillColor(paints: List<FigmaPaint>?, kind: String = "fill"): IrValue<ColorValue> {
         // An empty list confirms absence. Missing data does not tell us whether there was a fill.
-        val visible = paints?.filter { it.visible } ?: return IrValue.Unknown("Figma did not provide fills")
+        val visible = paints?.filter { it.visible } ?: return IrValue.Unknown("Figma did not provide ${kind}s")
         if (visible.isEmpty()) return IrValue.Absent
-        if (visible.size > 1) return IrValue.Unknown("Multiple Figma fills")
-        return extractFirstSolidColor(visible).knownOrUnknown("Figma fill is not a readable solid color")
+        if (visible.size > 1) return IrValue.Unknown("Multiple Figma ${kind}s")
+        return extractFirstSolidColor(visible).knownOrUnknown("Figma $kind is not a readable solid color")
     }
 
     private fun extractFirstSolidColor(paints: List<FigmaPaint>): ColorValue.Literal? {

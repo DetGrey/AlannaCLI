@@ -5,8 +5,6 @@ import alanna.compose.parser.TransformContext
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
-import alanna.core.ir.SizingConstraints
-import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
 
@@ -30,6 +28,9 @@ class VisualLeafHandler : ComposableCallHandler {
         "Switch"
     )
 
+    /**
+     * Reads a visual leaf. Its declared sizing is applied from the modifier chain.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -46,24 +47,11 @@ class VisualLeafHandler : ComposableCallHandler {
             else -> LeafKind.GENERIC
         }
 
-        val constraints = when (calleeName) {
-            "Switch" -> SizingConstraints(
-                horizontal = SizingRule.FIXED(52f),
-                vertical = SizingRule.FIXED(32f)
-            )
-            "Checkbox", "TriStateCheckbox", "RadioButton" -> SizingConstraints(
-                horizontal = SizingRule.FIXED(24f),
-                vertical = SizingRule.FIXED(24f)
-            )
-            else -> SizingConstraints()
-        }
-
         return listOf(
             LeafNode(
                 kind = kind,
                 name = calleeName,
-                sourceLocation = location,
-                constraints = constraints
+                sourceLocation = location
             )
         )
     }

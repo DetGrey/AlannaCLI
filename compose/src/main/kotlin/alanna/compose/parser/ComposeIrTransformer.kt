@@ -9,6 +9,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.IrValue
+import alanna.core.ir.knownValue
 import alanna.core.ir.map
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
@@ -437,7 +438,7 @@ class ComposeIrTransformer(
         }
 
         // Case 1: Two-Layer Hierarchy for Buttons and Chips with internal padding and outer Modifier.padding
-        if (first is ContainerNode && first.name in TWO_LAYER_COMPONENTS && !first.padding.isZero && modifierValues.hasPadding) {
+        if (first is ContainerNode && first.name in TWO_LAYER_COMPONENTS && first.padding.knownValue()?.isZero != true && modifierValues.hasPadding) {
             return listOf(wrapWithModifierPadding(first, modifierValues, callLocation)) + rest
         }
 
@@ -462,7 +463,7 @@ class ComposeIrTransformer(
         val innerNode = modifiers.copy(padding = PaddingValues()).applyTo(child, keepWeight = false)
         return ContainerNode(
             direction = LayoutDirection.STACK,
-            padding = modifiers.padding,
+            padding = IrValue.Known(modifiers.padding),
             children = listOf(innerNode),
             sourceLocation = location,
             constraints = SizingConstraints(weight = weight),
@@ -572,8 +573,8 @@ class ComposeIrTransformer(
             }
         }
 
-        val resolvedBorder = style.border?.let { border ->
-            border.copy(color = themeTokens.resolveColor(border.color))
+        val resolvedBorder = style.border.map { border ->
+            border.copy(color = border.color.map(themeTokens::resolveColor))
         }
 
         return style.copy(background = background, border = resolvedBorder)

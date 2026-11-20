@@ -6,6 +6,7 @@ import alanna.compose.parser.extractBackgroundPaint
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
 import alanna.core.ir.IrValue
+import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
@@ -50,7 +51,7 @@ class ChipHandler : ComposableCallHandler {
         val children = extractChipChildren(call, context)
         val hasLeadingIcon = PsiExpressionUtils.findArgumentExpression(call, "leadingIcon") != null
         val contentPadding = ChildExtractionUtils.extractContentPadding(call, context.localDeclarations)
-        val chipPadding = contentPadding ?: defaultPaddingForChip(hasLeadingIcon)
+        val chipPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForChip(hasLeadingIcon)) else contentPadding
 
         return listOf(
             ContainerNode(
@@ -104,17 +105,18 @@ class ChipHandler : ComposableCallHandler {
         // 1. CornerRadius resolution (shape parameter, defaults to 8dp in M3)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
         val cornerRadius = if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr) ?: CornerRadius.all(8f)
+            ComposeValueParser.extractCornerRadius(shapeExpr).knownOrUnknown("Shape could not be read")
         } else {
-            CornerRadius.all(8f)
+            IrValue.Known(CornerRadius.all(8f))
         }
 
         // 2. Border resolution (border parameter, defaults to 1dp outline)
         val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border")
         val border = if (borderExpr != null) {
-            ComposeValueParser.extractBorder(borderExpr)
+            if (borderExpr.text == "null") IrValue.Absent
+            else ComposeValueParser.extractBorder(borderExpr).knownOrUnknown("Border could not be read")
         } else {
-            BorderStroke(1f, ColorValue.TokenRef("outline"))
+            IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outline")))
         }
 
         // 3. Background color resolution (colors parameter)

@@ -2,6 +2,9 @@ package alanna.core.ir
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Transient
 
 /**
  * Dual representation of dimensions and spacing (ADR-05, FR-07, FR-15).
@@ -10,23 +13,24 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 sealed interface DimensionValue {
-    val valueDp: Float?
+    val valueDp: IrValue<Float>
 
     @Serializable
     @SerialName("literal")
     data class Literal(val dp: Float) : DimensionValue {
-        override val valueDp: Float get() = dp
+        override val valueDp: IrValue<Float> get() = IrValue.Known(dp)
     }
 
     @Serializable
     @SerialName("token")
+    @OptIn(ExperimentalSerializationApi::class)
     data class TokenRef(
         val name: String,
-        val resolvedDp: Float? = null,
+        @EncodeDefault val resolvedDp: IrValue<Float> = IrValue.Unknown(),
         val suggestedDp: Float? = null
     ) : DimensionValue {
-        override val valueDp: Float? get() = resolvedDp
-        val isSuggested: Boolean get() = resolvedDp == null && suggestedDp != null
+        override val valueDp: IrValue<Float> get() = resolvedDp
+        val isSuggested: Boolean get() = resolvedDp is IrValue.Unknown && suggestedDp != null
     }
 }
 
@@ -46,8 +50,8 @@ enum class LayoutDirection {
  */
 @Serializable
 data class SizingConstraints(
-    val horizontal: SizingRule = SizingRule.HUG,
-    val vertical: SizingRule = SizingRule.HUG,
+    val horizontal: IrValue<SizingRule> = IrValue.Absent,
+    val vertical: IrValue<SizingRule> = IrValue.Absent,
     val weight: IrValue<LayoutWeight> = IrValue.Absent
 )
 
@@ -64,7 +68,10 @@ data class LayoutWeight(val value: IrValue<Float>, val fill: IrValue<Boolean>)
 sealed interface SizingRule {
     @Serializable
     @SerialName("fill")
-    data class FILL(val weight: Float = 1f) : SizingRule
+    data class FILL(
+        val fraction: IrValue<Float> = IrValue.Absent,
+        val growthWeight: IrValue<Float> = IrValue.Absent
+    ) : SizingRule
 
     @Serializable
     @SerialName("hug")
@@ -72,12 +79,11 @@ sealed interface SizingRule {
 
     @Serializable
     @SerialName("fixed")
-    data class FIXED(val valueDp: Float) : SizingRule
-
-    @Serializable
-    @SerialName("tokenFixed")
-    data class TokenFixed(val token: DimensionValue.TokenRef) : SizingRule {
-        val valueDp: Float get() = token.valueDp ?: 0f
+    data class FIXED(val measure: IrValue<DimensionValue>) : SizingRule {
+        /**
+         * Creates a fixed rule from a known dp value.
+         */
+        constructor(valueDp: Float) : this(IrValue.Known(DimensionValue.Literal(valueDp)))
     }
 }
 
@@ -86,29 +92,78 @@ sealed interface SizingRule {
  */
 @Serializable
 sealed interface Spacing {
-    val defaultDp: Float
+    /**
+     * Reads the distance at a given gap when its value is known.
+     */
+    fun gapDp(index: Int): IrValue<Float>
 
     @Serializable
     @SerialName("uniform")
     data class Uniform(val valueDp: Float = 0f) : Spacing {
-        override val defaultDp: Float get() = valueDp
+        /**
+         * Returns the same distance for every gap.
+         */
+        override fun gapDp(index: Int): IrValue<Float> = IrValue.Known(valueDp)
     }
 
     @Serializable
     @SerialName("variable")
     data class Variable(val valuesDp: List<Float>) : Spacing {
-        override val defaultDp: Float get() = valuesDp.firstOrNull() ?: 0f
+        /**
+         * Returns the distance at this gap when present.
+         */
+        override fun gapDp(index: Int): IrValue<Float> = valuesDp.getOrNull(index).knownOrUnknown()
     }
 
     @Serializable
     @SerialName("token")
     data class Token(val token: DimensionValue.TokenRef) : Spacing {
-        override val defaultDp: Float get() = token.valueDp ?: 0f
+        /**
+         * Returns the token's resolved value.
+         */
+        override fun gapDp(index: Int): IrValue<Float> = token.valueDp
+    }
+
+    @Serializable
+    @SerialName("withSpacers")
+    data class WithSpacers(val base: IrValue<Spacing>, val gaps: List<List<SpacerContribution>>) : Spacing {
+        @Transient
+        private val spacerOffsets = gaps.runningFold(0) { count, gap -> count + gap.size }
+
+        /**
+         * Adds each spacer and the original gaps on both sides when the base distance is known.
+         */
+        override fun gapDp(index: Int): IrValue<Float> {
+            val spacers = gaps.getOrNull(index) ?: return IrValue.Unknown("Gap index is unavailable")
+            val baseIndex = index + spacerOffsets[index]
+            val spacing = base.knownValue()
+                ?: return (base as? IrValue.Unknown) ?: IrValue.Unknown("No fixed gap is available")
+            var total = spacers.sumOf { it.dp.toDouble() }
+            for (offset in 0..spacers.size) {
+                val gap = spacing.gapDp(baseIndex + offset)
+                total += gap.knownValue()
+                    ?: return (gap as? IrValue.Unknown) ?: IrValue.Unknown("No fixed gap is available")
+            }
+            return total.toFloat().takeIf { it.isFinite() }.knownOrUnknown()
+        }
     }
 }
 
 /**
+ * Fixed spacer measure and the original location of its declaration.
+ */
+@Serializable
+data class SpacerContribution(val dp: Float, val sourceLocation: SourceLocation? = null)
+
+/**
+ * Logical padding edge in the normalized layout.
+ */
+@Serializable
+enum class PaddingEdge { TOP, START, BOTTOM, END }
+
+/**
  * Inset padding on all four edges measured in density-independent pixels (dp).
+ * Numeric fields are literal subtotals. Use [effectiveDp] to read a complete edge.
  */
 @Serializable
 data class PaddingValues(
@@ -116,16 +171,70 @@ data class PaddingValues(
     val startDp: Float = 0f,
     val bottomDp: Float = 0f,
     val endDp: Float = 0f,
-    val token: DimensionValue.TokenRef? = null
+    val contributions: Map<PaddingEdge, List<IrValue<DimensionValue>>> = emptyMap()
 ) {
     val isZero: Boolean
-        get() = startDp == 0f && topDp == 0f && endDp == 0f && bottomDp == 0f && token == null
+        get() = startDp == 0f && topDp == 0f && endDp == 0f && bottomDp == 0f && contributions.isEmpty()
 
     val isUniform: Boolean
-        get() = startDp == endDp && topDp == bottomDp && startDp == topDp
+        get() = contributions.isEmpty() && startDp == endDp && topDp == bottomDp && startDp == topDp
 
     val isSymmetric: Boolean
-        get() = startDp == endDp && topDp == bottomDp
+        get() = contributions.isEmpty() && startDp == endDp && topDp == bottomDp
+
+    /**
+     * Reads the literal subtotal on the requested edge.
+     */
+    fun subtotalDp(edge: PaddingEdge): Float = when (edge) {
+        PaddingEdge.TOP -> topDp
+        PaddingEdge.START -> startDp
+        PaddingEdge.BOTTOM -> bottomDp
+        PaddingEdge.END -> endDp
+    }
+
+    /**
+     * Adds resolved contributions to the subtotal. An unreadable term leaves the total unknown.
+     */
+    fun effectiveDp(edge: PaddingEdge): IrValue<Float> {
+        var total = subtotalDp(edge)
+        for (contribution in contributions[edge].orEmpty()) {
+            when (contribution) {
+                IrValue.Absent -> Unit
+                is IrValue.Unknown -> return contribution
+                is IrValue.Known -> {
+                    val dp = contribution.value.valueDp
+                    total += dp.knownValue()
+                        ?: return (dp as? IrValue.Unknown) ?: IrValue.Unknown("Padding contribution has no measure")
+                }
+            }
+        }
+        return total.takeIf { it.isFinite() }.knownOrUnknown()
+    }
+
+    /**
+     * Adds another modifier's padding without discarding tokens or unreadable terms.
+     */
+    operator fun plus(other: PaddingValues): PaddingValues = PaddingValues(
+        topDp + other.topDp, startDp + other.startDp, bottomDp + other.bottomDp, endDp + other.endDp,
+        (contributions.keys + other.contributions.keys).associateWith { edge ->
+            contributions[edge].orEmpty() + other.contributions[edge].orEmpty()
+        }
+    )
+
+    /**
+     * Adds a literal to the subtotal or records a token or unknown term on this edge.
+     */
+    fun withContribution(edge: PaddingEdge, value: IrValue<DimensionValue>): PaddingValues {
+        if (value == IrValue.Absent) return this
+        val literal = value.knownValue() as? DimensionValue.Literal
+            ?: return copy(contributions = contributions + (edge to (contributions[edge].orEmpty() + value)))
+        return when (edge) {
+            PaddingEdge.TOP -> copy(topDp = topDp + literal.dp)
+            PaddingEdge.START -> copy(startDp = startDp + literal.dp)
+            PaddingEdge.BOTTOM -> copy(bottomDp = bottomDp + literal.dp)
+            PaddingEdge.END -> copy(endDp = endDp + literal.dp)
+        }
+    }
 
     companion object {
         /**

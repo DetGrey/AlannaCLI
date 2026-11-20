@@ -4,6 +4,8 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DimensionValue
+import alanna.core.ir.map
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
@@ -58,8 +60,10 @@ fun LayoutNode.roundSubpixels(
     val step = granularity.stepDp
     return when (this) {
         is ContainerNode -> copy(
-            spacing = spacing.roundSubpixels(step),
-            padding = padding.roundSubpixels(step),
+            spacing = spacing.map { it.roundSubpixels(step) },
+            padding = padding.map { it.roundSubpixels(step) },
+            scrollContentInsets = scrollContentInsets.map { it.roundSubpixels(step) },
+            flow = flow?.copy(lineSpacing = flow.lineSpacing.map { it.roundSubpixels(step) }),
             constraints = constraints.roundSubpixels(step),
             style = style.roundSubpixels(step),
             children = children.map { it.roundSubpixels(granularity) }
@@ -88,56 +92,60 @@ fun LayoutNode.roundSubpixels(
 private fun Spacing.roundSubpixels(stepDp: Float): Spacing = when (this) {
     is Spacing.Uniform -> Spacing.Uniform(valueDp.roundToDp(stepDp))
     is Spacing.Variable -> Spacing.Variable(valuesDp.map { it.roundToDp(stepDp) })
-    is Spacing.Token -> {
-        val roundedResolved = token.resolvedDp?.roundToDp(stepDp)
-        val roundedSuggested = token.suggestedDp?.roundToDp(stepDp)
-        Spacing.Token(token.copy(resolvedDp = roundedResolved, suggestedDp = roundedSuggested))
-    }
+    is Spacing.Token -> Spacing.Token(token.roundSubpixels(stepDp))
+    is Spacing.WithSpacers -> copy(
+        base = base.map { it.roundSubpixels(stepDp) },
+        gaps = gaps.map { gap -> gap.map { it.copy(dp = it.dp.roundToDp(stepDp)) } }
+    )
 }
 
 private fun PaddingValues.roundSubpixels(stepDp: Float): PaddingValues = copy(
     topDp = topDp.roundToDp(stepDp),
     startDp = startDp.roundToDp(stepDp),
     bottomDp = bottomDp.roundToDp(stepDp),
-    endDp = endDp.roundToDp(stepDp)
+    endDp = endDp.roundToDp(stepDp),
+    contributions = contributions.mapValues { (_, terms) -> terms.map { it.map { dim -> dim.roundSubpixels(stepDp) } } }
 )
 
 private fun SizingConstraints.roundSubpixels(stepDp: Float): SizingConstraints = copy(
-    horizontal = horizontal.roundSubpixels(stepDp),
-    vertical = vertical.roundSubpixels(stepDp)
+    horizontal = horizontal.map { it.roundSubpixels(stepDp) },
+    vertical = vertical.map { it.roundSubpixels(stepDp) }
 )
 
 private fun SizingRule.roundSubpixels(stepDp: Float): SizingRule = when (this) {
-    is SizingRule.FIXED -> SizingRule.FIXED(valueDp.roundToDp(stepDp))
-    is SizingRule.TokenFixed -> {
-        val roundedResolved = token.resolvedDp?.roundToDp(stepDp)
-        val roundedSuggested = token.suggestedDp?.roundToDp(stepDp)
-        SizingRule.TokenFixed(token.copy(resolvedDp = roundedResolved, suggestedDp = roundedSuggested))
-    }
+    is SizingRule.FIXED -> copy(measure = measure.map { it.roundSubpixels(stepDp) })
     is SizingRule.FILL -> this
     SizingRule.HUG -> this
 }
 
+private fun DimensionValue.roundSubpixels(stepDp: Float): DimensionValue = when (this) {
+    is DimensionValue.Literal -> copy(dp = dp.roundToDp(stepDp))
+    is DimensionValue.TokenRef -> roundSubpixels(stepDp)
+}
+
+private fun DimensionValue.TokenRef.roundSubpixels(stepDp: Float): DimensionValue.TokenRef = copy(
+    resolvedDp = resolvedDp.map { it.roundToDp(stepDp) },
+    suggestedDp = suggestedDp?.roundToDp(stepDp)
+)
+
 private fun CornerRadius.roundSubpixels(stepDp: Float): CornerRadius =
     if (isCircular) this else copy(
-        topStartDp = topStartDp.roundToDp(stepDp),
-        topEndDp = topEndDp.roundToDp(stepDp),
-        bottomEndDp = bottomEndDp.roundToDp(stepDp),
-        bottomStartDp = bottomStartDp.roundToDp(stepDp)
+        topStartDp = topStartDp.map { it.roundToDp(stepDp) },
+        topEndDp = topEndDp.map { it.roundToDp(stepDp) },
+        bottomEndDp = bottomEndDp.map { it.roundToDp(stepDp) },
+        bottomStartDp = bottomStartDp.map { it.roundToDp(stepDp) }
     )
 
 private fun StyleProperties.roundSubpixels(stepDp: Float): StyleProperties = copy(
-    cornerRadius = cornerRadius.roundSubpixels(stepDp),
-    border = border?.roundSubpixels(stepDp),
-    elevationDp = elevationDp.roundToDp(stepDp)
+    cornerRadius = cornerRadius.map { it.roundSubpixels(stepDp) },
+    border = border.map { it.roundSubpixels(stepDp) },
+    elevationDp = elevationDp.map { it.roundToDp(stepDp) }
 )
 
 private fun BorderStroke.roundSubpixels(stepDp: Float): BorderStroke {
     // Preserve 0.5 dp precision for thin hairline borders (< 2.0 dp)
-    val effectiveStep = if (widthDp in 0f..<2.0f) {
-        minOf(stepDp, RoundingGranularity.HALF_DP.stepDp)
-    } else {
-        stepDp
-    }
-    return copy(widthDp = widthDp.roundToDp(effectiveStep))
+    return copy(widthDp = widthDp.map { width ->
+        val effectiveStep = if (width in 0f..<2f) minOf(stepDp, RoundingGranularity.HALF_DP.stepDp) else stepDp
+        width.roundToDp(effectiveStep)
+    })
 }

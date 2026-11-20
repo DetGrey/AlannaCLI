@@ -1,5 +1,6 @@
 package alanna.core.ir.transform
 
+import alanna.core.ir.knownValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
@@ -14,6 +15,7 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
+import alanna.core.ir.SpacerContribution
 import alanna.core.ir.TextNode
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -26,6 +28,38 @@ import kotlin.test.assertTrue
 class SpacerDesugaringPassTest {
 
     /**
+     * Checks that removing a known spacer preserves its measure and location when the base gap is unknown.
+     */
+    @Test
+    fun `keeps a known spacer contribution alongside an unknown gap`() {
+        val location = SourceLocation("Screen.kt", 10, 4)
+        val gap = IrValue.Unknown("Runtime arrangement")
+        val raw = ContainerNode(
+            direction = LayoutDirection.VERTICAL,
+            spacing = gap,
+            children = listOf(createText("A"), createFixedSpacer(LayoutDirection.VERTICAL, 8f, location), createText("B"))
+        )
+
+        val normalized = assertIs<ContainerNode>(raw.desugarSpacers())
+        assertEquals(IrValue.Known(Spacing.WithSpacers(gap, listOf(listOf(SpacerContribution(8f, location))))),
+            normalized.spacing)
+    }
+
+    /**
+     * Checks that a spacer stays in the tree when its fixed measure is unknown.
+     */
+    @Test
+    fun `retains an unreadable fixed spacer`() {
+        val spacer = LeafNode(
+            kind = LeafKind.SPACER,
+            constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(IrValue.Unknown())))
+        )
+        val raw = ContainerNode(direction = LayoutDirection.VERTICAL, children = listOf(createText("A"), spacer, createText("B")))
+
+        assertEquals(raw, raw.desugarSpacers())
+    }
+
+    /**
      * Checks that the spacer pass keeps fixed spacers as children of wrapping containers.
      */
     @ParameterizedTest
@@ -33,7 +67,7 @@ class SpacerDesugaringPassTest {
     fun `keeps fixed spacers as children of wrapping containers`(direction: LayoutDirection) {
         val spacer = LeafNode(
             kind = LeafKind.SPACER,
-            constraints = SizingConstraints(horizontal = SizingRule.FIXED(8f), vertical = SizingRule.FIXED(8f))
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(8f)), vertical = IrValue.Known(SizingRule.FIXED(8f)))
         )
         val flow = ContainerNode(direction = direction, children = listOf(spacer), flow = FlowLayout())
 
@@ -47,7 +81,7 @@ class SpacerDesugaringPassTest {
     fun `keeps a weighted spacer even when its width is fixed`() {
         val spacer = LeafNode(
             kind = LeafKind.SPACER,
-            constraints = SizingConstraints(horizontal = SizingRule.FIXED(8f), weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))))
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(8f)), weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))))
         )
         val row = ContainerNode(direction = LayoutDirection.HORIZONTAL, children = listOf(spacer))
 
@@ -90,7 +124,7 @@ class SpacerDesugaringPassTest {
         val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
 
         // Assert
-        assertEquals(Spacing.Uniform(axisDp), desugared.spacing)
+        assertEquals(List(2) { IrValue.Known(axisDp) }, (0..1).map { desugared.spacing.knownValue()!!.gapDp(it) })
         assertEquals(listOf(loc1, loc2), desugared.spacingLocations)
         assertEquals(3, desugared.children.size)
         assertEquals(listOf("Header", "Body", "Footer"), desugared.children.map { (it as TextNode).text })
@@ -140,7 +174,7 @@ class SpacerDesugaringPassTest {
             "end" -> PaddingValues(endDp = spacerDp)
             else -> PaddingValues()
         }
-        assertEquals(expectedPadding, desugared.padding)
+        assertEquals(expectedPadding, desugared.padding.knownValue())
 
         val edgeLocations = desugared.paddingLocations[expectedEdge]
         assertEquals(listOf(spacerLocation), edgeLocations)
@@ -188,7 +222,7 @@ class SpacerDesugaringPassTest {
             "end" -> PaddingValues(endDp = 24f)
             else -> PaddingValues()
         }
-        assertEquals(expectedPadding, desugared.padding)
+        assertEquals(expectedPadding, desugared.padding.knownValue())
         // Verify document order is preserved (loc1 then loc2) even for trailing edge
         assertEquals(listOf(loc1, loc2), desugared.paddingLocations[expectedEdge])
         assertEquals(1, desugared.children.size)
@@ -220,7 +254,7 @@ class SpacerDesugaringPassTest {
 
         val rawContainer = ContainerNode(
             direction = direction,
-            padding = PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 14f, endDp = 16f),
+            padding = IrValue.Known(PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 14f, endDp = 16f)),
             children = if (isLeading) listOf(spacer, content) else listOf(content, spacer)
         )
 
@@ -233,9 +267,9 @@ class SpacerDesugaringPassTest {
             "bottom" -> PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 34f, endDp = 16f)
             "start" -> PaddingValues(topDp = 10f, startDp = 32f, bottomDp = 14f, endDp = 16f)
             "end" -> PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 14f, endDp = 36f)
-            else -> rawContainer.padding
+            else -> rawContainer.padding.knownValue()
         }
-        assertEquals(expectedPadding, desugared.padding)
+        assertEquals(expectedPadding, desugared.padding.knownValue())
         assertEquals(listOf(loc), desugared.paddingLocations[expectedEdge])
     }
 
@@ -280,7 +314,7 @@ class SpacerDesugaringPassTest {
             LayoutDirection.STACK -> PaddingValues()
         }
 
-        assertEquals(expectedPadding, desugared.padding)
+        assertEquals(expectedPadding, desugared.padding.knownValue())
         assertEquals(listOf(leadLoc), desugared.paddingLocations[leadingEdge])
         assertEquals(listOf(trailLoc), desugared.paddingLocations[trailingEdge])
         assertEquals(1, desugared.children.size)
@@ -329,7 +363,7 @@ class SpacerDesugaringPassTest {
 
         val rawContainer = ContainerNode(
             direction = direction,
-            spacing = Spacing.Uniform(baseDp),
+            spacing = IrValue.Known(Spacing.Uniform(baseDp)),
             children = children
         )
 
@@ -337,13 +371,10 @@ class SpacerDesugaringPassTest {
         val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
 
         // Assert
-        val expectedSpacing = if (isAllGaps) {
-            Spacing.Uniform(baseDp + spacerDp)
-        } else {
-            Spacing.Variable(listOf(baseDp + spacerDp, baseDp))
-        }
-
-        assertEquals(expectedSpacing, desugared.spacing)
+        val withSpacer = IrValue.Known(2 * baseDp + spacerDp)
+        val expected = listOf(withSpacer, if (isAllGaps) withSpacer else IrValue.Known(baseDp))
+        val spacing = assertIs<Spacing.WithSpacers>(desugared.spacing.knownValue())
+        assertEquals(expected, (0..1).map(spacing::gapDp))
         assertEquals(3, desugared.children.size)
     }
 
@@ -381,8 +412,8 @@ class SpacerDesugaringPassTest {
         val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
 
         // Assert
-        val variableSpacing = assertIs<Spacing.Variable>(desugared.spacing)
-        assertEquals(listOf(8f, 24f), variableSpacing.valuesDp)
+        val variableSpacing = assertIs<Spacing.WithSpacers>(desugared.spacing.knownValue())
+        assertEquals(listOf(IrValue.Known(8f), IrValue.Known(24f)), (0..1).map(variableSpacing::gapDp))
         assertEquals(listOf(loc1, loc2), desugared.spacingLocations)
         assertEquals(3, desugared.children.size)
     }
@@ -424,7 +455,7 @@ class SpacerDesugaringPassTest {
         val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
 
         // Assert
-        assertEquals(Spacing.Uniform(expectedTotal), desugared.spacing)
+        assertEquals(IrValue.Known(expectedTotal), desugared.spacing.knownValue()!!.gapDp(0))
         assertEquals(listOf(loc1, loc2), desugared.spacingLocations)
         assertEquals(2, desugared.children.size)
     }
@@ -450,8 +481,8 @@ class SpacerDesugaringPassTest {
             name = "Spacer",
             sourceLocation = SourceLocation("FlexScreen.kt", 15, 9),
             constraints = when (direction) {
-                LayoutDirection.VERTICAL -> SizingConstraints(vertical = SizingRule.FILL(1f))
-                LayoutDirection.HORIZONTAL -> SizingConstraints(horizontal = SizingRule.FILL(1f))
+                LayoutDirection.VERTICAL -> SizingConstraints(vertical = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))))
+                LayoutDirection.HORIZONTAL -> SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))))
                 LayoutDirection.STACK -> SizingConstraints()
             }
         )
@@ -469,13 +500,13 @@ class SpacerDesugaringPassTest {
         val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
 
         // Assert
-        assertEquals(Spacing.Uniform(0f), desugared.spacing)
+        assertEquals(Spacing.Uniform(0f), desugared.spacing.knownValue())
         assertEquals(3, desugared.children.size)
         val preservedSpacer = assertIs<LeafNode>(desugared.children[1])
         assertTrue(preservedSpacer.isSpacer)
         when (direction) {
-            LayoutDirection.VERTICAL -> assertEquals(SizingRule.FILL(1f), preservedSpacer.constraints.vertical)
-            LayoutDirection.HORIZONTAL -> assertEquals(SizingRule.FILL(1f), preservedSpacer.constraints.horizontal)
+            LayoutDirection.VERTICAL -> assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), preservedSpacer.constraints.vertical.knownValue())
+            LayoutDirection.HORIZONTAL -> assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), preservedSpacer.constraints.horizontal.knownValue())
             LayoutDirection.STACK -> Unit
         }
     }
@@ -501,12 +532,12 @@ class SpacerDesugaringPassTest {
             name = "Spacer",
             constraints = when (direction) {
                 LayoutDirection.VERTICAL -> SizingConstraints(
-                    horizontal = SizingRule.FIXED(100f),
-                    vertical = SizingRule.HUG
+                    horizontal = IrValue.Known(SizingRule.FIXED(100f)),
+                    vertical = IrValue.Known(SizingRule.HUG)
                 )
                 LayoutDirection.HORIZONTAL -> SizingConstraints(
-                    horizontal = SizingRule.HUG,
-                    vertical = SizingRule.FIXED(100f)
+                    horizontal = IrValue.Known(SizingRule.HUG),
+                    vertical = IrValue.Known(SizingRule.FIXED(100f))
                 )
                 LayoutDirection.STACK -> SizingConstraints()
             }
@@ -521,7 +552,7 @@ class SpacerDesugaringPassTest {
         val desugared = assertIs<ContainerNode>(rawContainer.desugarSpacers())
 
         // Assert: Cross-axis spacer is not desugared into primary spacing
-        assertEquals(Spacing.Uniform(0f), desugared.spacing)
+        assertEquals(Spacing.Uniform(0f), desugared.spacing.knownValue())
         assertEquals(3, desugared.children.size)
         assertTrue(desugared.spacingLocations.isEmpty())
     }
@@ -549,7 +580,7 @@ class SpacerDesugaringPassTest {
         assertEquals(2, desugared.children.size)
         val preserved = assertIs<LeafNode>(desugared.children[0])
         assertTrue(preserved.isSpacer)
-        assertEquals(Spacing.Uniform(0f), desugared.spacing)
+        assertEquals(Spacing.Uniform(0f), desugared.spacing.knownValue())
     }
 
     /**
@@ -585,7 +616,7 @@ class SpacerDesugaringPassTest {
             "start" -> PaddingValues(startDp = 25f)
             else -> PaddingValues()
         }
-        assertEquals(expectedPadding, desugared.padding)
+        assertEquals(expectedPadding, desugared.padding.knownValue())
         assertEquals(listOf(loc1, loc2), desugared.paddingLocations[expectedEdge])
         assertTrue(desugared.children.isEmpty())
     }
@@ -609,8 +640,8 @@ class SpacerDesugaringPassTest {
         // Arrange
         val cleanContainer = ContainerNode(
             direction = direction,
-            spacing = Spacing.Uniform(8f),
-            padding = PaddingValues.all(16f),
+            spacing = IrValue.Known(Spacing.Uniform(8f)),
+            padding = IrValue.Known(PaddingValues.all(16f)),
             children = listOf(createText("First"), createText("Second"))
         )
 
@@ -618,8 +649,8 @@ class SpacerDesugaringPassTest {
         val desugared = assertIs<ContainerNode>(cleanContainer.desugarSpacers())
 
         // Assert
-        assertEquals(cleanContainer.spacing, desugared.spacing)
-        assertEquals(cleanContainer.padding, desugared.padding)
+        assertEquals(cleanContainer.spacing.knownValue(), desugared.spacing.knownValue())
+        assertEquals(cleanContainer.padding.knownValue(), desugared.padding.knownValue())
         assertEquals(2, desugared.children.size)
         assertTrue(desugared.spacingLocations.isEmpty())
         assertTrue(desugared.paddingLocations.isEmpty())
@@ -682,13 +713,13 @@ class SpacerDesugaringPassTest {
         assertNotSame(outerColumn, desugared)
 
         val desugaredRow = assertIs<ContainerNode>(desugared.children[0])
-        assertEquals(Spacing.Uniform(14f), desugaredRow.spacing)
+        assertEquals(IrValue.Known(14f), desugaredRow.spacing.knownValue()!!.gapDp(0))
         assertEquals(listOf(nestedSpacerLoc), desugaredRow.spacingLocations)
         assertEquals(2, desugaredRow.children.size)
 
         val desugaredChoice = assertIs<ChoiceNode>(desugared.children[1])
         val desugaredBranch = assertIs<ContainerNode>(desugaredChoice.branches[0].nodes.single())
-        assertEquals(18f, desugaredBranch.padding.topDp)
+        assertEquals(18f, desugaredBranch.padding.knownValue()!!.topDp)
         assertEquals(1, desugaredBranch.children.size)
 
         // Verify original tree was untouched
@@ -713,11 +744,11 @@ class SpacerDesugaringPassTest {
         name = "Spacer",
         sourceLocation = location,
         constraints = when (direction) {
-            LayoutDirection.VERTICAL -> SizingConstraints(vertical = SizingRule.FIXED(valueDp))
-            LayoutDirection.HORIZONTAL -> SizingConstraints(horizontal = SizingRule.FIXED(valueDp))
+            LayoutDirection.VERTICAL -> SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(valueDp)))
+            LayoutDirection.HORIZONTAL -> SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(valueDp)))
             LayoutDirection.STACK -> SizingConstraints(
-                horizontal = SizingRule.FIXED(valueDp),
-                vertical = SizingRule.FIXED(valueDp)
+                horizontal = IrValue.Known(SizingRule.FIXED(valueDp)),
+                vertical = IrValue.Known(SizingRule.FIXED(valueDp))
             )
         }
     )

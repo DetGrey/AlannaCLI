@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.core.ir.knownValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.IrValue
@@ -34,7 +35,7 @@ class ComposeArrangementParserTest {
 
         val result = ComposeArrangementParser.parse(call, "verticalArrangement")
 
-        assertEquals(Spacing.Uniform(16f), result.spacing)
+        assertEquals(Spacing.Uniform(16f), result.spacing.knownValue())
         assertEquals(IrValue.Known(PrimaryAlignment.START), result.alignment)
     }
 
@@ -79,7 +80,7 @@ class ComposeArrangementParserTest {
 
         val result = ComposeArrangementParser.parse(call, "verticalArrangement")
 
-        assertEquals(Spacing.Uniform(0f), result.spacing)
+        assertEquals(Spacing.Uniform(0f), result.spacing.knownValue())
         assertEquals(IrValue.Known(PrimaryAlignment.START), result.alignment)
     }
 
@@ -98,7 +99,7 @@ class ComposeArrangementParserTest {
 
         val result = ComposeArrangementParser.parse(call, "verticalArrangement")
 
-        assertEquals(Spacing.Uniform(16f), result.spacing)
+        assertEquals(Spacing.Uniform(16f), result.spacing.knownValue())
         assertEquals(IrValue.Known(PrimaryAlignment.CENTER), result.alignment)
     }
 
@@ -117,7 +118,7 @@ class ComposeArrangementParserTest {
 
         val result = ComposeArrangementParser.parse(call, "verticalArrangement")
 
-        assertEquals(Spacing.Uniform(24f), result.spacing)
+        assertEquals(Spacing.Uniform(24f), result.spacing.knownValue())
         assertEquals(IrValue.Known(PrimaryAlignment.END), result.alignment)
     }
 }

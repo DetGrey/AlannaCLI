@@ -97,7 +97,7 @@ class BadgeHandler : ComposableCallHandler {
                 sourceLocation = location,
                 style = StyleProperties(
                     background = background,
-                    cornerRadius = CornerRadius.Circular
+                    cornerRadius = IrValue.Known(CornerRadius.Circular)
                 ),
                 name = "Badge"
             )

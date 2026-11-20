@@ -4,18 +4,16 @@ import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
-import alanna.core.ir.IrValue
-import alanna.core.ir.BorderStroke
-import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -108,19 +106,21 @@ class TextFieldHandler : ComposableCallHandler {
         // CornerRadius resolution (shape parameter)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
         val cornerRadius = if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr) ?: defaultCornerRadiusFor(calleeName)
+            ComposeValueParser.extractCornerRadius(shapeExpr).knownOrUnknown("Shape could not be read")
         } else {
-            defaultCornerRadiusFor(calleeName)
+            // TODO: Verify the default shapes supplied by Material text fields.
+            IrValue.Unknown("Text field shape comes from the component")
         }
 
         // Border resolution (border parameter or M3 OutlinedTextField default)
         val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border")
         val border = if (borderExpr != null) {
-            ComposeValueParser.extractBorder(borderExpr)
+            if (borderExpr.text == "null") IrValue.Absent
+            else ComposeValueParser.extractBorder(borderExpr).knownOrUnknown("Border could not be read")
         } else if (calleeName == "OutlinedTextField") {
-            BorderStroke(1f, ColorValue.TokenRef("outline"))
+            IrValue.Unknown("Text field border depends on focus")
         } else {
-            null
+            IrValue.Absent
         }
 
         // Background color resolution (colors parameter)
@@ -138,8 +138,4 @@ class TextFieldHandler : ComposableCallHandler {
         )
     }
 
-    private fun defaultCornerRadiusFor(calleeName: String): CornerRadius = when (calleeName) {
-        "OutlinedTextField" -> CornerRadius.all(8f) //TODO tjek om dette er de rigtige officielle værdier
-        else -> CornerRadius.all(4f)
-    }
 }

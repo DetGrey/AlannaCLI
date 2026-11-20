@@ -4,8 +4,9 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
-import alanna.core.ir.LayoutWeight
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutWeight
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
 import alanna.core.ir.knownOrUnknown
@@ -13,6 +14,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtParameter
 
 /**
  * Parser for Jetpack Compose modifier chains (`Modifier.*`).
@@ -52,65 +54,61 @@ object ComposeModifierParser {
         if (modifierExpr == null) return ModifierValues()
 
         val calls = unrollModifierCalls(modifierExpr, localDeclarations)
+        var hasPaddingCall = false
         var accumulatedPadding = PaddingValues()
-        var horizontalSizing: SizingRule? = null
-        var verticalSizing: SizingRule? = null
+        var horizontalSizing: IrValue<SizingRule>? = null
+        var verticalSizing: IrValue<SizingRule>? = null
         var weight: LayoutWeight? = null
         var background: IrValue<BackgroundStyle>? = null
-        var cornerRadius: CornerRadius? = null
-        var border: BorderStroke? = null
+        var cornerRadius: IrValue<CornerRadius>? = null
+        var border: IrValue<BorderStroke>? = null
+        var elevation: IrValue<Float>? = null
 
         for (call in calls) {
             val name = PsiExpressionUtils.unpackName(call) ?: continue
             when (name) {
                 "padding" -> {
-                    val p = parsePadding(call, localDeclarations)
-                    accumulatedPadding = PaddingValues(
-                        topDp = accumulatedPadding.topDp + p.topDp,
-                        startDp = accumulatedPadding.startDp + p.startDp,
-                        bottomDp = accumulatedPadding.bottomDp + p.bottomDp,
-                        endDp = accumulatedPadding.endDp + p.endDp,
-                        token = p.token ?: accumulatedPadding.token
-                    )
+                    hasPaddingCall = true
+                    accumulatedPadding += parsePadding(call, localDeclarations)
                 }
                 "size" -> {
                     val (w, h) = parseSize(call, localDeclarations)
-                    if (w != null) horizontalSizing = w
-                    if (h != null) verticalSizing = h
+                    if (w != null) horizontalSizing = IrValue.Known(w)
+                    if (h != null) verticalSizing = IrValue.Known(h)
                 }
                 "width" -> {
                     val w = parseSingleDimension(call, "width", localDeclarations)
-                    if (w != null) horizontalSizing = w
+                    if (w != null) horizontalSizing = IrValue.Known(w)
                 }
                 "height" -> {
                     val h = parseSingleDimension(call, "height", localDeclarations)
-                    if (h != null) verticalSizing = h
+                    if (h != null) verticalSizing = IrValue.Known(h)
                 }
                 "fillMaxWidth" -> {
                     val fraction = parseFraction(call)
-                    horizontalSizing = SizingRule.FILL(fraction)
+                    horizontalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
                 }
                 "fillMaxHeight" -> {
                     val fraction = parseFraction(call)
-                    verticalSizing = SizingRule.FILL(fraction)
+                    verticalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
                 }
                 "fillMaxSize" -> {
                     val fraction = parseFraction(call)
-                    horizontalSizing = SizingRule.FILL(fraction)
-                    verticalSizing = SizingRule.FILL(fraction)
+                    horizontalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
+                    verticalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
                 }
                 "weight" -> {
                     if (weight == null) weight = parseWeight(call)
                 }
                 "wrapContentWidth" -> {
-                    horizontalSizing = SizingRule.HUG
+                    horizontalSizing = IrValue.Known(SizingRule.HUG)
                 }
                 "wrapContentHeight" -> {
-                    verticalSizing = SizingRule.HUG
+                    verticalSizing = IrValue.Known(SizingRule.HUG)
                 }
                 "wrapContentSize" -> {
-                    horizontalSizing = SizingRule.HUG
-                    verticalSizing = SizingRule.HUG
+                    horizontalSizing = IrValue.Known(SizingRule.HUG)
+                    verticalSizing = IrValue.Known(SizingRule.HUG)
                 }
                 "background" -> {
                     val (bg, shapeRadius) = parseBackground(call)
@@ -119,12 +117,16 @@ object ComposeModifierParser {
                 }
                 "border" -> {
                     val (b, shapeRadius) = parseBorder(call)
-                    if (b != null) border = b
+                    border = b
                     if (shapeRadius != null) cornerRadius = shapeRadius
                 }
                 "clip" -> {
                     val clipRadius = parseClip(call)
-                    if (clipRadius != null) cornerRadius = clipRadius
+                    cornerRadius = clipRadius
+                }
+                "shadow" -> {
+                    val value = PsiExpressionUtils.findArgumentExpression(call, "elevation", 0)
+                    elevation = ComposeValueParser.extractDp(value, localDeclarations)
                 }
                 "offset" -> {
                     // TODO later make a way to show code smells
@@ -135,14 +137,22 @@ object ComposeModifierParser {
             }
         }
 
+        val unreadable = if (hasUnreadableModifier(modifierExpr, localDeclarations, emptySet())) {
+            IrValue.Unknown("Modifier chain could not be fully read")
+        } else null
         return ModifierValues(
-            padding = accumulatedPadding,
-            horizontalSizing = horizontalSizing,
-            verticalSizing = verticalSizing,
+            // Only a visible padding call can justify adding a synthetic padding wrapper.
+            padding = if (unreadable != null && hasPaddingCall) {
+                accumulatedPadding + unknownPadding("Modifier padding is incomplete")
+            } else accumulatedPadding,
+            horizontalSizing = unreadable ?: horizontalSizing,
+            verticalSizing = unreadable ?: verticalSizing,
             background = background,
             cornerRadius = cornerRadius,
             border = border,
-            weight = weight
+            elevationDp = elevation,
+            weight = weight,
+            unreadableChain = unreadable
         )
     }
 
@@ -181,7 +191,10 @@ object ComposeModifierParser {
                 }
             }
         }
-        return null
+        // Standard containers put modifier first, even when its expression cannot be inspected.
+        return if (PsiExpressionUtils.unpackName(call) in setOf("Box", "Row", "Column", "FlowRow", "FlowColumn", "LazyRow", "LazyColumn")) {
+            PsiExpressionUtils.findArgumentExpression(call, "modifier", 0)
+        } else null
     }
 
     /**
@@ -242,6 +255,32 @@ object ComposeModifierParser {
     }
 
     /**
+     * Checks whether a modifier chain contains code that could change the values we extracted.
+     */
+    private fun hasUnreadableModifier(
+        expression: KtExpression,
+        locals: Map<String, KtExpression>,
+        visited: Set<KtExpression>
+    ): Boolean {
+        if (expression in visited) return true
+        if (expression.text in setOf("Modifier", "androidx.compose.ui.Modifier")) return false
+        val next = visited + expression
+        if (expression is KtDotQualifiedExpression) {
+            val call = PsiExpressionUtils.unpackCall(expression.selectorExpression) ?: return true
+            val name = PsiExpressionUtils.unpackName(call)
+            if (name == "then") {
+                val other = PsiExpressionUtils.findArgumentExpression(call, "other", 0) ?: return true
+                if (hasUnreadableModifier(other, locals, next)) return true
+            } else if (name !in KNOWN_MODIFIER_METHODS || name == "aspectRatio") {
+                return true
+            }
+            return hasUnreadableModifier(expression.receiverExpression, locals, next)
+        }
+        val initializer = locals[expression.text] ?: PsiExpressionUtils.readOneLocalValue(expression)
+        return initializer == null || initializer == expression || hasUnreadableModifier(initializer, locals, next)
+    }
+
+    /**
      * Reads modifier calls in chain order and follows supported modifier variables and `then` arguments.
      */
     private fun unrollModifierCalls(
@@ -263,10 +302,7 @@ object ComposeModifierParser {
                     if (other != null) {
                         // Keep the order of backgrounds and weights added through then(Modifier...).
                         val nestedCalls = unrollModifierCalls(other, localDeclarations, activeChains)
-                        calls.addAll(nestedCalls.asReversed().filter {
-                            val name = PsiExpressionUtils.unpackName(it)
-                            name == "background" || name == "weight"
-                        })
+                        calls.addAll(nestedCalls.asReversed())
                     }
                 } else if (call != null) {
                     calls.add(call)
@@ -292,84 +328,66 @@ object ComposeModifierParser {
     fun parsePadding(
         call: KtCallExpression,
         localDeclarations: Map<String, KtExpression> = emptyMap()
+    ): PaddingValues = parsePadding(call, localDeclarations, emptySet())
+
+    /**
+     * Reads all, symmetric, or per-edge padding and keeps tokens on the edges they affect.
+     */
+    private fun parsePadding(
+        call: KtCallExpression,
+        localDeclarations: Map<String, KtExpression>,
+        visited: Set<KtCallExpression>
     ): PaddingValues {
-        // 1. Uniform padding: all (named or positional index 0 when 1 argument)
-        val allExpr = PsiExpressionUtils.findArgumentExpression(call, "all", positionalIndex = 0)
-        if (call.valueArguments.size == 1 && allExpr != null) {
-            // Check transparent Scaffold insets
-            val allName = PsiExpressionUtils.unpackName(allExpr)
-            if (allName in setOf("padding", "innerPadding", "contentPadding")) {
-                return PaddingValues.all(0f)
+        if (call in visited) return unknownPadding("Padding refers to itself")
+        val all = PsiExpressionUtils.findArgumentExpression(call, "all")
+        val argument = call.valueArguments.singleOrNull()
+        val uniform = all ?: argument?.takeIf { PsiExpressionUtils.getArgumentName(it) == null }?.getArgumentExpression()
+        if (uniform != null) {
+            val source = PsiExpressionUtils.readOneLocalValue(uniform) ?: uniform
+            val constructor = PsiExpressionUtils.unpackCall(source)
+            if (constructor != null && PsiExpressionUtils.unpackName(constructor) == "PaddingValues") {
+                return parsePadding(constructor, localDeclarations, visited + call)
             }
-
-            // Check direct call to PaddingValues(...)
-            val paddingCall = PsiExpressionUtils.unpackCall(allExpr)
-            if (paddingCall != null && PsiExpressionUtils.unpackName(paddingCall) == "PaddingValues") {
-                return parsePadding(paddingCall, localDeclarations)
-            }
-
-            // Check local variable declaration
-            if (allName != null && localDeclarations.containsKey(allName)) {
-                val resolved = localDeclarations[allName]
-                val resolvedCall = PsiExpressionUtils.unpackCall(resolved)
-                if (resolvedCall != null && PsiExpressionUtils.unpackName(resolvedCall) == "PaddingValues") {
-                    return parsePadding(resolvedCall, localDeclarations)
-                }
-                return when (val dim = ComposeValueParser.extractDimension(resolved, localDeclarations)) {
-                    is DimensionValue.TokenRef -> PaddingValues(
-                        topDp = dim.valueDp ?: 0f,
-                        startDp = dim.valueDp ?: 0f,
-                        bottomDp = dim.valueDp ?: 0f,
-                        endDp = dim.valueDp ?: 0f,
-                        token = dim
-                    )
-                    is DimensionValue.Literal -> PaddingValues.all(dim.dp)
-                    null -> PaddingValues.all(0f)
-                }
-            }
-
-            return when (val dim = ComposeValueParser.extractDimension(allExpr, localDeclarations)) {
-                is DimensionValue.TokenRef -> PaddingValues(
-                    topDp = dim.valueDp ?: 0f,
-                    startDp = dim.valueDp ?: 0f,
-                    bottomDp = dim.valueDp ?: 0f,
-                    endDp = dim.valueDp ?: 0f,
-                    token = dim
-                )
-                is DimensionValue.Literal -> PaddingValues.all(dim.dp)
-                null -> PaddingValues.all(0f)
+            val value = readPaddingDimension(source, localDeclarations)
+            return PaddingEdge.entries.fold(PaddingValues()) { padding, edge ->
+                padding.withContribution(edge, value)
             }
         }
 
-        // 2. Symmetric: horizontal, vertical
-        val hExpr = PsiExpressionUtils.findArgumentExpression(call, "horizontal", positionalIndex = 0)
-        val vExpr = PsiExpressionUtils.findArgumentExpression(call, "vertical", positionalIndex = 1)
-        val isSymmetric = PsiExpressionUtils.findArgument(call, "horizontal") != null ||
-            PsiExpressionUtils.findArgument(call, "vertical") != null ||
-            call.valueArguments.size == 2
-
-        if (isSymmetric && (hExpr != null || vExpr != null)) {
-            val h = ComposeValueParser.extractDp(hExpr, localDeclarations)
-            val v = ComposeValueParser.extractDp(vExpr, localDeclarations)
-            return PaddingValues.symmetric(horizontalDp = h, verticalDp = v)
+        // Two positional arguments use horizontal and vertical padding.
+        val symmetric = listOf("horizontal", "vertical").any { PsiExpressionUtils.findArgument(call, it) != null } ||
+            (call.valueArguments.size == 2 && call.valueArguments.all { PsiExpressionUtils.getArgumentName(it) == null })
+        if (symmetric) {
+            val horizontal = readPaddingDimension(PsiExpressionUtils.findArgumentExpression(call, "horizontal", 0), localDeclarations)
+            val vertical = readPaddingDimension(PsiExpressionUtils.findArgumentExpression(call, "vertical", 1), localDeclarations)
+            return PaddingValues()
+                .withContribution(PaddingEdge.START, horizontal)
+                .withContribution(PaddingEdge.END, horizontal)
+                .withContribution(PaddingEdge.TOP, vertical)
+                .withContribution(PaddingEdge.BOTTOM, vertical)
         }
 
-        // 3. Individual edges: start, top, end, bottom
-        val sExpr = PsiExpressionUtils.findArgumentExpression(call, "start", positionalIndex = 0)
-        val tExpr = PsiExpressionUtils.findArgumentExpression(call, "top", positionalIndex = 1)
-        val eExpr = PsiExpressionUtils.findArgumentExpression(call, "end", positionalIndex = 2)
-        val bExpr = PsiExpressionUtils.findArgumentExpression(call, "bottom", positionalIndex = 3)
-        if (sExpr != null || tExpr != null || eExpr != null || bExpr != null) {
-            return PaddingValues(
-                topDp = ComposeValueParser.extractDp(tExpr, localDeclarations),
-                startDp = ComposeValueParser.extractDp(sExpr, localDeclarations),
-                bottomDp = ComposeValueParser.extractDp(bExpr, localDeclarations),
-                endDp = ComposeValueParser.extractDp(eExpr, localDeclarations)
-            )
+        // The per-edge overload lists start, top, end, and bottom in that order.
+        val edges = listOf(PaddingEdge.START, PaddingEdge.TOP, PaddingEdge.END, PaddingEdge.BOTTOM)
+        return edges.foldIndexed(PaddingValues()) { index, padding, edge ->
+            val expression = PsiExpressionUtils.findArgumentExpression(call, edge.name.lowercase(), index)
+            padding.withContribution(edge, readPaddingDimension(expression, localDeclarations))
         }
-
-        return PaddingValues()
     }
+
+    private fun readPaddingDimension(expr: KtExpression?, locals: Map<String, KtExpression>): IrValue<DimensionValue> {
+        if (expr == null) return IrValue.Absent
+        // A Scaffold lambda can forward an inset such as innerPadding.
+        if (PsiExpressionUtils.resolveSameFileDeclaration(expr) is KtParameter) {
+            return IrValue.Unknown("Padding comes from a runtime parameter")
+        }
+        return ComposeValueParser.extractDimension(expr, locals)
+            ?.takeUnless { it is DimensionValue.Literal && it.dp < 0f }
+            .knownOrUnknown("Padding value could not be read")
+    }
+
+    private fun unknownPadding(reason: String): PaddingValues =
+        PaddingValues(contributions = PaddingEdge.entries.associateWith { listOf(IrValue.Unknown(reason)) })
 
     /**
      * Reads the horizontal and vertical rules written on a size modifier.
@@ -408,19 +426,18 @@ object ComposeModifierParser {
         expr: KtExpression?,
         localDeclarations: Map<String, KtExpression> = emptyMap()
     ): SizingRule {
-        return when (val dim = ComposeValueParser.extractDimension(expr, localDeclarations)) {
-            is DimensionValue.TokenRef -> SizingRule.TokenFixed(dim)
-            is DimensionValue.Literal -> SizingRule.FIXED(dim.dp)
-            null -> SizingRule.FIXED(0f)
-        }
+        val measure = ComposeValueParser.extractDimension(expr, localDeclarations)
+            ?.takeUnless { it is DimensionValue.Literal && it.dp < 0f }
+            .knownOrUnknown("Fixed measure could not be read")
+        return SizingRule.FIXED(measure)
     }
 
-    private fun parseNamedFloat(call: KtCallExpression, paramName: String, default: Float = 1f): Float {
-        val expr = PsiExpressionUtils.findArgumentExpression(call, paramName, positionalIndex = 0)
-        return ComposeValueParser.extractFloat(expr) ?: default
+    private fun parseFraction(call: KtCallExpression): IrValue<Float> {
+        val argument = PsiExpressionUtils.findArgument(call, "fraction", positionalIndex = 0)
+            ?: return IrValue.Known(1f)
+        return ComposeValueParser.extractFloat(PsiExpressionUtils.readOneLocalValue(argument.getArgumentExpression()))
+            ?.takeIf { it in 0f..1f }.knownOrUnknown("Fill fraction could not be read")
     }
-
-    private fun parseFraction(call: KtCallExpression): Float = parseNamedFloat(call, "fraction")
 
     /**
      * Reads `Modifier.weight`, including the default fill flag and any values that cannot be read.
@@ -444,7 +461,7 @@ object ComposeModifierParser {
     /**
      * Reads a modifier's paint and the corner radius supplied by its optional shape.
      */
-    private fun parseBackground(call: KtCallExpression): Pair<IrValue<BackgroundStyle>, CornerRadius?> {
+    private fun parseBackground(call: KtCallExpression): Pair<IrValue<BackgroundStyle>, IrValue<CornerRadius>?> {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 0)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
 
@@ -453,21 +470,21 @@ object ComposeModifierParser {
         } else {
             extractBackgroundPaint(colorExpr)
         }
-        val shapeRadius = ComposeValueParser.extractCornerRadius(shapeExpr)
+        val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it).knownOrUnknown("Shape could not be read") }
         return Pair(bg, shapeRadius)
     }
 
     /**
      * Reads the stroke and shape from `Modifier.border(...)` so each can be applied separately.
      */
-    private fun parseBorder(call: KtCallExpression): Pair<BorderStroke?, CornerRadius?> {
+    private fun parseBorder(call: KtCallExpression): Pair<IrValue<BorderStroke>, IrValue<CornerRadius>?> {
         // 1. Direct BorderStroke call or argument: border(border = BorderStroke(...))
         val borderArg = PsiExpressionUtils.findArgumentExpression(call, "border", positionalIndex = 0)
         val directBorder = ComposeValueParser.extractBorder(borderArg)
         if (directBorder != null) {
             val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
-            val shapeRadius = ComposeValueParser.extractCornerRadius(shapeExpr)
-            return Pair(directBorder, shapeRadius)
+            val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it).knownOrUnknown("Shape could not be read") }
+            return Pair(IrValue.Known(directBorder), shapeRadius)
         }
 
         // 2. Exploded border parameters: border(width: Dp, color: Color, shape: Shape = RectangleShape)
@@ -476,15 +493,16 @@ object ComposeModifierParser {
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 2)
 
         val widthDp = ComposeValueParser.extractDp(widthExpr)
-        val color = ComposeValueParser.extractColor(colorExpr)
+        val color = ComposeValueParser.extractVisualColor(colorExpr)
 
-        val border = if (widthDp > 0f && color != null) BorderStroke(widthDp, color) else null
-        val shapeRadius = ComposeValueParser.extractCornerRadius(shapeExpr)
+        val border = if (colorExpr != null) IrValue.Known(BorderStroke(widthDp, color))
+        else IrValue.Unknown("Border could not be read")
+        val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it).knownOrUnknown("Shape could not be read") }
         return Pair(border, shapeRadius)
     }
 
-    private fun parseClip(call: KtCallExpression): CornerRadius? {
+    private fun parseClip(call: KtCallExpression): IrValue<CornerRadius> {
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 0)
-        return ComposeValueParser.extractCornerRadius(shapeExpr)
+        return ComposeValueParser.extractCornerRadius(shapeExpr).knownOrUnknown("Clip shape could not be read")
     }
 }

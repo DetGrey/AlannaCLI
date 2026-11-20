@@ -40,6 +40,11 @@ fun <T : Any, R : Any> IrValue<T>.map(transform: (T) -> R): IrValue<R> =
 fun <T : Any> T?.knownOrUnknown(reason: String? = null): IrValue<T> =
     if (this == null) IrValue.Unknown(reason) else IrValue.Known(this)
 
+/**
+ * Returns the payload only when the value is known.
+ */
+fun <T : Any> IrValue<T>.knownValue(): T? = (this as? IrValue.Known)?.value
+
 internal class IrValueSerializer<T : Any>(private val valueSerializer: KSerializer<T>) : KSerializer<IrValue<T>> {
     override val descriptor = buildClassSerialDescriptor("alanna.core.ir.IrValue", valueSerializer.descriptor)
 

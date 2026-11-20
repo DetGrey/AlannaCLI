@@ -20,7 +20,7 @@ import org.jetbrains.kotlin.psi.KtPsiUtil
  * @property alignment Placement along the primary axis, for example from `Arrangement.Center`.
  */
 data class ParsedArrangement(
-    val spacing: Spacing = Spacing.Uniform(0f),
+    val spacing: IrValue<Spacing> = IrValue.Known(Spacing.Uniform(0f)),
     val alignment: IrValue<PrimaryAlignment> = IrValue.Known(PrimaryAlignment.START)
 )
 
@@ -54,17 +54,21 @@ object ComposeArrangementParser {
      */
     internal fun parseArrangementExpression(expression: KtExpression?, axis: LayoutDirection): ParsedArrangement {
         if (expression == null) return ParsedArrangement()
-        val gapCall = spacedByCall(expression) ?: return ParsedArrangement(
-            alignment = arrangementPosition(
-                expression,
-                axis
-            )
-        )
+        val gapCall = spacedByCall(expression)
+        if (gapCall == null) {
+            val position = arrangementPosition(expression, axis)
+            val spacing = when (position) {
+                is IrValue.Unknown -> position
+                IrValue.Known(PrimaryAlignment.SPACE_BETWEEN) -> IrValue.Absent
+                else -> IrValue.Known(Spacing.Uniform())
+            }
+            return ParsedArrangement(spacing, position)
+        }
 
         // Keep the gap even when the second argument does not tell us where to place the items.
         val (space, alignment) = readSpacedByArguments(gapCall)
         return ParsedArrangement(
-            spacing = readSpacing(space) ?: Spacing.Uniform(0f),
+            spacing = readSpacing(space).knownOrUnknown("Arrangement gap could not be read"),
             alignment = spacedByPosition(alignment, axis)
         )
     }
