@@ -83,8 +83,12 @@ class LazyListHandler : ComposableCallHandler {
     }
 
     /**
-     * Inspects the `LazyListScope` lambda block and extracts representative child templates
-     * from `item { ... }` and `items(...) { ... }` declarations.
+     * Inspects the `LazyListScope` lambda block and extracts child item templates
+     * by delegating to [TransformContext.extractNodesFromBlock] under [TransformContext.inLazyListScope].
+     *
+     * @param call The scrollable list call expression (`LazyColumn` or `LazyRow`).
+     * @param context Active transformation context.
+     * @return List of extracted child [LayoutNode] templates.
      */
     private fun extractLazyChildren(
         call: KtCallExpression,
@@ -92,43 +96,6 @@ class LazyListHandler : ComposableCallHandler {
     ): List<LayoutNode> {
         val lambda = PsiExpressionUtils.findLambda(call, "content")
         val block = lambda?.bodyExpression ?: return emptyList()
-        val templateNodes = mutableListOf<LayoutNode>()
-
-        // Traverse statements declared inside the LazyListScope body
-        for (statement in block.statements) {
-            val callExpr = PsiExpressionUtils.unpackCall(statement)
-            val callee = PsiExpressionUtils.unpackName(callExpr)
-
-            when (callee) {
-                // Case 1: Single item declaration: item { HeaderView() }
-                "item" -> {
-                    if (callExpr != null) {
-                        val itemLambda = PsiExpressionUtils.findLambda(callExpr, "content")
-                        val itemBlock = itemLambda?.bodyExpression
-                        if (itemBlock != null) {
-                            templateNodes.addAll(context.extractNodesFromBlock(itemBlock, context))
-                        }
-                    }
-                }
-
-                // Case 2: Templated collection items: items(list) { item -> MovieCard(item) } or items(count) { ... }
-                "items", "itemsIndexed" -> {
-                    if (callExpr != null) {
-                        val itemsLambda = PsiExpressionUtils.findLambda(callExpr, "itemContent")
-                        val itemsBlock = itemsLambda?.bodyExpression
-                        if (itemsBlock != null) {
-                            templateNodes.addAll(context.extractNodesFromBlock(itemsBlock, context))
-                        }
-                    }
-                }
-
-                // Case 3: Other composable calls or custom helper functions inside the scope
-                else -> {
-                    templateNodes.addAll(context.parseExpression(statement, context))
-                }
-            }
-        }
-
-        return templateNodes
+        return context.extractNodesFromBlock(block, context.copy(inLazyListScope = true))
     }
 }

@@ -1023,6 +1023,132 @@ class ComposeIrTransformerTest {
     }
 
     /**
+     * Checks that the transformer transforms real-world LifeTogether SettingsScreen preserving the optional admin section in LazyColumn.
+     */
+    @Test
+    fun `transforms real-world LifeTogether SettingsScreen preserving optional admin section in LazyColumn`(
+        psi: PsiTestEnvironment
+    ) {
+        val settingsPath = Path.of("../compose_examples/lt_settings.kt")
+        val parsed = psi.parser.parseFile(settingsPath)
+        val resolution = psi.resolver.resolve(parsed, overrideTargetName = "SettingsScreen")
+
+        val transformer = ComposeIrTransformer()
+        val root = transformer.transform(parsed, resolution)
+
+        // Root is Scaffold
+        val scaffold = assertInstanceOf(ContainerNode::class.java, root)
+        assertTrue(scaffold.children.isNotEmpty())
+
+        // TopBar is AppTopBar
+        val topBar = scaffold.children.first()
+        assertInstanceOf(LeafNode::class.java, topBar)
+        assertEquals("AppTopBar", (topBar as LeafNode).name)
+
+        // LazyColumn is unwrapped from AnimatedLoadingContent in content lambda
+        val lazyColumn = assertInstanceOf(ContainerNode::class.java, scaffold.children[1])
+        assertEquals("LazyColumn", lazyColumn.name)
+        assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction)
+
+        // LazyColumn contains 5 sections: profile/family, admin (conditional), general, danger, and about
+        assertEquals(5, lazyColumn.children.size)
+
+        // Section 0: Profile/Family settings (non-optional)
+        val profileSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[0])
+        assertFalse(profileSection.isOptional)
+
+        // Section 1: Admin section from `if (content.isAdmin) { item { Column { ... } } }`
+        val adminSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[1])
+        assertTrue(adminSection.isOptional)
+        assertEquals("Column", adminSection.name)
+        val adminHeading = assertInstanceOf(LeafNode::class.java, adminSection.children[0])
+        assertEquals("TextHeadingMedium", adminHeading.name)
+
+        // Subsequent sections retain their position and non-optional status
+        val generalSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[2])
+        assertFalse(generalSection.isOptional)
+
+        val dangerSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[3])
+        assertFalse(dangerSection.isOptional)
+
+        val aboutSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[4])
+        assertFalse(aboutSection.isOptional)
+    }
+
+    /**
+     * Checks that the transformer transforms real-world a-bookshelf BookshelfScreen preserving conditional and choice lazy items in original order.
+     */
+    @Test
+    fun `transforms real-world a-bookshelf BookshelfScreen preserving conditional and choice lazy items in original order`(
+        psi: PsiTestEnvironment
+    ) {
+        val bookshelfPath = Path.of("../compose_examples/ab_bookshelf.kt")
+        val parsed = psi.parser.parseFile(bookshelfPath)
+        val resolution = psi.resolver.resolve(parsed, overrideTargetName = "BookshelfScreen")
+
+        val transformer = ComposeIrTransformer()
+        val root = transformer.transform(parsed, resolution)
+
+        // Root is synthetic vertical Container wrapping LazyColumn and BookshelfFilterSheet
+        val rootContainer = assertInstanceOf(ContainerNode::class.java, root)
+        assertEquals(LayoutDirection.VERTICAL, rootContainer.direction)
+        assertEquals(2, rootContainer.children.size)
+
+        // LazyColumn unwrapped from MainScreenContainer
+        val lazyColumn = assertInstanceOf(ContainerNode::class.java, rootContainer.children[0])
+        assertEquals("LazyColumn", lazyColumn.name)
+        assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction)
+
+        // LazyColumn contains 7 items in original declaration order
+        assertEquals(7, lazyColumn.children.size)
+
+        // 0: PageHeader (item, non-optional)
+        val pageHeader = assertInstanceOf(LeafNode::class.java, lazyColumn.children[0])
+        assertEquals("PageHeader", pageHeader.name)
+        assertFalse(pageHeader.isOptional)
+
+        // 1: SearchAndFiltersBar (item, non-optional)
+        val searchBar = assertInstanceOf(LeafNode::class.java, lazyColumn.children[1])
+        assertEquals("SearchAndFiltersBar", searchBar.name)
+        assertFalse(searchBar.isOptional)
+
+        // 2: WaitingUpdateSection (conditional item without else -> isOptional)
+        val waitingSection = assertInstanceOf(LeafNode::class.java, lazyColumn.children[2])
+        assertEquals("WaitingUpdateSection", waitingSection.name)
+        assertTrue(waitingSection.isOptional)
+
+        // 3: Loading Box (conditional item without else -> isOptional)
+        val loadingBox = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[3])
+        assertEquals("Box", loadingBox.name)
+        assertTrue(loadingBox.isOptional)
+
+        // 4: Books found count (conditional item without else -> isOptional)
+        val countText = assertInstanceOf(TextNode::class.java, lazyColumn.children[4])
+        assertTrue(countText.isOptional)
+
+        // 5: Choice between empty state Box and BookCard template (if-else -> ChoiceNode)
+        val booksChoice = assertInstanceOf(ChoiceNode::class.java, lazyColumn.children[5])
+        assertFalse(booksChoice.isOptional)
+        assertEquals(2, booksChoice.branches.size)
+
+        val emptyBox = assertInstanceOf(ContainerNode::class.java, booksChoice.branches[0].nodes.single())
+        assertEquals("Box", emptyBox.name)
+
+        val bookCard = assertInstanceOf(LeafNode::class.java, booksChoice.branches[1].nodes.single())
+        assertEquals("BookCard", bookCard.name)
+
+        // 6: PaginationRow (conditional item without else -> isOptional)
+        val pagination = assertInstanceOf(LeafNode::class.java, lazyColumn.children[6])
+        assertEquals("PaginationRow", pagination.name)
+        assertTrue(pagination.isOptional)
+
+        // BookshelfFilterSheet outside the LazyColumn
+        val filterSheet = assertInstanceOf(LeafNode::class.java, rootContainer.children[1])
+        assertEquals("BookshelfFilterSheet", filterSheet.name)
+        assertTrue(filterSheet.isOptional)
+    }
+
+    /**
      * Checks that the transformer places weight on the padding wrapper that the parent lays out.
      */
     @ParameterizedTest

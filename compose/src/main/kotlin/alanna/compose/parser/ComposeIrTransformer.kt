@@ -58,6 +58,7 @@ class ComposeIrTransformer(
 
     companion object {
         private val LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed", "repeat")
+        private val LAZY_ITEM_CALLEE_NAMES: Set<String> = setOf("item", "items", "itemsIndexed")
         private val TWO_LAYER_COMPONENTS: Set<String> = setOf(
             "Button",
             "ElevatedButton",
@@ -306,6 +307,13 @@ class ComposeIrTransformer(
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+
+        // Single Template Extraction for LazyListScope DSL declarations (item, items, itemsIndexed)
+        if (context.inLazyListScope && calleeName in LAZY_ITEM_CALLEE_NAMES) {
+            val lambda = PsiExpressionUtils.findLambda(call)
+            val body = lambda?.bodyExpression ?: return emptyList()
+            return extractNodesFromBlock(body, context.copy(inLazyListScope = false))
+        }
 
         // Single Template Extraction for standard Kotlin iteration loops (FR-01)
         if (calleeName in LOOP_CALLEE_NAMES) {

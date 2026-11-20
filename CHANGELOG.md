@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Compose IR now tracks lazy-list scope across conditional branches (`if`, `when`, `let`), extracting nested `item`, `items`, and `itemsIndexed` templates with their original conditions and declaration ordering.
 - Compose IR now identifies wrapping layouts from `FlowRow` and `FlowColumn` and reports line spacing, line placement, and declared limits in JSON and ASCII.
 
 ### Changed

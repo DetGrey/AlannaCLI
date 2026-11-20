@@ -24,5 +24,6 @@ data class TransformContext(
     val extractSourceLocation: (PsiElement, TransformContext) -> SourceLocation,
     val themeTokens: ThemeTokensMap = ThemeTokensMap(),
     val localDeclarations: Map<String, KtExpression> = emptyMap(),
-    val typographyStyles: Map<String, ComposeTextStyle> = emptyMap()
+    val typographyStyles: Map<String, ComposeTextStyle> = emptyMap(),
+    val inLazyListScope: Boolean = false
 )
