@@ -2,6 +2,8 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeTextStyle
 import alanna.compose.parser.TransformContext
+import alanna.core.ir.IrValue
+import alanna.core.ir.knownOrUnknown
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ColorValue
@@ -29,6 +31,9 @@ class TextHandlerTest {
     private val handler = TextHandler()
     private val dummyLocation = SourceLocation("Test.kt", 1, 1)
 
+    /**
+     * Checks that the handler extracts text preview and source kind.
+     */
     @ParameterizedTest(name = "extracts text from {0}")
     @CsvSource(
         delimiter = '|',
@@ -55,6 +60,9 @@ class TextHandlerTest {
     }
 
     // Check which value wins and whether an unknown size still lets us keep a known weight.
+    /**
+     * Checks that the handler applies role and overrides independently to size and weight.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -79,10 +87,13 @@ class TextHandlerTest {
     ) {
         val text = extractText(callCode, psi, tempDir)
 
-        assertEquals(Triple(role, size, weight), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
+        assertEquals(Triple(role, size.knownOrUnknown(), weight.knownOrUnknown()), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
     }
 
     // Palette.primary and MaterialTheme.colorScheme.primary can point to different colors.
+    /**
+     * Checks that the handler resolves theme colors and preserves custom references without guessing hex.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -102,9 +113,12 @@ class TextHandlerTest {
     ) {
         val text = extractText(callCode, psi, tempDir)
 
-        assertEquals(name?.let { ColorValue.TokenRef(it, resolvedHex = hex) }, text.color)
+        assertEquals(name?.let { ColorValue.TokenRef(it, resolvedHex = hex.knownOrUnknown()) }.knownOrUnknown(), text.color)
     }
 
+    /**
+     * Checks that the handler records only declared and recognized line settings.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -124,9 +138,14 @@ class TextHandlerTest {
     ) {
         val text = extractText(callCode, psi, tempDir)
 
-        assertEquals(maxLines to overflow, text.maxLines to text.overflow)
+        val expected = if (callCode == "Text(title)") IrValue.Absent to IrValue.Absent
+        else maxLines.knownOrUnknown() to overflow.knownOrUnknown()
+        assertEquals(expected, text.maxLines to text.overflow)
     }
 
+    /**
+     * Checks that the handler returns empty list when callee is not Text.
+     */
     @Test
     fun `returns empty list when callee is not Text`(
         psi: PsiTestEnvironment,
@@ -142,6 +161,9 @@ class TextHandlerTest {
         return assertInstanceOf(TextNode::class.java, nodes.single())
     }
 
+    /**
+     * Creates the text handler context with the theme colors and typography used by the tests.
+     */
     private fun context(tempDir: Path): TransformContext =
         TransformContext(
             filePath = tempDir.resolve("Test.kt"),

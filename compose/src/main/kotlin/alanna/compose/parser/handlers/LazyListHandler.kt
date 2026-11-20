@@ -7,10 +7,13 @@ import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtConstantExpression
 
 /**
  * Call handler for scrollable list containers in Jetpack Compose: `LazyColumn` and `LazyRow`.
@@ -21,6 +24,9 @@ class LazyListHandler : ComposableCallHandler {
 
     override val supportedCallees: Set<String> = setOf("LazyColumn", "LazyRow")
 
+    /**
+     * Reads a lazy row or column, including placement, content padding, and one template per item declaration.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -34,12 +40,15 @@ class LazyListHandler : ComposableCallHandler {
 
         // Arrangement extraction (verticalArrangement for LazyColumn, horizontalArrangement for LazyRow)
         val arrangementArg = if (isVertical) "verticalArrangement" else "horizontalArrangement"
-        val arrangement = ComposeArrangementParser.parse(call, arrangementArg)
+        val explicitArrangement = PsiExpressionUtils.findArgument(call, arrangementArg, positionalIndex = 4)
+        val arrangement = ComposeArrangementParser.parseArrangementExpression(explicitArrangement?.getArgumentExpression(), direction)
 
         // Alignment extraction (horizontalAlignment for LazyColumn, verticalAlignment for LazyRow)
         val alignmentArg = if (isVertical) "horizontalAlignment" else "verticalAlignment"
-        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, alignmentArg)
-        val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
+        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, alignmentArg, positionalIndex = 5)
+        // reverseLayout only changes the default. A written arrangement always takes precedence.
+        val primary = if (explicitArrangement != null) arrangement.alignment else defaultPrimaryAlignment(call)
+        val alignment = Alignment(primary = primary, counter = counterAlignment)
 
         // Extract child item templates from LazyListScope DSL
         val children = extractLazyChildren(call, context)
@@ -59,6 +68,20 @@ class LazyListHandler : ComposableCallHandler {
                 name = calleeName
             )
         )
+    }
+
+    /**
+     * Reads the placement from `reverseLayout` when the lazy list has no explicit arrangement.
+     */
+    private fun defaultPrimaryAlignment(call: KtCallExpression): IrValue<PrimaryAlignment> {
+        val reverse = PsiExpressionUtils.findArgument(call, "reverseLayout", positionalIndex = 3)
+            ?: return IrValue.Known(PrimaryAlignment.START)
+        val value = PsiExpressionUtils.readOneLocalValue(reverse.getArgumentExpression()) as? KtConstantExpression
+        return when (value?.text) {
+            "true" -> IrValue.Known(PrimaryAlignment.END)
+            "false" -> IrValue.Known(PrimaryAlignment.START)
+            else -> IrValue.Unknown()
+        }
     }
 
     /**

@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
@@ -25,6 +26,9 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class BadgeHandlerTest {
 
+    /**
+     * Checks that the handler transforms BadgedBox into STACK container with content and badge slot.
+     */
     @Test
     fun `transforms BadgedBox into STACK container with content and badge slot`(
         psi: PsiTestEnvironment,
@@ -69,7 +73,7 @@ class BadgeHandlerTest {
         val badge = assertInstanceOf(ContainerNode::class.java, badgedBox.children[1])
         assertEquals("Badge", badge.name)
         assertEquals(LayoutDirection.HORIZONTAL, badge.direction)
-        assertEquals(Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER), badge.alignment)
+        assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), badge.alignment)
         assertEquals(CornerRadius.Circular, badge.style.cornerRadius)
 
         // Badge indicator text
@@ -78,6 +82,9 @@ class BadgeHandlerTest {
         assertEquals("8", text.text)
     }
 
+    /**
+     * Checks that the handler handles empty Badge without indicator content.
+     */
     @Test
     fun `handles empty Badge without indicator content`(
         psi: PsiTestEnvironment,

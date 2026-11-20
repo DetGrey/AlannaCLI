@@ -18,6 +18,10 @@ data class ComposeTextStyle(
     val fontWeight: Int? = null,
     val color: ColorValue? = null
 ) {
+    /**
+     * Applies explicit typography values from a `Text` call or `TextStyle.copy` to this style.
+     * An explicit value that cannot be read replaces the corresponding inherited value.
+     */
     internal fun withArguments(
         call: KtCallExpression,
         themeTokens: ThemeTokensMap,
@@ -53,6 +57,9 @@ private val unspecifiedSizes = setOf("TextUnit.Unspecified", "androidx.compose.u
 private val unspecifiedColors = setOf("Color.Unspecified", "androidx.compose.ui.graphics.Color.Unspecified")
 private val materialColorReceivers = setOf("MaterialTheme.colorScheme", "androidx.compose.material3.MaterialTheme.colorScheme")
 
+/**
+ * Reads typography roles from the active theme definition when that definition can be identified.
+ */
 internal fun parseThemeTypography(
     files: Collection<KtFile>,
     themeTokens: ThemeTokensMap
@@ -75,6 +82,9 @@ internal fun parseThemeTypography(
     }
 }
 
+/**
+ * Follows a typography expression to its `Typography(...)` definition across the supplied theme files.
+ */
 private fun resolveTypography(expression: KtExpression, files: Collection<KtFile>): KtCallExpression? {
     val reference = KtPsiUtil.deparenthesize(expression) ?: return null
     // First check for MaterialTheme(typography = Typography(...)).
@@ -88,6 +98,9 @@ private fun resolveTypography(expression: KtExpression, files: Collection<KtFile
     return typographyCall(property.initializer, "Typography")
 }
 
+/**
+ * Finds the matching property declaration in the theme files by its name and owner.
+ */
 private fun findThemeProperty(reference: KtExpression, files: Collection<KtFile>): KtProperty? {
     if (!isSimpleReference(reference)) return null
     val candidates = files.flatMap { it.declarations.filterIsInstance<KtProperty>() }
@@ -130,6 +143,9 @@ private fun extractFontSize(expression: KtExpression): Float? {
 // The weights in this list go up by 100, from Thin at 100 to Black at 900.
 private val namedWeights = listOf("Thin", "ExtraLight", "Light", "Normal", "Medium", "SemiBold", "Bold", "ExtraBold", "Black")
 
+/**
+ * Reads a Compose font weight from a recognized constant or supported number.
+ */
 private fun extractFontWeight(expression: KtExpression): Int? {
     val call = PsiExpressionUtils.unpackCall(expression)
     // Handle weights written as a number, such as FontWeight(550).
@@ -149,12 +165,15 @@ private fun extractFontWeight(expression: KtExpression): Int? {
     return name.drop(1).toIntOrNull()?.takeIf { it in 100..900 && it % 100 == 0 }
 }
 
+/**
+ * Reads a text color literal or a simple reference and resolves known theme tokens.
+ */
 private fun extractTextColor(expression: KtExpression, themeTokens: ThemeTokensMap): ColorValue? {
     if (expression.text in unspecifiedColors) return null
     ComposeValueParser.extractColorLiteral(expression)?.let { return it }
     // Keep a name like Palette.accent. A call like resolveColor() leaves the color unknown.
     if (!isSimpleReference(expression)) return null
-    val color = ComposeValueParser.extractColor(expression)
+    val color = ComposeValueParser.extractColor(expression) ?: return null
     // Palette.primary can differ from MaterialTheme.colorScheme.primary, so only look up the second one in the theme.
     return if ((expression as? KtDotQualifiedExpression)?.receiverExpression?.text in materialColorReceivers) {
         themeTokens.resolveColor(color)

@@ -2,8 +2,10 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
+import alanna.compose.parser.extractBackgroundPaint
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
+import alanna.core.ir.IrValue
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
@@ -40,6 +42,9 @@ class ButtonHandler : ComposableCallHandler {
         "ExtendedFloatingActionButton"
     )
 
+    /**
+     * Reads a supported button into a container with its content, padding, and style.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -56,7 +61,10 @@ class ButtonHandler : ComposableCallHandler {
         return listOf(
             ContainerNode(
                 direction = LayoutDirection.HORIZONTAL,
-                alignment = Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+                alignment = Alignment(
+                    primary = IrValue.Known(PrimaryAlignment.CENTER),
+                    counter = IrValue.Known(CounterAlignment.CENTER)
+                ),
                 padding = buttonPadding,
                 children = children,
                 sourceLocation = location,
@@ -75,6 +83,9 @@ class ButtonHandler : ComposableCallHandler {
         else -> PaddingValues()
     }
 
+    /**
+     * Reads the button's shape, border, and background and supplies the component defaults the parser models.
+     */
     private fun extractStyleProperties(call: KtCallExpression, calleeName: String): StyleProperties {
         // 1. CornerRadius resolution (shape parameter)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
@@ -108,18 +119,19 @@ class ButtonHandler : ComposableCallHandler {
     // Material 3 standard buttons default to stadium/circle shape (CircleShape)
     val defaultCornerRadiusFor: CornerRadius = CornerRadius.Circular
 
-    private fun extractBackground(call: KtCallExpression): BackgroundStyle {
+    /**
+     * Reads an explicit container color from the button's colors argument.
+     * The color remains unknown when it comes from the component at runtime.
+     */
+    private fun extractBackground(call: KtCallExpression): IrValue<BackgroundStyle> {
         // 1. Check if explicit colors parameter is specified (ButtonDefaults / IconButtonDefaults)
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
         val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
         if (colorsCall != null) {
             val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "containerColor", positionalIndex = 0)
-            val color = ComposeValueParser.extractColor(containerColorExpr)
-            if (color != null) {
-                return BackgroundStyle.Solid(color)
-            }
+            if (containerColorExpr != null) return extractBackgroundPaint(containerColorExpr)
         }
         // 2. Default fallback when colors parameter is omitted
-        return BackgroundStyle.Solid(null)
+        return IrValue.Unknown("Button color comes from the component")
     }
 }

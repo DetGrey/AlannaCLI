@@ -1,5 +1,6 @@
 package alanna.core.ir.transform
 
+import alanna.core.ir.IrValue
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
@@ -24,6 +25,9 @@ import kotlin.test.assertTrue
 
 class SpacerDesugaringPassTest {
 
+    /**
+     * Checks that the spacer pass keeps fixed spacers as children of wrapping containers.
+     */
     @ParameterizedTest
     @CsvSource("HORIZONTAL", "VERTICAL")
     fun `keeps fixed spacers as children of wrapping containers`(direction: LayoutDirection) {
@@ -36,11 +40,14 @@ class SpacerDesugaringPassTest {
         assertEquals(flow, flow.desugarSpacers())
     }
 
+    /**
+     * Checks that the spacer pass keeps a weighted spacer even when its width is fixed.
+     */
     @Test
     fun `keeps a weighted spacer even when its width is fixed`() {
         val spacer = LeafNode(
             kind = LeafKind.SPACER,
-            constraints = SizingConstraints(horizontal = SizingRule.FIXED(8f), weight = LayoutWeight(1f, true))
+            constraints = SizingConstraints(horizontal = SizingRule.FIXED(8f), weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))))
         )
         val row = ContainerNode(direction = LayoutDirection.HORIZONTAL, children = listOf(spacer))
 
@@ -51,6 +58,9 @@ class SpacerDesugaringPassTest {
     // 1. Intermediate Spacers (Uniform Spacing & Document Order)
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` converts uniform intermediate spacers to container spacing and removes them from children.
+     */
     @ParameterizedTest(name = "direction={0}, axisDp={1} -> Uniform({1})")
     @CsvSource(
         "VERTICAL, 16.0",
@@ -90,6 +100,9 @@ class SpacerDesugaringPassTest {
     // 2. Single Edge Spacers (Padding conversion across all 4 edges)
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` converts edge spacers to synthetic edge padding and preserves source locations.
+     */
     @ParameterizedTest(name = "direction={0}, isLeading={1}, expectedEdge={2}")
     @CsvSource(
         "VERTICAL, true, top",
@@ -137,6 +150,9 @@ class SpacerDesugaringPassTest {
     // 3. Multiple Consecutive Edge Spacers (Document Order & Accumulation)
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` accumulates multiple consecutive edge spacers and preserves document order.
+     */
     @ParameterizedTest(name = "direction={0}, isLeading={1}, expectedEdge={2}")
     @CsvSource(
         "VERTICAL, true, top",
@@ -182,6 +198,9 @@ class SpacerDesugaringPassTest {
     // 4. Accumulation with Existing Container Padding (All 4 edges)
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` accumulates edge spacers on top of existing container padding.
+     */
     @ParameterizedTest(name = "direction={0}, isLeading={1}, expectedEdge={2}")
     @CsvSource(
         "VERTICAL, true, top",
@@ -224,6 +243,9 @@ class SpacerDesugaringPassTest {
     // 5. Simultaneous Leading AND Trailing Edge Spacers
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` converts both leading and trailing spacers simultaneously.
+     */
     @ParameterizedTest(name = "direction={0}")
     @CsvSource(
         "VERTICAL",
@@ -268,6 +290,9 @@ class SpacerDesugaringPassTest {
     // 6. Additive Spacing with Existing Arrangement (spacedBy + Spacer)
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` adds spacer dimensions to existing container spacing.
+     */
     @ParameterizedTest(name = "direction={0}, baseDp={1}, spacerDp={2}, isAllGaps={3}")
     @CsvSource(
         "VERTICAL, 8.0, 16.0, true",
@@ -326,6 +351,9 @@ class SpacerDesugaringPassTest {
     // 7. Varying Intermediate Spacers (Variable Spacing)
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` converts varying intermediate spacers into Spacing Variable.
+     */
     @ParameterizedTest(name = "direction={0}")
     @CsvSource(
         "VERTICAL",
@@ -363,6 +391,9 @@ class SpacerDesugaringPassTest {
     // 8. Consecutive Spacers in Same Intermediate Gap
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` sums multiple consecutive spacers in the same intermediate gap.
+     */
     @ParameterizedTest(name = "direction={0}, s1={1}, s2={2} -> Uniform({3})")
     @CsvSource(
         "VERTICAL, 8.0, 8.0, 16.0",
@@ -402,6 +433,9 @@ class SpacerDesugaringPassTest {
     // 9. Flexible Weight Spacers (Preservation)
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` preserves flexible weight spacers as LeafNodes in children.
+     */
     @ParameterizedTest(name = "direction={0}")
     @CsvSource(
         "VERTICAL",
@@ -450,6 +484,9 @@ class SpacerDesugaringPassTest {
     // 10. Cross-Axis Fixed Spacers (Isolation)
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` ignores fixed spacer dimensions on the cross axis and preserves them.
+     */
     @ParameterizedTest(name = "direction={0}")
     @CsvSource(
         "VERTICAL",
@@ -493,6 +530,9 @@ class SpacerDesugaringPassTest {
     // 11. Box (STACK) & Container with Only Spacers
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` preserves spacers inside Box with STACK direction.
+     */
     @Test
     fun `desugarSpacers preserves spacers inside Box with STACK direction`() {
         // Arrange
@@ -512,6 +552,9 @@ class SpacerDesugaringPassTest {
         assertEquals(Spacing.Uniform(0f), desugared.spacing)
     }
 
+    /**
+     * Checks that `desugarSpacers` converts container with only spacers entirely into leading padding.
+     */
     @ParameterizedTest(name = "direction={0}, expectedEdge={1}")
     @CsvSource(
         "VERTICAL, top",
@@ -551,6 +594,9 @@ class SpacerDesugaringPassTest {
     // 12. No-Op / Identity Invariant (Trees without Spacers)
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` preserves containers without spacers as identity invariant.
+     */
     @ParameterizedTest(name = "direction={0}")
     @CsvSource(
         "VERTICAL",
@@ -579,6 +625,9 @@ class SpacerDesugaringPassTest {
         assertTrue(desugared.paddingLocations.isEmpty())
     }
 
+    /**
+     * Checks that `desugarSpacers` returns non-container leaf and text nodes as identity.
+     */
     @Test
     fun `desugarSpacers returns non-container leaf and text nodes as identity`() {
         // Arrange
@@ -594,6 +643,9 @@ class SpacerDesugaringPassTest {
     // 13. Recursive Nested Containers & Immutability
     // =========================================================================
 
+    /**
+     * Checks that `desugarSpacers` recursively transforms nested containers and choice branches immutably.
+     */
     @Test
     fun `desugarSpacers recursively transforms nested containers and choice branches immutably`() {
         // Arrange
@@ -649,7 +701,7 @@ class SpacerDesugaringPassTest {
 
     private fun createText(text: String): TextNode = TextNode(
         text = text,
-        fontSizeSp = 14f
+        fontSizeSp = IrValue.Known(14f)
     )
 
     private fun createFixedSpacer(

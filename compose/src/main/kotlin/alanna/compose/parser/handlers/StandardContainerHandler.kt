@@ -7,10 +7,11 @@ import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.FlowLimit
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 
@@ -28,6 +29,9 @@ class StandardContainerHandler : ComposableCallHandler {
         "FlowColumn"
     )
 
+    /**
+     * Reads a supported column, row, box, or flow call into its corresponding container node.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -45,6 +49,10 @@ class StandardContainerHandler : ComposableCallHandler {
         }
     }
 
+    /**
+     * Reads a flow container's item placement, line placement, and limits.
+     * The item alignment applies inside each line and the line arrangement applies between lines.
+     */
     private fun parseFlow(
         call: KtCallExpression,
         calleeName: String,
@@ -52,21 +60,27 @@ class StandardContainerHandler : ComposableCallHandler {
         context: TransformContext
     ): ContainerNode {
         val isRow = calleeName == "FlowRow"
+        val direction = if (isRow) LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL
+        val lineAxis = if (isRow) LayoutDirection.VERTICAL else LayoutDirection.HORIZONTAL
         val withinLine = if (isRow) "horizontalArrangement" else "verticalArrangement"
         val betweenLines = if (isRow) "verticalArrangement" else "horizontalArrangement"
+        val itemAlignment = if (isRow) "itemVerticalAlignment" else "itemHorizontalAlignment"
         val itemLimit = if (isRow) "maxItemsInEachRow" else "maxItemsInEachColumn"
 
         // Both calls list the arrangement within a line first, then the arrangement between lines.
         val items = ComposeArrangementParser.parseArrangementExpression(
-            PsiExpressionUtils.findArgumentExpression(call, withinLine, positionalIndex = 1)
+            PsiExpressionUtils.findArgumentExpression(call, withinLine, positionalIndex = 1), direction
         )
         val lines = ComposeArrangementParser.parseFlowLines(
-            PsiExpressionUtils.findArgumentExpression(call, betweenLines, positionalIndex = 2)
+            PsiExpressionUtils.findArgumentExpression(call, betweenLines, positionalIndex = 2), lineAxis
         )
         return ContainerNode(
-            direction = if (isRow) LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL,
+            direction = direction,
             spacing = items.spacing,
-            alignment = Alignment(primary = items.alignment),
+            alignment = Alignment(
+                primary = items.alignment,
+                counter = ComposeAlignmentParser.parseCounterAlignment(call, itemAlignment, positionalIndex = 3)
+            ),
             children = ChildExtractionUtils.extractChildren(call, context),
             sourceLocation = location,
             name = calleeName,
@@ -79,20 +93,23 @@ class StandardContainerHandler : ComposableCallHandler {
     }
 
     // Keep the field for an explicit limit even when its value comes from a call.
-    private fun flowLimit(argument: KtValueArgument?): FlowLimit? {
-        if (argument == null) return null
+    private fun flowLimit(argument: KtValueArgument?): IrValue<Int> {
+        if (argument == null) return IrValue.Absent
         val value = ComposeValueParser.extractIntegerLiteral(argument.getArgumentExpression())
-        return FlowLimit(value?.takeIf { it >= 0 })
+        return value?.takeIf { it >= 0 }.knownOrUnknown()
     }
 
+    /**
+     * Reads a column's children and their arrangement and alignment.
+     */
     private fun parseColumn(
         call: KtCallExpression,
         calleeName: String,
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
-        val arrangement = ComposeArrangementParser.parse(call, "verticalArrangement")
-        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment")
+        val arrangement = ComposeArrangementParser.parse(call, "verticalArrangement", positionalIndex = 1)
+        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment", positionalIndex = 2)
         val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
         val children = ChildExtractionUtils.extractChildren(call, context)
 
@@ -106,14 +123,17 @@ class StandardContainerHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Reads a row's children and their arrangement and alignment.
+     */
     private fun parseRow(
         call: KtCallExpression,
         calleeName: String,
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
-        val arrangement = ComposeArrangementParser.parse(call, "horizontalArrangement")
-        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "verticalAlignment")
+        val arrangement = ComposeArrangementParser.parse(call, "horizontalArrangement", positionalIndex = 1)
+        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "verticalAlignment", positionalIndex = 2)
         val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
         val children = ChildExtractionUtils.extractChildren(call, context)
 
@@ -127,6 +147,9 @@ class StandardContainerHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Reads a box's children and their two-axis content alignment.
+     */
     private fun parseBox(
         call: KtCallExpression,
         location: SourceLocation,

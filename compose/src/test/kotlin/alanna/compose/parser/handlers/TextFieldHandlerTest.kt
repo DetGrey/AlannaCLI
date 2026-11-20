@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
@@ -28,6 +29,9 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class TextFieldHandlerTest {
 
+    /**
+     * Checks that the handler transforms text field variants into horizontal container.
+     */
     @ParameterizedTest(name = "transforms {0} into ContainerNode with HORIZONTAL direction and START alignment")
     @ValueSource(strings = ["TextField", "OutlinedTextField"])
     fun `transforms text field variants into horizontal container`(
@@ -58,12 +62,15 @@ class TextFieldHandlerTest {
         val field = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(calleeName, field.name)
         assertEquals(LayoutDirection.HORIZONTAL, field.direction)
-        assertEquals(Alignment(primary = PrimaryAlignment.START, counter = CounterAlignment.CENTER), field.alignment)
+        assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.START), counter = IrValue.Known(CounterAlignment.CENTER)), field.alignment)
         assertEquals(1, field.children.size)
         val text = assertInstanceOf(TextNode::class.java, field.children.first())
         assertEquals("Enter text...", text.text)
     }
 
+    /**
+     * Checks that the handler extracts label slot when placeholder is absent.
+     */
     @Test
     fun `extracts label slot when placeholder is absent`(
         psi: PsiTestEnvironment,
@@ -95,6 +102,9 @@ class TextFieldHandlerTest {
         assertEquals("Email Address", text.text)
     }
 
+    /**
+     * Checks that the handler extracts leading and trailing icons in sequential order around placeholder.
+     */
     @Test
     fun `extracts leading and trailing icons in sequential order around placeholder`(
         psi: PsiTestEnvironment,
@@ -134,6 +144,9 @@ class TextFieldHandlerTest {
         assertEquals("Icon", trailingIcon.name)
     }
 
+    /**
+     * Checks that the handler OutlinedTextField applies default 1dp border and 8dp corner radius.
+     */
     @Test
     fun `OutlinedTextField applies default 1dp border and 8dp corner radius`(
         psi: PsiTestEnvironment,

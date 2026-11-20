@@ -51,7 +51,7 @@ data class FigmaFrameNode(
 
     // Geometry & Visual styling
     val absoluteBoundingBox: FigmaBoundingBox? = null,
-    val fills: List<FigmaPaint> = emptyList(),
+    val fills: List<FigmaPaint>? = null,
     val strokes: List<FigmaPaint> = emptyList(),
     val strokeWeight: Float = 0f,
     val cornerRadius: Float = 0f,
@@ -85,7 +85,7 @@ data class FigmaTextNode(
 
     // Geometry & Visual styling
     val absoluteBoundingBox: FigmaBoundingBox? = null,
-    val fills: List<FigmaPaint> = emptyList()
+    val fills: List<FigmaPaint>? = null
 ) : FigmaNode
 
 /**
@@ -106,7 +106,7 @@ data class FigmaVectorNode(
 
     // Geometry & Visual styling
     val absoluteBoundingBox: FigmaBoundingBox? = null,
-    val fills: List<FigmaPaint> = emptyList(),
+    val fills: List<FigmaPaint>? = null,
     val strokes: List<FigmaPaint> = emptyList(),
     val strokeWeight: Float = 0f,
     val cornerRadius: Float = 0f,
@@ -145,7 +145,7 @@ data class FigmaInstanceNode(
 
     // Geometry & Visual styling
     val absoluteBoundingBox: FigmaBoundingBox? = null,
-    val fills: List<FigmaPaint> = emptyList(),
+    val fills: List<FigmaPaint>? = null,
     val cornerRadius: Float = 0f,
     val rectangleCornerRadii: List<Float> = emptyList()
 ) : FigmaNode {
@@ -173,6 +173,9 @@ data class FigmaUnknownNode(
  * Polymorphic serializer for [FigmaNode] that inspects the "type" field of the incoming JSON element.
  */
 object FigmaNodeSerializer : JsonContentPolymorphicSerializer<FigmaNode>(FigmaNode::class) {
+    /**
+     * Chooses the Figma node serializer from its JSON type, with a fallback for unrecognized nodes.
+     */
     override fun selectDeserializer(element: JsonElement): DeserializationStrategy<FigmaNode> {
         val jsonObject = element.jsonObject
         val type = jsonObject["type"]?.jsonPrimitive?.contentOrNull

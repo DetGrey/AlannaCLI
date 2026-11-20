@@ -3,10 +3,10 @@ package alanna.compose.parser
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ColorValue
+import alanna.core.ir.IrValue
 import alanna.core.ir.ThemeTokensMap
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -24,6 +24,9 @@ class ComposeThemeParserTest {
 
     private val themeParser = ComposeThemeParser()
 
+    /**
+     * Checks that the theme parser parses all supported light and dark color scheme function variants.
+     */
     @ParameterizedTest(name = "parses scheme {0} into light={1}")
     @CsvSource(
         "lightColorScheme, true",
@@ -64,6 +67,9 @@ class ComposeThemeParserTest {
         }
     }
 
+    /**
+     * Checks that the theme parser resolves various color argument expressions into correct hex tokens.
+     */
     @ParameterizedTest(name = "resolves argument {0} -> token {1}={2}")
     @CsvSource(
         delimiter = ';',
@@ -118,6 +124,9 @@ class ComposeThemeParserTest {
         assertEquals(expectedHex, tokens.light[expectedTokenName])
     }
 
+    /**
+     * Checks that the theme parser parses both light and dark color schemes declared in the same theme file.
+     */
     @Test
     fun `parses both light and dark color schemes declared in the same theme file`(
         psi: PsiTestEnvironment,
@@ -152,6 +161,9 @@ class ComposeThemeParserTest {
         assertEquals("#FFCCC2DC", tokens.dark["secondary"])
     }
 
+    /**
+     * Checks that the theme parser resolves positional arguments according to standard Material 3 parameter order.
+     */
     @Test
     fun `resolves positional arguments according to standard Material 3 parameter order`(
         psi: PsiTestEnvironment,
@@ -178,6 +190,9 @@ class ComposeThemeParserTest {
         assertEquals("#FFFFFFFF", tokens.light["onPrimary"])
     }
 
+    /**
+     * Checks that the theme parser safely returns empty ThemeTokensMap when file collection is empty.
+     */
     @Test
     fun `safely returns empty ThemeTokensMap when file collection is empty`() {
         val emptyTokens = themeParser.parse(emptyList())
@@ -185,6 +200,9 @@ class ComposeThemeParserTest {
         assertTrue(emptyTokens.dark.isEmpty())
     }
 
+    /**
+     * Checks that the theme parser safely returns empty ThemeTokensMap when files contain no color schemes.
+     */
     @Test
     fun `safely returns empty ThemeTokensMap when files contain no color schemes`(
         psi: PsiTestEnvironment,
@@ -203,6 +221,9 @@ class ComposeThemeParserTest {
         assertTrue(plainTokens.dark.isEmpty())
     }
 
+    /**
+     * Checks that the theme parser ignores unresolvable palette aliases without throwing exceptions.
+     */
     @Test
     fun `ignores unresolvable palette aliases without throwing exceptions`(
         psi: PsiTestEnvironment,
@@ -223,6 +244,9 @@ class ComposeThemeParserTest {
         assertTrue(brokenTokens.light.isEmpty())
     }
 
+    /**
+     * Checks that `ThemeTokensMap` resolves tokens with dark mode priority and light fallback.
+     */
     @ParameterizedTest(name = "ThemeTokensMap resolve {0} (isDark={1}) -> {2}")
     @CsvSource(
         "primary, false, #LIGHT_PRI",
@@ -245,6 +269,9 @@ class ComposeThemeParserTest {
         assertEquals(expected, map.resolve(tokenName, isDark))
     }
 
+    /**
+     * Checks that a token reference receives the hex values from both palettes.
+     */
     @Test
     fun `ThemeTokensMap resolveToken enriches TokenRef with resolved hex values`() {
         val map = ThemeTokensMap(
@@ -256,11 +283,14 @@ class ComposeThemeParserTest {
         val enrichedToken = map.resolveToken(unresolvedToken)
 
         assertEquals("primary", enrichedToken.name)
-        assertEquals("#FF6650A4", enrichedToken.resolvedHex)
-        assertEquals("#FFD0BCFF", enrichedToken.resolvedDarkHex)
-        assertEquals("#FF6650A4", enrichedToken.hexValue)
+        assertEquals(IrValue.Known("#FF6650A4"), enrichedToken.resolvedHex)
+        assertEquals(IrValue.Known("#FFD0BCFF"), enrichedToken.resolvedDarkHex)
+        assertEquals(IrValue.Known("#FF6650A4"), enrichedToken.hexValue)
     }
 
+    /**
+     * Checks that an unrecognized token has unknown hex values in both palettes.
+     */
     @Test
     fun `ThemeTokensMap resolveToken safely leaves hex values null when token is unknown`() {
         val map = ThemeTokensMap(
@@ -272,10 +302,13 @@ class ComposeThemeParserTest {
         val result = map.resolveToken(unknownToken)
 
         assertEquals("customUnknown", result.name)
-        assertNull(result.resolvedHex)
-        assertNull(result.resolvedDarkHex)
+        assertEquals(IrValue.Unknown(), result.resolvedHex)
+        assertEquals(IrValue.Unknown(), result.resolvedDarkHex)
     }
 
+    /**
+     * Checks that literals are returned as supplied and token references receive their palette values.
+     */
     @Test
     fun `ThemeTokensMap resolveColor handles both Literal and TokenRef correctly`() {
         val map = ThemeTokensMap(
@@ -291,10 +324,7 @@ class ComposeThemeParserTest {
         val token = ColorValue.TokenRef("primary")
         val resolved = map.resolveColor(token)
         val resolvedToken = assertInstanceOf(ColorValue.TokenRef::class.java, resolved)
-        assertEquals("#FF6650A4", resolvedToken.resolvedHex)
-        assertEquals("#FFD0BCFF", resolvedToken.resolvedDarkHex)
-
-        // Null color should safely return null
-        assertNull(map.resolveColor(null))
+        assertEquals(IrValue.Known("#FF6650A4"), resolvedToken.resolvedHex)
+        assertEquals(IrValue.Known("#FFD0BCFF"), resolvedToken.resolvedDarkHex)
     }
 }

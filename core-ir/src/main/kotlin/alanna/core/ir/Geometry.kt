@@ -48,14 +48,14 @@ enum class LayoutDirection {
 data class SizingConstraints(
     val horizontal: SizingRule = SizingRule.HUG,
     val vertical: SizingRule = SizingRule.HUG,
-    val weight: LayoutWeight? = null
+    val weight: IrValue<LayoutWeight> = IrValue.Absent
 )
 
 /**
  * A Row or Column uses this value to share space among its children.
  */
 @Serializable
-data class LayoutWeight(val value: Float?, val fill: Boolean?)
+data class LayoutWeight(val value: IrValue<Float>, val fill: IrValue<Boolean>)
 
 /**
  * Sizing rule for layout node dimensions (FILL, HUG, FIXED).
@@ -128,6 +128,9 @@ data class PaddingValues(
         get() = startDp == endDp && topDp == bottomDp
 
     companion object {
+        /**
+         * Creates padding with the same inset on all four edges.
+         */
         fun all(valueDp: Float): PaddingValues = PaddingValues(
             topDp = valueDp,
             startDp = valueDp,
@@ -135,6 +138,9 @@ data class PaddingValues(
             endDp = valueDp
         )
 
+        /**
+         * Creates padding with matching start and end insets and matching top and bottom insets.
+         */
         fun symmetric(horizontalDp: Float = 0f, verticalDp: Float = 0f): PaddingValues = PaddingValues(
             topDp = verticalDp,
             startDp = horizontalDp,
@@ -149,8 +155,8 @@ data class PaddingValues(
  */
 @Serializable
 data class Alignment(
-    val primary: PrimaryAlignment = PrimaryAlignment.START,
-    val counter: CounterAlignment = CounterAlignment.START
+    val primary: IrValue<PrimaryAlignment> = IrValue.Known(PrimaryAlignment.START),
+    val counter: IrValue<CounterAlignment> = IrValue.Known(CounterAlignment.START)
 )
 
 @Serializable

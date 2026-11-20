@@ -6,6 +6,7 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
@@ -14,11 +15,11 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
+import alanna.core.ir.knownOrUnknown
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -36,6 +37,9 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class ComposeIrTransformerTest {
 
+    /**
+     * Checks that the transformer transforms container primitives into ContainerNode with corresponding direction.
+     */
     @ParameterizedTest(name = "transforms {0} primitive into ContainerNode with {1} direction")
     @CsvSource(
         "Column, VERTICAL",
@@ -67,6 +71,9 @@ class ComposeIrTransformerTest {
         assertEquals(expectedDirection, container.direction)
     }
 
+    /**
+     * Checks that the transformer preserves exact SourceLocation file line and column on parsed nodes.
+     */
     @Test
     fun `preserves exact SourceLocation file line and column on parsed nodes`(
         psi: PsiTestEnvironment,
@@ -100,6 +107,9 @@ class ComposeIrTransformerTest {
         assertEquals(9, textNode.sourceLocation?.column)
     }
 
+    /**
+     * Checks that the transformer recursively inlines intra-file helper composables into parent container.
+     */
     @Test
     fun `recursively inlines intra-file helper composables into parent container`(
         psi: PsiTestEnvironment,
@@ -134,6 +144,9 @@ class ComposeIrTransformerTest {
         assertEquals("Inlined Header", inlinedText.text)
     }
 
+    /**
+     * Checks that the transformer breaks recursion cycles gracefully with placeholder node.
+     */
     @Test
     fun `breaks recursion cycles gracefully with placeholder node`(
         psi: PsiTestEnvironment,
@@ -168,6 +181,9 @@ class ComposeIrTransformerTest {
         assertTrue(cycleNode.name?.contains("recursive") == true)
     }
 
+    /**
+     * Checks that the transformer filters out non-UI statements from container body.
+     */
     @Test
     fun `filters out non-UI statements from container body`(
         psi: PsiTestEnvironment,
@@ -198,6 +214,9 @@ class ComposeIrTransformerTest {
         assertEquals("Only UI Node", textNode.text)
     }
 
+    /**
+     * Checks that the transformer creates generic LeafNode for unknown PascalCase UI calls.
+     */
     @Test
     fun `creates generic LeafNode for unknown PascalCase UI calls`(
         psi: PsiTestEnvironment,
@@ -227,6 +246,9 @@ class ComposeIrTransformerTest {
         assertEquals("ExternalAvatarBadge", unknownLeaf.name)
     }
 
+    /**
+     * Checks that the transformer merges modifiers on container and children into IR tree.
+     */
     @Test
     fun `merges modifiers on container and children into IR tree`(
         psi: PsiTestEnvironment,
@@ -269,6 +291,9 @@ class ComposeIrTransformerTest {
         assertEquals(SizingRule.FIXED(24f), spacer.constraints.vertical)
     }
 
+    /**
+     * Checks that the transformer recursively folds theme tokens across container background, border, and nested text child.
+     */
     @Test
     fun `recursively folds theme tokens across container background, border, and nested text child`(
         psi: PsiTestEnvironment,
@@ -309,30 +334,33 @@ class ComposeIrTransformerTest {
 
         // Verify container background and border styling are resolved
         val box = assertInstanceOf(ContainerNode::class.java, root)
-        val bg = assertInstanceOf(BackgroundStyle.Solid::class.java, box.style.background)
+        val bg = assertInstanceOf(BackgroundStyle.Solid::class.java, (box.style.background as IrValue.Known).value)
         val bgToken = assertInstanceOf(ColorValue.TokenRef::class.java, bg.color)
         assertEquals("surface", bgToken.name)
-        assertEquals("#FFFFFFFF", bgToken.resolvedHex)
-        assertEquals("#FF121212", bgToken.resolvedDarkHex)
+        assertEquals(IrValue.Known("#FFFFFFFF"), bgToken.resolvedHex)
+        assertEquals(IrValue.Known("#FF121212"), bgToken.resolvedDarkHex)
 
         val border = box.style.border
         assertNotNull(border)
         val borderToken = assertInstanceOf(ColorValue.TokenRef::class.java, border!!.color)
         assertEquals("outline", borderToken.name)
-        assertEquals("#FF79747E", borderToken.resolvedHex)
-        assertEquals("#FF938F99", borderToken.resolvedDarkHex)
+        assertEquals(IrValue.Known("#FF79747E"), borderToken.resolvedHex)
+        assertEquals(IrValue.Known("#FF938F99"), borderToken.resolvedDarkHex)
 
         // Verify recursive traversal resolves child text node color
         assertEquals(1, box.children.size)
         val textChild = assertInstanceOf(TextNode::class.java, box.children.first())
         assertEquals("Themed", textChild.text)
-        val textToken = assertInstanceOf(ColorValue.TokenRef::class.java, textChild.color)
+        val textToken = assertInstanceOf(ColorValue.TokenRef::class.java, (textChild.color as IrValue.Known).value)
         assertEquals("primary", textToken.name)
-        assertEquals("#FF6650A4", textToken.resolvedHex)
-        assertEquals("#FFD0BCFF", textToken.resolvedDarkHex)
-        assertEquals("#FF6650A4", textToken.hexValue)
+        assertEquals(IrValue.Known("#FF6650A4"), textToken.resolvedHex)
+        assertEquals(IrValue.Known("#FFD0BCFF"), textToken.resolvedDarkHex)
+        assertEquals(IrValue.Known("#FF6650A4"), textToken.hexValue)
     }
 
+    /**
+     * Checks that the transformer preserves an explicit card alpha override during theme folding.
+     */
     @Test
     fun `preserves an explicit card alpha override during theme folding`(
         psi: PsiTestEnvironment,
@@ -353,11 +381,14 @@ class ComposeIrTransformerTest {
         )
 
         assertEquals(
-            BackgroundStyle.Solid(ColorValue.TokenRef("surfaceVariant", resolvedDarkHex = "#402D2D2D"), 0.5f),
+            IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef("surfaceVariant", resolvedDarkHex = IrValue.Known("#402D2D2D")), IrValue.Known(0.5f))),
             root.style.background
         )
     }
 
+    /**
+     * Checks that the transformer does not overwrite the card fill with a modifier background.
+     */
     @Test
     fun `does not overwrite the card fill with a modifier background`(
         psi: PsiTestEnvironment,
@@ -373,9 +404,12 @@ class ComposeIrTransformerTest {
             }
         """)
 
-        assertEquals(BackgroundStyle.Unverified("Multiple background paints"), root.style.background)
+        assertEquals(IrValue.Unknown("Multiple background paints"), root.style.background)
     }
 
+    /**
+     * Checks that the transformer resolves typography only from an unambiguous active theme definition.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -419,9 +453,12 @@ class ComposeIrTransformerTest {
         val root = transformer.transform(parsed, psi.resolver.resolve(parsed), projectRoot = tempDir)
         val text = assertInstanceOf(TextNode::class.java, root)
 
-        assertEquals(Triple("displaySmall", fontSize, fontWeight), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
+        assertEquals(Triple("displaySmall", fontSize.knownOrUnknown(), fontWeight.knownOrUnknown()), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
     }
 
+    /**
+     * Checks that an unresolved token retains its name and marks both palette values as unknown.
+     */
     @Test
     fun `transforms Composable with unresolved token preserving token name and null hexes`(
         psi: PsiTestEnvironment,
@@ -449,12 +486,15 @@ class ComposeIrTransformerTest {
         )
 
         val textNode = assertInstanceOf(TextNode::class.java, root)
-        val token = assertInstanceOf(ColorValue.TokenRef::class.java, textNode.color)
+        val token = assertInstanceOf(ColorValue.TokenRef::class.java, (textNode.color as IrValue.Known).value)
         assertEquals("tertiary", token.name)
-        assertNull(token.resolvedHex)
-        assertNull(token.resolvedDarkHex)
+        assertEquals(IrValue.Unknown(), token.resolvedHex)
+        assertEquals(IrValue.Unknown(), token.resolvedDarkHex)
     }
 
+    /**
+     * Checks that the transformer transforms Composable and discovers theme automatically when ThemeFinder is configured.
+     */
     @Test
     fun `transforms Composable and discovers theme automatically when ThemeFinder is configured`(
         psi: PsiTestEnvironment,
@@ -504,12 +544,15 @@ class ComposeIrTransformerTest {
         val root = transformerWithFinder.transform(parsed, resolution, projectRoot = tempDir)
 
         val textNode = assertInstanceOf(TextNode::class.java, root)
-        val token = assertInstanceOf(ColorValue.TokenRef::class.java, textNode.color)
+        val token = assertInstanceOf(ColorValue.TokenRef::class.java, (textNode.color as IrValue.Known).value)
         assertEquals("primary", token.name)
-        assertEquals("#FF6650A4", token.resolvedHex)
-        assertEquals("#FFD0BCFF", token.resolvedDarkHex)
+        assertEquals(IrValue.Known("#FF6650A4"), token.resolvedHex)
+        assertEquals(IrValue.Known("#FFD0BCFF"), token.resolvedDarkHex)
     }
 
+    /**
+     * Checks that the transformer unwraps unstyled logic and animation wrappers transparently without styling.
+     */
     @ParameterizedTest(name = "unwraps unstyled wrapper {0} transparently")
     @ValueSource(strings = [
         "AnimatedLoadingContent(isLoading = false)",
@@ -542,6 +585,9 @@ class ComposeIrTransformerTest {
         assertEquals("Unwrapped text", textNode.text)
     }
 
+    /**
+     * Checks that the transformer wraps styled custom wrapper in ContainerNode with stack direction.
+     */
     @Test
     fun `wraps styled custom wrapper in ContainerNode with stack direction`(
         psi: PsiTestEnvironment,
@@ -576,6 +622,9 @@ class ComposeIrTransformerTest {
         assertEquals("Inside custom card", textNode.text)
     }
 
+    /**
+     * Checks that the transformer treats external custom component without lambda as opaque LeafNode.
+     */
     @Test
     fun `treats external custom component without lambda as opaque LeafNode`(
         psi: PsiTestEnvironment,
@@ -599,6 +648,9 @@ class ComposeIrTransformerTest {
         assertEquals("CustomTopBar", leafNode.name)
     }
 
+    /**
+     * Checks that the transformer extracts single template instance across loop variants into parent container.
+     */
     @ParameterizedTest(name = "extracts template child from {0} loop")
     @CsvSource(
         delimiter = '|',
@@ -638,6 +690,9 @@ class ComposeIrTransformerTest {
         assertEquals(expectedText, child.text)
     }
 
+    /**
+     * Checks that the transformer maps if-else expression into ChoiceNode with both alternative branches.
+     */
     @Test
     fun `maps if-else expression into ChoiceNode with both alternative branches`(
         psi: PsiTestEnvironment,
@@ -676,6 +731,9 @@ class ComposeIrTransformerTest {
         )
     }
 
+    /**
+     * Checks that the transformer maps single if statement into child nodes marked with isOptional true.
+     */
     @Test
     fun `maps single if statement into child nodes marked with isOptional true`(
         psi: PsiTestEnvironment,
@@ -708,6 +766,9 @@ class ComposeIrTransformerTest {
         assertEquals("Error message", textNode.text)
     }
 
+    /**
+     * Checks that the transformer maps when expression into ChoiceNode with branches for each entry.
+     */
     @Test
     fun `maps when expression into ChoiceNode with branches for each entry`(
         psi: PsiTestEnvironment,
@@ -745,6 +806,9 @@ class ComposeIrTransformerTest {
         )
     }
 
+    /**
+     * Checks that the transformer keeps multiple nodes under one shared condition.
+     */
     @ParameterizedTest
     @ValueSource(strings = ["if (present)", "value?.let"])
     fun `keeps multiple nodes under one shared condition`(
@@ -769,6 +833,9 @@ class ComposeIrTransformerTest {
         assertEquals(listOf(listOf("First" to false, "Nested" to true), emptyList()), branches)
     }
 
+    /**
+     * Checks that the transformer preserves the position of an explicit empty if alternative.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = ';',
@@ -795,6 +862,9 @@ class ComposeIrTransformerTest {
         assertEquals(listOf(thenCount, elseCount), choice.branches.map { it.nodes.size })
     }
 
+    /**
+     * Checks that the transformer makes a single safe let child optional and skips nonvisual let content.
+     */
     @Test
     fun `makes a single safe let child optional and skips nonvisual let content`(
         psi: PsiTestEnvironment,
@@ -811,6 +881,9 @@ class ComposeIrTransformerTest {
         assertTrue(assertInstanceOf(TextNode::class.java, root).isOptional)
     }
 
+    /**
+     * Checks that the transformer nests guard continuations and keeps preceding UI outside the choice.
+     */
     @Test
     fun `nests guard continuations and keeps preceding UI outside the choice`(
         psi: PsiTestEnvironment,
@@ -846,6 +919,9 @@ class ComposeIrTransformerTest {
         )
     }
 
+    /**
+     * Checks that the transformer keeps the outer continuation after a return targeting an inner lambda.
+     */
     @Test
     fun `keeps the outer continuation after a return targeting an inner lambda`(
         psi: PsiTestEnvironment,
@@ -870,6 +946,9 @@ class ComposeIrTransformerTest {
         assertEquals("Main" to false, assertInstanceOf(TextNode::class.java, children.last()).let { it.text to it.isOptional })
     }
 
+    /**
+     * Checks that the transformer keeps alert dialog visual slots together under the original condition.
+     */
     @Test
     fun `keeps alert dialog visual slots together under the original condition`(
         psi: PsiTestEnvironment,
@@ -898,6 +977,9 @@ class ComposeIrTransformerTest {
         assertEquals(true to listOf(listOf("Title", "Body"), listOf("Cancel", "Confirm")), dialog.isOptional to slotTexts)
     }
 
+    /**
+     * Checks that the transformer transforms real-world LifeTogether FamilyScreen extracting full hierarchy across wrappers and loops.
+     */
     @Test
     fun `transforms real-world LifeTogether FamilyScreen extracting full hierarchy across wrappers and loops`(
         psi: PsiTestEnvironment
@@ -939,6 +1021,9 @@ class ComposeIrTransformerTest {
         assertTrue(dialogChoice.branches.isNotEmpty())
     }
 
+    /**
+     * Checks that the transformer places weight on the padding wrapper that the parent lays out.
+     */
     @ParameterizedTest
     @ValueSource(strings = [
         "Text(\"Action\", modifier = Modifier.weight(2f, fill = false).padding(8.dp))",
@@ -958,9 +1043,12 @@ class ComposeIrTransformerTest {
         val row = assertInstanceOf(ContainerNode::class.java, root)
         val wrapper = assertInstanceOf(ContainerNode::class.java, row.children.single())
 
-        assertEquals(LayoutWeight(2f, false) to null, wrapper.constraints.weight to wrapper.children.single().constraints.weight)
+        assertEquals(IrValue.Known(LayoutWeight(IrValue.Known(2f), IrValue.Known(false))) to IrValue.Absent, wrapper.constraints.weight to wrapper.children.single().constraints.weight)
     }
 
+    /**
+     * Checks that the transformer keeps an inlined call weight on the nodes emitted by its alternatives.
+     */
     @Test
     fun `keeps an inlined call weight on the nodes emitted by its alternatives`(
         psi: PsiTestEnvironment,
@@ -981,11 +1069,14 @@ class ComposeIrTransformerTest {
         val choice = assertInstanceOf(ChoiceNode::class.java, row.children.single())
 
         assertEquals(
-            null to listOf(listOf(LayoutWeight(2f, true)), emptyList()),
+            IrValue.Absent to listOf(listOf(IrValue.Known(LayoutWeight(IrValue.Known(2f), IrValue.Known(true)))), emptyList()),
             choice.constraints.weight to choice.branches.map { branch -> branch.nodes.map { it.constraints.weight } }
         )
     }
 
+    /**
+     * Checks that the transformer wraps padded TextNode in synthetic STACK ContainerNode preserving padding.
+     */
     @Test
     fun `wraps padded TextNode in synthetic STACK ContainerNode preserving padding`(
         psi: PsiTestEnvironment,
@@ -1017,6 +1108,9 @@ class ComposeIrTransformerTest {
         assertEquals("Padded Text", text.text)
     }
 
+    /**
+     * Checks that the transformer creates two layer hierarchy when Button has outer Modifier padding.
+     */
     @Test
     fun `creates two layer hierarchy when Button has outer Modifier padding`(
         psi: PsiTestEnvironment,

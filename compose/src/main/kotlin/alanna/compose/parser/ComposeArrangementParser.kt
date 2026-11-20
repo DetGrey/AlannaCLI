@@ -1,110 +1,131 @@
 package alanna.compose.parser
 
+import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.FlowLayout
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.Spacing
+import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtPsiUtil
 
 /**
- * Result of parsing arrangement arguments from a Compose container call (`Column` or `Row`).
+ * Result of parsing the arrangement argument of a Compose container.
  *
- * @property spacing Spacing between container children (e.g. from `Arrangement.spacedBy(...)`).
- * @property alignment Primary axis alignment (e.g. from `Arrangement.Center`, `Arrangement.SpaceBetween`).
+ * @property spacing Spacing between children, for example from `Arrangement.spacedBy(8.dp)`.
+ * @property alignment Placement along the primary axis, for example from `Arrangement.Center`.
  */
 data class ParsedArrangement(
     val spacing: Spacing = Spacing.Uniform(0f),
-    val alignment: PrimaryAlignment = PrimaryAlignment.START
+    val alignment: IrValue<PrimaryAlignment> = IrValue.Known(PrimaryAlignment.START)
 )
 
 /**
- * Extracts and maps Jetpack Compose `Arrangement` configurations from AST `KtCallExpression` nodes.
+ * Reads arrangements such as Arrangement.Center and Arrangement.spacedBy(8.dp).
  */
 object ComposeArrangementParser {
+    private const val arrangementOwner = "androidx.compose.foundation.layout.Arrangement"
 
     /**
-     * Parses the arrangement argument for a `Column` (`verticalArrangement`) or `Row` (`horizontalArrangement`).
+     * Parses the arrangement argument for a `Column` or `Row`.
      *
-     * @param call The call expression representing the container (e.g. `Column(...)`).
-     * @param argumentName Name of the arrangement parameter to look for ("verticalArrangement" or "horizontalArrangement").
-     * @return [ParsedArrangement] with extracted spacing and primary alignment.
+     * @param call The call expression representing the container.
+     * @param argumentName The Compose parameter to look for, such as `verticalArrangement`.
+     * @param positionalIndex The zero-based argument position, if supported by the caller.
+     * @return [ParsedArrangement] with spacing and primary-axis placement.
      */
-    fun parse(call: KtCallExpression, argumentName: String): ParsedArrangement {
-        return parseArrangementExpression(PsiExpressionUtils.findArgumentExpression(call, argumentName))
+    fun parse(
+        call: KtCallExpression,
+        argumentName: String,
+        positionalIndex: Int? = null
+    ): ParsedArrangement {
+        val axis = if (argumentName == "horizontalArrangement") LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL
+        val argument = PsiExpressionUtils.findArgumentExpression(call, argumentName, positionalIndex)
+        return parseArrangementExpression(argument, axis)
     }
 
-    internal fun parseArrangementExpression(expr: KtExpression?): ParsedArrangement {
-        if (expr == null) return ParsedArrangement()
-        // Case 1: spacedBy(...) call (either direct or dot-qualified like Arrangement.spacedBy(...))
-        val call = PsiExpressionUtils.unpackCall(expr)
-        if (call != null && PsiExpressionUtils.unpackName(call) == "spacedBy") {
-            return parseSpacedByCall(call)
-        }
-
-        // Case 2: Alignment property constant (e.g. Center, Arrangement.Center, or fully-qualified)
-        return ParsedArrangement(alignment = parseArrangementName(expr) ?: PrimaryAlignment.START)
-    }
-
-    internal fun parseFlowLines(expression: KtExpression?): FlowLayout {
-        if (expression == null) return FlowLayout()
-        val expr = KtPsiUtil.deparenthesize(expression) ?: return FlowLayout(lineArrangement = null)
-        val call = PsiExpressionUtils.unpackCall(expr)
-        if (call != null && PsiExpressionUtils.unpackName(call) == "spacedBy" &&
-            (expr !is KtDotQualifiedExpression || isArrangement(expr.receiverExpression))
-        ) {
-            val (space, alignment) = readSpacedByArguments(call)
-            // A gap from a call such as getGap() is unknown.
-            val gap = space?.let(KtPsiUtil::deparenthesize)?.takeUnless { PsiExpressionUtils.unpackCall(it) != null }
-            return FlowLayout(
-                lineSpacing = readSpacing(gap),
-                lineArrangement = if (alignment == null) PrimaryAlignment.START else knownLineAlignment(alignment)
+    /**
+     * Reads an arrangement constant or a `spacedBy` call along the given axis.
+     * Keeps a readable gap even when the placement expression is unknown.
+     */
+    internal fun parseArrangementExpression(expression: KtExpression?, axis: LayoutDirection): ParsedArrangement {
+        if (expression == null) return ParsedArrangement()
+        val gapCall = spacedByCall(expression) ?: return ParsedArrangement(
+            alignment = arrangementPosition(
+                expression,
+                axis
             )
-        }
+        )
 
-        // Arrangement.Center places the lines as a group. A call such as getArrangement() stays unknown.
-        return FlowLayout(lineArrangement = if (isArrangementReference(expr)) parseArrangementName(expr) else null)
-    }
-
-    private fun knownLineAlignment(expression: KtExpression): PrimaryAlignment? {
-        val alignment = KtPsiUtil.deparenthesize(expression) ?: return null
-        val isKnownReference = when (alignment) {
-            is KtNameReferenceExpression -> true
-            is KtDotQualifiedExpression -> alignment.selectorExpression is KtNameReferenceExpression &&
-                alignment.receiverExpression.text in setOf("Alignment", "androidx.compose.ui.Alignment")
-            else -> false
-        }
-        return if (isKnownReference) ComposeAlignmentParser.parseKnownPrimaryAlignment(alignment) else null
-    }
-
-    private fun isArrangementReference(expr: KtExpression): Boolean = when (expr) {
-        is KtNameReferenceExpression -> true
-        is KtDotQualifiedExpression -> expr.selectorExpression is KtNameReferenceExpression &&
-            isArrangement(expr.receiverExpression)
-        else -> false
-    }
-
-    private fun isArrangement(expr: KtExpression): Boolean =
-        expr.text in setOf("Arrangement", "androidx.compose.foundation.layout.Arrangement")
-
-    private fun parseArrangementName(expr: KtExpression): PrimaryAlignment? = when (PsiExpressionUtils.unpackName(expr)) {
-        "Center" -> PrimaryAlignment.CENTER
-        "SpaceBetween" -> PrimaryAlignment.SPACE_BETWEEN
-        "Bottom", "End" -> PrimaryAlignment.END
-        "Top", "Start" -> PrimaryAlignment.START
-        else -> null
-    }
-
-    private fun parseSpacedByCall(call: KtCallExpression): ParsedArrangement {
-        val (space, alignment) = readSpacedByArguments(call)
-        // Row and Column keep 0dp and START when spacing or alignment cannot be read.
+        // Keep the gap even when the second argument does not tell us where to place the items.
+        val (space, alignment) = readSpacedByArguments(gapCall)
         return ParsedArrangement(
             spacing = readSpacing(space) ?: Spacing.Uniform(0f),
-            alignment = ComposeAlignmentParser.parsePrimaryAlignment(alignment)
+            alignment = spacedByPosition(alignment, axis)
         )
+    }
+
+    /**
+     * Reads spacing and placement between the lines of a flow layout on the given axis.
+     * An unreadable arrangement can leave both values unknown.
+     */
+    internal fun parseFlowLines(expression: KtExpression?, axis: LayoutDirection): FlowLayout {
+        if (expression == null) return FlowLayout()
+        val gapCall = spacedByCall(expression)
+        if (gapCall == null) {
+            val position = arrangementPosition(expression, axis)
+            // A known arrangement like Center declares no fixed gap. An unreadable arrangement could.
+            val spacing = if (position is IrValue.Known) IrValue.Absent else IrValue.Unknown()
+            return FlowLayout(lineSpacing = spacing, lineArrangement = position)
+        }
+
+        val (space, alignment) = readSpacedByArguments(gapCall)
+        val gap = space?.let(KtPsiUtil::deparenthesize)?.takeUnless { PsiExpressionUtils.unpackCall(it) != null }
+        return FlowLayout(
+            lineSpacing = readSpacing(gap).knownOrUnknown(),
+            lineArrangement = spacedByPosition(alignment, axis)
+        )
+    }
+
+    private fun spacedByCall(expression: KtExpression): KtCallExpression? {
+        val expr = KtPsiUtil.deparenthesize(expression)
+        val call = PsiExpressionUtils.unpackCall(expr) ?: return null
+        if (PsiExpressionUtils.unpackName(call) != "spacedBy") return null
+        if (expr is KtDotQualifiedExpression && expr.receiverExpression.text !in setOf("Arrangement", arrangementOwner)) {
+            return null
+        }
+        return call
+    }
+
+    private fun arrangementPosition(expression: KtExpression, axis: LayoutDirection): IrValue<PrimaryAlignment> {
+        val horizontal = axis == LayoutDirection.HORIZONTAL
+        val position = when (PsiExpressionUtils.readConstantName(expression, arrangementOwner)) {
+            "Center" -> PrimaryAlignment.CENTER
+            "SpaceBetween" -> PrimaryAlignment.SPACE_BETWEEN
+            if (horizontal) "Start" else "Top" -> PrimaryAlignment.START
+            if (horizontal) "End" else "Bottom" -> PrimaryAlignment.END
+            else -> null
+        }
+        return position.knownOrUnknown()
+    }
+
+    /**
+     * Maps the optional alignment in `Arrangement.spacedBy` to placement along the arrangement axis.
+     * Uses the start of that axis when no alignment is supplied.
+     */
+    private fun spacedByPosition(expression: KtExpression?, axis: LayoutDirection): IrValue<PrimaryAlignment> {
+        if (expression == null) return IrValue.Known(PrimaryAlignment.START)
+        val position = when (ComposeAlignmentParser.readAxisAlignment(expression, axis)) {
+            CounterAlignment.START -> PrimaryAlignment.START
+            CounterAlignment.CENTER -> PrimaryAlignment.CENTER
+            CounterAlignment.END -> PrimaryAlignment.END
+            null -> null
+        }
+        return position.knownOrUnknown()
     }
 
     private fun readSpacedByArguments(call: KtCallExpression): Pair<KtExpression?, KtExpression?> {

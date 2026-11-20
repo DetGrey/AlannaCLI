@@ -4,7 +4,7 @@ import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
-import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.IrValue
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
@@ -31,6 +31,9 @@ class TextFieldHandler : ComposableCallHandler {
         "OutlinedTextField"
     )
 
+    /**
+     * Reads a text field into a container with its visible content and style.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -45,7 +48,7 @@ class TextFieldHandler : ComposableCallHandler {
         return listOf(
             ContainerNode(
                 direction = LayoutDirection.HORIZONTAL,
-                alignment = Alignment(primary = PrimaryAlignment.START, counter = CounterAlignment.CENTER),
+                alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.START), counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
                 sourceLocation = location,
                 style = style,
@@ -54,6 +57,9 @@ class TextFieldHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Reads the leading and trailing icons and chooses a preview from the placeholder, label, or static value.
+     */
     private fun extractFieldChildren(
         call: KtCallExpression,
         location: SourceLocation,
@@ -79,7 +85,9 @@ class TextFieldHandler : ComposableCallHandler {
                     nodes.add(
                         TextNode(
                             text = valueText,
-                            fontSizeSp = 16f,
+                            fontSizeSp = IrValue.Unknown(),
+                            fontWeight = IrValue.Unknown(),
+                            color = IrValue.Unknown(),
                             sourceLocation = location
                         )
                     )
@@ -93,6 +101,9 @@ class TextFieldHandler : ComposableCallHandler {
         return nodes
     }
 
+    /**
+     * Reads the text field's shape and border and records its state-dependent background as unknown.
+     */
     private fun extractStyleProperties(call: KtCallExpression, calleeName: String): StyleProperties {
         // CornerRadius resolution (shape parameter)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
@@ -115,14 +126,10 @@ class TextFieldHandler : ComposableCallHandler {
         // Background color resolution (colors parameter)
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
         val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
-        val background = if (colorsCall != null) {
-            val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "focusedContainerColor")
-                ?: PsiExpressionUtils.findArgumentExpression(colorsCall, "unfocusedContainerColor")
-            val color = ComposeValueParser.extractColor(containerColorExpr)
-            BackgroundStyle.Solid(color)
-        } else {
-            BackgroundStyle.Solid(null)
-        }
+        // The field can use a different color when it has focus.
+        val background = IrValue.Unknown(
+            if (colorsCall == null) "Text field color comes from the component" else "Text field color depends on focus"
+        )
 
         return StyleProperties(
             background = background,

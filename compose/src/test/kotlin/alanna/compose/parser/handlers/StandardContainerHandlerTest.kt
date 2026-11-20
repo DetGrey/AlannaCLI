@@ -4,8 +4,10 @@ import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CounterAlignment
 import alanna.core.ir.FlowLayout
-import alanna.core.ir.FlowLimit
+import alanna.core.ir.IrValue
+import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
@@ -29,11 +31,17 @@ class StandardContainerHandlerTest {
     private val handler = StandardContainerHandler()
     private val dummyLocation = SourceLocation("Test.kt", 1, 1)
 
+    /**
+     * Checks that the handler supportedCallees contains Column Row Box FlowRow and FlowColumn.
+     */
     @Test
     fun `supportedCallees contains Column Row Box FlowRow and FlowColumn`() {
         assertEquals(setOf("Column", "Row", "Box", "FlowRow", "FlowColumn"), handler.supportedCallees)
     }
 
+    /**
+     * Checks that the handler transforms empty container calls into ContainerNode.
+     */
     @ParameterizedTest(name = "transforms empty {0} into ContainerNode with direction {1}")
     @CsvSource(
         "Column, VERTICAL",
@@ -67,6 +75,9 @@ class StandardContainerHandlerTest {
         assertTrue(container.children.isEmpty())
     }
 
+    /**
+     * Checks that the handler maps flow spacing within and between lines on the correct axes.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -86,11 +97,14 @@ class StandardContainerHandlerTest {
         val flow = parseFlow(callCode, psi, tempDir)
 
         assertEquals(
-            Triple(direction, Spacing.Uniform(6f), Spacing.Uniform(4f)),
+            Triple(direction, Spacing.Uniform(6f), IrValue.Known(Spacing.Uniform(4f))),
             Triple(flow.direction, flow.spacing, flow.flow?.lineSpacing)
         )
     }
 
+    /**
+     * Checks that the handler reads how lines are placed independently of item alignment.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -112,9 +126,12 @@ class StandardContainerHandlerTest {
     ) {
         val flow = parseFlow(callCode, psi, tempDir)
 
-        assertEquals(placement, requireNotNull(flow.flow).lineArrangement)
+        assertEquals(placement.knownOrUnknown(), requireNotNull(flow.flow).lineArrangement)
     }
 
+    /**
+     * Checks that the handler distinguishes absent flow limits from limits whose value is unknown.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -142,6 +159,9 @@ class StandardContainerHandlerTest {
         )
     }
 
+    /**
+     * Checks that the handler returns empty list when callee is not supported.
+     */
     @Test
     fun `returns empty list when callee is not supported`(
         psi: PsiTestEnvironment,
@@ -176,6 +196,28 @@ class StandardContainerHandlerTest {
         return assertInstanceOf(ContainerNode::class.java, handler.handle(call, dummyLocation, context).single())
     }
 
-    private fun expectedLimit(value: String): FlowLimit? =
-        if (value == "omitted") null else FlowLimit(value.toIntOrNull())
+    /**
+     * Checks that the handler stores item placement on the counter axis.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.Bottom) | END",
+            "FlowColumn(Modifier, Arrangement.Top, Arrangement.End, Alignment.CenterHorizontally) | CENTER",
+            "FlowRow(itemVerticalAlignment = getAlignment()) | ",
+            "FlowColumn() | START"
+        ]
+    )
+    fun `stores item placement on the counter axis`(
+        callCode: String,
+        placement: CounterAlignment?,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        assertEquals(placement.knownOrUnknown(), parseFlow(callCode, psi, tempDir).alignment.counter)
+    }
+
+    private fun expectedLimit(value: String): IrValue<Int> =
+        if (value == "omitted") IrValue.Absent else value.toIntOrNull().knownOrUnknown()
 }

@@ -5,10 +5,12 @@ import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextOverflow
 import alanna.core.ir.TextSourceKind
+import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -25,6 +27,9 @@ class TextHandler : ComposableCallHandler {
 
     override val supportedCallees: Set<String> = setOf("Text")
 
+    /**
+     * Reads the text preview, typography, and explicit line settings into a text node.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -49,22 +54,31 @@ class TextHandler : ComposableCallHandler {
         val copiedStyle = copyCall?.let { baseStyle.withArguments(it, context.themeTokens) } ?: baseStyle
         val finalStyle = copiedStyle.withArguments(call, context.themeTokens, directTextArguments = true)
 
+        val maxLines = argument(call, "maxLines")?.let {
+            ComposeValueParser.extractIntegerLiteral(it)?.takeIf { value -> value > 0 }.knownOrUnknown()
+        } ?: IrValue.Absent
+        val overflow = argument(call, "overflow")?.let { extractOverflow(it).knownOrUnknown() } ?: IrValue.Absent
+
         return listOf(
             TextNode(
                 text = preview,
-                fontSizeSp = finalStyle.fontSizeSp,
-                fontWeight = finalStyle.fontWeight,
-                color = finalStyle.color,
+                fontSizeSp = finalStyle.fontSizeSp.knownOrUnknown(),
+                fontWeight = finalStyle.fontWeight.knownOrUnknown(),
+                color = finalStyle.color.knownOrUnknown(),
                 sourceLocation = location,
                 name = "Text",
                 textSourceKind = sourceKind,
                 typographyRole = role,
-                maxLines = ComposeValueParser.extractIntegerLiteral(argument(call, "maxLines"))?.takeIf { it > 0 },
-                overflow = extractOverflow(argument(call, "overflow"))
+                maxLines = maxLines,
+                overflow = overflow
             )
         )
     }
 
+    /**
+     * Chooses a preview for literal text, a string resource, or an expression.
+     * For an Elvis expression, uses the left side as the preview.
+     */
     private fun extractPreview(expression: KtExpression?): Pair<String, TextSourceKind?> {
         val expr = expression?.let(KtPsiUtil::deparenthesize) ?: return "" to null
         // For book?.title ?: "", show book?.title in the preview.

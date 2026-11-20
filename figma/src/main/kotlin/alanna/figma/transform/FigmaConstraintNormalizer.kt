@@ -2,9 +2,11 @@ package alanna.figma.transform
 
 import alanna.core.ir.Alignment
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.IrValue
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.knownOrUnknown
 import alanna.figma.model.FigmaBoundingBox
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
@@ -76,26 +78,38 @@ object FigmaConstraintNormalizer {
     }
 
     /**
-     * Maps Figma AutoLayout alignment strings to canonical IR [Alignment].
+     * Maps Figma Auto Layout values to the two axes of [Alignment].
+     * Unknown axis values stay independent. Missing values on a non-Auto Layout node
+     * are absent when neither axis is supplied.
      */
     fun normalizeAlignment(
         primaryAxisAlignItems: String?,
-        counterAxisAlignItems: String?
+        counterAxisAlignItems: String?,
+        hasLayout: Boolean = true
     ): Alignment {
+        // Without Auto Layout, the Auto Layout axes do not apply.
+        if (!hasLayout && primaryAxisAlignItems == null && counterAxisAlignItems == null) {
+            return Alignment(IrValue.Absent, IrValue.Absent)
+        }
         val primary = when (primaryAxisAlignItems) {
+            "MIN" -> PrimaryAlignment.START
             "CENTER" -> PrimaryAlignment.CENTER
             "MAX" -> PrimaryAlignment.END
             "SPACE_BETWEEN" -> PrimaryAlignment.SPACE_BETWEEN
-            else -> PrimaryAlignment.START
+            else -> null
         }
         val counter = when (counterAxisAlignItems) {
+            "MIN" -> CounterAlignment.START
             "CENTER" -> CounterAlignment.CENTER
             "MAX" -> CounterAlignment.END
-            else -> CounterAlignment.START
+            else -> null
         }
-        return Alignment(primary = primary, counter = counter)
+        return Alignment(primary = primary.knownOrUnknown(), counter = counter.knownOrUnknown())
     }
 
+    /**
+     * Reads horizontal and vertical sizing using explicit rules, available dimensions, and the parent layout direction.
+     */
     private fun resolveConstraints(
         layoutSizingHorizontal: String?,
         layoutSizingVertical: String?,
@@ -128,6 +142,9 @@ object FigmaConstraintNormalizer {
         return SizingConstraints(horizontal = horizontal, vertical = vertical)
     }
 
+    /**
+     * Resolves sizing for one axis from the explicit Figma rule or the available layout and dimension data.
+     */
     private fun resolveAxisRule(
         explicitSizing: String?,
         axisLayoutMode: String,

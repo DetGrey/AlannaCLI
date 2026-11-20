@@ -1,5 +1,7 @@
 package alanna.compose.parser
 
+import alanna.core.ir.IrValue
+import alanna.core.ir.knownOrUnknown
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle
@@ -33,6 +35,33 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class ComposeModifierParserTest {
 
+    /**
+     * Checks that the modifier parser keeps the base background when the alpha is unknown.
+     */
+    @Test
+    fun `keeps the base background when the alpha is unknown`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "PaintScreen.kt", """
+            @Composable
+            fun PaintScreen(opacity: Float) {
+                Box(Modifier.background(Color.Red.copy(alpha = opacity)))
+            }
+        """)
+
+        val expected = IrValue.Known(
+            BackgroundStyle.Solid(
+                ColorValue.Literal("#FFFF0000"),
+                IrValue.Unknown("Color alpha override could not be evaluated")
+            )
+        )
+        assertEquals(expected, root.style.background)
+    }
+
+    /**
+     * Checks that the modifier parser extracts solid background literals and visible same-file constants.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = ';',
@@ -61,9 +90,12 @@ class ComposeModifierParserTest {
             }
         """)
 
-        assertEquals(BackgroundStyle.Solid(ColorValue.Literal(hex)), root.style.background)
+        assertEquals(IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal(hex))), root.style.background)
     }
 
+    /**
+     * Checks that the modifier parser keeps unsupported and competing backgrounds in the IR.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = ';',
@@ -71,11 +103,10 @@ class ComposeModifierParserTest {
             "background(brush = Brush.linearGradient(colors)); Brush background is unsupported",
             "background(Brush.linearGradient(colors)); Brush background is unsupported",
             "background(brushPaint); Brush background is unsupported",
-            "background(runtimePaint()); Background paint could not be resolved",
-            "background(alias); Background paint could not be resolved",
-            "background(mutablePaint); Background paint could not be resolved",
-            "background(shadowed); Background paint could not be resolved",
-            "background(Color.Red.copy(alpha = opacity)); Color alpha override could not be evaluated",
+            "background(runtimePaint()); Background paint could not be read",
+            "background(alias); Background paint could not be read",
+            "background(mutablePaint); Background paint could not be read",
+            "background(shadowed); Background paint could not be read",
             "background(Color.Red.copy(alpha = 0.5f, red = 0.2f)); Color copy changes channels other than alpha",
             "background(Color.Red).padding(8.dp).background(Color.Blue); Multiple background paints",
             "background(Color.Red).then(Modifier.background(Color.Blue)); Multiple background paints",
@@ -101,9 +132,12 @@ class ComposeModifierParserTest {
             }
         """)
 
-        assertEquals(BackgroundStyle.Unverified(reason), root.style.background)
+        assertEquals(IrValue.Unknown(reason), root.style.background)
     }
 
+    /**
+     * Checks that the modifier parser extracts padding from various padding modifier syntaxes.
+     */
     @ParameterizedTest(name = "extracts padding from Modifier.{0} -> top={1}, start={2}, bottom={3}, end={4}")
     @CsvSource(
         delimiter = ';',
@@ -148,6 +182,9 @@ class ComposeModifierParserTest {
         )
     }
 
+    /**
+     * Checks that the modifier parser accumulates multiple chained padding modifiers additively.
+     */
     @Test
     fun `accumulates multiple chained padding modifiers additively`(
         psi: PsiTestEnvironment,
@@ -182,6 +219,9 @@ class ComposeModifierParserTest {
         )
     }
 
+    /**
+     * Checks that the modifier parser extracts fixed sizing constraints from size modifier variants.
+     */
     @ParameterizedTest(name = "extracts size constraints from Modifier.{0} -> width={1}dp, height={2}dp")
     @CsvSource(
         delimiter = ';',
@@ -220,6 +260,9 @@ class ComposeModifierParserTest {
         assertEquals(SizingRule.FIXED(expectedHeightDp), values.verticalSizing)
     }
 
+    /**
+     * Checks that the modifier parser extracts explicit width and height constraints.
+     */
     @ParameterizedTest(name = "extracts explicit {0} constraint {1}dp")
     @CsvSource(
         "width, 120.0",
@@ -257,6 +300,9 @@ class ComposeModifierParserTest {
         }
     }
 
+    /**
+     * Checks that the modifier parser extracts fill sizing rules from fillMax modifiers.
+     */
     @ParameterizedTest(name = "extracts fill constraints from Modifier.{0} -> horiz={1}, vert={2}")
     @CsvSource(
         "fillMaxWidth(), 1.0, 0.0",
@@ -297,6 +343,9 @@ class ComposeModifierParserTest {
         assertEquals(expectedVert, values.verticalSizing)
     }
 
+    /**
+     * Checks that the modifier parser reads the first weight call without guessing unknown arguments.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -321,9 +370,12 @@ class ComposeModifierParserTest {
     ) {
         val call = psi.parseCall(tempDir, "Box(modifier = Modifier.$modifier)")
 
-        assertEquals(LayoutWeight(weight, fill), ComposeModifierParser.parse(call).weight)
+        assertEquals(LayoutWeight(weight.knownOrUnknown(), fill.knownOrUnknown()), ComposeModifierParser.parse(call).weight)
     }
 
+    /**
+     * Checks that the modifier parser reads one visible local val for weight and fill.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -362,9 +414,12 @@ class ComposeModifierParserTest {
         val row = screen.bodyBlockExpression!!.statements.filterIsInstance<KtCallExpression>().single()
         val box = PsiExpressionUtils.findLambda(row)!!.bodyExpression!!.statements.filterIsInstance<KtCallExpression>().single()
 
-        assertEquals(LayoutWeight(weight, fill), ComposeModifierParser.parse(box).weight)
+        assertEquals(LayoutWeight(weight.knownOrUnknown(), fill.knownOrUnknown()), ComposeModifierParser.parse(box).weight)
     }
 
+    /**
+     * Checks that the modifier parser keeps width and height rules independent of weight.
+     */
     @Test
     fun `keeps width and height rules independent of weight`(
         psi: PsiTestEnvironment,
@@ -373,10 +428,13 @@ class ComposeModifierParserTest {
         val call = psi.parseCall(tempDir, "Box(modifier = Modifier.height(48.dp).weight(2f).fillMaxWidth(0.5f))")
         val values = ComposeModifierParser.parse(call)
 
-        assertEquals(Triple(SizingRule.FILL(0.5f), SizingRule.FIXED(48f), LayoutWeight(2f, true)),
+        assertEquals(Triple(SizingRule.FILL(0.5f), SizingRule.FIXED(48f), LayoutWeight(IrValue.Known(2f), IrValue.Known(true))),
             Triple(values.horizontalSizing, values.verticalSizing, values.weight))
     }
 
+    /**
+     * Checks that the modifier parser extracts HUG sizing constraints from wrapContent modifiers.
+     */
     @ParameterizedTest(name = "extracts HUG constraint from Modifier.{0}")
     @CsvSource(
         "wrapContentWidth, true, false",
@@ -410,6 +468,9 @@ class ComposeModifierParserTest {
         assertEquals(if (expectsVertHug) SizingRule.HUG else null, values.verticalSizing)
     }
 
+    /**
+     * Checks that the modifier parser extracts background color and shape.
+     */
     @Test
     fun `extracts background color and shape`(
         psi: PsiTestEnvironment,
@@ -439,11 +500,14 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, values.background)
+        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, (values.background as IrValue.Known).value)
         assertEquals(ColorValue.Literal("#FFFF0000"), solid.color)
         assertEquals(CornerRadius.all(12f), values.cornerRadius)
     }
 
+    /**
+     * Checks that the modifier parser extracts border with width, color and cornerRadius.
+     */
     @Test
     fun `extracts border with width, color and cornerRadius`(
         psi: PsiTestEnvironment,
@@ -481,6 +545,9 @@ class ComposeModifierParserTest {
         assertEquals(CornerRadius.all(8f), values.cornerRadius)
     }
 
+    /**
+     * Checks that the modifier parser extracts clip shape into cornerRadius.
+     */
     @Test
     fun `extracts clip shape into cornerRadius`(
         psi: PsiTestEnvironment,
@@ -506,6 +573,9 @@ class ComposeModifierParserTest {
         assertEquals(CornerRadius.Circular, values.cornerRadius)
     }
 
+    /**
+     * Checks that the modifier parser safely skips non-layout modifiers without error.
+     */
     @Test
     fun `safely skips non-layout modifiers without error`(
         psi: PsiTestEnvironment,
@@ -536,6 +606,9 @@ class ComposeModifierParserTest {
         assertEquals(PaddingValues.all(16f), values.padding)
     }
 
+    /**
+     * Checks that the modifier parser handles positional Modifier without named parameter in call.
+     */
     @Test
     fun `handles positional Modifier without named parameter in call`(
         psi: PsiTestEnvironment,
@@ -561,6 +634,9 @@ class ComposeModifierParserTest {
         assertEquals(SizingRule.FIXED(24f), values.verticalSizing)
     }
 
+    /**
+     * Checks that the modifier parser resolves standard spacing design token with suggested value and TokenRef.
+     */
     @Test
     fun `resolves standard spacing design token with suggested value and TokenRef`(
         psi: PsiTestEnvironment,
@@ -593,6 +669,9 @@ class ComposeModifierParserTest {
         assertTrue(token.isSuggested)
     }
 
+    /**
+     * Checks that the modifier parser handles unknown design token safely with null suggestion and 0f fallback.
+     */
     @Test
     fun `handles unknown design token safely with null suggestion and 0f fallback`(
         psi: PsiTestEnvironment,
@@ -624,6 +703,9 @@ class ComposeModifierParserTest {
         assertFalse(token.isSuggested)
     }
 
+    /**
+     * Checks that the modifier parser applies last-one-wins for dimensions in chain.
+     */
     @Test
     fun `applies last-one-wins for dimensions in chain`(
         psi: PsiTestEnvironment,
@@ -653,6 +735,9 @@ class ComposeModifierParserTest {
         assertEquals(SizingRule.FIXED(200f), values.horizontalSizing)
     }
 
+    /**
+     * Checks that the modifier parser detects offset modifier safely without crash.
+     */
     @Test
     fun `detects offset modifier safely without crash`(
         psi: PsiTestEnvironment,
@@ -683,6 +768,9 @@ class ComposeModifierParserTest {
         assertEquals(PaddingValues.all(16f), values.padding)
     }
 
+    /**
+     * Checks that the modifier parser extracts modifier from positional argument across naming conventions and fallback mechanisms.
+     */
     @ParameterizedTest(name = "extracts padding from positional modifier: {0}")
     @CsvSource(
         delimiter = ';',
@@ -737,6 +825,9 @@ class ComposeModifierParserTest {
         return PsiExpressionUtils.unpackCall(statement) ?: error("Expected call expression")
     }
 
+    /**
+     * Checks that the modifier parser extracts padding when PaddingValues constructor is passed directly to Modifier padding.
+     */
     @Test
     fun `extracts padding when PaddingValues constructor is passed directly to Modifier padding`(
         psi: PsiTestEnvironment,
@@ -770,6 +861,9 @@ class ComposeModifierParserTest {
         )
     }
 
+    /**
+     * Checks that the modifier parser treats scaffold inset parameter as transparent zero padding.
+     */
     @ParameterizedTest(name = "treats scaffold inset variable {0} as 0dp transparent padding")
     @ValueSource(strings = ["padding", "innerPadding", "contentPadding"])
     fun `treats scaffold inset parameter as transparent zero padding`(
@@ -796,6 +890,9 @@ class ComposeModifierParserTest {
         assertEquals(PaddingValues(), values.padding)
     }
 
+    /**
+     * Checks that the modifier parser evaluates binary arithmetic expressions on dp literals in padding.
+     */
     @Test
     fun `evaluates binary arithmetic expressions on dp literals in padding`(
         psi: PsiTestEnvironment,
@@ -831,6 +928,9 @@ class ComposeModifierParserTest {
         )
     }
 
+    /**
+     * Checks that the modifier parser resolves local val declarations for dimensions and base modifier chains.
+     */
     @Test
     fun `resolves local val declarations for dimensions and base modifier chains`(
         psi: PsiTestEnvironment,

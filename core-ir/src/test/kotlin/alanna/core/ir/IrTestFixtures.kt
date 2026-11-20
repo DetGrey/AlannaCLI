@@ -15,8 +15,8 @@ object IrTestFixtures {
         direction = LayoutDirection.HORIZONTAL,
         spacing = Spacing.Uniform(127f),
         alignment = Alignment(
-            primary = PrimaryAlignment.SPACE_BETWEEN,
-            counter = CounterAlignment.CENTER
+            primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN),
+            counter = IrValue.Known(CounterAlignment.CENTER)
         ),
         constraints = SizingConstraints(
             horizontal = SizingRule.FILL(weight = 1f),
@@ -26,9 +26,9 @@ object IrTestFixtures {
             TextNode(
                 name = "Choose Your Bike Title",
                 text = "Choose Your Bike",
-                fontSizeSp = 24f,
-                fontWeight = 700,
-                color = ColorValue.Literal("#FF1E293B"),
+                fontSizeSp = IrValue.Known(24f),
+                fontWeight = IrValue.Known(700),
+                color = IrValue.Known(ColorValue.Literal("#FF1E293B")),
                 sourceLocation = SourceLocation(
                     file = "DiscoverScreen.kt",
                     line = 42,
@@ -55,6 +55,9 @@ object IrTestFixtures {
         )
     )
 
+    /**
+     * Creates a text node with configurable typography for IR tests.
+     */
     fun sampleText(
         text: String = "Sample Text",
         fontSizeSp: Float = 16f,
@@ -62,11 +65,14 @@ object IrTestFixtures {
         color: ColorValue? = null
     ): TextNode = TextNode(
         text = text,
-        fontSizeSp = fontSizeSp,
-        fontWeight = fontWeight,
-        color = color
+        fontSizeSp = IrValue.Known(fontSizeSp),
+        fontWeight = IrValue.Known(fontWeight),
+        color = color?.let { IrValue.Known(it) } ?: IrValue.Absent
     )
 
+    /**
+     * Creates a leaf node of the requested kind for IR tests.
+     */
     fun sampleLeaf(
         name: String = "SampleIcon",
         kind: LeafKind = LeafKind.ICON
@@ -75,6 +81,9 @@ object IrTestFixtures {
         kind = kind
     )
 
+    /**
+     * Creates a choice node from the supplied branch children.
+     */
     fun sampleChoice(
         branches: List<ChoiceBranch> = listOf(
             ChoiceBranch(listOf(sampleText("Branch A"))),

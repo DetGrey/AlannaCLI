@@ -13,14 +13,17 @@ class LayoutNodeSerializationTest {
         ignoreUnknownKeys = true
     }
 
+    /**
+     * Checks that the IR serializer writes flow limits as an unknown marker and omits a limit that was not declared.
+     */
     @Test
-    fun `writes flow limits as objects and omits a limit that was not declared`() {
-        val flow = FlowLayout(lineSpacing = Spacing.Uniform(4f), lineArrangement = null, maxLines = FlowLimit(null))
+    fun `writes flow limits as an unknown marker and omits a limit that was not declared`() {
+        val flow = FlowLayout(IrValue.Known(Spacing.Uniform(4f)), IrValue.Unknown(), maxLines = IrValue.Unknown())
         val node = ContainerNode(direction = LayoutDirection.HORIZONTAL, flow = flow)
         val encoded = json.encodeToString<LayoutNode>(node)
         val expected = """
             {"type":"container","direction":"HORIZONTAL","flow":{
-              "lineSpacing":{"type":"uniform","valueDp":4.0},"lineArrangement":null,"maxLines":{"value":null}
+              "lineSpacing":{"type":"uniform","valueDp":4.0},"lineArrangement":{"type":"unknown"},"maxLines":{"type":"unknown"}
             }}
         """.trimIndent()
 
@@ -28,30 +31,39 @@ class LayoutNodeSerializationTest {
         assertEquals(node, json.decodeFromString<LayoutNode>(encoded))
     }
 
+    /**
+     * Checks that the IR serializer serializes a declared weight with both arguments even when one is unknown.
+     */
     @Test
     fun `serializes a declared weight with both arguments even when one is unknown`() {
-        val constraints = SizingConstraints(weight = LayoutWeight(value = null, fill = false))
-        val expected = """{"weight":{"value":null,"fill":false}}"""
+        val constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Unknown(), IrValue.Known(false))))
+        val expected = """{"weight":{"value":{"type":"unknown"},"fill":false}}"""
 
         assertEquals(json.parseToJsonElement(expected), json.parseToJsonElement(json.encodeToString(constraints)))
         assertEquals(constraints, json.decodeFromString<SizingConstraints>(expected))
     }
 
+    /**
+     * Checks that explicit unknown typography survives a round trip and omitted weight uses its documented default.
+     */
     @Test
     fun `text typography preserves explicit unknown values and the legacy default weight`() {
-        val unknown = TextNode(text = "saveChanges", fontSizeSp = null, fontWeight = null)
+        val unknown = TextNode(text = "saveChanges", fontSizeSp = IrValue.Unknown(), fontWeight = IrValue.Unknown())
         val encoded = json.encodeToString<LayoutNode>(unknown)
         assertEquals(
-            json.parseToJsonElement("""{"type":"text","text":"saveChanges","fontSizeSp":null,"fontWeight":null}"""),
+            json.parseToJsonElement("""{"type":"text","text":"saveChanges","fontSizeSp":{"type":"unknown"},"fontWeight":{"type":"unknown"}}"""),
             json.parseToJsonElement(encoded)
         )
         assertEquals(unknown, json.decodeFromString<LayoutNode>(encoded))
 
-        // Old JSON that leaves out weight still reads as 400. Writing null means the weight is unknown.
+        // An omitted weight still reads as the documented default, 400.
         val legacy = json.decodeFromString<LayoutNode>("""{"type":"text","text":"Save","fontSizeSp":14.0}""")
-        assertEquals(400, assertIs<TextNode>(legacy).fontWeight)
+        assertEquals(IrValue.Known(400), assertIs<TextNode>(legacy).fontWeight)
     }
 
+    /**
+     * Checks that the navigation bar benchmark round-trips with its hierarchy and node types intact.
+     */
     @Test
     fun `TC-01 Top Navigation Bar benchmark round-trip preserves complete hierarchy and polymorphism`() {
         val root: LayoutNode = IrTestFixtures.tc01TopNavigationBar
@@ -79,9 +91,9 @@ class LayoutNodeSerializationTest {
         val titleChild = deserialized.children[0]
         assertIs<TextNode>(titleChild)
         assertEquals("Choose Your Bike", titleChild.text)
-        assertEquals(24f, titleChild.fontSizeSp)
-        assertEquals(700, titleChild.fontWeight)
-        assertEquals("#FF1E293B", titleChild.color?.hexValue)
+        assertEquals(IrValue.Known(24f), titleChild.fontSizeSp)
+        assertEquals(IrValue.Known(700), titleChild.fontWeight)
+        assertEquals(IrValue.Known(ColorValue.Literal("#FF1E293B")), titleChild.color)
         assertEquals("DiscoverScreen.kt", titleChild.sourceLocation?.file)
 
         val searchButtonContainer = deserialized.children[1]
@@ -95,6 +107,9 @@ class LayoutNodeSerializationTest {
         assertEquals("SearchIcon", searchIcon.name)
     }
 
+    /**
+     * Checks that `ChoiceNode` preserves conditional branches and branch order.
+     */
     @Test
     fun `ChoiceNode preserves conditional branches and branch order`() {
         val wire = """
@@ -106,7 +121,7 @@ class LayoutNodeSerializationTest {
         """.trimIndent()
         val expected = IrTestFixtures.sampleChoice(
             listOf(
-                ChoiceBranch(listOf(TextNode("Heading", 14f), TextNode("Form", 14f))),
+                ChoiceBranch(listOf(TextNode("Heading", IrValue.Known(14f)), TextNode("Form", IrValue.Known(14f)))),
                 ChoiceBranch(emptyList())
             )
         )
@@ -115,6 +130,9 @@ class LayoutNodeSerializationTest {
         assertEquals(json.parseToJsonElement(wire), json.parseToJsonElement(json.encodeToString<LayoutNode>(expected)))
     }
 
+    /**
+     * Checks that `ChoiceNode` preserves complex nested container hierarchies in branches.
+     */
     @Test
     fun `ChoiceNode preserves complex nested container hierarchies in branches`() {
         val containerBranch = ContainerNode(
@@ -136,6 +154,9 @@ class LayoutNodeSerializationTest {
         assertIs<LeafNode>(deserialized.branches[1].nodes.single())
     }
 
+    /**
+     * Checks that `LeafNode` with LeafKind IMAGE preserves kind and isImage helper across serialization.
+     */
     @Test
     fun `LeafNode with LeafKind IMAGE preserves kind and isImage helper across serialization`() {
         val imageLeaf = LeafNode(kind = LeafKind.IMAGE, name = "HeroBanner")

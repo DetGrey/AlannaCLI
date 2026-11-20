@@ -5,15 +5,14 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.LayoutWeight
+import alanna.core.ir.IrValue
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
+import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.psi.KtPsiUtil
 
 /**
  * Parser for Jetpack Compose modifier chains (`Modifier.*`).
@@ -57,7 +56,7 @@ object ComposeModifierParser {
         var horizontalSizing: SizingRule? = null
         var verticalSizing: SizingRule? = null
         var weight: LayoutWeight? = null
-        var background: BackgroundStyle? = null
+        var background: IrValue<BackgroundStyle>? = null
         var cornerRadius: CornerRadius? = null
         var border: BorderStroke? = null
 
@@ -115,7 +114,7 @@ object ComposeModifierParser {
                 }
                 "background" -> {
                     val (bg, shapeRadius) = parseBackground(call)
-                    background = if (background == null) bg else BackgroundStyle.Unverified("Multiple background paints")
+                    background = if (background == null) bg else IrValue.Unknown("Multiple background paints")
                     if (shapeRadius != null) cornerRadius = shapeRadius
                 }
                 "border" -> {
@@ -147,6 +146,9 @@ object ComposeModifierParser {
         )
     }
 
+    /**
+     * Finds the modifier argument written on a composable, including supported positional forms.
+     */
     private fun findModifierExpression(
         call: KtCallExpression,
         localDeclarations: Map<String, KtExpression> = emptyMap()
@@ -211,6 +213,9 @@ object ComposeModifierParser {
         "zIndex"
     )
 
+    /**
+     * Checks whether an expression looks like a modifier or modifier chain.
+     */
     private fun isModifierExpression(expr: KtExpression): Boolean {
         // 1. Fast-path: Traverse to the root receiver and check naming convention (Modifier, modifier, boxModifier, etc.)
         var base: KtExpression = expr
@@ -236,6 +241,9 @@ object ComposeModifierParser {
         return false
     }
 
+    /**
+     * Reads modifier calls in chain order and follows supported modifier variables and `then` arguments.
+     */
     private fun unrollModifierCalls(
         expr: KtExpression,
         localDeclarations: Map<String, KtExpression>,
@@ -363,6 +371,9 @@ object ComposeModifierParser {
         return PaddingValues()
     }
 
+    /**
+     * Reads the horizontal and vertical rules written on a size modifier.
+     */
     private fun parseSize(
         call: KtCallExpression,
         localDeclarations: Map<String, KtExpression> = emptyMap()
@@ -411,37 +422,34 @@ object ComposeModifierParser {
 
     private fun parseFraction(call: KtCallExpression): Float = parseNamedFloat(call, "fraction")
 
+    /**
+     * Reads `Modifier.weight`, including the default fill flag and any values that cannot be read.
+     */
     private fun parseWeight(call: KtCallExpression): LayoutWeight {
         val valueExpr = PsiExpressionUtils.findArgumentExpression(call, "weight", positionalIndex = 0)
-        val value = ComposeValueParser.extractFloat(readWeightArgument(valueExpr))?.takeIf { it.isFinite() && it > 0f }
+        val value = ComposeValueParser.extractFloat(PsiExpressionUtils.readOneLocalValue(valueExpr))
+            ?.takeIf { it.isFinite() && it > 0f }
 
         // A missing fill argument means true. A supplied argument we cannot read stays unknown.
         val fillArg = PsiExpressionUtils.findArgument(call, "fill", positionalIndex = 1)
         val fill = if (fillArg == null) {
             true
         } else {
-            val literal = readWeightArgument(fillArg.getArgumentExpression()) as? KtConstantExpression
+            val literal = PsiExpressionUtils.readOneLocalValue(fillArg.getArgumentExpression()) as? KtConstantExpression
             literal?.text?.toBooleanStrictOrNull()
         }
-        return LayoutWeight(value, fill)
+        return LayoutWeight(value.knownOrUnknown(), fill.knownOrUnknown())
     }
 
-    private fun readWeightArgument(expression: KtExpression?): KtExpression? {
-        val argument = expression?.let(KtPsiUtil::deparenthesize) ?: return null
-        if (argument !is KtNameReferenceExpression) return argument
-
-        // For weight(share), read a preceding local val such as val share = 2f.
-        val property = PsiExpressionUtils.resolveSameFileDeclaration(argument) as? KtProperty ?: return null
-        if (!property.isLocal || property.isVar) return null
-        return property.initializer?.let(KtPsiUtil::deparenthesize)
-    }
-
-    private fun parseBackground(call: KtCallExpression): Pair<BackgroundStyle, CornerRadius?> {
+    /**
+     * Reads a modifier's paint and the corner radius supplied by its optional shape.
+     */
+    private fun parseBackground(call: KtCallExpression): Pair<IrValue<BackgroundStyle>, CornerRadius?> {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 0)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
 
         val bg = if (PsiExpressionUtils.findArgument(call, "brush") != null) {
-            BackgroundStyle.Unverified("Brush background is unsupported")
+            IrValue.Unknown("Brush background is unsupported")
         } else {
             extractBackgroundPaint(colorExpr)
         }
@@ -449,6 +457,9 @@ object ComposeModifierParser {
         return Pair(bg, shapeRadius)
     }
 
+    /**
+     * Reads the stroke and shape from `Modifier.border(...)` so each can be applied separately.
+     */
     private fun parseBorder(call: KtCallExpression): Pair<BorderStroke?, CornerRadius?> {
         // 1. Direct BorderStroke call or argument: border(border = BorderStroke(...))
         val borderArg = PsiExpressionUtils.findArgumentExpression(call, "border", positionalIndex = 0)

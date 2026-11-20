@@ -8,6 +8,8 @@ import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.IrValue
+import alanna.core.ir.map
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
@@ -135,6 +137,9 @@ class ComposeIrTransformer(
         }
     }
 
+    /**
+     * Reads the UI produced by a composable with a block body or an expression body.
+     */
     private fun extractNodesFromFunctionBody(
         function: KtNamedFunction,
         context: TransformContext
@@ -154,6 +159,9 @@ class ComposeIrTransformer(
         return emptyList()
     }
 
+    /**
+     * Makes the block's property initializers available to its parser and reads its UI in source order.
+     */
     private fun extractNodesFromBlock(
         block: KtBlockExpression,
         context: TransformContext
@@ -174,6 +182,10 @@ class ComposeIrTransformer(
         return extractStatements(block, statements, 0, activeContext)
     }
 
+    /**
+     * Reads statements starting at `startIndex` until control leaves the block.
+     * A guard that returns creates a choice between the guard branch and the remaining statements.
+     */
     private fun extractStatements(
         block: KtBlockExpression,
         statements: List<KtExpression>,
@@ -203,6 +215,10 @@ class ComposeIrTransformer(
         }
     }
 
+    /**
+     * Checks whether a return exits this function or lambda body.
+     * For a lambda, checks the explicit label or the enclosing call's implicit label.
+     */
     private fun returnsFromBlock(returnExpr: KtReturnExpression, block: KtBlockExpression): Boolean {
         val label = returnExpr.getLabelName()
         val owner = block.parent
@@ -227,6 +243,10 @@ class ComposeIrTransformer(
         return PsiExpressionUtils.unpackName(call) == label
     }
 
+    /**
+     * Turns an expression into the UI nodes it can emit.
+     * Handles calls, loops, conditional branches, and safe calls that use `let`.
+     */
     private fun parseExpression(
         expr: KtExpression,
         context: TransformContext
@@ -277,6 +297,9 @@ class ComposeIrTransformer(
         return emptyList()
     }
 
+    /**
+     * Reads a loop template or dispatches a composable call to its handler, then applies the call's modifiers.
+     */
     private fun parseCallExpression(
         call: KtCallExpression,
         context: TransformContext
@@ -308,6 +331,10 @@ class ComposeIrTransformer(
         return handleNonPrimitiveCall(calleeName, call, location, context)
     }
 
+    /**
+     * Expands a same-file composable with recursion protection.
+     * For external UI calls, reads the content block or creates a leaf placeholder when no content is available.
+     */
     private fun handleNonPrimitiveCall(
         calleeName: String,
         call: KtCallExpression,
@@ -385,6 +412,10 @@ class ComposeIrTransformer(
         return emptyList()
     }
 
+    /**
+     * Applies the call's modifiers to the first emitted node.
+     * Moves weight to the first node in each choice branch and wraps children that need outer padding.
+     */
     private fun applyModifierToNodes(
         nodes: List<LayoutNode>,
         modifierValues: ModifierValues,
@@ -418,13 +449,16 @@ class ComposeIrTransformer(
         return listOf(modifierValues.applyTo(first)) + rest
     }
 
+    /**
+     * Creates a stack for modifier padding and keeps layout weight on the wrapper seen by the parent.
+     */
     private fun wrapWithModifierPadding(
         child: LayoutNode,
         modifiers: ModifierValues,
         location: SourceLocation
     ): ContainerNode {
         // The parent lays out the padding wrapper, so it carries the weight for the child.
-        val weight = modifiers.weight ?: child.constraints.weight
+        val weight = modifiers.weight?.let { IrValue.Known(it) } ?: child.constraints.weight
         val innerNode = modifiers.copy(padding = PaddingValues()).applyTo(child, keepWeight = false)
         return ContainerNode(
             direction = LayoutDirection.STACK,
@@ -456,6 +490,10 @@ class ComposeIrTransformer(
         else -> createChoice(expression, listOf(nodes, emptyList()), context)
     }
 
+    /**
+     * Keeps the alternatives in source order, including empty branches.
+     * Returns no node when all alternatives are empty.
+     */
     private fun createChoice(
         expression: KtExpression,
         alternatives: List<List<LayoutNode>>,
@@ -495,6 +533,9 @@ class ComposeIrTransformer(
         )
     }
 
+    /**
+     * Walks the IR tree, including each choice branch, and attaches theme colors to node styles.
+     */
     private fun foldThemeTokens(node: LayoutNode, themeTokens: ThemeTokensMap): LayoutNode {
         return when (node) {
             is ContainerNode -> {
@@ -519,20 +560,22 @@ class ComposeIrTransformer(
         }
     }
 
+    /**
+     * Looks up light and dark theme colors for a known background or border.
+     * Preserves the state of an unknown or absent background.
+     */
     private fun foldStyle(style: StyleProperties, themeTokens: ThemeTokensMap): StyleProperties {
-        val resolvedBg = when (val bg = style.background) {
-            is BackgroundStyle.Solid -> bg.copy(color = themeTokens.resolveColor(bg.color))
-            is BackgroundStyle.Unverified -> bg
-            is BackgroundStyle.Gradient -> {
-                val resolvedColors = bg.colors.map { themeTokens.resolveColor(it) ?: it }
-                bg.copy(colors = resolvedColors)
+        val background = style.background.map { paint ->
+            when (paint) {
+                is BackgroundStyle.Solid -> paint.copy(color = themeTokens.resolveColor(paint.color))
+                is BackgroundStyle.Gradient -> paint.copy(colors = paint.colors.map(themeTokens::resolveColor))
             }
         }
 
         val resolvedBorder = style.border?.let { border ->
-            border.copy(color = themeTokens.resolveColor(border.color) ?: border.color)
+            border.copy(color = themeTokens.resolveColor(border.color))
         }
 
-        return style.copy(background = resolvedBg, border = resolvedBorder)
+        return style.copy(background = background, border = resolvedBorder)
     }
 }

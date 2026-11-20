@@ -7,6 +7,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutWeight
+import alanna.core.ir.IrValue
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingConstraints
@@ -20,7 +21,7 @@ data class ModifierValues(
     val padding: PaddingValues = PaddingValues(),
     val horizontalSizing: SizingRule? = null,
     val verticalSizing: SizingRule? = null,
-    val background: BackgroundStyle? = null,
+    val background: IrValue<BackgroundStyle>? = null,
     val cornerRadius: CornerRadius? = null,
     val border: BorderStroke? = null,
     val weight: LayoutWeight? = null
@@ -37,19 +38,19 @@ data class ModifierValues(
      * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
      */
     fun applyTo(node: LayoutNode, keepWeight: Boolean = true): LayoutNode {
-        if (isEmpty && (keepWeight || node.constraints.weight == null)) return node
+        if (isEmpty && (keepWeight || node.constraints.weight == IrValue.Absent)) return node
 
         // A padding wrapper can carry the weight for its inner node.
         val mergedConstraints = SizingConstraints(
             horizontal = horizontalSizing ?: node.constraints.horizontal,
             vertical = verticalSizing ?: node.constraints.vertical,
-            weight = if (keepWeight) weight ?: node.constraints.weight else null
+            weight = if (keepWeight) weight?.let { IrValue.Known(it) } ?: node.constraints.weight else IrValue.Absent
         )
         val mergedStyle = node.style.copy(
             background = when {
                 background == null -> node.style.background
-                node.style.background == BackgroundStyle.Solid() -> background
-                else -> BackgroundStyle.Unverified("Multiple background paints")
+                node.style.background == IrValue.Absent -> background
+                else -> IrValue.Unknown("Multiple background paints")
             },
             cornerRadius = cornerRadius ?: node.style.cornerRadius,
             border = border ?: node.style.border

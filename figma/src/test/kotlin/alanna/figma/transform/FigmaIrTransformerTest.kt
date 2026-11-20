@@ -1,5 +1,6 @@
 package alanna.figma.transform
 
+import alanna.core.ir.IrValue
 import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
@@ -37,6 +38,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -45,6 +48,38 @@ import java.nio.file.Path
  */
 class FigmaIrTransformerTest {
 
+    /**
+     * Checks that the transformer distinguishes empty fills from unreadable fills.
+     */
+    @ParameterizedTest
+    @MethodSource("fillCases")
+    fun `distinguishes empty fills from unreadable fills`(
+        fills: List<FigmaPaint>?,
+        expected: IrValue<BackgroundStyle>
+    ) {
+        val frame = FigmaFrameNode(id = "1:24", name = "Card", layoutMode = "VERTICAL", fills = fills)
+
+        assertEquals(expected, FigmaIrTransformer.transform(frame).style.background)
+    }
+
+    companion object {
+        /**
+         * Provides absent and unreadable Figma fill cases.
+         */
+        @JvmStatic
+        fun fillCases(): List<Arguments> = listOf(
+            Arguments.of(null, IrValue.Unknown("Figma did not provide fills")),
+            Arguments.of(emptyList<FigmaPaint>(), IrValue.Absent),
+            Arguments.of(
+                listOf(FigmaPaint(type = "SOLID", color = FigmaColor(r = 1f, a = 1f))),
+                IrValue.Unknown("Figma fill is not a readable solid color")
+            )
+        )
+    }
+
+    /**
+     * Checks that `transform` maps FRAME layout directions, padding, spacing, and alignment.
+     */
     @Test
     fun `transform maps FRAME layout directions, padding, spacing, and alignment`() {
         val figmaRoot = FigmaFrameNode(
@@ -76,13 +111,16 @@ class FigmaIrTransformerTest {
         assertEquals(Spacing.Uniform(12f), root.spacing)
         assertEquals(PaddingValues(topDp = 16f, endDp = 20f, bottomDp = 16f, startDp = 20f), root.padding)
         assertEquals(SizingConstraints(horizontal = SizingRule.FILL(1f), vertical = SizingRule.HUG), root.constraints)
-        assertEquals(Alignment(primary = PrimaryAlignment.START, counter = CounterAlignment.CENTER), root.alignment)
+        assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.START), counter = IrValue.Known(CounterAlignment.CENTER)), root.alignment)
 
         val nestedRow = assertInstanceOf(ContainerNode::class.java, root.children[0])
         assertEquals(LayoutDirection.HORIZONTAL, nestedRow.direction)
         assertEquals(Spacing.Uniform(8f), nestedRow.spacing)
     }
 
+    /**
+     * Checks that `transform` filters out invisible children.
+     */
     @Test
     fun `transform filters out invisible children`() {
         val frame = FigmaFrameNode(
@@ -101,6 +139,9 @@ class FigmaIrTransformerTest {
         assertEquals("Shown", assertInstanceOf(TextNode::class.java, root.children[0]).text)
     }
 
+    /**
+     * Checks that `transform` extracts solid background fill, border stroke, and uniform cornerRadius.
+     */
     @Test
     fun `transform extracts solid background fill, border stroke, and uniform cornerRadius`() {
         val frame = FigmaFrameNode(
@@ -130,10 +171,13 @@ class FigmaIrTransformerTest {
         val root = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(frame))
 
         assertEquals(CornerRadius.all(12f), root.style.cornerRadius)
-        assertEquals(BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF")), root.style.background)
+        assertEquals(IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF"))), root.style.background)
         assertEquals(BorderStroke(widthDp = 1.5f, color = ColorValue.Literal("#FF000000")), root.style.border)
     }
 
+    /**
+     * Checks that `toPreliminaryIr` extracts per-corner CornerRadius from rectangleCornerRadii.
+     */
     @Test
     fun `toPreliminaryIr extracts per-corner CornerRadius from rectangleCornerRadii`() {
         val bottomSheet = FigmaFrameNode(
@@ -152,8 +196,11 @@ class FigmaIrTransformerTest {
         )
     }
 
+    /**
+     * Checks that `transform` reports multiple visible fills as unknown.
+     */
     @Test
-    fun `transform skips invisible or non-solid fills and omits border without visible solid stroke`() {
+    fun `transform reports multiple visible fills as unknown`() {
         val card = FigmaFrameNode(
             id = "1:28",
             name = "FilteredPaintsCard",
@@ -171,10 +218,12 @@ class FigmaIrTransformerTest {
 
         val cardIr = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(card))
 
-        assertEquals(BackgroundStyle.Solid(ColorValue.Literal("#FF0000FF")), cardIr.style.background)
-        assertNull(cardIr.style.border)
+        assertEquals(IrValue.Unknown("Multiple Figma fills"), cardIr.style.background)
     }
 
+    /**
+     * Checks that `transform` maps TEXT characters, typography, and opacity-adjusted color.
+     */
     @Test
     fun `transform maps TEXT characters, typography, and opacity-adjusted color`() {
         val headingNode = FigmaTextNode(
@@ -197,23 +246,29 @@ class FigmaIrTransformerTest {
         val heading = assertInstanceOf(TextNode::class.java, FigmaIrTransformer.transform(headingNode))
 
         assertEquals("Alanna CLI", heading.text)
-        assertEquals(18f, heading.fontSizeSp)
-        assertEquals(700, heading.fontWeight)
-        assertEquals(ColorValue.Literal("#80FFFFFF"), heading.color)
+        assertEquals(IrValue.Known(18f), heading.fontSizeSp)
+        assertEquals(IrValue.Known(700), heading.fontWeight)
+        assertEquals(IrValue.Known(ColorValue.Literal("#80FFFFFF")), heading.color)
     }
 
+    /**
+     * Checks that missing Figma text style leaves the font size and weight unknown.
+     */
     @Test
     fun `transform applies default TEXT typography when style is null`() {
         val defaultNode = FigmaTextNode(id = "1:36", name = "DefaultText", characters = "Default", style = null)
 
         val defaultText = assertInstanceOf(TextNode::class.java, FigmaIrTransformer.transform(defaultNode))
 
-        assertEquals(14f, defaultText.fontSizeSp)
-        assertEquals(400, defaultText.fontWeight)
+        assertEquals(IrValue.Unknown(), defaultText.fontSizeSp)
+        assertEquals(IrValue.Unknown(), defaultText.fontWeight)
         assertEquals(TextAlign.START, defaultText.textAlign)
-        assertNull(defaultText.color)
+        assertEquals(IrValue.Unknown("Figma did not provide fills"), defaultText.color)
     }
 
+    /**
+     * Checks that `transform` maps Figma textAlignHorizontal values to TextAlign.
+     */
     @ParameterizedTest(name = "textAlignHorizontal={0} -> {1}")
     @CsvSource(
         "NULL, START",
@@ -238,6 +293,9 @@ class FigmaIrTransformerTest {
         assertEquals(expectedAlign, mapped.textAlign)
     }
 
+    /**
+     * Checks that `transform` maps FigmaVectorNode types to icon or divider flags.
+     */
     @ParameterizedTest(name = "vector node type={0} -> isIcon={1}, isDivider={2}")
     @CsvSource(
         "VECTOR, true, false",
@@ -261,6 +319,9 @@ class FigmaIrTransformerTest {
         assertEquals(expectedIsDivider, leaf.isDivider)
     }
 
+    /**
+     * Checks that `transform` maps Figma node with visible IMAGE fill to LeafNode with LeafKind IMAGE.
+     */
     @Test
     fun `transform maps Figma node with visible IMAGE fill to LeafNode with LeafKind IMAGE`() {
         val imagePaint = FigmaPaint(type = "IMAGE", visible = true)
@@ -289,6 +350,9 @@ class FigmaIrTransformerTest {
         assertTrue(vectorLeaf.isImage)
     }
 
+    /**
+     * Checks that `transform` maps cornerRadius equal or greater than 999 to CornerRadius Circular.
+     */
     @Test
     fun `transform maps cornerRadius equal or greater than 999 to CornerRadius Circular`() {
         val pillFrame = FigmaFrameNode(
@@ -306,6 +370,9 @@ class FigmaIrTransformerTest {
         assertTrue(container.style.cornerRadius.isCircular)
     }
 
+    /**
+     * Checks that `transform` maps INSTANCE containers with nested AutoLayout properties.
+     */
     @Test
     fun `transform maps INSTANCE containers with nested AutoLayout properties`() {
         val instance = FigmaInstanceNode(
@@ -344,6 +411,9 @@ class FigmaIrTransformerTest {
         assertEquals(1, container.children.size)
     }
 
+    /**
+     * Checks that `toPreliminaryIr` preserves raw subpixel floats without rounding.
+     */
     @Test
     fun `toPreliminaryIr preserves raw subpixel floats without rounding`() {
         val rawFrame = FigmaFrameNode(
@@ -362,6 +432,9 @@ class FigmaIrTransformerTest {
         assertEquals(SizingRule.FIXED(148.4f), preliminary.constraints.horizontal)
     }
 
+    /**
+     * Checks that `transform` delegates subpixel rounding granularity to SubpixelRoundingPass.
+     */
     @ParameterizedTest(name = "granularity={0} rounds spacing={1}, width={2}")
     @CsvSource(
         "ONE_DP, 10.0, 148.0",
@@ -391,6 +464,9 @@ class FigmaIrTransformerTest {
         assertEquals(SizingRule.FIXED(expectedWidthDp), normalized.constraints.horizontal)
     }
 
+    /**
+     * Checks that `transform` rejects container subtrees whose only AutoLayout branch is invisible.
+     */
     @Test
     fun `transform rejects container subtrees whose only AutoLayout branch is invisible`() {
         val rootWithHiddenAutoLayout = FigmaFrameNode(
@@ -412,6 +488,9 @@ class FigmaIrTransformerTest {
         }
     }
 
+    /**
+     * Checks that `transform` resets residual itemSpacing to zero on STACK containers.
+     */
     @Test
     fun `transform resets residual itemSpacing to zero on STACK containers`() {
         val stackWithStaleSpacing = FigmaFrameNode(
@@ -430,6 +509,9 @@ class FigmaIrTransformerTest {
         assertEquals(Spacing.Uniform(0f), stackIr.spacing)
     }
 
+    /**
+     * Checks that `transform` maps FigmaUnknownNode with visible children to STACK.
+     */
     @Test
     fun `transform maps FigmaUnknownNode with visible children to STACK`() {
         val root = FigmaFrameNode(
@@ -456,6 +538,9 @@ class FigmaIrTransformerTest {
         assertEquals("4:21", section.id)
     }
 
+    /**
+     * Checks that `transform` drops empty or hidden FigmaUnknownNode children.
+     */
     @Test
     fun `transform drops empty or hidden FigmaUnknownNode children`() {
         val root = FigmaFrameNode(
@@ -479,6 +564,9 @@ class FigmaIrTransformerTest {
         assertTrue(rootIr.children.isEmpty())
     }
 
+    /**
+     * Checks that `transform` throws InvalidRootNodeException for empty or unmappable root nodes.
+     */
     @Test
     fun `transform throws InvalidRootNodeException for empty or unmappable root nodes`() {
         val emptySliceRoot = FigmaUnknownNode(id = "4:30", name = "EmptySliceRoot", type = "SLICE")
@@ -492,6 +580,9 @@ class FigmaIrTransformerTest {
         assertEquals("SLICE", exception.nodeType)
     }
 
+    /**
+     * Checks that `transform` converts bike_shopping detail_1_180 screen with STACK root, AutoLayout children, opacity color, and subpixel rounding.
+     */
     @Test
     fun `transform converts bike_shopping detail_1_180 screen with STACK root, AutoLayout children, opacity color, and subpixel rounding`() {
         val rootFigma = loadScreen("bike_shopping/detail_1_180.json", "1:180")
@@ -508,12 +599,12 @@ class FigmaIrTransformerTest {
         assertEquals(Spacing.Uniform(10f), frame3659.spacing)
         assertEquals(PaddingValues(topDp = 10f, endDp = 20f, bottomDp = 10f, startDp = 20f), frame3659.padding)
         assertEquals(SizingConstraints(horizontal = SizingRule.HUG, vertical = SizingRule.HUG), frame3659.constraints)
-        assertEquals(Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER), frame3659.alignment)
+        assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), frame3659.alignment)
 
         // Specification (1:191): Text with opacity 0.6 over solid white -> #99FFFFFF
         val specification = assertInstanceOf(TextNode::class.java, findByNodeId(rounded, "1:191"))
         assertEquals("Specification", specification.text)
-        assertEquals(ColorValue.Literal("#99FFFFFF"), specification.color)
+        assertEquals(IrValue.Known(ColorValue.Literal("#99FFFFFF")), specification.color)
 
         // Battery Cap vector (I1:181;320:194): subpixel width 1.328038 -> FIXED(1f)
         val rawCap = assertInstanceOf(LeafNode::class.java, findByNodeId(preliminary, "I1:181;320:194"))
@@ -526,6 +617,9 @@ class FigmaIrTransformerTest {
         assertEquals(SizingRule.FIXED(4f), roundedCap.constraints.vertical)
     }
 
+    /**
+     * Checks that `transform` converts movies reservation_108_559 screen including STACK group and FIXED time chip.
+     */
     @Test
     fun `transform converts movies reservation_108_559 screen including STACK group and FIXED time chip`() {
         val reservationFigma = loadScreen("movies/reservation_108_559.json", "108:559")
@@ -547,22 +641,25 @@ class FigmaIrTransformerTest {
             timeChip.constraints
         )
         assertEquals(
-            Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+            Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)),
             timeChip.alignment
         )
         assertEquals(CornerRadius.all(10f), timeChip.style.cornerRadius)
         // Node 108:568 uses GRADIENT_LINEAR in Figma; gradient support is a Could Have deferred for Sprint 6+,
         // so both gradient fills and gradient strokes are intentionally ignored here.
-        assertEquals(BackgroundStyle.Solid(null), timeChip.style.background)
+        assertEquals(IrValue.Unknown("Figma fill is not a readable solid color"), timeChip.style.background)
         assertNull(timeChip.style.border)
 
         val chipText = assertInstanceOf(TextNode::class.java, findByNodeId(timeChip, "108:569"))
         assertEquals("16:00", chipText.text)
-        assertEquals(15f, chipText.fontSizeSp)
+        assertEquals(IrValue.Known(15f), chipText.fontSizeSp)
         assertEquals(TextAlign.START, chipText.textAlign)
-        assertEquals(ColorValue.Literal("#DEFFFFFF"), chipText.color)
+        assertEquals(IrValue.Known(ColorValue.Literal("#DEFFFFFF")), chipText.color)
     }
 
+    /**
+     * Checks that `transform` converts movies choose_seats_108_619 screen including TC-04 Frame 9 and per-corner seat radii.
+     */
     @Test
     fun `transform converts movies choose_seats_108_619 screen including TC-04 Frame 9 and per-corner seat radii`() {
         val chooseSeatsFigma = loadScreen("movies/choose_seats_108_619.json", "108:619")
@@ -582,7 +679,7 @@ class FigmaIrTransformerTest {
         assertEquals(LayoutDirection.HORIZONTAL, availableSeat.direction)
         assertEquals(Spacing.Uniform(10f), availableSeat.spacing)
         assertEquals(
-            Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+            Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)),
             availableSeat.alignment
         )
 
@@ -592,8 +689,8 @@ class FigmaIrTransformerTest {
 
         val reservedText = assertInstanceOf(TextNode::class.java, findByNodeId(reservedSeat, "108:831"))
         assertEquals("Reserved", reservedText.text)
-        assertEquals(15f, reservedText.fontSizeSp)
-        assertEquals(400, reservedText.fontWeight)
+        assertEquals(IrValue.Known(15f), reservedText.fontSizeSp)
+        assertEquals(IrValue.Known(400), reservedText.fontWeight)
 
         // Asymmetric seat icon shape (108:667) uses Figma rectangleCornerRadii [3, 3, 1, 1]
         val seatTopRect = assertInstanceOf(LeafNode::class.java, findByNodeId(chooseSeatsIr, "108:667"))
@@ -603,6 +700,9 @@ class FigmaIrTransformerTest {
         )
     }
 
+    /**
+     * Checks that `transform` rejects calendar onboarding_1_2 with requireAutoLayout true and yields STACK tree when false.
+     */
     @Test
     fun `transform rejects calendar onboarding_1_2 with requireAutoLayout true and yields STACK tree when false`() {
         val calendarFigma = loadScreen("calendar/onboarding_1_2.json", "1:2")

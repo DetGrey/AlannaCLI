@@ -4,6 +4,7 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
@@ -24,7 +25,7 @@ import alanna.core.ir.TextNode
  *    - Has default unstyled [StyleProperties] (no background, border, cornerRadius, elevation 0).
  *    - Has default [PaddingValues] (all edge insets are 0 dp).
  *    - Has default sizing constraints (both axes are [SizingRule.HUG] and there is no weight).
- *    - Has default [Alignment] (`primary = START`, `counter = START`).
+ *    - Has default [Alignment] or neither axis applies, as on a Figma stack without Auto Layout.
  *    - Has not been marked as optional (`isOptional == false`).
  *    - Has no synthetic spacing or padding locations.
  * 3. When a redundant box is pruned, its [SourceLocation] is reported to [onRedundantBox]
@@ -41,6 +42,9 @@ fun LayoutNode.flattenRedundantBoxes(
     })
 }
 
+/**
+ * Flattens the children first, then replaces a redundant stack with its single child.
+ */
 private fun ContainerNode.flattenContainer(
     onRedundantBox: (SourceLocation) -> Unit
 ): LayoutNode {
@@ -67,8 +71,8 @@ private fun ContainerNode.isRedundantBox(flattenedChildren: List<LayoutNode>): B
     if (style != StyleProperties()) return false
     if (padding != PaddingValues()) return false
     if (constraints.horizontal != SizingRule.HUG || constraints.vertical != SizingRule.HUG) return false
-    if (constraints.weight != null) return false
-    if (alignment != Alignment()) return false
+    if (constraints.weight != IrValue.Absent) return false
+    if (alignment != Alignment() && alignment != Alignment(IrValue.Absent, IrValue.Absent)) return false
     if (spacingLocations.isNotEmpty() || paddingLocations.isNotEmpty()) return false
     return true
 }

@@ -1,5 +1,6 @@
 package alanna.core.ir.transform
 
+import alanna.core.ir.IrValue
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
@@ -27,6 +28,9 @@ import org.junit.jupiter.params.provider.MethodSource
 
 class SubpixelRoundingPassTest {
 
+    /**
+     * Checks that `roundToDp` uses deterministic half-up rounding for ONE_DP and HALF_DP.
+     */
     @ParameterizedTest(name = "{0} dp at {1} -> {2} dp")
     @CsvSource(
         "15.49, ONE_DP, 15.0",
@@ -46,6 +50,9 @@ class SubpixelRoundingPassTest {
         assertEquals(expectedDp, rawDp.roundToDp(granularity.stepDp))
     }
 
+    /**
+     * Checks that `roundSubpixels` rounds container spacing, padding, fixed bounds, and cornerRadius immutably.
+     */
     @Test
     fun `roundSubpixels rounds container spacing, padding, fixed bounds, and cornerRadius immutably`() {
         val rawTree = ContainerNode(
@@ -75,7 +82,7 @@ class SubpixelRoundingPassTest {
                 ),
                 TextNode(
                     text = "Title",
-                    fontSizeSp = 15.5f, // fontSizeSp is preserved as typography
+                    fontSizeSp = IrValue.Known(15.5f), // fontSizeSp is preserved as typography
                     constraints = SizingConstraints(
                         horizontal = SizingRule.FILL(1f),
                         vertical = SizingRule.HUG
@@ -103,12 +110,15 @@ class SubpixelRoundingPassTest {
         assertEquals(SizingRule.FIXED(7f), icon.constraints.vertical)
 
         val text = assertIs<TextNode>(container.children[1])
-        assertEquals(15.5f, text.fontSizeSp)
+        assertEquals(IrValue.Known(15.5f), text.fontSizeSp)
 
         // Verify original tree remained unchanged
         assertEquals(Spacing.Uniform(11.6f), rawTree.spacing)
     }
 
+    /**
+     * Checks that `roundToDp` throws IllegalArgumentException for non-finite values or non-positive step increments.
+     */
     @ParameterizedTest(name = "value={0}, step={1} throws IllegalArgumentException")
     @MethodSource("invalidRoundToDpInputs")
     fun `roundToDp throws IllegalArgumentException for non-finite values or non-positive step increments`(
@@ -118,6 +128,9 @@ class SubpixelRoundingPassTest {
         assertFailsWith<IllegalArgumentException> { valueDp.roundToDp(stepDp) }
     }
 
+    /**
+     * Checks that `roundSubpixels` preserves half-dp hairline precision on thin borders under 2 dp.
+     */
     @ParameterizedTest(name = "border width {0} dp under ONE_DP -> {1} dp")
     @CsvSource(
         "0.4, 0.5",
@@ -140,6 +153,9 @@ class SubpixelRoundingPassTest {
         assertEquals(expectedWidthDp, border.widthDp)
     }
 
+    /**
+     * Checks that `roundSubpixels` handles Variable spacing and ChoiceNode branches recursively.
+     */
     @Test
     fun `roundSubpixels handles Variable spacing and ChoiceNode branches recursively`() {
         val container = ContainerNode(
@@ -155,6 +171,9 @@ class SubpixelRoundingPassTest {
         assertEquals(Spacing.Variable(listOf(8f, 16f, 23f)), branchContainer.spacing)
     }
 
+    /**
+     * Checks that `roundSubpixels` preserves half-dp steps across containers, fixed bounds, and thick borders in HALF_DP mode.
+     */
     @Test
     fun `roundSubpixels preserves half-dp steps across containers, fixed bounds, and thick borders in HALF_DP mode`() {
         val container = ContainerNode(
@@ -180,6 +199,9 @@ class SubpixelRoundingPassTest {
     }
 
     companion object {
+        /**
+         * Provides invalid rounding inputs and step sizes.
+         */
         @JvmStatic
         fun invalidRoundToDpInputs(): List<Arguments> = listOf(
             Arguments.of(Float.NaN, 1.0f),

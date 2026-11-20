@@ -13,21 +13,29 @@ import kotlin.math.roundToInt
  */
 @Serializable
 data class FigmaColor(
-    val r: Float = 0f,
-    val g: Float = 0f,
-    val b: Float = 0f,
-    val a: Float = 1f
+    val r: Float? = null,
+    val g: Float? = null,
+    val b: Float? = null,
+    val a: Float? = null
 ) {
     /**
-     * Converts normalized RGBA components into an ARGB hexadecimal string (e.g., "#FF1A2B3C").
+     * Converts complete RGBA data into an ARGB hex string, or returns null if it cannot be read.
      */
-    fun toArgbHex(): String {
-        val alpha = (a.coerceIn(0f, 1f) * 255f).roundToInt()
-        val red = (r.coerceIn(0f, 1f) * 255f).roundToInt()
-        val green = (g.coerceIn(0f, 1f) * 255f).roundToInt()
-        val blue = (b.coerceIn(0f, 1f) * 255f).roundToInt()
-        return String.format("#%02X%02X%02X%02X", alpha, red, green, blue)
+    fun toArgbHex(opacity: Float = 1f): String? {
+        // A missing channel does not tell us whether its value was zero.
+        if (opacity !in 0f..1f) return null
+        val alpha = a?.takeIf { it in 0f..1f } ?: return null
+        val red = r.toByteValue() ?: return null
+        val green = g.toByteValue() ?: return null
+        val blue = b.toByteValue() ?: return null
+        val effectiveAlpha = (alpha * opacity).toByteValue() ?: return null
+        return String.format("#%02X%02X%02X%02X", effectiveAlpha, red, green, blue)
     }
+
+    /**
+     * Converts a channel in the zero-to-one range to an eight-bit value.
+     */
+    private fun Float?.toByteValue(): Int? = this?.takeIf { it in 0f..1f }?.let { (it * 255f).roundToInt() }
 }
 
 /**
@@ -40,7 +48,7 @@ data class FigmaColor(
  */
 @Serializable
 data class FigmaPaint(
-    val type: String = "SOLID",
+    val type: String? = null,
     val visible: Boolean = true,
     val opacity: Float = 1f,
     val color: FigmaColor? = null

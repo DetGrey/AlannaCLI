@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ValueObjectsTest {
@@ -15,6 +14,9 @@ class ValueObjectsTest {
         ignoreUnknownKeys = true
     }
 
+    /**
+     * Checks that `PaddingValues` companion helpers create expected insets.
+     */
     @Test
     fun `PaddingValues companion helpers create expected insets`() {
         val defaultPadding = PaddingValues()
@@ -40,6 +42,9 @@ class ValueObjectsTest {
         assertEquals(symmetricPadding, deserialized)
     }
 
+    /**
+     * Checks that `Spacing` handles uniform and variable spacing correctly.
+     */
     @Test
     fun `Spacing handles uniform and variable spacing correctly`() {
         val uniform: Spacing = Spacing.Uniform(12f)
@@ -64,6 +69,9 @@ class ValueObjectsTest {
         assertEquals(listOf(4f, 8f, 16f), deserializedVariable.valuesDp)
     }
 
+    /**
+     * Checks that `SizingRule` supports fill, hug, and fixed dimensions polymorphically.
+     */
     @Test
     fun `SizingRule supports fill, hug, and fixed dimensions polymorphically`() {
         val fill: SizingRule = SizingRule.FILL(weight = 2.5f)
@@ -83,6 +91,9 @@ class ValueObjectsTest {
         assertEquals(fixed, json.decodeFromString<SizingRule>(fixedJson))
     }
 
+    /**
+     * Checks that `BackgroundStyle` supports solid color and linear gradient.
+     */
     @Test
     fun `BackgroundStyle supports solid color and linear gradient`() {
         val solid: BackgroundStyle = BackgroundStyle.Solid(ColorValue.Literal("#FFFFFF"))
@@ -107,6 +118,9 @@ class ValueObjectsTest {
         assertEquals(2, deserializedGradient.colors.size)
     }
 
+    /**
+     * Checks that a solid background with no alpha override decodes with that override absent.
+     */
     @Test
     fun `legacy solid background decodes without an alpha override`() {
         val encoded = """{"type":"solid","color":{"type":"literal","hex":"#80FF0000"}}"""
@@ -117,15 +131,18 @@ class ValueObjectsTest {
         )
     }
 
+    /**
+     * Checks that `ColorValue` correctly exposes hex value and preserves token references.
+     */
     @Test
     fun `ColorValue correctly exposes hex value and preserves token references`() {
         val literal: ColorValue = ColorValue.Literal("#FF0000")
-        val tokenResolved: ColorValue = ColorValue.TokenRef("primary", "#6750A4")
+        val tokenResolved: ColorValue = ColorValue.TokenRef("primary", IrValue.Known("#6750A4"))
         val tokenUnresolved: ColorValue = ColorValue.TokenRef("secondary")
 
-        assertEquals("#FF0000", literal.hexValue)
-        assertEquals("#6750A4", tokenResolved.hexValue)
-        assertNull(tokenUnresolved.hexValue)
+        assertEquals(IrValue.Known("#FF0000"), literal.hexValue)
+        assertEquals(IrValue.Known("#6750A4"), tokenResolved.hexValue)
+        assertEquals(IrValue.Unknown(), tokenUnresolved.hexValue)
 
         // Round-trip literal
         val literalJson = json.encodeToString(literal)
@@ -142,9 +159,12 @@ class ValueObjectsTest {
         assertTrue(tokenUnresolvedJson.contains("\"type\": \"token\""))
         val deserializedUnresolved = json.decodeFromString<ColorValue>(tokenUnresolvedJson)
         assertEquals(tokenUnresolved, deserializedUnresolved)
-        assertNull(deserializedUnresolved.hexValue)
+        assertEquals(IrValue.Unknown(), deserializedUnresolved.hexValue)
     }
 
+    /**
+     * Checks that `CornerRadius` supports defaults, uniform all helper, and per-corner round-trip serialization.
+     */
     @Test
     fun `CornerRadius supports defaults, uniform all helper, and per-corner round-trip serialization`() {
         val defaultRadius = CornerRadius()
@@ -169,6 +189,9 @@ class ValueObjectsTest {
         assertEquals(asymmetric, json.decodeFromString<CornerRadius>(serialized))
     }
 
+    /**
+     * Checks that a circular corner radius is marked circular and stays distinct from a zero radius.
+     */
     @Test
     fun `CornerRadius Circular helper and isZero check behave correctly`() {
         val circular = CornerRadius.Circular
@@ -189,6 +212,9 @@ class ValueObjectsTest {
         assertTrue(deserialized.isCircular)
     }
 
+    /**
+     * Checks how the padding helpers classify zero, uniform, and symmetric insets.
+     */
     @Test
     fun `PaddingValues properties isZero isUniform and isSymmetric evaluate correctly`() {
         val zero = PaddingValues()
@@ -212,6 +238,9 @@ class ValueObjectsTest {
         assertFalse(asymmetric.isSymmetric)
     }
 
+    /**
+     * Checks how the radius helper detects matching corners.
+     */
     @Test
     fun `CornerRadius isUniform evaluates correctly`() {
         val uniform = CornerRadius.all(8f)
@@ -224,6 +253,9 @@ class ValueObjectsTest {
         assertFalse(circular.isUniform)
     }
 
+    /**
+     * Checks that `SourceLocation` stores coordinates and serializes correctly.
+     */
     @Test
     fun `SourceLocation stores coordinates and serializes correctly`() {
         val location = SourceLocation(file = "app/src/Screen.kt", line = 42, column = 16)

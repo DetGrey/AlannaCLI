@@ -1,5 +1,7 @@
 package alanna.core.ir
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -9,22 +11,23 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 sealed interface ColorValue {
-    val hexValue: String?
+    val hexValue: IrValue<String>
 
     @Serializable
     @SerialName("literal")
     data class Literal(val hex: String) : ColorValue {
-        override val hexValue: String get() = hex
+        override val hexValue: IrValue<String> get() = IrValue.Known(hex)
     }
 
     @Serializable
+    @OptIn(ExperimentalSerializationApi::class)
     @SerialName("token")
     data class TokenRef(
         val name: String,
-        val resolvedHex: String? = null,
-        val resolvedDarkHex: String? = null
+        @EncodeDefault val resolvedHex: IrValue<String> = IrValue.Unknown(),
+        @EncodeDefault val resolvedDarkHex: IrValue<String> = IrValue.Unknown()
     ) : ColorValue {
-        override val hexValue: String? get() = resolvedHex
+        override val hexValue: IrValue<String> get() = resolvedHex
     }
 }
 
@@ -57,6 +60,9 @@ data class CornerRadius(
     companion object {
         val Circular = CornerRadius(isCircular = true)
 
+        /**
+         * Creates a corner radius with the same value at all four corners.
+         */
         fun all(valueDp: Float): CornerRadius = CornerRadius(
             topStartDp = valueDp,
             topEndDp = valueDp,
@@ -71,7 +77,7 @@ data class CornerRadius(
  */
 @Serializable
 data class StyleProperties(
-    val background: BackgroundStyle = BackgroundStyle.Solid(null),
+    val background: IrValue<BackgroundStyle> = IrValue.Absent,
     val cornerRadius: CornerRadius = CornerRadius(),
     val border: BorderStroke? = null,
     val elevationDp: Float = 0f
@@ -85,13 +91,9 @@ sealed interface BackgroundStyle {
     @Serializable
     @SerialName("solid")
     data class Solid(
-        val color: ColorValue? = null,
-        val alphaOverride: Float? = null
+        val color: ColorValue,
+        val alphaOverride: IrValue<Float> = IrValue.Absent
     ) : BackgroundStyle
-
-    @Serializable
-    @SerialName("unverified")
-    data class Unverified(val reason: String) : BackgroundStyle
 
     /**
      * Linear gradient background representation (Could Have requirement; deferred for potential

@@ -1,5 +1,6 @@
 package alanna.core.ir.dump
 
+import alanna.core.ir.IrValue
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
@@ -7,7 +8,6 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.FlowLayout
-import alanna.core.ir.FlowLimit
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
@@ -29,12 +29,15 @@ import org.junit.jupiter.api.Test
 
 class AsciiTreePrinterTest {
 
+    /**
+     * Checks that the ASCII printer shows flow spacing placement and only the limits that were declared.
+     */
     @Test
     fun `shows flow spacing placement and only the limits that were declared`() {
         val node = ContainerNode(
             direction = LayoutDirection.HORIZONTAL,
             spacing = Spacing.Uniform(6f),
-            flow = FlowLayout(lineSpacing = Spacing.Uniform(4f), lineArrangement = null, maxLines = FlowLimit(null))
+            flow = FlowLayout(IrValue.Known(Spacing.Uniform(4f)), IrValue.Unknown(), maxLines = IrValue.Unknown())
         )
 
         assertEquals(
@@ -43,9 +46,12 @@ class AsciiTreePrinterTest {
         )
     }
 
+    /**
+     * Checks that the ASCII printer shows unknown layout weight separately from the axis rules.
+     */
     @Test
     fun `shows unknown layout weight separately from the axis rules`() {
-        val node = LeafNode(constraints = SizingConstraints(weight = LayoutWeight(null, false)))
+        val node = LeafNode(constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Unknown(), IrValue.Known(false)))))
 
         assertEquals(
             "LEAF [GENERIC] constraints=[H:HUG, V:HUG] layoutWeight=unknown (fill=false)",
@@ -53,16 +59,19 @@ class AsciiTreePrinterTest {
         )
     }
 
+    /**
+     * Checks that the ASCII printer renders text source kind and declared line settings with unknown typography.
+     */
     @Test
     fun `renders text source kind and declared line settings with unknown typography`() {
         // The title sets a line limit and ellipsis even though its size and weight are unknown.
         val title = TextNode(
             text = "book?.title",
-            fontSizeSp = null,
-            fontWeight = null,
+            fontSizeSp = IrValue.Unknown(),
+            fontWeight = IrValue.Unknown(),
             textSourceKind = TextSourceKind.EXPRESSION,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = IrValue.Known(1),
+            overflow = IrValue.Known(TextOverflow.Ellipsis)
         )
 
         assertEquals(
@@ -71,10 +80,13 @@ class AsciiTreePrinterTest {
         )
     }
 
+    /**
+     * Checks that the ASCII printer renders branches as separate groups and labels empty alternatives.
+     */
     @Test
     fun `renders branches as separate groups and labels empty alternatives`() {
         val choice = ChoiceNode(
-            listOf(ChoiceBranch(listOf(TextNode("Edit", 14f))), ChoiceBranch(emptyList()))
+            listOf(ChoiceBranch(listOf(TextNode("Edit", IrValue.Known(14f)))), ChoiceBranch(emptyList()))
         )
 
         assertEquals(
@@ -88,6 +100,9 @@ class AsciiTreePrinterTest {
         )
     }
 
+    /**
+     * Checks that a root with no children has no branch connector.
+     */
     @Test
     @DisplayName("Single container root renders without tree branch glyphs")
     fun singleContainerRootRendersWithoutBranches() {
@@ -102,15 +117,18 @@ class AsciiTreePrinterTest {
         assertEquals("CONTAINER [VERTICAL] \"RootColumn\" constraints=[H:FILL, V:HUG]", output)
     }
 
+    /**
+     * Checks the connectors for siblings and the last child in a container.
+     */
     @Test
     @DisplayName("Container with children uses correct branch glyphs")
     fun containerWithChildrenUsesCorrectBranchGlyphs() {
         val root = ContainerNode(
             direction = LayoutDirection.VERTICAL,
             children = listOf(
-                TextNode(text = "First child", fontSizeSp = 16f),
-                TextNode(text = "Middle child", fontSizeSp = 14f),
-                TextNode(text = "Last child", fontSizeSp = 12f)
+                TextNode(text = "First child", fontSizeSp = IrValue.Known(16f)),
+                TextNode(text = "Middle child", fontSizeSp = IrValue.Known(14f)),
+                TextNode(text = "Last child", fontSizeSp = IrValue.Known(12f))
             )
         )
 
@@ -124,6 +142,9 @@ class AsciiTreePrinterTest {
         assertTrue(lines[3].startsWith("└── TEXT \"Last child\""))
     }
 
+    /**
+     * Checks that descendants are indented under their parent branches.
+     */
     @Test
     @DisplayName("Deeply nested hierarchy formats with correct indentation guides")
     fun nestedHierarchyFormatsWithCorrectIndentation() {
@@ -136,10 +157,10 @@ class AsciiTreePrinterTest {
                     name = "HeaderRow",
                     children = listOf(
                         LeafNode(kind = LeafKind.ICON, name = "BackIcon"),
-                        TextNode(text = "Title", fontSizeSp = 18f)
+                        TextNode(text = "Title", fontSizeSp = IrValue.Known(18f))
                     )
                 ),
-                TextNode(text = "Body text", fontSizeSp = 14f)
+                TextNode(text = "Body text", fontSizeSp = IrValue.Known(14f))
             )
         )
 
@@ -154,6 +175,9 @@ class AsciiTreePrinterTest {
         assertTrue(lines[4].startsWith("└── TEXT \"Body text\""))
     }
 
+    /**
+     * Checks the ASCII output for nodes with layout, style, typography, and source metadata.
+     */
     @Test
     @DisplayName("Full metadata including spacing, padding, styles, and source location are formatted")
     fun fullMetadataFormatted() {
@@ -168,16 +192,16 @@ class AsciiTreePrinterTest {
                 vertical = SizingRule.FIXED(200f)
             ),
             style = StyleProperties(
-                background = alanna.core.ir.BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF")),
+                background = IrValue.Known(alanna.core.ir.BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF"))),
                 cornerRadius = CornerRadius.all(8f)
             ),
             sourceLocation = SourceLocation(file = "Card.kt", line = 25, column = 4),
             children = listOf(
                 TextNode(
                     text = "Header text",
-                    fontSizeSp = 20f,
-                    fontWeight = 700,
-                    color = ColorValue.Literal("#FF000000"),
+                    fontSizeSp = IrValue.Known(20f),
+                    fontWeight = IrValue.Known(700),
+                    color = IrValue.Known(ColorValue.Literal("#FF000000")),
                     sourceLocation = SourceLocation(file = "Card.kt", line = 27, column = 8)
                 )
             )
@@ -203,6 +227,9 @@ class AsciiTreePrinterTest {
         assertTrue(childLine.contains("[Card.kt:27:8]"))
     }
 
+    /**
+     * Checks that token names are shown for dimensions and padding.
+     */
     @Test
     @DisplayName("Token-based dimensions and symmetric padding are properly represented")
     fun tokenDimensionsAndPaddingRepresented() {
@@ -217,6 +244,9 @@ class AsciiTreePrinterTest {
         assertTrue(output.contains("padding=[L:5dp, T:10dp, R:15dp, B:20dp]"))
     }
 
+    /**
+     * Checks that fractional dimensions and text sizes retain their decimal values.
+     */
     @Test
     @DisplayName("Non-zero decimal values retain their fractions in formatted output")
     fun nonZeroDecimalsRetainFractions() {
@@ -225,7 +255,7 @@ class AsciiTreePrinterTest {
             spacing = Spacing.Uniform(16.5f),
             padding = PaddingValues.all(12.25f),
             children = listOf(
-                TextNode(text = "Subpixel", fontSizeSp = 14.5f)
+                TextNode(text = "Subpixel", fontSizeSp = IrValue.Known(14.5f))
             )
         )
 
@@ -235,6 +265,9 @@ class AsciiTreePrinterTest {
         assertTrue(output.contains("fontSize=14.5sp"))
     }
 
+    /**
+     * Checks that verbose output includes default zero spacing and padding.
+     */
     @Test
     @DisplayName("Verbose mode includes default zero spacing and padding")
     fun verboseModeIncludesZeroMetrics() {

@@ -2,6 +2,8 @@ package alanna.compose.parser
 
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
+import alanna.core.ir.IrValue
+import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
@@ -10,18 +12,26 @@ import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
 
-// A background call with no paint argument is unverified.
-internal fun extractBackgroundPaint(expression: KtExpression?): BackgroundStyle =
+// A background call with no readable paint argument still declares a background.
+/**
+ * Reads a Compose background paint such as `Color.Red` or a theme token.
+ * Returns unknown when the paint cannot be read or the expression is missing.
+ */
+internal fun extractBackgroundPaint(expression: KtExpression?): IrValue<BackgroundStyle> =
     expression?.let { extractPaint(it, resolveReference = true) }
-        ?: BackgroundStyle.Unverified("Background paint is missing")
+        ?: IrValue.Unknown("Background paint is missing")
 
-private fun extractPaint(expression: KtExpression, resolveReference: Boolean): BackgroundStyle {
+/**
+ * Recognizes solid colors and theme tokens, including a `Color.copy(alpha = ...)` override.
+ * Can follow one readable property initializer when `resolveReference` is true.
+ */
+private fun extractPaint(expression: KtExpression, resolveReference: Boolean): IrValue<BackgroundStyle> {
     if (expression is KtParenthesizedExpression) {
         return expression.expression?.let { extractPaint(it, resolveReference) }
-            ?: BackgroundStyle.Unverified("Background paint is missing")
+            ?: IrValue.Unknown("Background paint is missing")
     }
 
-    ComposeValueParser.extractColorLiteral(expression)?.let { return BackgroundStyle.Solid(it) }
+    ComposeValueParser.extractColorLiteral(expression)?.let { return IrValue.Known(BackgroundStyle.Solid(it)) }
 
     if (expression is KtDotQualifiedExpression) {
         val selector = expression.selectorExpression
@@ -32,16 +42,17 @@ private fun extractPaint(expression: KtExpression, resolveReference: Boolean): B
                 "androidx.compose.material3.MaterialTheme.colorScheme"
             )
         ) {
-            return BackgroundStyle.Solid(ColorValue.TokenRef(selector.getReferencedName()))
+            return IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(selector.getReferencedName())))
         }
         if (selector is KtCallExpression && PsiExpressionUtils.unpackName(selector) == "copy") {
             val base = extractPaint(receiver, resolveReference)
-            return if (base is BackgroundStyle.Solid) applyAlphaOverride(base, selector) else base
+            val solid = (base as? IrValue.Known)?.value as? BackgroundStyle.Solid ?: return base
+            return applyAlphaOverride(solid, selector)
         }
     }
 
     if (isBrushExpression(expression)) {
-        return BackgroundStyle.Unverified("Brush background is unsupported")
+        return IrValue.Unknown("Brush background is unsupported")
     }
 
     if (resolveReference) {
@@ -53,26 +64,27 @@ private fun extractPaint(expression: KtExpression, resolveReference: Boolean): B
         // Inspect one initializer without following a second property reference.
         if (initializer != null) return extractPaint(initializer, resolveReference = false)
     }
-    return BackgroundStyle.Unverified("Background paint could not be resolved")
+    return IrValue.Unknown("Background paint could not be read")
 }
 
-private fun applyAlphaOverride(base: BackgroundStyle.Solid, copyCall: KtCallExpression): BackgroundStyle {
+/**
+ * Reads the alpha argument from `Color.copy(...)` and keeps it separate from the base color.
+ * A copy that changes another channel leaves the paint unknown.
+ */
+private fun applyAlphaOverride(base: BackgroundStyle.Solid, copyCall: KtCallExpression): IrValue<BackgroundStyle> {
     val arguments = copyCall.valueArguments
-    if (arguments.isEmpty()) return base
+    if (arguments.isEmpty()) return IrValue.Known(base)
 
     // Color.copy takes alpha as its first positional argument.
     val argument = arguments.singleOrNull()
     if (argument == null || PsiExpressionUtils.getArgumentName(argument) !in setOf(null, "alpha")) {
-        return BackgroundStyle.Unverified("Color copy changes channels other than alpha")
+        return IrValue.Unknown("Color copy changes channels other than alpha")
     }
 
-    val alpha = ComposeValueParser.extractFloat(argument.getArgumentExpression())
-    if (alpha == null || alpha !in 0f..1f) {
-        return BackgroundStyle.Unverified("Color alpha override could not be evaluated")
-    }
+    val alpha = ComposeValueParser.extractFloat(argument.getArgumentExpression())?.takeIf { it in 0f..1f }
 
     // Store the replacement alpha separately from the base color.
-    return base.copy(alphaOverride = alpha)
+    return IrValue.Known(base.copy(alphaOverride = alpha.knownOrUnknown("Color alpha override could not be evaluated")))
 }
 
 private fun isBrushExpression(expression: KtExpression): Boolean {

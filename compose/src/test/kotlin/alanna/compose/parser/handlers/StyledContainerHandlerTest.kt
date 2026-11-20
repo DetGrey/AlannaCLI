@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle
@@ -23,6 +24,9 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class StyledContainerHandlerTest {
 
+    /**
+     * Checks that the handler transforms Card with RoundedCornerShape into ContainerNode with CornerRadius.
+     */
     @Test
     fun `transforms Card with RoundedCornerShape into ContainerNode with CornerRadius`(
         psi: PsiTestEnvironment,
@@ -53,6 +57,9 @@ class StyledContainerHandlerTest {
         assertEquals(CornerRadius.all(16f), card.style.cornerRadius)
     }
 
+    /**
+     * Checks that the handler styled cards apply default 12dp corner radius when shape parameter is omitted.
+     */
     @ParameterizedTest(name = "default corner radius on {0} is 12dp")
     @ValueSource(strings = ["Card", "ElevatedCard", "OutlinedCard"])
     fun `styled cards apply default 12dp corner radius when shape parameter is omitted`(
@@ -80,6 +87,9 @@ class StyledContainerHandlerTest {
         assertEquals(CornerRadius.all(12f), card.style.cornerRadius)
     }
 
+    /**
+     * Checks that the handler transforms OutlinedCard with default 1dp BorderStroke.
+     */
     @Test
     fun `transforms OutlinedCard with default 1dp BorderStroke`(
         psi: PsiTestEnvironment,
@@ -110,6 +120,9 @@ class StyledContainerHandlerTest {
         assertEquals(ColorValue.TokenRef("outline"), card.style.border?.color)
     }
 
+    /**
+     * Checks that the handler transforms Surface with color parameter into ContainerNode with BackgroundStyle Solid.
+     */
     @Test
     fun `transforms Surface with color parameter into ContainerNode with BackgroundStyle Solid`(
         psi: PsiTestEnvironment,
@@ -136,7 +149,7 @@ class StyledContainerHandlerTest {
 
         val surface = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals("Surface", surface.name)
-        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, surface.style.background)
+        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, (surface.style.background as IrValue.Known).value)
         assertNotNull(solid.color)
     }
 }

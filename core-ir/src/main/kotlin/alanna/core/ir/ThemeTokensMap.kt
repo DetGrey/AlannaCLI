@@ -21,15 +21,15 @@ data class ThemeTokensMap(
      * Enriches an existing [ColorValue.TokenRef] with the resolved light and dark hex values.
      */
     fun resolveToken(token: ColorValue.TokenRef): ColorValue.TokenRef {
-        val lightHex = light[token.name]
-        val darkHex = dark[token.name]
+        val lightHex = light[token.name].knownOrUnknown()
+        val darkHex = dark[token.name].knownOrUnknown()
         return token.copy(resolvedHex = lightHex, resolvedDarkHex = darkHex)
     }
 
     /**
      * Resolves [ColorValue] if it is a [ColorValue.TokenRef], returning literal or unmodified color otherwise.
      */
-    fun resolveColor(color: ColorValue?): ColorValue? {
+    fun resolveColor(color: ColorValue): ColorValue {
         return if (color is ColorValue.TokenRef) resolveToken(color) else color
     }
 }

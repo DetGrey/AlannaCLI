@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.IrValue
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.Spacing
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -18,6 +19,9 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class ComposeArrangementParserTest {
 
+    /**
+     * Checks that the arrangement parser extracts spacedBy dp value into Uniform Spacing.
+     */
     @Test
     fun `extracts spacedBy dp value into Uniform Spacing`(
         psi: PsiTestEnvironment,
@@ -31,9 +35,12 @@ class ComposeArrangementParserTest {
         val result = ComposeArrangementParser.parse(call, "verticalArrangement")
 
         assertEquals(Spacing.Uniform(16f), result.spacing)
-        assertEquals(PrimaryAlignment.START, result.alignment)
+        assertEquals(IrValue.Known(PrimaryAlignment.START), result.alignment)
     }
 
+    /**
+     * Checks that the arrangement parser extracts arrangement constants into PrimaryAlignment.
+     */
     @ParameterizedTest(name = "extracts {0} into PrimaryAlignment {1}")
     @CsvSource(
         "Arrangement.Center, CENTER",
@@ -54,9 +61,12 @@ class ComposeArrangementParserTest {
 
         val result = ComposeArrangementParser.parse(call, "verticalArrangement")
 
-        assertEquals(expectedAlignment, result.alignment)
+        assertEquals(IrValue.Known(expectedAlignment), result.alignment)
     }
 
+    /**
+     * Checks that the arrangement parser returns default values when arrangement argument is missing.
+     */
     @Test
     fun `returns default values when arrangement argument is missing`(
         psi: PsiTestEnvironment,
@@ -70,9 +80,12 @@ class ComposeArrangementParserTest {
         val result = ComposeArrangementParser.parse(call, "verticalArrangement")
 
         assertEquals(Spacing.Uniform(0f), result.spacing)
-        assertEquals(PrimaryAlignment.START, result.alignment)
+        assertEquals(IrValue.Known(PrimaryAlignment.START), result.alignment)
     }
 
+    /**
+     * Checks that the arrangement parser extracts spacedBy with positional alignment argument.
+     */
     @Test
     fun `extracts spacedBy with positional alignment argument`(
         psi: PsiTestEnvironment,
@@ -86,9 +99,12 @@ class ComposeArrangementParserTest {
         val result = ComposeArrangementParser.parse(call, "verticalArrangement")
 
         assertEquals(Spacing.Uniform(16f), result.spacing)
-        assertEquals(PrimaryAlignment.CENTER, result.alignment)
+        assertEquals(IrValue.Known(PrimaryAlignment.CENTER), result.alignment)
     }
 
+    /**
+     * Checks that the arrangement parser extracts spacedBy with reversed named arguments.
+     */
     @Test
     fun `extracts spacedBy with reversed named arguments`(
         psi: PsiTestEnvironment,
@@ -102,6 +118,6 @@ class ComposeArrangementParserTest {
         val result = ComposeArrangementParser.parse(call, "verticalArrangement")
 
         assertEquals(Spacing.Uniform(24f), result.spacing)
-        assertEquals(PrimaryAlignment.END, result.alignment)
+        assertEquals(IrValue.Known(PrimaryAlignment.END), result.alignment)
     }
 }

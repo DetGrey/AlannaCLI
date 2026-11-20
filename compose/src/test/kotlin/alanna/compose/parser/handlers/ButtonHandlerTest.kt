@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
@@ -28,6 +29,9 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class ButtonHandlerTest {
 
+    /**
+     * Checks that the handler transforms all button variants into horizontal container with centered alignment.
+     */
     @ParameterizedTest(name = "transforms {0} into ContainerNode with HORIZONTAL direction and CENTER alignment")
     @ValueSource(
         strings = [
@@ -69,12 +73,15 @@ class ButtonHandlerTest {
         val button = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(calleeName, button.name)
         assertEquals(LayoutDirection.HORIZONTAL, button.direction)
-        assertEquals(Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER), button.alignment)
+        assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), button.alignment)
         assertEquals(1, button.children.size)
         val text = assertInstanceOf(TextNode::class.java, button.children.first())
         assertEquals("Action", text.text)
     }
 
+    /**
+     * Checks that the handler transforms OutlinedButton with default 1dp outline border.
+     */
     @Test
     fun `transforms OutlinedButton with default 1dp outline border`(
         psi: PsiTestEnvironment,
@@ -105,6 +112,9 @@ class ButtonHandlerTest {
         assertEquals(ColorValue.TokenRef("outline"), border?.color)
     }
 
+    /**
+     * Checks that the handler extracts custom shape parameter into cornerRadius.
+     */
     @Test
     fun `extracts custom shape parameter into cornerRadius`(
         psi: PsiTestEnvironment,
@@ -134,6 +144,9 @@ class ButtonHandlerTest {
         assertEquals(CornerRadius.all(16f), button.style.cornerRadius)
     }
 
+    /**
+     * Checks that the handler extracts containerColor from buttonColors into BackgroundStyle Solid.
+     */
     @Test
     fun `extracts containerColor from buttonColors into BackgroundStyle Solid`(
         psi: PsiTestEnvironment,
@@ -163,7 +176,7 @@ class ButtonHandlerTest {
         )
 
         val button = assertInstanceOf(ContainerNode::class.java, root)
-        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, button.style.background)
+        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, (button.style.background as IrValue.Known).value)
         assertNotNull(solid.color)
     }
 

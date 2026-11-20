@@ -1,10 +1,10 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
+import alanna.compose.parser.extractBackgroundPaint
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
-import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.IrValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
@@ -28,6 +28,9 @@ class BadgeHandler : ComposableCallHandler {
         "Badge"
     )
 
+    /**
+     * Reads either a badge or a badged box into the corresponding layout container.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -43,6 +46,9 @@ class BadgeHandler : ComposableCallHandler {
         }
     }
 
+    /**
+     * Stacks the main content and badge slot so the badge stays an overlay.
+     */
     private fun handleBadgedBox(
         call: KtCallExpression,
         location: SourceLocation,
@@ -66,6 +72,9 @@ class BadgeHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Reads the badge content and its declared paint into a centered container.
+     */
     private fun handleBadge(
         call: KtCallExpression,
         location: SourceLocation,
@@ -75,13 +84,15 @@ class BadgeHandler : ComposableCallHandler {
 
         // Background color resolution (containerColor parameter)
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "containerColor")
-        val color = ComposeValueParser.extractColor(colorExpr)
-        val background = BackgroundStyle.Solid(color)
+        val background = colorExpr?.let(::extractBackgroundPaint) ?: IrValue.Unknown("Badge color comes from the component")
 
         return listOf(
             ContainerNode(
                 direction = LayoutDirection.HORIZONTAL,
-                alignment = Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+                alignment = Alignment(
+                    primary = IrValue.Known(PrimaryAlignment.CENTER),
+                    counter = IrValue.Known(CounterAlignment.CENTER)
+                ),
                 children = children,
                 sourceLocation = location,
                 style = StyleProperties(

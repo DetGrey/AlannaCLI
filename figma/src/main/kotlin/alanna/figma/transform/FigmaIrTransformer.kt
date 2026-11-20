@@ -5,6 +5,7 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
@@ -14,9 +15,10 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownOrUnknown
+import alanna.core.ir.map
 import alanna.core.ir.transform.RoundingGranularity
 import alanna.core.ir.transform.roundSubpixels
-import alanna.figma.model.FigmaColor
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
 import alanna.figma.model.FigmaNode
@@ -24,6 +26,7 @@ import alanna.figma.model.FigmaPaint
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaUnknownNode
 import alanna.figma.model.FigmaVectorNode
+import kotlin.math.roundToInt
 
 /**
  * Transforms raw Figma AST trees ([FigmaNode]) into normalized canonical IR trees ([LayoutNode])
@@ -77,7 +80,7 @@ object FigmaIrTransformer {
     }
 
     private fun isContainerCandidate(node: FigmaNode): Boolean = when (node) {
-        is FigmaFrameNode -> !(node.children.isEmpty() && node.fills.any { it.visible && it.type == "IMAGE" })
+        is FigmaFrameNode -> !(node.children.isEmpty() && node.fills.orEmpty().any { it.visible && it.type == "IMAGE" })
         is FigmaInstanceNode -> true
         else -> false
     }
@@ -89,9 +92,12 @@ object FigmaIrTransformer {
         else -> false
     }
 
+    /**
+     * Maps a Figma node and its visible content to IR, skipping nodes that cannot be represented.
+     */
     private fun mapNode(node: FigmaNode, parentLayoutMode: String?): LayoutNode? = when (node) {
         is FigmaFrameNode -> {
-            val hasImageFill = node.fills.any { it.visible && it.type == "IMAGE" }
+            val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
             if (node.children.isEmpty() && hasImageFill) {
                 LeafNode(
                     kind = LeafKind.IMAGE,
@@ -150,9 +156,10 @@ object FigmaIrTransformer {
 
         is FigmaTextNode -> TextNode(
             text = node.characters,
-            fontSizeSp = node.style?.fontSize ?: 14f,
-            fontWeight = node.style?.fontWeightInt ?: 400,
-            color = extractFirstSolidColor(node.fills),
+            fontSizeSp = node.style?.fontSize?.takeIf { it.isFinite() && it >= 0f }.knownOrUnknown(),
+            fontWeight = node.style?.fontWeight?.takeIf { it.isFinite() && it in 1f..1000f }
+                ?.roundToInt().knownOrUnknown(),
+            color = readFillColor(node.fills),
             textAlign = mapTextAlign(node.style?.textAlignHorizontal),
             id = node.id,
             name = node.name,
@@ -162,7 +169,7 @@ object FigmaIrTransformer {
         )
 
         is FigmaVectorNode -> {
-            val hasImageFill = node.fills.any { it.visible && it.type == "IMAGE" }
+            val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
             LeafNode(
                 kind = when {
                     hasImageFill -> LeafKind.IMAGE
@@ -201,6 +208,9 @@ object FigmaIrTransformer {
         }
     }
 
+    /**
+     * Builds a container from Figma layout data, style, and visible children.
+     */
     private fun mapContainer(
         node: FigmaNode,
         layoutMode: String?,
@@ -211,7 +221,7 @@ object FigmaIrTransformer {
         paddingBottom: Float,
         primaryAxisAlignItems: String?,
         counterAxisAlignItems: String?,
-        fills: List<FigmaPaint>,
+        fills: List<FigmaPaint>?,
         strokes: List<FigmaPaint>,
         strokeWeight: Float,
         cornerRadius: Float,
@@ -240,7 +250,8 @@ object FigmaIrTransformer {
 
         val alignment = FigmaConstraintNormalizer.normalizeAlignment(
             primaryAxisAlignItems = primaryAxisAlignItems,
-            counterAxisAlignItems = counterAxisAlignItems
+            counterAxisAlignItems = counterAxisAlignItems,
+            hasLayout = layoutMode != null && layoutMode != "NONE"
         )
 
         // Filter out hidden elements (visible = false) promptly during ingestion (A.21)
@@ -274,14 +285,17 @@ object FigmaIrTransformer {
         else -> TextAlign.START
     }
 
+    /**
+     * Reads the fill, border, and corner radii for a Figma node.
+     */
     private fun extractStyle(
-        fills: List<FigmaPaint>,
+        fills: List<FigmaPaint>?,
         strokes: List<FigmaPaint>,
         strokeWeight: Float,
         cornerRadius: Float,
         rectangleCornerRadii: List<Float>
     ): StyleProperties {
-        val background = BackgroundStyle.Solid(extractFirstSolidColor(fills))
+        val background = readFillColor(fills).map { BackgroundStyle.Solid(it) }
         val effectiveCornerRadius = if (rectangleCornerRadii.size == 4 && rectangleCornerRadii.any { it > 0f }) {
             CornerRadius(
                 topStartDp = rectangleCornerRadii[0],
@@ -311,16 +325,21 @@ object FigmaIrTransformer {
         )
     }
 
+    /**
+     * Reads one visible solid fill as a color.
+     * An empty list confirms absence. Missing or unreadable fill data stays unknown.
+     */
+    private fun readFillColor(paints: List<FigmaPaint>?): IrValue<ColorValue> {
+        // An empty list confirms absence. Missing data does not tell us whether there was a fill.
+        val visible = paints?.filter { it.visible } ?: return IrValue.Unknown("Figma did not provide fills")
+        if (visible.isEmpty()) return IrValue.Absent
+        if (visible.size > 1) return IrValue.Unknown("Multiple Figma fills")
+        return extractFirstSolidColor(visible).knownOrUnknown("Figma fill is not a readable solid color")
+    }
+
     private fun extractFirstSolidColor(paints: List<FigmaPaint>): ColorValue.Literal? {
         val solidPaint = paints.firstOrNull { it.visible && it.type == "SOLID" && it.color != null }
             ?: return null
-        val color = solidPaint.color ?: return null
-        val effectiveColor = FigmaColor(
-            r = color.r,
-            g = color.g,
-            b = color.b,
-            a = (color.a * solidPaint.opacity).coerceIn(0f, 1f)
-        )
-        return ColorValue.Literal(effectiveColor.toArgbHex())
+        return solidPaint.color?.toArgbHex(solidPaint.opacity)?.let { ColorValue.Literal(it) }
     }
 }

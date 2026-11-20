@@ -3,6 +3,7 @@ package alanna.compose.parser.handlers
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
+import alanna.core.ir.IrValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.LayoutDirection
@@ -30,6 +31,9 @@ class AppBarHandler : ComposableCallHandler {
         "NavigationBar"
     )
 
+    /**
+     * Reads a supported app bar call into a container with its visible content slots.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -48,6 +52,9 @@ class AppBarHandler : ComposableCallHandler {
     private fun isTopAppBar(calleeName: String): Boolean =
         calleeName.endsWith("TopAppBar")
 
+    /**
+     * Collects navigation, title, and action slots in their visual order for a top app bar.
+     */
     private fun handleTopAppBar(
         calleeName: String,
         call: KtCallExpression,
@@ -74,7 +81,7 @@ class AppBarHandler : ComposableCallHandler {
         return listOf(
             ContainerNode(
                 direction = LayoutDirection.HORIZONTAL,
-                alignment = Alignment(primary = primaryAlign, counter = CounterAlignment.CENTER),
+                alignment = Alignment(primary = IrValue.Known(primaryAlign), counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
                 sourceLocation = location,
                 name = calleeName
@@ -82,6 +89,9 @@ class AppBarHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Reads the visible content of a bottom bar and lays it out horizontally.
+     */
     private fun handleBottomBar(
         calleeName: String,
         call: KtCallExpression,
@@ -104,7 +114,7 @@ class AppBarHandler : ComposableCallHandler {
                     children.add(
                         ContainerNode(
                             direction = LayoutDirection.VERTICAL,
-                            alignment = Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+                            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)),
                             children = iconNodes + labelNodes,
                             sourceLocation = itemLoc,
                             name = "NavigationBarItem"
@@ -119,7 +129,7 @@ class AppBarHandler : ComposableCallHandler {
         return listOf(
             ContainerNode(
                 direction = LayoutDirection.HORIZONTAL,
-                alignment = Alignment(primary = PrimaryAlignment.SPACE_BETWEEN, counter = CounterAlignment.CENTER),
+                alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN), counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
                 sourceLocation = location,
                 name = calleeName

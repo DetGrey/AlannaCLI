@@ -52,20 +52,17 @@ data class ContainerNode(
 
 /**
  * A flow wraps its children into rows or columns when they run out of room.
+ *
+ * @property maxItemsPerLine The declared limit per line. Absent means no limit was declared.
+ * @property maxLines The declared line limit. An explicit limit that cannot be read is unknown.
  */
 @Serializable
 data class FlowLayout(
-    val lineSpacing: Spacing? = null,
-    val lineArrangement: PrimaryAlignment? = PrimaryAlignment.START,
-    val maxItemsPerLine: FlowLimit? = null,
-    val maxLines: FlowLimit? = null
+    val lineSpacing: IrValue<Spacing> = IrValue.Absent,
+    val lineArrangement: IrValue<PrimaryAlignment> = IrValue.Known(PrimaryAlignment.START),
+    val maxItemsPerLine: IrValue<Int> = IrValue.Absent,
+    val maxLines: IrValue<Int> = IrValue.Absent
 )
-
-/**
- * The outer field is absent when no limit was set. A null value means we could not read the limit.
- */
-@Serializable
-data class FlowLimit(val value: Int?)
 
 /**
  * Text and typography node (FR-09).
@@ -74,16 +71,14 @@ data class FlowLimit(val value: Int?)
 @SerialName("text")
 data class TextNode(
     val text: String,
-    // Use null for unknown size or weight. If old JSON leaves out weight, read it as 400.
-    val fontSizeSp: Float?,
-    val fontWeight: Int? = 400,
-    val color: ColorValue? = null,
+    val fontSizeSp: IrValue<Float>,
+    val fontWeight: IrValue<Int> = IrValue.Known(400),
+    val color: IrValue<ColorValue> = IrValue.Absent,
     val textAlign: TextAlign = TextAlign.START,
-    // Keep track of where the preview came from and which text settings were written in the code.
     val textSourceKind: TextSourceKind? = null,
     val typographyRole: String? = null,
-    val maxLines: Int? = null,
-    val overflow: TextOverflow? = null,
+    val maxLines: IrValue<Int> = IrValue.Absent,
+    val overflow: IrValue<TextOverflow> = IrValue.Absent,
     override val id: String? = null,
     override val name: String? = null,
     override val sourceLocation: SourceLocation? = null,

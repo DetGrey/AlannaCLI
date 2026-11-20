@@ -7,6 +7,7 @@ import alanna.compose.parser.extractBackgroundPaint
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
+import alanna.core.ir.IrValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.LayoutDirection
@@ -29,6 +30,9 @@ class StyledContainerHandler : ComposableCallHandler {
         "Surface"
     )
 
+    /**
+     * Reads a styled container such as `Surface` or `Card` with its children and style.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -51,6 +55,9 @@ class StyledContainerHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Reads shape, border, and background from the container and supplies supported defaults.
+     */
     private fun extractStyleProperties(call: KtCallExpression, calleeName: String): StyleProperties {
         // 1. CornerRadius resolution (shape parameter)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
@@ -81,24 +88,27 @@ class StyledContainerHandler : ComposableCallHandler {
         )
     }
 
-    private fun extractBackground(call: KtCallExpression, calleeName: String): BackgroundStyle {
+    /**
+     * Reads `Surface(color = ...)` or the container color inside a card's colors argument.
+     */
+    private fun extractBackground(call: KtCallExpression, calleeName: String): IrValue<BackgroundStyle> {
         if (calleeName == "Surface") {
             val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color")
-            return colorExpr?.let(::extractBackgroundPaint) ?: BackgroundStyle.Solid()
+            return colorExpr?.let(::extractBackgroundPaint) ?: IrValue.Unknown("Surface color comes from the component")
         }
 
         // Card / ElevatedCard / OutlinedCard: check colors parameter
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
-            ?: return BackgroundStyle.Solid()
+            ?: return IrValue.Unknown("Card color comes from the component")
         val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
         if (PsiExpressionUtils.unpackName(colorsCall) !in setOf("cardColors", "elevatedCardColors", "outlinedCardColors")) {
-            return BackgroundStyle.Unverified("Card container color could not be resolved")
+            return IrValue.Unknown("Card container color could not be read")
         }
 
         val containerColorExpr = colorsCall?.let {
             PsiExpressionUtils.findArgumentExpression(it, "containerColor", positionalIndex = 0)
         }
-        return containerColorExpr?.let(::extractBackgroundPaint) ?: BackgroundStyle.Solid()
+        return containerColorExpr?.let(::extractBackgroundPaint) ?: IrValue.Unknown("Card color comes from the component")
     }
 
     private fun defaultCornerRadiusFor(calleeName: String): CornerRadius {

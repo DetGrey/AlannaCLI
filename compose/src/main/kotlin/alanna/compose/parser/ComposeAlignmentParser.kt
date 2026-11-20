@@ -2,92 +2,92 @@ package alanna.compose.parser
 
 import alanna.core.ir.Alignment
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
 
 /**
- * Extracts and maps Jetpack Compose `Alignment` configurations from AST `KtCallExpression` nodes.
+ * Reads Jetpack Compose `Alignment` arguments and maps them to IR axes.
  */
 object ComposeAlignmentParser {
 
     /**
-     * Parses the counter-axis alignment argument for a `Column` (`horizontalAlignment`)
-     * or a `Row` (`verticalAlignment`).
+     * Parses the counter-axis alignment of a column, row, lazy list, or flow layout.
      *
      * @param call The container call expression.
-     * @param argumentName Name of the parameter ("horizontalAlignment" or "verticalAlignment").
-     * @return [CounterAlignment] mapped from the argument or [CounterAlignment.START] as default.
+     * @param argumentName The Compose parameter to look for, such as `horizontalAlignment`.
+     * @param positionalIndex The zero-based argument position, if supported by the caller.
+     * @return The parsed alignment, [CounterAlignment.START] when omitted, or unknown when unreadable.
      */
-    fun parseCounterAlignment(call: KtCallExpression, argumentName: String): CounterAlignment {
-        val defaultAlignment = CounterAlignment.START
-
-        val expr = PsiExpressionUtils.findArgumentExpression(call, argumentName)
-            ?: return defaultAlignment
-        val name = extractAlignmentName(expr)
-
-        return when (name) {
-            "Center", "CenterHorizontally", "CenterVertically" -> CounterAlignment.CENTER
-            "End", "Bottom" -> CounterAlignment.END
-            "Start", "Top" -> CounterAlignment.START
-            else -> defaultAlignment
+    fun parseCounterAlignment(
+        call: KtCallExpression,
+        argumentName: String,
+        positionalIndex: Int? = null
+    ): IrValue<CounterAlignment> {
+        val argument = PsiExpressionUtils.findArgument(call, argumentName, positionalIndex)
+            ?: return IrValue.Known(CounterAlignment.START)
+        // Column aligns items horizontally. Row aligns them vertically.
+        val axis = if (argumentName.endsWith("horizontalAlignment", ignoreCase = true)) {
+            LayoutDirection.HORIZONTAL
+        } else {
+            LayoutDirection.VERTICAL
         }
+        return readAxisAlignment(argument.getArgumentExpression(), axis).knownOrUnknown()
     }
 
     /**
      * Parses the `contentAlignment` parameter for a `Box` container.
      *
      * @param call The Box call expression.
-     * @return [Alignment] containing both primary and counter axis alignments.
+     * @return [Alignment] containing the vertical primary axis and horizontal counter axis.
+     * An omitted argument uses `TopStart`. An unreadable argument leaves both axes unknown.
      */
     fun parseBoxContentAlignment(call: KtCallExpression): Alignment {
-        val defaultAlignment = Alignment(
-            primary = PrimaryAlignment.START,
-            counter = CounterAlignment.START
-        )
-
-        val expr = PsiExpressionUtils.findArgumentExpression(call, "contentAlignment")
-            ?: return defaultAlignment
-        val name = extractAlignmentName(expr)
-
-        // Maps explicit 2D Compose Alignment constants to primary (vertical) and counter (horizontal) axes
-        return when (name) {
-            "TopStart" -> Alignment(primary = PrimaryAlignment.START, counter = CounterAlignment.START)
-            "TopCenter" -> Alignment(primary = PrimaryAlignment.START, counter = CounterAlignment.CENTER)
-            "TopEnd" -> Alignment(primary = PrimaryAlignment.START, counter = CounterAlignment.END)
-            "CenterStart" -> Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.START)
-            "Center" -> Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER)
-            "CenterEnd" -> Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.END)
-            "BottomStart" -> Alignment(primary = PrimaryAlignment.END, counter = CounterAlignment.START)
-            "BottomCenter" -> Alignment(primary = PrimaryAlignment.END, counter = CounterAlignment.CENTER)
-            "BottomEnd" -> Alignment(primary = PrimaryAlignment.END, counter = CounterAlignment.END)
-            else -> defaultAlignment
+        val argument = PsiExpressionUtils.findArgument(call, "contentAlignment", positionalIndex = 1)
+            ?: return Alignment()
+        // In BottomEnd, Bottom places the child vertically and End places it horizontally.
+        val name = PsiExpressionUtils.readConstantName(argument.getArgumentExpression(), "androidx.compose.ui.Alignment")
+        val axes = when (name) {
+            "TopStart" -> PrimaryAlignment.START to CounterAlignment.START
+            "TopCenter" -> PrimaryAlignment.START to CounterAlignment.CENTER
+            "TopEnd" -> PrimaryAlignment.START to CounterAlignment.END
+            "CenterStart" -> PrimaryAlignment.CENTER to CounterAlignment.START
+            "Center" -> PrimaryAlignment.CENTER to CounterAlignment.CENTER
+            "CenterEnd" -> PrimaryAlignment.CENTER to CounterAlignment.END
+            "BottomStart" -> PrimaryAlignment.END to CounterAlignment.START
+            "BottomCenter" -> PrimaryAlignment.END to CounterAlignment.CENTER
+            "BottomEnd" -> PrimaryAlignment.END to CounterAlignment.END
+            else -> return Alignment(primary = IrValue.Unknown(), counter = IrValue.Unknown())
         }
+        return Alignment(primary = IrValue.Known(axes.first), counter = IrValue.Known(axes.second))
     }
 
     /**
-     * Parses a primary alignment expression (e.g. within `Arrangement.spacedBy(..., alignment)`).
+     * Reads a one-axis alignment such as `Alignment.Bottom` in `Arrangement.spacedBy(8.dp, Alignment.Bottom)`.
      *
-     * @param expr The alignment expression, or null if omitted.
-     * @return [PrimaryAlignment] mapped from the expression or [PrimaryAlignment.START] as default.
+     * @param expression The alignment expression, or null if omitted.
+     * @param axis The horizontal or vertical axis the value must apply to.
+     * @return The matching alignment, or null when the expression cannot be read for this axis.
      */
-    fun parsePrimaryAlignment(expr: KtExpression?): PrimaryAlignment =
-        parseKnownPrimaryAlignment(expr) ?: PrimaryAlignment.START
-
-    internal fun parseKnownPrimaryAlignment(expr: KtExpression?): PrimaryAlignment? {
-        if (expr == null) return null
-        val name = extractAlignmentName(expr)
-        return when (name) {
-            "Center", "CenterHorizontally", "CenterVertically" -> PrimaryAlignment.CENTER
-            "Bottom", "End" -> PrimaryAlignment.END
-            "Top", "Start" -> PrimaryAlignment.START
-            else -> null
+    internal fun readAxisAlignment(expression: KtExpression?, axis: LayoutDirection): CounterAlignment? {
+        val name = PsiExpressionUtils.readConstantName(expression, "androidx.compose.ui.Alignment")
+        return when (axis) {
+            LayoutDirection.HORIZONTAL -> when (name) {
+                "Start" -> CounterAlignment.START
+                "CenterHorizontally" -> CounterAlignment.CENTER
+                "End" -> CounterAlignment.END
+                else -> null
+            }
+            LayoutDirection.VERTICAL -> when (name) {
+                "Top" -> CounterAlignment.START
+                "CenterVertically" -> CounterAlignment.CENTER
+                "Bottom" -> CounterAlignment.END
+                else -> null
+            }
+            LayoutDirection.STACK -> null
         }
     }
-
-    /**
-     * Extracts the simple identifier name from an alignment expression using unified AST unpacking.
-     */
-    private fun extractAlignmentName(expr: KtExpression): String =
-        PsiExpressionUtils.unpackName(expr).orEmpty()
 }

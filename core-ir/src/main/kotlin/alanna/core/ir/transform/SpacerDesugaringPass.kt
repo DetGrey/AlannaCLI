@@ -3,6 +3,7 @@ package alanna.core.ir.transform
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
@@ -38,6 +39,10 @@ fun LayoutNode.desugarSpacers(): LayoutNode = when (this) {
     })
 }
 
+/**
+ * Turns fixed spacers into padding or gaps when the container layout permits it.
+ * Keeps spacers that cannot be represented by those measurements.
+ */
 private fun ContainerNode.desugarContainer(): ContainerNode {
     if (direction == LayoutDirection.STACK || flow != null || children.isEmpty()) {
         return copy(children = children.map { it.desugarSpacers() })
@@ -126,7 +131,7 @@ private fun ContainerNode.desugarContainer(): ContainerNode {
  */
 private fun extractFixedSpacerDp(node: LayoutNode, direction: LayoutDirection): Float? {
     if (node !is LeafNode || node.kind != LeafKind.SPACER) return null
-    if (node.constraints.weight != null) return null
+    if (node.constraints.weight != IrValue.Absent) return null
 
     val constraint = when (direction) {
         LayoutDirection.VERTICAL -> node.constraints.vertical
@@ -174,6 +179,9 @@ private data class DesugaredPadding(
     val locations: Map<String, List<SourceLocation>>
 )
 
+/**
+ * Adds the dimensions of leading and trailing spacers to the existing padding on the layout axis.
+ */
 private fun applyEdgePadding(
     currentPadding: PaddingValues,
     currentLocations: Map<String, List<SourceLocation>>,
@@ -217,6 +225,9 @@ private fun MutableMap<String, List<SourceLocation>>.appendLocations(
     }
 }
 
+/**
+ * Combines the gaps from removed spacers with the container's existing spacing.
+ */
 private fun calculateUpdatedSpacing(
     currentSpacing: Spacing,
     gapDistances: List<Float>

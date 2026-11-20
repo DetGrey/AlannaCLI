@@ -1,6 +1,7 @@
 package alanna.figma.transform
 
 import alanna.core.ir.Alignment
+import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
@@ -22,6 +23,9 @@ import org.junit.jupiter.params.provider.MethodSource
  */
 class FigmaConstraintNormalizerTest {
 
+    /**
+     * Checks that `normalizeConstraints` resolves explicit layoutSizing rules.
+     */
     @ParameterizedTest(name = "{0}")
     @MethodSource("explicitSizingCases")
     fun `normalizeConstraints resolves explicit layoutSizing rules`(
@@ -33,6 +37,9 @@ class FigmaConstraintNormalizerTest {
         assertEquals(expected, FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode))
     }
 
+    /**
+     * Checks that `normalizeConstraints` maps legacy layoutGrow and STRETCH according to parent layoutMode.
+     */
     @ParameterizedTest(name = "{0}")
     @MethodSource("legacySizingCases")
     fun `normalizeConstraints maps legacy layoutGrow and STRETCH according to parent layoutMode`(
@@ -44,6 +51,9 @@ class FigmaConstraintNormalizerTest {
         assertEquals(expected, FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode))
     }
 
+    /**
+     * Checks that `normalizeConstraints` falls back by node type when explicit sizing is omitted.
+     */
     @ParameterizedTest(name = "{0}")
     @MethodSource("omittedSizingFallbackCases")
     fun `normalizeConstraints falls back by node type when explicit sizing is omitted`(
@@ -55,9 +65,12 @@ class FigmaConstraintNormalizerTest {
         assertEquals(expected, FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode))
     }
 
+    /**
+     * Checks that `normalizeAlignment` maps Figma primary and counter axis alignment tokens.
+     */
     @ParameterizedTest(name = "primary={0}, counter={1} -> {2}/{3}")
     @CsvSource(
-        "NULL, NULL, START, START",
+        "NULL, NULL, NULL, NULL",
         "MIN, CENTER, START, CENTER",
         "CENTER, MAX, CENTER, END",
         "MAX, MIN, END, START",
@@ -67,16 +80,19 @@ class FigmaConstraintNormalizerTest {
     fun `normalizeAlignment maps Figma primary and counter axis alignment tokens`(
         primaryToken: String?,
         counterToken: String?,
-        expectedPrimary: PrimaryAlignment,
-        expectedCounter: CounterAlignment
+        expectedPrimary: PrimaryAlignment?,
+        expectedCounter: CounterAlignment?
     ) {
         assertEquals(
-            Alignment(primary = expectedPrimary, counter = expectedCounter),
+            Alignment(primary = expectedPrimary.knownOrUnknown(), counter = expectedCounter.knownOrUnknown()),
             FigmaConstraintNormalizer.normalizeAlignment(primaryToken, counterToken)
         )
     }
 
     companion object {
+        /**
+         * Provides explicit Figma axis sizing cases.
+         */
         @JvmStatic
         fun explicitSizingCases(): List<Arguments> = listOf(
             Arguments.of(
@@ -143,6 +159,9 @@ class FigmaConstraintNormalizerTest {
             )
         )
 
+        /**
+         * Provides legacy Figma sizing cases for both parent axes.
+         */
         @JvmStatic
         fun legacySizingCases(): List<Arguments> = listOf(
             Arguments.of(
@@ -206,6 +225,9 @@ class FigmaConstraintNormalizerTest {
             )
         )
 
+        /**
+         * Provides sizing fallback cases for Figma nodes with no explicit rule.
+         */
         @JvmStatic
         fun omittedSizingFallbackCases(): List<Arguments> = listOf(
             Arguments.of(

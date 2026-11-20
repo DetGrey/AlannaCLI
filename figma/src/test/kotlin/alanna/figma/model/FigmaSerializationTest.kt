@@ -26,6 +26,9 @@ class FigmaSerializationTest {
     // 1. Synthetic Unit Tests: Node Types, AutoLayout, Sizing & Styling
     // =========================================================================
 
+    /**
+     * Checks that the Figma parser can deserialize FigmaFrameNode with AutoLayout parameters and children.
+     */
     @Test
     fun `should deserialize FigmaFrameNode with AutoLayout parameters and children`() {
         val json = """
@@ -86,6 +89,9 @@ class FigmaSerializationTest {
         assertEquals("Welcome Back", (child as FigmaTextNode).characters)
     }
 
+    /**
+     * Checks that the Figma parser can deserialize FigmaTextNode with typography styles and fills.
+     */
     @Test
     fun `should deserialize FigmaTextNode with typography styles and fills`() {
         val json = """
@@ -141,8 +147,8 @@ class FigmaSerializationTest {
         assertEquals(0.5f, style.letterSpacing)
         assertEquals(32f, style.lineHeightPx)
 
-        assertEquals(1, text.fills.size)
-        val fill = text.fills[0]
+        assertEquals(1, text.fills.orEmpty().size)
+        val fill = text.fills.orEmpty().single()
         assertEquals("SOLID", fill.type)
         assertEquals(0.9f, fill.opacity)
         val color = checkNotNull(fill.color) { "Expected solid fill to have a color" }
@@ -153,6 +159,9 @@ class FigmaSerializationTest {
         assertEquals("#FF3366CC", color.toArgbHex())
     }
 
+    /**
+     * Checks that the Figma parser can deserialize FigmaVectorNode with strokes and bounding box.
+     */
     @Test
     fun `should deserialize FigmaVectorNode with strokes and bounding box`() {
         val json = """
@@ -193,10 +202,13 @@ class FigmaSerializationTest {
         assertEquals(320f, bounds.width)
         assertEquals(2f, bounds.height)
 
-        assertEquals(1, vector.fills.size)
-        assertEquals("#FFE6E6E6", vector.fills[0].color?.toArgbHex())
+        assertEquals(1, vector.fills.orEmpty().size)
+        assertEquals("#FFE6E6E6", vector.fills.orEmpty().single().color?.toArgbHex())
     }
 
+    /**
+     * Checks that the Figma parser can deserialize FigmaInstanceNode with componentId and overrides.
+     */
     @Test
     fun `should deserialize FigmaInstanceNode with componentId and overrides`() {
         val json = """
@@ -233,6 +245,9 @@ class FigmaSerializationTest {
         assertEquals(listOf("fills", "characters"), instance.overrides[0].overriddenFields)
     }
 
+    /**
+     * Checks that an unrecognized Figma node type is read as `FigmaUnknownNode`.
+     */
     @Test
     fun `should fallback gracefully to FigmaUnknownNode on unhandled node type`() {
         val json = """
@@ -254,6 +269,9 @@ class FigmaSerializationTest {
         assertTrue(unknown.visible)
     }
 
+    /**
+     * Checks that the Figma parser can extract target document using extractDocument with colon and hyphenated node ID.
+     */
     @Test
     fun `should extract target document using extractDocument with colon and hyphenated node ID`() {
         val json = """
@@ -296,6 +314,9 @@ class FigmaSerializationTest {
     // 2. Integration Tests: Real-World Extracted Screen JSON Files
     // =========================================================================
 
+    /**
+     * Checks that the Figma parser can parse real Bike Shopping detail screen with AutoLayout, sizing and typography.
+     */
     @Test
     fun `should parse real Bike Shopping detail screen with AutoLayout, sizing and typography`() {
         val file = resolveScreenFile("bike_shopping/detail_1_180.json")
@@ -348,6 +369,9 @@ class FigmaSerializationTest {
         assertEquals(30f, parentFrame.itemSpacing)
     }
 
+    /**
+     * Checks that the Figma parser can parse real Movies reservation screen with explicit paddings and alignments.
+     */
     @Test
     fun `should parse real Movies reservation screen with explicit paddings and alignments`() {
         val file = resolveScreenFile("movies/reservation_108_559.json")
@@ -379,6 +403,9 @@ class FigmaSerializationTest {
         assertTrue(firstPadded.paddingLeft > 0f || firstPadded.paddingTop > 0f)
     }
 
+    /**
+     * Checks that the Figma parser can gracefully parse non-AutoLayout Calendar screen without crashing.
+     */
     @Test
     fun `should gracefully parse non-AutoLayout Calendar screen without crashing`() {
         val file = resolveScreenFile("calendar/onboarding_1_2.json")

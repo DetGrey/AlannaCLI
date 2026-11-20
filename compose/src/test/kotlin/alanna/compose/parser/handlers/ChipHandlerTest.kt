@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
@@ -29,6 +30,9 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class ChipHandlerTest {
 
+    /**
+     * Checks that the handler transforms chip variants into horizontal container with centered alignment.
+     */
     @ParameterizedTest(name = "transforms {0} into ContainerNode with HORIZONTAL direction and CENTER alignment")
     @ValueSource(
         strings = [
@@ -65,12 +69,15 @@ class ChipHandlerTest {
         val chip = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(calleeName, chip.name)
         assertEquals(LayoutDirection.HORIZONTAL, chip.direction)
-        assertEquals(Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER), chip.alignment)
+        assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), chip.alignment)
         assertEquals(1, chip.children.size)
         val label = assertInstanceOf(TextNode::class.java, chip.children.first())
         assertEquals("Trending", label.text)
     }
 
+    /**
+     * Checks that the handler extracts leading and trailing icons sequentially around label.
+     */
     @Test
     fun `extracts leading and trailing icons sequentially around label`(
         psi: PsiTestEnvironment,
@@ -111,6 +118,9 @@ class ChipHandlerTest {
         assertEquals("Icon", trailing.name)
     }
 
+    /**
+     * Checks that the handler applies default 8dp corner radius and 1dp outline border.
+     */
     @Test
     fun `applies default 8dp corner radius and 1dp outline border`(
         psi: PsiTestEnvironment,
@@ -142,6 +152,9 @@ class ChipHandlerTest {
         assertEquals(ColorValue.TokenRef("outline"), chip.style.border?.color)
     }
 
+    /**
+     * Checks that the handler applies default padding for chip with and without leading icon.
+     */
     @Test
     fun `applies default padding for chip with and without leading icon`(
         psi: PsiTestEnvironment,

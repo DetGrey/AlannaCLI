@@ -2,9 +2,10 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
+import alanna.compose.parser.extractBackgroundPaint
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
-import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.IrValue
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
@@ -34,6 +35,9 @@ class ChipHandler : ComposableCallHandler {
         "SuggestionChip"
     )
 
+    /**
+     * Reads a supported chip into a container with its slots, padding, and style.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -51,7 +55,10 @@ class ChipHandler : ComposableCallHandler {
         return listOf(
             ContainerNode(
                 direction = LayoutDirection.HORIZONTAL,
-                alignment = Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+                alignment = Alignment(
+                    primary = IrValue.Known(PrimaryAlignment.CENTER),
+                    counter = IrValue.Known(CounterAlignment.CENTER)
+                ),
                 padding = chipPadding,
                 children = children,
                 sourceLocation = location,
@@ -69,6 +76,9 @@ class ChipHandler : ComposableCallHandler {
             bottomDp = 8f
         )
 
+    /**
+     * Collects the chip's leading icon, label, and trailing icon in their visual order.
+     */
     private fun extractChipChildren(
         call: KtCallExpression,
         context: TransformContext
@@ -87,6 +97,9 @@ class ChipHandler : ComposableCallHandler {
         return nodes
     }
 
+    /**
+     * Reads the chip's shape, border, and background and supplies the component defaults the parser models.
+     */
     private fun extractStyleProperties(call: KtCallExpression): StyleProperties {
         // 1. CornerRadius resolution (shape parameter, defaults to 8dp in M3)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
@@ -109,11 +122,10 @@ class ChipHandler : ComposableCallHandler {
         val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
         val background = if (colorsCall != null) {
             val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "containerColor", positionalIndex = 0)
-            val color = ComposeValueParser.extractColor(containerColorExpr)
-            if (color != null) BackgroundStyle.Solid(color) else BackgroundStyle.Solid(null)
+            containerColorExpr?.let(::extractBackgroundPaint)
         } else {
-            BackgroundStyle.Solid(null)
-        }
+            null
+        } ?: IrValue.Unknown("Chip color comes from the component")
 
         return StyleProperties(
             background = background,

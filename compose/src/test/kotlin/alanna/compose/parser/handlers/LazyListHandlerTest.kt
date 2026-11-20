@@ -3,8 +3,10 @@ package alanna.compose.parser.handlers
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -22,6 +24,41 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class LazyListHandlerTest {
 
+    /**
+     * Checks that the handler uses reverse layout for the default arrangement only.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "LazyColumn() | START",
+            "LazyColumn(reverseLayout = false) | START",
+            "LazyRow(Modifier, state, padding, true) | END",
+            "LazyColumn(reverseLayout = reverse) | END",
+            "LazyColumn(reverseLayout = enabled()) | ",
+            "LazyRow(reverseLayout = true, horizontalArrangement = Arrangement.Center) | CENTER"
+        ]
+    )
+    fun `uses reverse layout for the default arrangement only`(
+        listCall: String,
+        placement: PrimaryAlignment?,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "AlignmentScreen.kt", """
+            @Composable
+            fun AlignmentScreen() {
+                val reverse = true
+                $listCall { item { Text("Item") } }
+            }
+        """)
+
+        assertEquals(placement.knownOrUnknown(), assertInstanceOf(ContainerNode::class.java, root).alignment.primary)
+    }
+
+    /**
+     * Checks that the handler transforms scrollable list into ContainerNode with corresponding direction.
+     */
     @ParameterizedTest(name = "transforms {0} into ContainerNode with direction {1}")
     @CsvSource(
         "LazyColumn, VERTICAL",
@@ -60,6 +97,9 @@ class LazyListHandlerTest {
         assertEquals("Item", text.text)
     }
 
+    /**
+     * Checks that the handler wires arrangement parameter into container spacing for both vertical and horizontal lists.
+     */
     @ParameterizedTest(name = "wires {1} on {0} into container spacing")
     @CsvSource(
         "LazyColumn, verticalArrangement",
@@ -97,6 +137,9 @@ class LazyListHandlerTest {
         assertEquals(Spacing.Uniform(16f), container.spacing)
     }
 
+    /**
+     * Checks that the handler extracts single template item from items collection declaration.
+     */
     @Test
     fun `extracts single template item from items collection declaration`(
         psi: PsiTestEnvironment,
@@ -128,6 +171,9 @@ class LazyListHandlerTest {
         assertInstanceOf(TextNode::class.java, container.children[0])
     }
 
+    /**
+     * Checks that the handler extracts both header item and templated items in sequential order.
+     */
     @Test
     fun `extracts both header item and templated items in sequential order`(
         psi: PsiTestEnvironment,
@@ -165,6 +211,9 @@ class LazyListHandlerTest {
         assertEquals("List Row", row.text)
     }
 
+    /**
+     * Checks that the handler extracts contentPadding parameter on LazyColumn.
+     */
     @Test
     fun `extracts contentPadding parameter on LazyColumn`(
         psi: PsiTestEnvironment,

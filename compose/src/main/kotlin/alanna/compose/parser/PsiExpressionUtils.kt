@@ -20,6 +20,8 @@ import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
+import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 
@@ -30,7 +32,52 @@ import org.jetbrains.kotlin.psi.KtValueArgument
  */
 object PsiExpressionUtils {
 
-    // Look up a name within this file. The caller can decide whether to search other files.
+    /**
+     * Reads the initializer of one visible, immutable local variable.
+     * Returns the original expression when there is no matching declaration.
+     */
+    internal fun readOneLocalValue(expression: KtExpression?): KtExpression? {
+        val value = expression?.let(KtPsiUtil::deparenthesize) ?: return null
+        if (value !is KtNameReferenceExpression) return value
+        val declaration = resolveSameFileDeclaration(value) ?: return value
+        // Follow val anchor = Alignment.Center once. A parameter, member, or var stays unknown.
+        val property = declaration as? KtProperty ?: return null
+        if (!property.isLocal || property.isVar) return null
+        return property.initializer?.let(KtPsiUtil::deparenthesize)
+    }
+
+    /**
+     * Reads the member name of a constant on the requested Kotlin owner.
+     * Accepts qualified names and matching imports, including imported aliases.
+     */
+    internal fun readConstantName(expression: KtExpression?, owner: String): String? {
+        return when (val value = readOneLocalValue(expression)) {
+            // In Alignment.Bottom, only read Bottom when it belongs to Alignment.
+            is KtDotQualifiedExpression -> {
+                if (value.receiverExpression.text !in setOf(owner, owner.substringAfterLast('.'))) return null
+                (value.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
+            }
+            is KtNameReferenceExpression -> {
+                val name = value.getReferencedName()
+                val imports = value.containingKtFile.importDirectives.mapNotNull { it.importPath }
+                val direct = imports.singleOrNull {
+                    !it.isAllUnder && (it.alias?.asString() ?: it.fqName.shortName().asString()) == name
+                }
+                when {
+                    direct != null -> direct.fqName.shortName().asString()
+                        .takeIf { direct.fqName.parent().asString() == owner }
+                    imports.any { it.isAllUnder && it.fqName.asString() == owner } -> name
+                    else -> null
+                }
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * Looks up a name in the same Kotlin file, using the nearest visible declaration.
+     * Also handles qualified properties such as `Palette.badge`.
+     */
     internal fun resolveSameFileDeclaration(reference: KtExpression): KtNamedDeclaration? = when (reference) {
         is KtNameReferenceExpression -> visibleDeclaration(reference)
         is KtDotQualifiedExpression -> {
@@ -46,6 +93,10 @@ object PsiExpressionUtils {
         else -> null
     }
 
+    /**
+     * Searches from the innermost scope outward for a visible declaration with the same name.
+     * A declaration later in the same block is outside the search.
+     */
     private fun visibleDeclaration(reference: KtNameReferenceExpression): KtNamedDeclaration? {
         val name = reference.getReferencedName()
         val offset = reference.textRange.startOffset

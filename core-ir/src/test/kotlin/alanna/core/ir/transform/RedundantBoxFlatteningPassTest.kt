@@ -1,5 +1,6 @@
 package alanna.core.ir.transform
 
+import alanna.core.ir.IrValue
 import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
@@ -33,12 +34,15 @@ import kotlin.test.assertTrue
 
 class RedundantBoxFlatteningPassTest {
 
+    /**
+     * Checks that the flattening pass keeps a box that carries weight for its parent.
+     */
     @Test
     fun `keeps a box that carries weight for its parent`() {
         val box = ContainerNode(
             direction = LayoutDirection.STACK,
-            children = listOf(TextNode("Weighted", 14f)),
-            constraints = SizingConstraints(weight = LayoutWeight(1f, true))
+            children = listOf(TextNode("Weighted", IrValue.Known(14f))),
+            constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))))
         )
 
         assertEquals(box, box.flattenRedundantBoxes())
@@ -48,6 +52,9 @@ class RedundantBoxFlatteningPassTest {
     // 1. Single Redundant Box Flattening (Parameterized across child types)
     // =========================================================================
 
+    /**
+     * Checks that `flattenRedundantBoxes` flattens redundant Box wrapping single child and reports location.
+     */
     @ParameterizedTest(name = "flattens redundant Box wrapping single {0}")
     @MethodSource("singleChildNodes")
     fun `flattenRedundantBoxes flattens redundant Box wrapping single child and reports location`(
@@ -75,13 +82,16 @@ class RedundantBoxFlatteningPassTest {
     // 2. Chained / Cascading Redundant Boxes (Transitive Reduction)
     // =========================================================================
 
+    /**
+     * Checks that `flattenRedundantBoxes` flattens multiple nested chained redundant Boxes transitively.
+     */
     @Test
     fun `flattenRedundantBoxes flattens multiple nested chained redundant Boxes transitively`() {
         // Arrange: Box1 { Box2 { Box3 { Text } } }
         val loc1 = SourceLocation("NestedScreen.kt", 10, 5)
         val loc2 = SourceLocation("NestedScreen.kt", 11, 9)
         val loc3 = SourceLocation("NestedScreen.kt", 12, 13)
-        val leafText = TextNode(text = "Deep Content", fontSizeSp = 14f)
+        val leafText = TextNode(text = "Deep Content", fontSizeSp = IrValue.Known(14f))
 
         val box3 = ContainerNode(direction = LayoutDirection.STACK, sourceLocation = loc3, children = listOf(leafText))
         val box2 = ContainerNode(direction = LayoutDirection.STACK, sourceLocation = loc2, children = listOf(box3))
@@ -102,13 +112,16 @@ class RedundantBoxFlatteningPassTest {
     // 3. Redundant Box as Child inside a Container
     // =========================================================================
 
+    /**
+     * Checks that `flattenRedundantBoxes` flattens redundant Box child inside container without affecting siblings.
+     */
     @Test
     fun `flattenRedundantBoxes flattens redundant Box child inside container without affecting siblings`() {
         // Arrange: Column { Text("A"), Box { Text("B") }, Text("C") }
         val boxLocation = SourceLocation("ListScreen.kt", 25, 9)
-        val textA = TextNode(text = "A", fontSizeSp = 14f)
-        val textB = TextNode(text = "B", fontSizeSp = 14f)
-        val textC = TextNode(text = "C", fontSizeSp = 14f)
+        val textA = TextNode(text = "A", fontSizeSp = IrValue.Known(14f))
+        val textB = TextNode(text = "B", fontSizeSp = IrValue.Known(14f))
+        val textC = TextNode(text = "C", fontSizeSp = IrValue.Known(14f))
 
         val childBox = ContainerNode(
             direction = LayoutDirection.STACK,
@@ -136,6 +149,9 @@ class RedundantBoxFlatteningPassTest {
     // 4. Safety Invariants: Non-Redundant Boxes that MUST NEVER be flattened
     // =========================================================================
 
+    /**
+     * Checks that `flattenRedundantBoxes` preserves non-redundant Boxes with styling, constraints, or alignments.
+     */
     @ParameterizedTest(name = "preserves Box with {0}")
     @MethodSource("nonRedundantBoxes")
     fun `flattenRedundantBoxes preserves non-redundant Boxes with styling, constraints, or alignments`(
@@ -157,6 +173,9 @@ class RedundantBoxFlatteningPassTest {
     // 5. Direction Invariance: Column and Row with 1 child are NEVER flattened
     // =========================================================================
 
+    /**
+     * Checks that `flattenRedundantBoxes` preserves single-child Column and Row containers.
+     */
     @ParameterizedTest(name = "preserves single-child container with direction={0}")
     @CsvSource(
         "VERTICAL",
@@ -168,7 +187,7 @@ class RedundantBoxFlatteningPassTest {
         // Arrange: Column { Text } or Row { Text }
         val container = ContainerNode(
             direction = direction,
-            children = listOf(TextNode(text = "Item", fontSizeSp = 14f))
+            children = listOf(TextNode(text = "Item", fontSizeSp = IrValue.Known(14f)))
         )
         val reportedLocations = mutableListOf<SourceLocation>()
 
@@ -184,11 +203,14 @@ class RedundantBoxFlatteningPassTest {
     // 6. ChoiceNode Recursion & Tree Immutability
     // =========================================================================
 
+    /**
+     * Checks that `flattenRedundantBoxes` recursively flattens redundant Boxes inside ChoiceNode branches immutably.
+     */
     @Test
     fun `flattenRedundantBoxes recursively flattens redundant Boxes inside ChoiceNode branches immutably`() {
         // Arrange
         val boxLocation = SourceLocation("ChoiceScreen.kt", 15, 9)
-        val branchChild = TextNode(text = "Branch Item", fontSizeSp = 14f)
+        val branchChild = TextNode(text = "Branch Item", fontSizeSp = IrValue.Known(14f))
         val redundantBranchBox = ContainerNode(
             direction = LayoutDirection.STACK,
             sourceLocation = boxLocation,
@@ -198,7 +220,7 @@ class RedundantBoxFlatteningPassTest {
         val choice = ChoiceNode(
             branches = listOf(
                 ChoiceBranch(listOf(redundantBranchBox)),
-                ChoiceBranch(listOf(TextNode(text = "Alternative", fontSizeSp = 14f)))
+                ChoiceBranch(listOf(TextNode(text = "Alternative", fontSizeSp = IrValue.Known(14f))))
             )
         )
 
@@ -220,18 +242,21 @@ class RedundantBoxFlatteningPassTest {
     // =========================================================================
 
     companion object {
+        /**
+         * Provides single-child container cases for the flattening tests.
+         */
         @JvmStatic
         fun singleChildNodes(): List<Arguments> = listOf(
             Arguments.of(
                 "ContainerNode (Column)",
                 ContainerNode(
                     direction = LayoutDirection.VERTICAL,
-                    children = listOf(TextNode(text = "Inside Column", fontSizeSp = 14f))
+                    children = listOf(TextNode(text = "Inside Column", fontSizeSp = IrValue.Known(14f)))
                 )
             ),
             Arguments.of(
                 "TextNode",
-                TextNode(text = "Standalone Text", fontSizeSp = 16f)
+                TextNode(text = "Standalone Text", fontSizeSp = IrValue.Known(16f))
             ),
             Arguments.of(
                 "LeafNode (Icon)",
@@ -239,15 +264,18 @@ class RedundantBoxFlatteningPassTest {
             )
         )
 
+        /**
+         * Provides box variants whose styling, sizing, or placement must survive flattening.
+         */
         @JvmStatic
         fun nonRedundantBoxes(): List<Arguments> {
-            val child = TextNode(text = "Child", fontSizeSp = 14f)
+            val child = TextNode(text = "Child", fontSizeSp = IrValue.Known(14f))
             return listOf(
                 Arguments.of(
                     "Background color",
                     ContainerNode(
                         direction = LayoutDirection.STACK,
-                        style = StyleProperties(background = BackgroundStyle.Solid(ColorValue.Literal("#FFFF0000"))),
+                        style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFF0000")))),
                         children = listOf(child)
                     )
                 ),
@@ -311,7 +339,7 @@ class RedundantBoxFlatteningPassTest {
                     "Centered alignment (contentAlignment = Alignment.Center)",
                     ContainerNode(
                         direction = LayoutDirection.STACK,
-                        alignment = Alignment(primary = PrimaryAlignment.CENTER, counter = CounterAlignment.CENTER),
+                        alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)),
                         children = listOf(child)
                     )
                 ),
@@ -326,7 +354,7 @@ class RedundantBoxFlatteningPassTest {
                     "Multiple children (layered Box)",
                     ContainerNode(
                         direction = LayoutDirection.STACK,
-                        children = listOf(child, TextNode(text = "Overlay", fontSizeSp = 12f))
+                        children = listOf(child, TextNode(text = "Overlay", fontSizeSp = IrValue.Known(12f)))
                     )
                 ),
                 Arguments.of(

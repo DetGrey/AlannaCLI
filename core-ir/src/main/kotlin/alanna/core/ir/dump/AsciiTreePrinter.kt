@@ -4,9 +4,13 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
@@ -36,6 +40,9 @@ object AsciiTreePrinter {
         return builder.toString().trimEnd()
     }
 
+    /**
+     * Appends a node and its descendants using the correct tree connectors for children and choice branches.
+     */
     private fun renderNode(
         node: LayoutNode,
         builder: StringBuilder,
@@ -80,6 +87,9 @@ object AsciiTreePrinter {
         }
     }
 
+    /**
+     * Builds the text shown beside a node, including layout, typography, style, and source location.
+     */
     private fun formatNodeSummary(node: LayoutNode, verbose: Boolean): String {
         val parts = mutableListOf<String>()
 
@@ -113,46 +123,49 @@ object AsciiTreePrinter {
 
         // 2. Sizing constraints
         parts.add(formatConstraints(node.constraints))
-        node.constraints.weight?.let {
-            val value = it.value?.formatClean() ?: "unknown"
-            parts.add("layoutWeight=$value (fill=${it.fill ?: "unknown"})")
-        }
+        formatValue(node.constraints.weight, verbose) { weight ->
+            "${formatValue(weight.value, true) { it.formatClean() }} (fill=${formatValue(weight.fill, true)})"
+        }?.let { parts.add("layoutWeight=$it") }
 
         // 3. Container specific metrics: spacing and padding
         if (node is ContainerNode) {
+            // The main axis runs left to right in a row and top to bottom in a column.
+            val row = node.direction == LayoutDirection.HORIZONTAL
+            val primary = formatAxis(node.alignment.primary, PrimaryAlignment.START, verbose)
+            val counter = formatAxis(node.alignment.counter, CounterAlignment.START, verbose)
+            (if (row) primary else counter)?.let { parts.add("horizontal=$it") }
+            (if (row) counter else primary)?.let { parts.add("vertical=$it") }
             formatSpacing(node.spacing, verbose)?.let { parts.add(it) }
             formatPadding(node.padding, verbose)?.let { parts.add(it) }
             node.flow?.let { flow ->
                 // Show how the lines are placed and print only limits that the code declared.
                 parts.add("flow=wrap")
-                flow.lineSpacing?.let { parts.add("lineSpacing=${formatSpacingValue(it)}") }
-                parts.add("lineArrangement=${flow.lineArrangement ?: "unknown"}")
-                flow.maxItemsPerLine?.let { parts.add("maxItemsPerLine=${it.value ?: "unknown"}") }
-                flow.maxLines?.let { parts.add("maxLines=${it.value ?: "unknown"}") }
+                formatValue(flow.lineSpacing, verbose, ::formatSpacingValue)?.let { parts.add("lineSpacing=$it") }
+                formatValue(flow.lineArrangement, verbose)?.let { parts.add("lineArrangement=$it") }
+                formatValue(flow.maxItemsPerLine, verbose)?.let { parts.add("maxItemsPerLine=$it") }
+                formatValue(flow.maxLines, verbose)?.let { parts.add("maxLines=$it") }
             }
         }
 
         // 4. TextNode specific typography
         if (node is TextNode) {
             node.typographyRole?.let { parts.add("typography=$it") }
-            val size = node.fontSizeSp?.let { "${it.formatClean()}sp" } ?: "unknown"
-            parts.add("fontSize=$size")
+            formatValue(node.fontSizeSp, verbose) { "${it.formatClean()}sp" }?.let { parts.add("fontSize=$it") }
             // Show weight=400 for Compose previews too, so it is clear the weight is known.
-            if (node.fontWeight != 400 || node.textSourceKind != null) {
-                parts.add("weight=${node.fontWeight ?: "unknown"}")
+            if (verbose || node.fontWeight != IrValue.Known(400) || node.textSourceKind != null) {
+                formatValue(node.fontWeight, verbose)?.let { parts.add("weight=$it") }
             }
             // Show the color name even if the theme does not give us its hex value.
-            val color = node.color?.let { if (node.textSourceKind == null) it.hexValue else formatColor(it) }
-            color?.let { parts.add("color=$it") }
-            node.maxLines?.let { parts.add("maxLines=$it") }
-            node.overflow?.let { parts.add("overflow=$it") }
+            formatValue(node.color, verbose, ::formatColor)?.let { parts.add("color=$it") }
+            formatValue(node.maxLines, verbose)?.let { parts.add("maxLines=$it") }
+            formatValue(node.overflow, verbose)?.let { parts.add("overflow=$it") }
             if (node.textAlign != TextAlign.START) {
                 parts.add("align=${node.textAlign}")
             }
         }
 
         // 5. Visual styling (background and corner radius)
-        formatStyle(node.style)?.let { parts.add(it) }
+        formatStyle(node.style, verbose)?.let { parts.add(it) }
 
         // 6. Source location (FR-10, NFR-03)
         node.sourceLocation?.toBracketedString()?.let { parts.add(it) }
@@ -184,6 +197,9 @@ object AsciiTreePrinter {
         is Spacing.Token -> spacing.token.name
     }
 
+    /**
+     * Formats padding as a single value, paired axes, or four separate edges.
+     */
     private fun formatPadding(padding: PaddingValues, verbose: Boolean): String? {
         if (padding.isZero) return if (verbose) "padding=0dp" else null
         padding.token?.let { return "padding=${it.name}" }
@@ -200,21 +216,21 @@ object AsciiTreePrinter {
         }
     }
 
-    private fun formatStyle(style: StyleProperties): String? {
+    /**
+     * Formats a node's background and corner shape for the ASCII dump.
+     */
+    private fun formatStyle(style: StyleProperties, verbose: Boolean): String? {
         val parts = mutableListOf<String>()
 
-        style.background.let { bg ->
+        formatValue(style.background, verbose) { bg ->
             when (bg) {
                 is BackgroundStyle.Solid -> {
-                    bg.color?.let { parts.add("bg=${formatColor(it)}") }
-                    bg.alphaOverride?.let { parts.add("alphaOverride=${it.formatClean()}") }
+                    val alpha = formatValue(bg.alphaOverride, verbose) { it.formatClean() }
+                    formatColor(bg.color) + if (alpha == null) "" else " alphaOverride=$alpha"
                 }
-                is BackgroundStyle.Unverified -> parts.add("bg=unverified (${bg.reason})")
-                is BackgroundStyle.Gradient -> {
-                    parts.add("bg=gradient(${bg.orientation})")
-                }
+                is BackgroundStyle.Gradient -> "gradient(${bg.orientation})"
             }
-        }
+        }?.let { parts.add("bg=$it") }
 
         val corner = style.cornerRadius
         if (!corner.isZero) {
@@ -232,13 +248,27 @@ object AsciiTreePrinter {
     private fun formatColor(color: ColorValue): String = when (color) {
         is ColorValue.Literal -> color.hex
         is ColorValue.TokenRef -> {
-            val values = listOfNotNull(
-                color.resolvedHex?.let { "light=$it" },
-                color.resolvedDarkHex?.let { "dark=$it" }
-            )
-            val details = if (values.isEmpty()) "unresolved" else values.joinToString(", ")
-            "${color.name} ($details)"
+            val light = formatValue(color.resolvedHex, true)
+            val dark = formatValue(color.resolvedDarkHex, true)
+            "${color.name} (light=$light, dark=$dark)"
         }
+    }
+
+    private fun <T : Any> formatAxis(value: IrValue<T>, default: T, verbose: Boolean): String? =
+        if (!verbose && value == IrValue.Known(default)) null else formatValue(value, verbose)
+
+    /**
+     * Renders a known value with the supplied formatter and includes any reason for an unknown value.
+     * Absent values are shown only in verbose output.
+     */
+    private fun <T : Any> formatValue(
+        irValue: IrValue<T>,
+        verbose: Boolean,
+        render: (T) -> String = { it.toString() }
+    ): String? = when (irValue) {
+        is IrValue.Known -> render(irValue.value)
+        is IrValue.Unknown -> irValue.reason?.let { "unknown ($it)" } ?: "unknown"
+        IrValue.Absent -> if (verbose) "absent" else null
     }
 
     private fun Float.formatClean(): String =

@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
@@ -25,6 +26,9 @@ import java.nio.file.Path
 @ExtendWith(PsiTestExtension::class)
 class AppBarHandlerTest {
 
+    /**
+     * Checks that the handler transforms TopAppBar variants into horizontal container with sequential navigation, title, and actions.
+     */
     @ParameterizedTest(name = "transforms {0} with primary alignment {1}")
     @CsvSource(
         "CenterAlignedTopAppBar, SPACE_BETWEEN",
@@ -62,7 +66,7 @@ class AppBarHandlerTest {
         val bar = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(calleeName, bar.name)
         assertEquals(LayoutDirection.HORIZONTAL, bar.direction)
-        assertEquals(Alignment(primary = expectedPrimary, counter = CounterAlignment.CENTER), bar.alignment)
+        assertEquals(Alignment(primary = IrValue.Known(expectedPrimary), counter = IrValue.Known(CounterAlignment.CENTER)), bar.alignment)
         assertEquals(3, bar.children.size)
 
         val navIcon = assertInstanceOf(LeafNode::class.java, bar.children[0])
@@ -74,6 +78,9 @@ class AppBarHandlerTest {
         assertEquals("Icon", actionIcon.name)
     }
 
+    /**
+     * Checks that the handler transforms NavigationBar and maps NavigationBarItem into vertical item containers.
+     */
     @Test
     fun `transforms NavigationBar and maps NavigationBarItem into vertical item containers`(
         psi: PsiTestEnvironment,
