@@ -83,7 +83,8 @@ object FigmaIrTransformer {
     }
 
     private fun isContainerCandidate(node: FigmaNode): Boolean = when (node) {
-        is FigmaFrameNode -> !(node.children.isEmpty() && node.fills.orEmpty().any { it.visible && it.type == "IMAGE" })
+        is FigmaFrameNode -> node.type != "BOOLEAN_OPERATION" &&
+            !(node.children.isEmpty() && node.fills.orEmpty().any { it.visible && it.type == "IMAGE" })
         is FigmaInstanceNode -> true
         else -> false
     }
@@ -96,12 +97,111 @@ object FigmaIrTransformer {
     }
 
     /**
+     * Checks whether [node] or any of its visible descendants carries an image fill.
+     */
+    private fun hasImageFillInSubtree(node: FigmaNode): Boolean = when (node) {
+        is FigmaFrameNode -> node.fills.orEmpty().any { it.visible && it.type == "IMAGE" } ||
+            node.children.any { it.visible && hasImageFillInSubtree(it) }
+        is FigmaInstanceNode -> node.fills.orEmpty().any { it.visible && it.type == "IMAGE" } ||
+            node.children.any { it.visible && hasImageFillInSubtree(it) }
+        is FigmaVectorNode -> node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
+        is FigmaUnknownNode -> node.children.any { it.visible && hasImageFillInSubtree(it) }
+        else -> false
+    }
+
+    /**
+     * Maps a boolean operation into a single canonical [LeafNode].
+     * Child vector paths and union layers represent drawing segments of the shape rather than layout children.
+     */
+    private fun mapBooleanOperation(node: FigmaFrameNode, parentLayoutMode: String?): LeafNode {
+        val hasImageFill = hasImageFillInSubtree(node)
+        val kind = when {
+            hasImageFill -> LeafKind.IMAGE
+            node.type == "LINE" -> LeafKind.DIVIDER
+            else -> LeafKind.ICON
+        }
+        return LeafNode(
+            kind = kind,
+            id = node.id,
+            name = node.name,
+            sourceLocation = null,
+            constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
+            style = extractSubtreeStyle(node)
+        )
+    }
+
+    /**
+     * Extracts visual styling for a collapsed vector subtree, prioritizing direct styles on [node]
+     * and falling back to the first styled descendant shape.
+     */
+    private fun extractSubtreeStyle(node: FigmaNode): StyleProperties {
+        val directStyle = extractDirectNodeStyle(node)
+        if (directStyle.background is IrValue.Known || directStyle.border is IrValue.Known) {
+            return directStyle
+        }
+        val descendantStyle = findFirstDescendantStyle(node)
+        return if (descendantStyle != null) {
+            directStyle.copy(
+                background = descendantStyle.background,
+                border = descendantStyle.border
+            )
+        } else {
+            directStyle
+        }
+    }
+
+    private fun extractDirectNodeStyle(node: FigmaNode): StyleProperties = when (node) {
+        is FigmaFrameNode -> extractStyle(
+            fills = node.fills,
+            strokes = node.strokes,
+            strokeWeight = node.strokeWeight,
+            cornerRadius = node.cornerRadius,
+            rectangleCornerRadii = node.rectangleCornerRadii
+        )
+        is FigmaInstanceNode -> extractStyle(
+            fills = node.fills,
+            strokes = node.strokes,
+            strokeWeight = node.strokeWeight,
+            cornerRadius = node.cornerRadius,
+            rectangleCornerRadii = node.rectangleCornerRadii
+        )
+        is FigmaVectorNode -> extractStyle(
+            fills = node.fills,
+            strokes = node.strokes,
+            strokeWeight = node.strokeWeight,
+            cornerRadius = node.cornerRadius,
+            rectangleCornerRadii = node.rectangleCornerRadii
+        )
+        else -> StyleProperties()
+    }
+
+    private fun findFirstDescendantStyle(node: FigmaNode): StyleProperties? {
+        val children = when (node) {
+            is FigmaFrameNode -> node.children
+            is FigmaInstanceNode -> node.children
+            is FigmaUnknownNode -> node.children
+            else -> emptyList()
+        }
+        for (child in children.filter { it.visible }) {
+            val childStyle = extractDirectNodeStyle(child)
+            if (childStyle.background is IrValue.Known || childStyle.border is IrValue.Known) {
+                return childStyle
+            }
+            val nested = findFirstDescendantStyle(child)
+            if (nested != null) return nested
+        }
+        return null
+    }
+
+    /**
      * Maps a Figma node and its visible content to IR, skipping nodes that cannot be represented.
      */
     private fun mapNode(node: FigmaNode, parentLayoutMode: String?): LayoutNode? = when (node) {
         is FigmaFrameNode -> {
             val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
-            if (node.children.isEmpty() && hasImageFill) {
+            if (node.type == "BOOLEAN_OPERATION") {
+                mapBooleanOperation(node, parentLayoutMode)
+            } else if (node.children.isEmpty() && hasImageFill) {
                 LeafNode(
                     kind = LeafKind.IMAGE,
                     id = node.id,

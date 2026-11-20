@@ -33,6 +33,7 @@ import alanna.figma.model.FigmaVectorNode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -779,6 +780,80 @@ class FigmaIrTransformerTest {
         assertEquals(IrValue.Absent, groupContainer.spacing)
         assertEquals(IrValue.Absent, groupContainer.padding)
         assertEquals(2, groupContainer.children.size)
+    }
+
+    /**
+     * Checks that a BOOLEAN_OPERATION with nested union and paths (e.g. Calendar icon in movies choose_seats)
+     * is collapsed into a single LeafNode(ICON) without leaking drawing paths into the layout tree.
+     */
+    @Test
+    fun `transform collapses BOOLEAN_OPERATION with nested paths into single icon leaf node`() {
+        val chooseSeatsFigma = loadScreen("movies/choose_seats_108_619.json", "108:619")
+        val chooseSeatsIr = assertInstanceOf(
+            ContainerNode::class.java,
+            FigmaIrTransformer.transform(chooseSeatsFigma, requireAutoLayout = true)
+        )
+
+        // Calendar icon (108:649) is a BOOLEAN_OPERATION in Figma JSON
+        val calendarIcon = assertInstanceOf(LeafNode::class.java, findByNodeId(chooseSeatsIr, "108:649"))
+        assertEquals("Calendar", calendarIcon.name)
+        assertEquals(alanna.core.ir.LeafKind.ICON, calendarIcon.kind)
+
+        // Sizing constraints stay unknown when enclosed in non-AutoLayout parent without explicit sizing rule
+        assertTrue(calendarIcon.constraints.horizontal is IrValue.Unknown)
+        assertTrue(calendarIcon.constraints.vertical is IrValue.Unknown)
+
+        // Internal drawing paths (108:650 Union, 108:651 Path) must not be separate layout children
+        val allNodes = collectAllNodes(chooseSeatsIr)
+        assertNull(allNodes.firstOrNull { it.id == "108:650" }, "Internal Union (108:650) must not be a layout child")
+        assertNull(allNodes.firstOrNull { it.id == "108:651" }, "Internal Path (108:651) must not be a layout child")
+    }
+
+    /**
+     * Checks that a synthetic BOOLEAN_OPERATION with child paths maps directly to a single LeafNode and inherits child fill.
+     */
+    @Test
+    fun `transform collapses synthetic BOOLEAN_OPERATION and inherits descendant fill style`() {
+        val childPath = FigmaVectorNode(
+            id = "bool:path1",
+            name = "Path",
+            fills = listOf(
+                FigmaPaint(
+                    type = "SOLID",
+                    color = FigmaColor(r = 0.8f, g = 0.2f, b = 0.2f, a = 1.0f)
+                )
+            )
+        )
+        val booleanOp = FigmaFrameNode(
+            id = "bool:1",
+            name = "SearchIconUnion",
+            type = "BOOLEAN_OPERATION",
+            layoutSizingHorizontal = "FIXED",
+            layoutSizingVertical = "FIXED",
+            absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 24f, height = 24f),
+            children = listOf(childPath)
+        )
+        val root = FigmaFrameNode(
+            id = "root:1",
+            name = "Toolbar",
+            layoutMode = "HORIZONTAL",
+            children = listOf(booleanOp)
+        )
+
+        val result = FigmaIrTransformer.transform(root, requireAutoLayout = true)
+
+        val rootContainer = assertInstanceOf(ContainerNode::class.java, result)
+        assertEquals(1, rootContainer.children.size)
+        val iconLeaf = assertInstanceOf(LeafNode::class.java, rootContainer.children.single())
+        assertEquals("bool:1", iconLeaf.id)
+        assertEquals("SearchIconUnion", iconLeaf.name)
+        assertEquals(alanna.core.ir.LeafKind.ICON, iconLeaf.kind)
+        assertEquals(IrValue.Known(SizingRule.FIXED(24f)), iconLeaf.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(24f)), iconLeaf.constraints.vertical)
+
+        // Inherited solid fill from child path
+        val background = assertInstanceOf(BackgroundStyle.Solid::class.java, iconLeaf.style.background.knownValue())
+        assertEquals("#FFCC3333", background.color.hexValue.knownValue())
     }
 
     private fun loadScreen(relativePath: String, rootNodeId: String) =

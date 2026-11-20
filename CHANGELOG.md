@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compose IR now identifies wrapping layouts from `FlowRow` and `FlowColumn` and reports line spacing, line placement, and declared limits in JSON and ASCII.
 
 ### Fixed
+- Fixed issue where Figma `BOOLEAN_OPERATION` nodes (and compound vector icons with nested paths and unions) were mapped to nested `STACK` containers, now collapsing them directly into a single canonical `LeafNode(kind = LeafKind.ICON)` with outer bounding constraints and inherited fills.
 - Conditional modifier branches containing exclusively layout-neutral modifiers (such as `.then(if (condition) Modifier.clickable { } else Modifier)`) are now recognized as layout-neutral in `ComposeModifierParser`, preserving preceding sizing constraints (such as `fillMaxWidth()`) and container padding instead of invalidating them.
 - Fixed issue where `MaterialTheme.shapes.*` tokens in `.clip()`, `Card(shape = ...)`, buttons, chips, and text fields fell back to `Unknown("Clip shape could not be read")` instead of resolving to concrete corner radius values.
 - Composable functions with modifier parameters (e.g. `modifier: Modifier = Modifier`) are now recognized as valid modifier receivers in `hasUnreadableModifier`, preserving the component's internal sizing constraints, styling, and padding instead of marking them as unreadable.

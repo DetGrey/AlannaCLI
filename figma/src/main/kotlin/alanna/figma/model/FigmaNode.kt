@@ -182,7 +182,7 @@ object FigmaNodeSerializer : JsonContentPolymorphicSerializer<FigmaNode>(FigmaNo
         val jsonObject = element.jsonObject
         val type = jsonObject["type"]?.jsonPrimitive?.contentOrNull
         return when (type) {
-            "FRAME", "GROUP", "COMPONENT", "COMPONENT_SET" -> FigmaFrameNode.serializer()
+            "FRAME", "GROUP", "COMPONENT", "COMPONENT_SET", "BOOLEAN_OPERATION" -> FigmaFrameNode.serializer()
             "TEXT" -> FigmaTextNode.serializer()
             "INSTANCE" -> FigmaInstanceNode.serializer()
             "VECTOR", "RECTANGLE", "ELLIPSE", "LINE", "REGULAR_POLYGON", "STAR" -> FigmaVectorNode.serializer()
