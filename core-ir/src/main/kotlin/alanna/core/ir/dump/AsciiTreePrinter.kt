@@ -101,7 +101,12 @@ object AsciiTreePrinter {
         // 1. Node type & identification
         when (node) {
             is ContainerNode -> {
-                parts.add("CONTAINER [${node.direction}]")
+                val dir = when (val d = node.direction) {
+                    is IrValue.Known -> d.value.name
+                    is IrValue.Unknown -> if (verbose && d.reason != null) "UNKNOWN: ${d.reason}" else "UNKNOWN"
+                    IrValue.Absent -> "ABSENT"
+                }
+                parts.add("CONTAINER [$dir]")
             }
             is TextNode -> {
                 val escapedText = node.text.replace("\n", "\\n")
@@ -142,7 +147,7 @@ object AsciiTreePrinter {
         // 3. Container specific metrics: spacing and padding
         if (node is ContainerNode) {
             // The main axis runs left to right in a row and top to bottom in a column.
-            val row = node.direction == LayoutDirection.HORIZONTAL
+            val row = node.direction.knownValue() == LayoutDirection.HORIZONTAL
             val primary = formatAxis(node.alignment.primary, PrimaryAlignment.START, verbose)
             val counter = formatAxis(node.alignment.counter, CounterAlignment.START, verbose)
             (if (row) primary else counter)?.let { parts.add("horizontal=$it") }

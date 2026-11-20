@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed regression where `Modifier.aspectRatio` triggered fail-safe checks in `hasUnreadableModifier`, invalidating valid sizing constraints (e.g. `width(100.dp)`) across modifier chains.
 
 ### Changed
+- Breaking IR output change. Container direction in `ContainerNode.direction` is now represented as `IrValue<LayoutDirection>`. Explicit directions (`VERTICAL`, `HORIZONTAL`, `STACK`) are wrapped in `IrValue.Known`. Figma frames and groups lacking Auto Layout are mapped to `IrValue.Unknown("Figma container lacks Auto Layout direction")` with `Absent` spacing and padding, preventing un-autolayouted containers from falsely defaulting to `STACK`.
 - Breaking IR output change. Compose and Figma preserve unknown layout distances, axis sizing, and visual values. Fixed sizing uses a single `measure` for literals and tokens. Padding keeps contributions per edge, and lazy content padding appears under `scrollContentInsets`.
 - Breaking Compose IR output change. Each entry in `ChoiceNode.branches` is now an object with a required `nodes` array. For example, `{"branches":[{"type":"text","text":"Edit","fontSizeSp":14}]}` becomes `{"branches":[{"nodes":[{"type":"text","text":"Edit","fontSizeSp":14}]}]}`. An empty alternative is represented by `{"nodes":[]}`.
 - Preserve mutually exclusive UI paths after early returns, group UI emitted by the same condition, and extract UI from safe-call `let` blocks and `AlertDialog` slots.

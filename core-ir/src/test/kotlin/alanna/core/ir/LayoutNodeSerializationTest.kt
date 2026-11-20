@@ -18,7 +18,7 @@ class LayoutNodeSerializationTest {
     fun `round trips partially known layout and style`(verbose: Boolean) {
         val format = if (verbose) Json { encodeDefaults = true } else json
         val node = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = IrValue.Known(Spacing.WithSpacers(IrValue.Unknown(), listOf(listOf(SpacerContribution(8f))))),
             padding = IrValue.Known(PaddingValues(topDp = 4f,
                 contributions = mapOf(PaddingEdge.TOP to listOf(IrValue.Unknown())))),
@@ -43,7 +43,7 @@ class LayoutNodeSerializationTest {
     @Test
     fun `writes flow limits as an unknown marker and omits a limit that was not declared`() {
         val flow = FlowLayout(IrValue.Known(Spacing.Uniform(4f)), IrValue.Unknown(), maxLines = IrValue.Unknown())
-        val node = ContainerNode(direction = LayoutDirection.HORIZONTAL, flow = flow)
+        val node = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), flow = flow)
         val encoded = json.encodeToString<LayoutNode>(node)
         val expected = """
             {"type":"container","direction":"HORIZONTAL","flow":{
@@ -122,7 +122,7 @@ class LayoutNodeSerializationTest {
 
         val searchButtonContainer = deserialized.children[1]
         assertIs<ContainerNode>(searchButtonContainer)
-        assertEquals(LayoutDirection.STACK, searchButtonContainer.direction)
+        assertEquals(IrValue.Known(LayoutDirection.STACK), searchButtonContainer.direction)
         assertEquals(1, searchButtonContainer.children.size)
 
         val searchIcon = searchButtonContainer.children[0]
@@ -160,7 +160,7 @@ class LayoutNodeSerializationTest {
     @Test
     fun `ChoiceNode preserves complex nested container hierarchies in branches`() {
         val containerBranch = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             children = listOf(IrTestFixtures.sampleText("Inside Container Branch"))
         )
         val leafBranch = IrTestFixtures.sampleLeaf(name = "AlternativeLeaf")
@@ -221,5 +221,27 @@ class LayoutNodeSerializationTest {
         assertEquals(count, deserialized.count)
         assertEquals(1, deserialized.nodes.size)
         assertIs<TextNode>(deserialized.nodes.single())
+    }
+
+    /**
+     * Checks that ContainerNode with unknown direction round-trips and preserves its diagnostic reason.
+     */
+    @Test
+    fun `container node preserves unknown direction and reason across serialization`() {
+        val node = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            spacing = IrValue.Absent,
+            padding = IrValue.Absent
+        )
+
+        val encoded = json.encodeToString<LayoutNode>(node)
+        assertTrue(encoded.contains("\"type\": \"unknown\""))
+        assertTrue(encoded.contains("Figma container lacks Auto Layout direction"))
+
+        val deserialized = json.decodeFromString<LayoutNode>(encoded)
+        assertEquals(node, deserialized)
+        assertIs<ContainerNode>(deserialized)
+        assertIs<IrValue.Unknown>(deserialized.direction)
+        assertEquals("Figma container lacks Auto Layout direction", deserialized.direction.reason)
     }
 }

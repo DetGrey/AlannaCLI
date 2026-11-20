@@ -2,6 +2,7 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
@@ -27,7 +28,7 @@ class AlertDialogHandler : ComposableCallHandler { //TODO skal måske senere bli
             if (actions.isNotEmpty()) {
                 add(
                     ContainerNode(
-                        direction = LayoutDirection.HORIZONTAL,
+                        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                         children = actions,
                         name = "AlertDialogActions",
                         sourceLocation = location
@@ -37,7 +38,7 @@ class AlertDialogHandler : ComposableCallHandler { //TODO skal måske senere bli
         }
         return listOf(
             ContainerNode(
-                direction = LayoutDirection.VERTICAL,
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
                 children = children,
                 name = "AlertDialog",
                 sourceLocation = location

@@ -126,7 +126,7 @@ class ComposeIrTransformer(
         } else {
             val rootLocation = extractSourceLocation(targetFunction, context.filePath, context.document)
             ContainerNode(
-                direction = LayoutDirection.VERTICAL,
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
                 children = bodyNodes,
                 name = targetFunction.name,
                 sourceLocation = rootLocation
@@ -414,7 +414,7 @@ class ComposeIrTransformer(
                 // If it is a logical/animation wrapper without styling (e.g. AnimatedLoadingContent), unwrap children transparently.
                 return if (hasVisualStyling || hasPadding || modifierValues.weight != null) {
                     val container = ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         name = calleeName,
                         children = children,
                         sourceLocation = location
@@ -487,7 +487,7 @@ class ComposeIrTransformer(
         val weight = modifiers.weight?.let { IrValue.Known(it) } ?: child.constraints.weight
         val innerNode = modifiers.copy(padding = PaddingValues()).applyTo(child, keepWeight = false)
         return ContainerNode(
-            direction = LayoutDirection.STACK,
+            direction = IrValue.Known(LayoutDirection.STACK),
             padding = IrValue.Known(modifiers.padding),
             children = listOf(innerNode),
             sourceLocation = location,

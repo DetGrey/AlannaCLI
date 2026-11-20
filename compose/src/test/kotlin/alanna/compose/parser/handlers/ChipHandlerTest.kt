@@ -69,7 +69,7 @@ class ChipHandlerTest {
 
         val chip = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(calleeName, chip.name)
-        assertEquals(LayoutDirection.HORIZONTAL, chip.direction)
+        assertEquals(LayoutDirection.HORIZONTAL, chip.direction.knownValue())
         assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), chip.alignment)
         assertEquals(1, chip.children.size)
         val label = assertInstanceOf(TextNode::class.java, chip.children.first())

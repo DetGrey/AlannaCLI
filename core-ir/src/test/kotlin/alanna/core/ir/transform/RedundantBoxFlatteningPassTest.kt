@@ -41,7 +41,7 @@ class RedundantBoxFlatteningPassTest {
     @Test
     fun `keeps a box that carries weight for its parent`() {
         val box = ContainerNode(
-            direction = LayoutDirection.STACK,
+            direction = IrValue.Known(LayoutDirection.STACK),
             children = listOf(TextNode("Weighted", IrValue.Known(14f))),
             constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))))
         )
@@ -65,7 +65,7 @@ class RedundantBoxFlatteningPassTest {
         // Arrange
         val boxLocation = SourceLocation("Screen.kt", 42, 5)
         val redundantBox = ContainerNode(
-            direction = LayoutDirection.STACK,
+            direction = IrValue.Known(LayoutDirection.STACK),
             sourceLocation = boxLocation,
             children = listOf(childNode)
         )
@@ -94,9 +94,9 @@ class RedundantBoxFlatteningPassTest {
         val loc3 = SourceLocation("NestedScreen.kt", 12, 13)
         val leafText = TextNode(text = "Deep Content", fontSizeSp = IrValue.Known(14f))
 
-        val box3 = ContainerNode(direction = LayoutDirection.STACK, sourceLocation = loc3, children = listOf(leafText))
-        val box2 = ContainerNode(direction = LayoutDirection.STACK, sourceLocation = loc2, children = listOf(box3))
-        val box1 = ContainerNode(direction = LayoutDirection.STACK, sourceLocation = loc1, children = listOf(box2))
+        val box3 = ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), sourceLocation = loc3, children = listOf(leafText))
+        val box2 = ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), sourceLocation = loc2, children = listOf(box3))
+        val box1 = ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), sourceLocation = loc1, children = listOf(box2))
 
         val reportedLocations = mutableListOf<SourceLocation>()
 
@@ -125,13 +125,13 @@ class RedundantBoxFlatteningPassTest {
         val textC = TextNode(text = "C", fontSizeSp = IrValue.Known(14f))
 
         val childBox = ContainerNode(
-            direction = LayoutDirection.STACK,
+            direction = IrValue.Known(LayoutDirection.STACK),
             sourceLocation = boxLocation,
             children = listOf(textB)
         )
 
         val column = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             children = listOf(textA, childBox, textC)
         )
 
@@ -187,7 +187,7 @@ class RedundantBoxFlatteningPassTest {
     ) {
         // Arrange: Column { Text } or Row { Text }
         val container = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             children = listOf(TextNode(text = "Item", fontSizeSp = IrValue.Known(14f)))
         )
         val reportedLocations = mutableListOf<SourceLocation>()
@@ -213,7 +213,7 @@ class RedundantBoxFlatteningPassTest {
         val boxLocation = SourceLocation("ChoiceScreen.kt", 15, 9)
         val branchChild = TextNode(text = "Branch Item", fontSizeSp = IrValue.Known(14f))
         val redundantBranchBox = ContainerNode(
-            direction = LayoutDirection.STACK,
+            direction = IrValue.Known(LayoutDirection.STACK),
             sourceLocation = boxLocation,
             children = listOf(branchChild)
         )
@@ -247,7 +247,7 @@ class RedundantBoxFlatteningPassTest {
         val boxLocation = SourceLocation("TestFile.kt", 15, 8)
         val textInside = TextNode(text = "Repeated Item", fontSizeSp = IrValue.Known(14f))
         val redundantBox = ContainerNode(
-            direction = LayoutDirection.STACK,
+            direction = IrValue.Known(LayoutDirection.STACK),
             sourceLocation = boxLocation,
             children = listOf(textInside)
         )
@@ -279,7 +279,7 @@ class RedundantBoxFlatteningPassTest {
             Arguments.of(
                 "ContainerNode (Column)",
                 ContainerNode(
-                    direction = LayoutDirection.VERTICAL,
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
                     children = listOf(TextNode(text = "Inside Column", fontSizeSp = IrValue.Known(14f)))
                 )
             ),
@@ -303,7 +303,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Background color",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFF0000")))),
                         children = listOf(child)
                     )
@@ -311,7 +311,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Border stroke",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         style = StyleProperties(border = IrValue.Known(BorderStroke(1f, ColorValue.Literal("#FF000000")))),
                         children = listOf(child)
                     )
@@ -319,7 +319,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Corner radius",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         style = StyleProperties(cornerRadius = IrValue.Known(CornerRadius.all(8f))),
                         children = listOf(child)
                     )
@@ -327,7 +327,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Elevation",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         style = StyleProperties(elevationDp = IrValue.Known(4f)),
                         children = listOf(child)
                     )
@@ -335,7 +335,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Padding insets",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         padding = IrValue.Known(PaddingValues.all(16f)),
                         children = listOf(child)
                     )
@@ -343,7 +343,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Fixed horizontal constraint",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(200f))),
                         children = listOf(child)
                     )
@@ -351,7 +351,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Fixed vertical constraint",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(100f))),
                         children = listOf(child)
                     )
@@ -359,7 +359,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Fill constraint (fillMaxSize / fillMaxWidth)",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f)))),
                         children = listOf(child)
                     )
@@ -367,7 +367,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Centered alignment (contentAlignment = Alignment.Center)",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)),
                         children = listOf(child)
                     )
@@ -375,21 +375,21 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Zero children (empty Box)",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         children = emptyList()
                     )
                 ),
                 Arguments.of(
                     "Multiple children (layered Box)",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         children = listOf(child, TextNode(text = "Overlay", fontSizeSp = IrValue.Known(12f)))
                     )
                 ),
                 Arguments.of(
                     "Optional flag (isOptional = true)",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         isOptional = true,
                         children = listOf(child)
                     )
@@ -397,7 +397,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Synthetic padding locations",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         paddingLocations = mapOf("top" to listOf(SourceLocation("S.kt", 1, 1))),
                         children = listOf(child)
                     )
@@ -405,7 +405,7 @@ class RedundantBoxFlatteningPassTest {
                 Arguments.of(
                     "Synthetic spacing locations",
                     ContainerNode(
-                        direction = LayoutDirection.STACK,
+                        direction = IrValue.Known(LayoutDirection.STACK),
                         spacingLocations = listOf(SourceLocation("S.kt", 1, 1)),
                         children = listOf(child)
                     )

@@ -57,7 +57,7 @@ class LazyListHandler : ComposableCallHandler {
 
         return listOf(
             ContainerNode(
-                direction = direction,
+                direction = IrValue.Known(direction),
                 spacing = arrangement.spacing,
                 alignment = alignment,
                 scrollContentInsets = contentPadding,

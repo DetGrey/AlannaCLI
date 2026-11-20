@@ -34,7 +34,7 @@ data class SourceLocation(
 @Serializable
 @SerialName("container")
 data class ContainerNode(
-    val direction: LayoutDirection,
+    val direction: IrValue<LayoutDirection>,
     val spacing: IrValue<Spacing> = IrValue.Known(Spacing.Uniform(0f)),
     val padding: IrValue<PaddingValues> = IrValue.Known(PaddingValues()),
     val alignment: Alignment = Alignment(),

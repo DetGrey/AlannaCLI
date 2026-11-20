@@ -50,7 +50,8 @@ fun LayoutNode.desugarSpacers(): LayoutNode = when (this) {
  * Keeps spacers that cannot be represented by those measurements.
  */
 private fun ContainerNode.desugarContainer(): ContainerNode {
-    if (direction == LayoutDirection.STACK || flow != null || children.isEmpty() ||
+    val dir = direction.knownValue()
+    if (dir == null || dir == LayoutDirection.STACK || flow != null || children.isEmpty() ||
         spacing == IrValue.Absent || name == "LazyColumn" || name == "LazyRow") { //TODo this logic could be in ContainerNode
         return copy(children = children.map { it.desugarSpacers() })
     }
@@ -58,7 +59,7 @@ private fun ContainerNode.desugarContainer(): ContainerNode {
     // 1. Identify leading fixed spacers (at the start of children)
     val canMoveEdges = spacing == IrValue.Known(Spacing.Uniform()) && padding is IrValue.Known
     val emptyEdge = EdgeSpacers(0f, emptyList(), 0)
-    val leading = if (canMoveEdges) extractEdgeSpacers(children, direction) else emptyEdge
+    val leading = if (canMoveEdges) extractEdgeSpacers(children, dir) else emptyEdge
 
     // If all children are fixed spacers, accumulate all of them into leading edge padding
     if (leading.count == children.size) {
@@ -69,7 +70,7 @@ private fun ContainerNode.desugarContainer(): ContainerNode {
             leadingLocations = leading.locations,
             trailingDp = 0f,
             trailingLocations = emptyList(),
-            direction = direction
+            direction = dir
         )
         return copy(
             padding = desugaredPadding.values,
@@ -80,14 +81,14 @@ private fun ContainerNode.desugarContainer(): ContainerNode {
 
     // 2. Identify trailing fixed spacers (at the end of children)
     val remainingAfterLeading = children.drop(leading.count)
-    val trailing = if (canMoveEdges) extractEdgeSpacers(remainingAfterLeading.reversed(), direction) else emptyEdge
+    val trailing = if (canMoveEdges) extractEdgeSpacers(remainingAfterLeading.reversed(), dir) else emptyEdge
     val middleNodes = remainingAfterLeading.dropLast(trailing.count)
 
     // 3. Process intermediate spacers between content items using structured SpacerGap tracking
     val newChildren = mutableListOf<LayoutNode>()
     val gaps = mutableListOf<List<SpacerContribution>>()
     var currentGap = mutableListOf<SpacerContribution>()
-    val measures = middleNodes.map { extractFixedSpacerDp(it, direction) }
+    val measures = middleNodes.map { extractFixedSpacerDp(it, dir) }
     val firstContent = measures.indexOfFirst { it == null }
     val lastContent = measures.indexOfLast { it == null }
 
@@ -122,7 +123,7 @@ private fun ContainerNode.desugarContainer(): ContainerNode {
         leadingLocations = leading.locations,
         trailingDp = trailing.totalDp,
         trailingLocations = trailing.locations.reversed(), // Restore top-to-bottom document order
-        direction = direction
+        direction = dir
     )
 
     return copy(

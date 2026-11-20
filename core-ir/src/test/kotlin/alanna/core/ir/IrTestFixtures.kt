@@ -12,7 +12,7 @@ object IrTestFixtures {
     val tc01TopNavigationBar: ContainerNode = ContainerNode(
         id = "1:46",
         name = "Top Navigation Bar",
-        direction = LayoutDirection.HORIZONTAL,
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
         spacing = IrValue.Known(Spacing.Uniform(127f)),
         alignment = Alignment(
             primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN),
@@ -37,7 +37,7 @@ object IrTestFixtures {
             ),
             ContainerNode(
                 name = "SearchButtonContainer",
-                direction = LayoutDirection.STACK,
+                direction = IrValue.Known(LayoutDirection.STACK),
                 constraints = SizingConstraints(
                     horizontal = IrValue.Known(SizingRule.FIXED(44f)),
                     vertical = IrValue.Known(SizingRule.FIXED(44f))

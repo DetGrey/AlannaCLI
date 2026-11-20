@@ -45,7 +45,7 @@ class TextFieldHandler : ComposableCallHandler {
 
         return listOf(
             ContainerNode(
-                direction = LayoutDirection.HORIZONTAL,
+                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                 alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.START), counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
                 sourceLocation = location,

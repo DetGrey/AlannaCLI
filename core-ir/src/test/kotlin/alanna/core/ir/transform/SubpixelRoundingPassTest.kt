@@ -57,7 +57,7 @@ class SubpixelRoundingPassTest {
     @Test
     fun `roundSubpixels rounds container spacing, padding, fixed bounds, and cornerRadius immutably`() {
         val rawTree = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = IrValue.Known(Spacing.Uniform(11.6f)),
             padding = IrValue.Known(PaddingValues(topDp = 15.9f, startDp = 19.4f, bottomDp = 16.2f, endDp = 19.5f)),
             constraints = SizingConstraints(
@@ -160,7 +160,7 @@ class SubpixelRoundingPassTest {
     @Test
     fun `roundSubpixels handles Variable spacing and ChoiceNode branches recursively`() {
         val container = ContainerNode(
-            direction = LayoutDirection.HORIZONTAL,
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             spacing = IrValue.Known(Spacing.Variable(listOf(7.8f, 15.6f, 23.4f)))
         )
         val choice = ChoiceNode(
@@ -178,7 +178,7 @@ class SubpixelRoundingPassTest {
     @Test
     fun `roundSubpixels preserves half-dp steps across containers, fixed bounds, and thick borders in HALF_DP mode`() {
         val container = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = IrValue.Known(Spacing.Uniform(12.4f)),
             padding = IrValue.Known(PaddingValues.all(15.7f)),
             constraints = SizingConstraints(

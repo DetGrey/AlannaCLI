@@ -1,5 +1,6 @@
 package alanna.figma.transform
 
+import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
@@ -201,7 +202,10 @@ object FigmaIrTransformer {
                 null
             } else {
                 ContainerNode(
-                    direction = LayoutDirection.STACK,
+                    direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+                    spacing = IrValue.Absent,
+                    padding = IrValue.Absent,
+                    alignment = Alignment(primary = IrValue.Absent, counter = IrValue.Absent),
                     children = mappedChildren,
                     id = node.id,
                     name = node.name
@@ -231,23 +235,23 @@ object FigmaIrTransformer {
         children: List<FigmaNode>,
         parentLayoutMode: String?
     ): ContainerNode {
-        val direction = when (layoutMode) {
-            "VERTICAL" -> LayoutDirection.VERTICAL
-            "HORIZONTAL" -> LayoutDirection.HORIZONTAL
-            else -> LayoutDirection.STACK
+        val direction: IrValue<LayoutDirection> = when (layoutMode) {
+            "VERTICAL" -> IrValue.Known(LayoutDirection.VERTICAL)
+            "HORIZONTAL" -> IrValue.Known(LayoutDirection.HORIZONTAL)
+            else -> IrValue.Unknown("Figma container lacks Auto Layout direction")
         }
 
         val spacing = when {
-            layoutMode == null || layoutMode == "NONE" -> IrValue.Absent
-            direction == LayoutDirection.STACK -> IrValue.Unknown("Figma layout mode is unsupported")
+            layoutMode == null || layoutMode == "NONE" || direction is IrValue.Unknown -> IrValue.Absent
+            direction == IrValue.Known(LayoutDirection.STACK) -> IrValue.Unknown("Figma layout mode is unsupported")
             primaryAxisAlignItems == "SPACE_BETWEEN" -> IrValue.Absent
             else -> itemSpacing?.takeIf { it.isFinite() }?.let { Spacing.Uniform(it) }
                 .knownOrUnknown("Figma item spacing is missing or invalid")
         }
 
         val padding = when {
-            layoutMode == null || layoutMode == "NONE" -> IrValue.Absent
-            direction == LayoutDirection.STACK -> IrValue.Unknown("Figma layout mode is unsupported")
+            layoutMode == null || layoutMode == "NONE" || direction is IrValue.Unknown -> IrValue.Absent
+            direction == IrValue.Known(LayoutDirection.STACK) -> IrValue.Unknown("Figma layout mode is unsupported")
             else -> IrValue.Known(PaddingValues()
                 .withContribution(PaddingEdge.TOP, readPaddingMeasure(paddingTop))
                 .withContribution(PaddingEdge.START, readPaddingMeasure(paddingLeft))
@@ -258,7 +262,7 @@ object FigmaIrTransformer {
         val alignment = FigmaConstraintNormalizer.normalizeAlignment(
             primaryAxisAlignItems = primaryAxisAlignItems,
             counterAxisAlignItems = counterAxisAlignItems,
-            hasLayout = layoutMode != null && layoutMode != "NONE"
+            hasLayout = layoutMode != null && layoutMode != "NONE" && direction is IrValue.Known
         )
 
         // Filter out hidden elements (visible = false) promptly during ingestion (A.21)

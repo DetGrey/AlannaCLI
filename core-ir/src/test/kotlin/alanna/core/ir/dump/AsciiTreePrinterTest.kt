@@ -36,7 +36,7 @@ class AsciiTreePrinterTest {
     @Test
     fun `shows flow spacing placement and only the limits that were declared`() {
         val node = ContainerNode(
-            direction = LayoutDirection.HORIZONTAL,
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             spacing = IrValue.Known(Spacing.Uniform(6f)),
             flow = FlowLayout(IrValue.Known(Spacing.Uniform(4f)), IrValue.Unknown(), maxLines = IrValue.Unknown())
         )
@@ -127,7 +127,7 @@ class AsciiTreePrinterTest {
     @DisplayName("Single container root renders without tree branch glyphs")
     fun singleContainerRootRendersWithoutBranches() {
         val root = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             name = "RootColumn",
             constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), vertical = IrValue.Known(SizingRule.HUG))
         )
@@ -144,7 +144,7 @@ class AsciiTreePrinterTest {
     @DisplayName("Container with children uses correct branch glyphs")
     fun containerWithChildrenUsesCorrectBranchGlyphs() {
         val root = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             children = listOf(
                 TextNode(text = "First child", fontSizeSp = IrValue.Known(16f)),
                 TextNode(text = "Middle child", fontSizeSp = IrValue.Known(14f)),
@@ -169,11 +169,11 @@ class AsciiTreePrinterTest {
     @DisplayName("Deeply nested hierarchy formats with correct indentation guides")
     fun nestedHierarchyFormatsWithCorrectIndentation() {
         val root = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             name = "Screen",
             children = listOf(
                 ContainerNode(
-                    direction = LayoutDirection.HORIZONTAL,
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                     name = "HeaderRow",
                     children = listOf(
                         LeafNode(kind = LeafKind.ICON, name = "BackIcon"),
@@ -202,7 +202,7 @@ class AsciiTreePrinterTest {
     @DisplayName("Full metadata including spacing, padding, styles, and source location are formatted")
     fun fullMetadataFormatted() {
         val node = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             name = "Card",
             id = "1:42",
             spacing = IrValue.Known(Spacing.Uniform(16f)),
@@ -254,7 +254,7 @@ class AsciiTreePrinterTest {
     @DisplayName("Token-based dimensions and symmetric padding are properly represented")
     fun tokenDimensionsAndPaddingRepresented() {
         val node = ContainerNode(
-            direction = LayoutDirection.HORIZONTAL,
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             padding = IrValue.Known(PaddingValues(topDp = 10f, startDp = 5f, endDp = 15f, bottomDp = 20f)),
             spacing = IrValue.Known(Spacing.Token(DimensionValue.TokenRef("Spacing.medium", IrValue.Known(16f))))
         )
@@ -271,7 +271,7 @@ class AsciiTreePrinterTest {
     @DisplayName("Non-zero decimal values retain their fractions in formatted output")
     fun nonZeroDecimalsRetainFractions() {
         val node = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = IrValue.Known(Spacing.Uniform(16.5f)),
             padding = IrValue.Known(PaddingValues.all(12.25f)),
             children = listOf(
@@ -292,7 +292,7 @@ class AsciiTreePrinterTest {
     @DisplayName("Verbose mode includes default zero spacing and padding")
     fun verboseModeIncludesZeroMetrics() {
         val node = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             name = "DefaultBox"
         )
 

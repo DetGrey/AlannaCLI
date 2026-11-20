@@ -80,7 +80,7 @@ class AppBarHandler : ComposableCallHandler {
 
         return listOf(
             ContainerNode(
-                direction = LayoutDirection.HORIZONTAL,
+                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                 alignment = Alignment(primary = IrValue.Known(primaryAlign), counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
                 sourceLocation = location,
@@ -113,7 +113,7 @@ class AppBarHandler : ComposableCallHandler {
 
                     children.add(
                         ContainerNode(
-                            direction = LayoutDirection.VERTICAL,
+                            direction = IrValue.Known(LayoutDirection.VERTICAL),
                             alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)),
                             children = iconNodes + labelNodes,
                             sourceLocation = itemLoc,
@@ -128,7 +128,7 @@ class AppBarHandler : ComposableCallHandler {
 
         return listOf(
             ContainerNode(
-                direction = LayoutDirection.HORIZONTAL,
+                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                 alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN), counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
                 sourceLocation = location,

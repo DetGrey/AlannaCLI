@@ -1,6 +1,7 @@
 package alanna.cli
 
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.figma.target.FigmaTarget
 import alanna.orchestrator.DumpTarget
@@ -28,8 +29,8 @@ class AlannaCommandTest {
 
     private class RecordingOrchestrator(
         val stubResult: PipelineResult = PipelineResult.Success(
-            composeIr = ContainerNode(direction = LayoutDirection.VERTICAL),
-            figmaIr = ContainerNode(direction = LayoutDirection.VERTICAL)
+            composeIr = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL)),
+            figmaIr = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL))
         )
     ) : PipelineOrchestrator {
         var recordedConfig: ValidationConfig? = null

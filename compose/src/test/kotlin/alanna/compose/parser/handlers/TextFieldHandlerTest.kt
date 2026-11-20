@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.knownValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
@@ -59,7 +60,7 @@ class TextFieldHandlerTest {
 
         val field = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(calleeName, field.name)
-        assertEquals(LayoutDirection.HORIZONTAL, field.direction)
+        assertEquals(LayoutDirection.HORIZONTAL, field.direction.knownValue())
         assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.START), counter = IrValue.Known(CounterAlignment.CENTER)), field.alignment)
         assertEquals(1, field.children.size)
         val text = assertInstanceOf(TextNode::class.java, field.children.first())

@@ -64,7 +64,7 @@ class BadgeHandler : ComposableCallHandler {
 
         return listOf(
             ContainerNode(
-                direction = LayoutDirection.STACK,
+                direction = IrValue.Known(LayoutDirection.STACK),
                 children = children,
                 sourceLocation = location,
                 name = "BadgedBox"
@@ -88,7 +88,7 @@ class BadgeHandler : ComposableCallHandler {
 
         return listOf(
             ContainerNode(
-                direction = LayoutDirection.HORIZONTAL,
+                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                 alignment = Alignment(
                     primary = IrValue.Known(PrimaryAlignment.CENTER),
                     counter = IrValue.Known(CounterAlignment.CENTER)

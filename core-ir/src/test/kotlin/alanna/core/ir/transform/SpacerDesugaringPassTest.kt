@@ -36,7 +36,7 @@ class SpacerDesugaringPassTest {
         val location = SourceLocation("Screen.kt", 10, 4)
         val gap = IrValue.Unknown("Runtime arrangement")
         val raw = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = gap,
             children = listOf(createText("A"), createFixedSpacer(LayoutDirection.VERTICAL, 8f, location), createText("B"))
         )
@@ -55,7 +55,7 @@ class SpacerDesugaringPassTest {
             kind = LeafKind.SPACER,
             constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(IrValue.Unknown())))
         )
-        val raw = ContainerNode(direction = LayoutDirection.VERTICAL, children = listOf(createText("A"), spacer, createText("B")))
+        val raw = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(createText("A"), spacer, createText("B")))
 
         assertEquals(raw, raw.desugarSpacers())
     }
@@ -70,7 +70,7 @@ class SpacerDesugaringPassTest {
             kind = LeafKind.SPACER,
             constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(8f)), vertical = IrValue.Known(SizingRule.FIXED(8f)))
         )
-        val flow = ContainerNode(direction = direction, children = listOf(spacer), flow = FlowLayout())
+        val flow = ContainerNode(direction = IrValue.Known(direction), children = listOf(spacer), flow = FlowLayout())
 
         assertEquals(flow, flow.desugarSpacers())
     }
@@ -84,7 +84,7 @@ class SpacerDesugaringPassTest {
             kind = LeafKind.SPACER,
             constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(8f)), weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))))
         )
-        val row = ContainerNode(direction = LayoutDirection.HORIZONTAL, children = listOf(spacer))
+        val row = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(spacer))
 
         assertEquals(row, row.desugarSpacers())
     }
@@ -111,7 +111,7 @@ class SpacerDesugaringPassTest {
         val loc2 = SourceLocation("Screen.kt", 12, 5)
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             children = listOf(
                 createText("Header"),
                 createFixedSpacer(direction, axisDp, loc1),
@@ -157,7 +157,7 @@ class SpacerDesugaringPassTest {
         val content = createText("Content")
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             children = if (isLeading) listOf(spacer, content) else listOf(content, spacer)
         )
 
@@ -208,7 +208,7 @@ class SpacerDesugaringPassTest {
         val content = createText("Title")
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             children = if (isLeading) listOf(spacer1, spacer2, content) else listOf(content, spacer1, spacer2)
         )
 
@@ -254,7 +254,7 @@ class SpacerDesugaringPassTest {
         val content = createText("Main")
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             padding = IrValue.Known(PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 14f, endDp = 16f)),
             children = if (isLeading) listOf(spacer, content) else listOf(content, spacer)
         )
@@ -296,7 +296,7 @@ class SpacerDesugaringPassTest {
         val trailSpacer = createFixedSpacer(direction, 24f, trailLoc)
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             children = listOf(leadSpacer, createText("Center"), trailSpacer)
         )
 
@@ -363,7 +363,7 @@ class SpacerDesugaringPassTest {
         }
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             spacing = IrValue.Known(Spacing.Uniform(baseDp)),
             children = children
         )
@@ -399,7 +399,7 @@ class SpacerDesugaringPassTest {
         val loc2 = SourceLocation("Screen.kt", 52, 5)
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             children = listOf(
                 createText("Section 1"),
                 createFixedSpacer(direction, 8f, loc1),
@@ -443,7 +443,7 @@ class SpacerDesugaringPassTest {
         val loc2 = SourceLocation("Screen.kt", 61, 5)
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             children = listOf(
                 createText("Alpha"),
                 createFixedSpacer(direction, s1, loc1),
@@ -489,7 +489,7 @@ class SpacerDesugaringPassTest {
         )
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             children = listOf(
                 createText("Top Bar"),
                 flexSpacer,
@@ -545,7 +545,7 @@ class SpacerDesugaringPassTest {
         )
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             children = listOf(createText("A"), crossSpacer, createText("B"))
         )
 
@@ -570,7 +570,7 @@ class SpacerDesugaringPassTest {
         // Arrange
         val boxSpacer = createFixedSpacer(LayoutDirection.VERTICAL, 24f, SourceLocation("Box.kt", 5, 5))
         val rawBox = ContainerNode(
-            direction = LayoutDirection.STACK,
+            direction = IrValue.Known(LayoutDirection.STACK),
             children = listOf(boxSpacer, createText("Overlay"))
         )
 
@@ -601,7 +601,7 @@ class SpacerDesugaringPassTest {
         val loc2 = SourceLocation("EmptyScreen.kt", 3, 5)
 
         val rawContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             children = listOf(
                 createFixedSpacer(direction, 10f, loc1),
                 createFixedSpacer(direction, 15f, loc2)
@@ -640,7 +640,7 @@ class SpacerDesugaringPassTest {
     ) {
         // Arrange
         val cleanContainer = ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             spacing = IrValue.Known(Spacing.Uniform(8f)),
             padding = IrValue.Known(PaddingValues.all(16f)),
             children = listOf(createText("First"), createText("Second"))
@@ -683,7 +683,7 @@ class SpacerDesugaringPassTest {
         // Arrange
         val nestedSpacerLoc = SourceLocation("Nested.kt", 8, 9)
         val innerRow = ContainerNode(
-            direction = LayoutDirection.HORIZONTAL,
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             children = listOf(
                 createText("Left"),
                 createFixedSpacer(LayoutDirection.HORIZONTAL, 14f, nestedSpacerLoc),
@@ -692,7 +692,7 @@ class SpacerDesugaringPassTest {
         )
 
         val choiceBranch = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             children = listOf(
                 createFixedSpacer(LayoutDirection.VERTICAL, 18f, SourceLocation("Nested.kt", 20, 9)),
                 createText("Branch Item")
@@ -700,7 +700,7 @@ class SpacerDesugaringPassTest {
         )
 
         val outerColumn = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             children = listOf(
                 innerRow,
                 ChoiceNode(branches = listOf(ChoiceBranch(listOf(choiceBranch))))
@@ -739,7 +739,7 @@ class SpacerDesugaringPassTest {
             count = IrValue.Known(3)
         )
         val outerColumn = ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             children = listOf(repeatNode, createText("Footer"))
         )
 

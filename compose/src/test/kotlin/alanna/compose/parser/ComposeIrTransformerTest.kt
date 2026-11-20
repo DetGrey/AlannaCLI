@@ -74,7 +74,7 @@ class ComposeIrTransformerTest {
         )
 
         val container = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(expectedDirection, container.direction)
+        assertEquals(expectedDirection, container.direction.knownValue())
     }
 
     /**
@@ -678,7 +678,7 @@ class ComposeIrTransformerTest {
         )
 
         val container = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(LayoutDirection.STACK, container.direction)
+        assertEquals(LayoutDirection.STACK, container.direction.knownValue())
         assertEquals("CustomCard", container.name)
         assertEquals(16f, container.padding.knownValue()!!.topDp)
         assertEquals(1, container.children.size)
@@ -1148,13 +1148,13 @@ class ComposeIrTransformerTest {
         assertTrue(bodyContent.size >= 2)
 
         val lazyColumn = assertInstanceOf(ContainerNode::class.java, bodyContent.first())
-        assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction)
+        assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction.knownValue())
         assertEquals("LazyColumn", lazyColumn.name)
 
         // LazyColumn contains 2 items: the main content Column and the bottom Spacer
         assertEquals(2, lazyColumn.children.size)
         val mainColumn = assertInstanceOf(ContainerNode::class.java, lazyColumn.children.first())
-        assertEquals(LayoutDirection.VERTICAL, mainColumn.direction)
+        assertEquals(LayoutDirection.VERTICAL, mainColumn.direction.knownValue())
 
         // Main Column contains Box, inlined FamilyTogetherSinceRow, TextHeadingMedium, members.forEach ProfileDetails, Spacers, and SettingsItems
         assertTrue(mainColumn.children.size >= 5)
@@ -1203,7 +1203,7 @@ class ComposeIrTransformerTest {
         // LazyColumn is unwrapped from AnimatedLoadingContent in content lambda
         val lazyColumn = assertInstanceOf(ContainerNode::class.java, scaffold.children[1])
         assertEquals("LazyColumn", lazyColumn.name)
-        assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction)
+        assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction.knownValue())
 
         // LazyColumn outer padding preserves small token across all edges alongside innerPadding parameter
         val lazyPadding = assertInstanceOf(PaddingValues::class.java, lazyColumn.padding.knownValue())
@@ -1309,13 +1309,13 @@ class ComposeIrTransformerTest {
 
         // Root is synthetic vertical Container wrapping LazyColumn and BookshelfFilterSheet
         val rootContainer = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(LayoutDirection.VERTICAL, rootContainer.direction)
+        assertEquals(LayoutDirection.VERTICAL, rootContainer.direction.knownValue())
         assertEquals(2, rootContainer.children.size)
 
         // LazyColumn unwrapped from MainScreenContainer
         val lazyColumn = assertInstanceOf(ContainerNode::class.java, rootContainer.children[0])
         assertEquals("LazyColumn", lazyColumn.name)
-        assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction)
+        assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction.knownValue())
 
         // LazyColumn contains 7 items in original declaration order
         assertEquals(7, lazyColumn.children.size)
@@ -1410,7 +1410,7 @@ class ComposeIrTransformerTest {
         // 2. Stats grid for-loop repeat containing Row template
         val statsGridRepeat = allRepeats.first { repeat ->
             repeat.nodes.any { child ->
-                child is ContainerNode && (child.name == "Row" || child.direction == LayoutDirection.HORIZONTAL)
+                child is ContainerNode && (child.name == "Row" || child.direction.knownValue() == LayoutDirection.HORIZONTAL)
             }
         }
         assertInstanceOf(IrValue.Unknown::class.java, statsGridRepeat.count)
@@ -1499,7 +1499,7 @@ class ComposeIrTransformerTest {
         )
 
         val wrapper = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(LayoutDirection.STACK, wrapper.direction)
+        assertEquals(LayoutDirection.STACK, wrapper.direction.knownValue())
         assertEquals(PaddingValues.all(16f), wrapper.padding.knownValue())
         assertEquals(1, wrapper.children.size)
         val text = assertInstanceOf(TextNode::class.java, wrapper.children[0])
@@ -1539,7 +1539,7 @@ class ComposeIrTransformerTest {
         )
 
         val outer = assertInstanceOf(ContainerNode::class.java, root)
-        assertEquals(LayoutDirection.STACK, outer.direction)
+        assertEquals(LayoutDirection.STACK, outer.direction.knownValue())
         assertEquals(PaddingValues.all(16f), outer.padding.knownValue())
 
         assertEquals(1, outer.children.size)

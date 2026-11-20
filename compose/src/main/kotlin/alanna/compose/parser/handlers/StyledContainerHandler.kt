@@ -47,7 +47,7 @@ class StyledContainerHandler : ComposableCallHandler {
 
         return listOf(
             ContainerNode(
-                direction = LayoutDirection.VERTICAL,
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
                 children = children,
                 sourceLocation = location,
                 style = style,

@@ -3,6 +3,7 @@ package alanna.compose.parser.handlers
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
@@ -43,7 +44,7 @@ class ScaffoldHandler : ComposableCallHandler {
 
         return listOf(
             ContainerNode(
-                direction = LayoutDirection.VERTICAL,
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
                 children = children,
                 sourceLocation = location,
                 name = calleeName

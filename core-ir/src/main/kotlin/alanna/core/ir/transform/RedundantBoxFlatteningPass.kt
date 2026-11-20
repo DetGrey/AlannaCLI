@@ -66,7 +66,7 @@ private fun ContainerNode.flattenContainer(
  * or geometrical constraints (Yang & Li, 2024 / FR-13 / A.21 Rule 2).
  */
 private fun ContainerNode.isRedundantBox(flattenedChildren: List<LayoutNode>): Boolean {
-    if (direction != LayoutDirection.STACK) return false
+    if (direction != IrValue.Known(LayoutDirection.STACK)) return false
     if (flattenedChildren.size != 1) return false
     if (isOptional) return false
     if (style != StyleProperties()) return false

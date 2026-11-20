@@ -75,7 +75,7 @@ class StandardContainerHandler : ComposableCallHandler {
             PsiExpressionUtils.findArgumentExpression(call, betweenLines, positionalIndex = 2), lineAxis
         )
         return ContainerNode(
-            direction = direction,
+            direction = IrValue.Known(direction),
             spacing = items.spacing,
             alignment = Alignment(
                 primary = items.alignment,
@@ -114,7 +114,7 @@ class StandardContainerHandler : ComposableCallHandler {
         val children = ChildExtractionUtils.extractChildren(call, context)
 
         return ContainerNode(
-            direction = LayoutDirection.VERTICAL,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = arrangement.spacing,
             alignment = alignment,
             children = children,
@@ -138,7 +138,7 @@ class StandardContainerHandler : ComposableCallHandler {
         val children = ChildExtractionUtils.extractChildren(call, context)
 
         return ContainerNode(
-            direction = LayoutDirection.HORIZONTAL,
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             spacing = arrangement.spacing,
             alignment = alignment,
             children = children,
@@ -159,7 +159,7 @@ class StandardContainerHandler : ComposableCallHandler {
         val children = ChildExtractionUtils.extractChildren(call, context)
 
         return ContainerNode(
-            direction = LayoutDirection.STACK,
+            direction = IrValue.Known(LayoutDirection.STACK),
             alignment = alignment,
             children = children,
             sourceLocation = location,

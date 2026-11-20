@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.knownValue
 import alanna.core.ir.IrValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
@@ -65,7 +66,7 @@ class AppBarHandlerTest {
 
         val bar = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(calleeName, bar.name)
-        assertEquals(LayoutDirection.HORIZONTAL, bar.direction)
+        assertEquals(LayoutDirection.HORIZONTAL, bar.direction.knownValue())
         assertEquals(Alignment(primary = IrValue.Known(expectedPrimary), counter = IrValue.Known(CounterAlignment.CENTER)), bar.alignment)
         assertEquals(3, bar.children.size)
 
@@ -119,12 +120,12 @@ class AppBarHandlerTest {
 
         val navBar = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals("NavigationBar", navBar.name)
-        assertEquals(LayoutDirection.HORIZONTAL, navBar.direction)
+        assertEquals(LayoutDirection.HORIZONTAL, navBar.direction.knownValue())
         assertEquals(2, navBar.children.size)
 
         val homeItem = assertInstanceOf(ContainerNode::class.java, navBar.children[0])
         assertEquals("NavigationBarItem", homeItem.name)
-        assertEquals(LayoutDirection.VERTICAL, homeItem.direction)
+        assertEquals(LayoutDirection.VERTICAL, homeItem.direction.knownValue())
         assertEquals(2, homeItem.children.size)
         assertInstanceOf(LeafNode::class.java, homeItem.children[0])
         val homeLabel = assertInstanceOf(TextNode::class.java, homeItem.children[1])
@@ -132,7 +133,7 @@ class AppBarHandlerTest {
 
         val settingsItem = assertInstanceOf(ContainerNode::class.java, navBar.children[1])
         assertEquals("NavigationBarItem", settingsItem.name)
-        assertEquals(LayoutDirection.VERTICAL, settingsItem.direction)
+        assertEquals(LayoutDirection.VERTICAL, settingsItem.direction.knownValue())
         assertEquals(2, settingsItem.children.size)
         val settingsLabel = assertInstanceOf(TextNode::class.java, settingsItem.children[1])
         assertEquals("Settings", settingsLabel.text)

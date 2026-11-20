@@ -71,7 +71,7 @@ class StandardContainerHandlerTest {
         val nodes = handler.handle(call, dummyLocation, context)
         assertEquals(1, nodes.size)
         val container = assertInstanceOf(ContainerNode::class.java, nodes.first())
-        assertEquals(expectedDirection, container.direction)
+        assertEquals(expectedDirection, container.direction.knownValue())
         assertEquals(calleeName, container.name)
         assertTrue(container.children.isEmpty())
     }
@@ -99,7 +99,7 @@ class StandardContainerHandlerTest {
 
         assertEquals(
             Triple(direction, Spacing.Uniform(6f), IrValue.Known(Spacing.Uniform(4f))),
-            Triple(flow.direction, flow.spacing.knownValue(), flow.flow?.lineSpacing)
+            Triple(flow.direction.knownValue(), flow.spacing.knownValue(), flow.flow?.lineSpacing)
         )
     }
 

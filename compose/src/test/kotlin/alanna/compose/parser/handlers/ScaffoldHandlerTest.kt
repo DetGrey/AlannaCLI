@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.core.ir.knownValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
@@ -47,7 +48,7 @@ class ScaffoldHandlerTest {
 
         val scaffold = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals("Scaffold", scaffold.name)
-        assertEquals(LayoutDirection.VERTICAL, scaffold.direction)
+        assertEquals(LayoutDirection.VERTICAL, scaffold.direction.knownValue())
         assertEquals(3, scaffold.children.size)
 
         val topBarNode = assertInstanceOf(TextNode::class.java, scaffold.children[0])

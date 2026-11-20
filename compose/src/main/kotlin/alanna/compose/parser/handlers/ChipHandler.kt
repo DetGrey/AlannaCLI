@@ -55,7 +55,7 @@ class ChipHandler : ComposableCallHandler {
 
         return listOf(
             ContainerNode(
-                direction = LayoutDirection.HORIZONTAL,
+                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                 alignment = Alignment(
                     primary = IrValue.Known(PrimaryAlignment.CENTER),
                     counter = IrValue.Known(CounterAlignment.CENTER)

@@ -73,7 +73,7 @@ class ButtonHandlerTest {
 
         val button = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals(calleeName, button.name)
-        assertEquals(LayoutDirection.HORIZONTAL, button.direction)
+        assertEquals(LayoutDirection.HORIZONTAL, button.direction.knownValue())
         assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), button.alignment)
         assertEquals(1, button.children.size)
         val text = assertInstanceOf(TextNode::class.java, button.children.first())

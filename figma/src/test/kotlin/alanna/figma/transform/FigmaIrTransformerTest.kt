@@ -107,14 +107,14 @@ class FigmaIrTransformerTest {
 
         val root = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(figmaRoot))
 
-        assertEquals(LayoutDirection.VERTICAL, root.direction)
+        assertEquals(IrValue.Known(LayoutDirection.VERTICAL), root.direction)
         assertEquals(Spacing.Uniform(12f), root.spacing.knownValue())
         assertEquals(PaddingValues(topDp = 16f, endDp = 20f, bottomDp = 16f, startDp = 20f), root.padding.knownValue())
         assertEquals(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), vertical = IrValue.Known(SizingRule.HUG)), root.constraints)
         assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.START), counter = IrValue.Known(CounterAlignment.CENTER)), root.alignment)
 
         val nestedRow = assertInstanceOf(ContainerNode::class.java, root.children[0])
-        assertEquals(LayoutDirection.HORIZONTAL, nestedRow.direction)
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), nestedRow.direction)
         assertEquals(Spacing.Uniform(8f), nestedRow.spacing.knownValue())
     }
 
@@ -403,7 +403,7 @@ class FigmaIrTransformerTest {
 
         val container = assertInstanceOf(ContainerNode::class.java, FigmaIrTransformer.transform(instance))
 
-        assertEquals(LayoutDirection.HORIZONTAL, container.direction)
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), container.direction)
         assertEquals(Spacing.Uniform(10f), container.spacing.knownValue())
         assertEquals(PaddingValues(topDp = 10f, endDp = 16f, bottomDp = 10f, startDp = 16f), container.padding.knownValue())
         assertEquals(CornerRadius.all(8f), container.style.cornerRadius.knownValue())
@@ -505,15 +505,15 @@ class FigmaIrTransformerTest {
             FigmaIrTransformer.transform(stackWithStaleSpacing, requireAutoLayout = false)
         )
 
-        assertEquals(LayoutDirection.STACK, stackIr.direction)
+        assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), stackIr.direction)
         assertEquals(IrValue.Absent, stackIr.spacing)
     }
 
     /**
-     * Checks that `transform` maps FigmaUnknownNode with visible children to STACK.
+     * Checks that `transform` maps FigmaUnknownNode with visible children to container with unknown direction.
      */
     @Test
-    fun `transform maps FigmaUnknownNode with visible children to STACK`() {
+    fun `transform maps FigmaUnknownNode with visible children to container with unknown direction`() {
         val root = FigmaFrameNode(
             id = "4:20",
             name = "Root",
@@ -534,7 +534,9 @@ class FigmaIrTransformerTest {
 
         assertEquals(1, rootIr.children.size)
         val section = assertInstanceOf(ContainerNode::class.java, rootIr.children[0])
-        assertEquals(LayoutDirection.STACK, section.direction)
+        assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), section.direction)
+        assertEquals(IrValue.Absent, section.spacing)
+        assertEquals(IrValue.Absent, section.padding)
         assertEquals("4:21", section.id)
     }
 
@@ -591,11 +593,11 @@ class FigmaIrTransformerTest {
         val rounded = FigmaIrTransformer.transform(rootFigma, requireAutoLayout = true)
 
         val rootContainer = assertInstanceOf(ContainerNode::class.java, rounded)
-        assertEquals(LayoutDirection.STACK, rootContainer.direction)
+        assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), rootContainer.direction)
 
         // Frame 3659 (1:188): HORIZONTAL AutoLayout chip bar
         val frame3659 = assertInstanceOf(ContainerNode::class.java, findByNodeId(rounded, "1:188"))
-        assertEquals(LayoutDirection.HORIZONTAL, frame3659.direction)
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), frame3659.direction)
         assertEquals(Spacing.Uniform(10f), frame3659.spacing.knownValue())
         assertEquals(PaddingValues(topDp = 10f, endDp = 20f, bottomDp = 10f, startDp = 20f), frame3659.padding.knownValue())
         assertEquals(SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(SizingRule.HUG)), frame3659.constraints)
@@ -627,12 +629,12 @@ class FigmaIrTransformerTest {
             FigmaIrTransformer.transform(reservationFigma, requireAutoLayout = true)
         )
 
-        // Group "Time" (108:567) maps to STACK and holds HORIZONTAL FIXED time chip "Frame 2" (108:568)
+        // Group "Time" (108:567) maps to UNKNOWN direction and holds HORIZONTAL FIXED time chip "Frame 2" (108:568)
         val timeGroup = assertInstanceOf(ContainerNode::class.java, findByNodeId(reservationIr, "108:567"))
-        assertEquals(LayoutDirection.STACK, timeGroup.direction)
+        assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), timeGroup.direction)
 
         val timeChip = assertInstanceOf(ContainerNode::class.java, findByNodeId(timeGroup, "108:568"))
-        assertEquals(LayoutDirection.HORIZONTAL, timeChip.direction)
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), timeChip.direction)
         assertEquals(Spacing.Uniform(10f), timeChip.spacing.knownValue())
         assertEquals(PaddingValues.all(10f), timeChip.padding.knownValue())
         assertEquals(
@@ -669,13 +671,13 @@ class FigmaIrTransformerTest {
 
         // TC-04: Frame 9 (108:825) legend row with 3 seat-status items
         val frame9 = assertInstanceOf(ContainerNode::class.java, findByNodeId(chooseSeatsIr, "108:825"))
-        assertEquals(LayoutDirection.HORIZONTAL, frame9.direction)
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), frame9.direction)
         assertEquals(Spacing.Uniform(20f), frame9.spacing.knownValue())
         assertEquals(SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(SizingRule.HUG)), frame9.constraints)
         assertEquals(3, frame9.children.size)
 
         val availableSeat = assertInstanceOf(ContainerNode::class.java, frame9.children[0])
-        assertEquals(LayoutDirection.HORIZONTAL, availableSeat.direction)
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), availableSeat.direction)
         assertEquals(Spacing.Uniform(10f), availableSeat.spacing.knownValue())
         assertEquals(
             Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)),
@@ -683,7 +685,7 @@ class FigmaIrTransformerTest {
         )
 
         val reservedSeat = assertInstanceOf(ContainerNode::class.java, findByNodeId(frame9, "108:829"))
-        assertEquals(LayoutDirection.HORIZONTAL, reservedSeat.direction)
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), reservedSeat.direction)
         assertEquals(Spacing.Uniform(10f), reservedSeat.spacing.knownValue())
 
         val reservedText = assertInstanceOf(TextNode::class.java, findByNodeId(reservedSeat, "108:831"))
@@ -716,8 +718,67 @@ class FigmaIrTransformerTest {
             ContainerNode::class.java,
             FigmaIrTransformer.transform(calendarFigma, requireAutoLayout = false)
         )
-        assertEquals(LayoutDirection.STACK, stackTree.direction)
+        assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), stackTree.direction)
         assertTrue(stackTree.children.isNotEmpty())
+    }
+
+    /**
+     * Checks that a Figma frame without Auto Layout preserves children and sets unknown direction with absent spacing and padding.
+     */
+    @Test
+    fun `transform maps frame without Auto Layout to unknown direction and absent spacing`() {
+        val frameWithoutAutoLayout = FigmaFrameNode(
+            id = "5:10",
+            name = "NonAutoLayoutGroup",
+            layoutMode = null,
+            children = listOf(
+                FigmaTextNode(id = "5:11", name = "ChildLabel", characters = "Content")
+            )
+        )
+
+        val result = FigmaIrTransformer.transform(frameWithoutAutoLayout, requireAutoLayout = false)
+
+        val container = assertInstanceOf(ContainerNode::class.java, result)
+        assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), container.direction)
+        assertEquals(IrValue.Absent, container.spacing)
+        assertEquals(IrValue.Absent, container.padding)
+        assertEquals(1, container.children.size)
+        val child = assertInstanceOf(TextNode::class.java, container.children.single())
+        assertEquals("Content", child.text)
+    }
+
+    /**
+     * Checks that a Figma GROUP maps to container with unknown direction and absent spacing and padding.
+     */
+    @Test
+    fun `transform maps Figma GROUP to container with unknown direction and absent spacing`() {
+        val root = FigmaFrameNode(
+            id = "5:20",
+            name = "AutoLayoutRoot",
+            layoutMode = "VERTICAL",
+            children = listOf(
+                FigmaUnknownNode(
+                    id = "5:21",
+                    name = "SeatRowGroup",
+                    type = "GROUP",
+                    children = listOf(
+                        FigmaTextNode(id = "5:22", name = "Seat1", characters = "A1"),
+                        FigmaTextNode(id = "5:23", name = "Seat2", characters = "A2")
+                    )
+                )
+            )
+        )
+
+        val result = FigmaIrTransformer.transform(root, requireAutoLayout = true)
+
+        val rootContainer = assertInstanceOf(ContainerNode::class.java, result)
+        assertEquals(1, rootContainer.children.size)
+        val groupContainer = assertInstanceOf(ContainerNode::class.java, rootContainer.children.single())
+        assertEquals("5:21", groupContainer.id)
+        assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), groupContainer.direction)
+        assertEquals(IrValue.Absent, groupContainer.spacing)
+        assertEquals(IrValue.Absent, groupContainer.padding)
+        assertEquals(2, groupContainer.children.size)
     }
 
     private fun loadScreen(relativePath: String, rootNodeId: String) =

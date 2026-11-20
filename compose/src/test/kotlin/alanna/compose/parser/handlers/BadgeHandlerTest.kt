@@ -63,7 +63,7 @@ class BadgeHandlerTest {
 
         val badgedBox = assertInstanceOf(ContainerNode::class.java, root)
         assertEquals("BadgedBox", badgedBox.name)
-        assertEquals(LayoutDirection.STACK, badgedBox.direction)
+        assertEquals(LayoutDirection.STACK, badgedBox.direction.knownValue())
         assertEquals(2, badgedBox.children.size)
 
         // 1. Primary content: Icon
@@ -73,7 +73,7 @@ class BadgeHandlerTest {
         // 2. Overlay badge: Badge container
         val badge = assertInstanceOf(ContainerNode::class.java, badgedBox.children[1])
         assertEquals("Badge", badge.name)
-        assertEquals(LayoutDirection.HORIZONTAL, badge.direction)
+        assertEquals(LayoutDirection.HORIZONTAL, badge.direction.knownValue())
         assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), badge.alignment)
         assertEquals(CornerRadius.Circular, badge.style.cornerRadius.knownValue())
 
