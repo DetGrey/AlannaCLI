@@ -1013,6 +1013,135 @@ class ComposeModifierParserTest {
         assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), values.horizontalSizing?.knownValue())
     }
 
+    /**
+     * Checks that the modifier parser extracts symmetric token padding into start and end or top and bottom edges.
+     */
+    @ParameterizedTest(name = "extracts symmetric token padding from {0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "vertical = LifeTogetherTokens.spacing.xLarge   | TOP    | BOTTOM | xLarge | 32.0",
+            "horizontal = LifeTogetherTokens.spacing.small  | START  | END    | small  | 8.0"
+        ]
+    )
+    fun `extracts symmetric token padding into corresponding edge contributions`(
+        paddingParam: String,
+        firstEdge: PaddingEdge,
+        secondEdge: PaddingEdge,
+        expectedTokenName: String,
+        expectedSuggestedDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+
+            fun TestScreen() {
+                Box(modifier = Modifier.padding($paddingParam))
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        val firstToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+            values.padding.contributions.getValue(firstEdge).single().knownValue())
+        val secondToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+            values.padding.contributions.getValue(secondEdge).single().knownValue())
+
+        assertEquals(expectedTokenName, firstToken.name)
+        assertEquals(expectedSuggestedDp, firstToken.suggestedDp)
+        assertEquals(expectedTokenName, secondToken.name)
+        assertEquals(expectedSuggestedDp, secondToken.suggestedDp)
+    }
+
+    /**
+     * Checks that chained directional padding calls preserve independent tokens and subtotals across edges.
+     */
+    @Test
+    fun `preserves tokens and subtotals across chained directional padding calls`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            fun TestScreen() {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = Spacing.small)
+                        .padding(top = Spacing.medium)
+                        .padding(top = 4.dp)
+                )
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        assertEquals(4f, values.padding.topDp)
+        assertEquals(0f, values.padding.startDp)
+        assertEquals(0f, values.padding.endDp)
+        assertEquals(0f, values.padding.bottomDp)
+
+        val topToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+            values.padding.contributions.getValue(PaddingEdge.TOP).single().knownValue())
+        assertEquals("medium", topToken.name)
+
+        val startToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+            values.padding.contributions.getValue(PaddingEdge.START).single().knownValue())
+        assertEquals("small", startToken.name)
+
+        val endToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+            values.padding.contributions.getValue(PaddingEdge.END).single().knownValue())
+        assertEquals("small", endToken.name)
+    }
+
+    /**
+     * Checks that PaddingValues constructor with token arguments extracts directional edge contributions.
+     */
+    @Test
+    fun `extracts directional edge contributions from PaddingValues constructor with tokens`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val call = parseFirstCall(
+            psi,
+            tempDir,
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.PaddingValues
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.ui.Modifier
+
+            fun TestScreen() {
+                Box(
+                    modifier = Modifier.padding(
+                        PaddingValues(bottom = LifeTogetherTokens.spacing.bottomInsetMedium)
+                    )
+                )
+            }
+            """
+        )
+
+        val values = ComposeModifierParser.parse(call)
+        val bottomToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+            values.padding.contributions.getValue(PaddingEdge.BOTTOM).single().knownValue())
+        assertEquals("bottomInsetMedium", bottomToken.name)
+    }
+
     private fun parseCallWithDeclarations(
         psi: PsiTestEnvironment,
         tempDir: Path,

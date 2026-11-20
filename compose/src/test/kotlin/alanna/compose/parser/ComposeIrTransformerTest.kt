@@ -7,11 +7,13 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
@@ -1017,6 +1019,19 @@ class ComposeIrTransformerTest {
         // Main Column contains Box, inlined FamilyTogetherSinceRow, TextHeadingMedium, members.forEach ProfileDetails, Spacers, and SettingsItems
         assertTrue(mainColumn.children.size >= 5)
 
+        // Find image Box and verify directional padding tokens (top = LifeTogetherTokens.spacing.medium)
+        val centerBox = assertInstanceOf(ContainerNode::class.java, mainColumn.children.first())
+        val topEndBox = assertInstanceOf(ContainerNode::class.java, centerBox.children.first())
+        val imageBox = assertInstanceOf(ContainerNode::class.java, topEndBox.children.first())
+        val imagePadding = assertInstanceOf(PaddingValues::class.java, imageBox.padding.knownValue())
+        assertEquals(0f, imagePadding.topDp)
+        val topPaddingToken = assertInstanceOf(
+            DimensionValue.TokenRef::class.java,
+            imagePadding.contributions.getValue(PaddingEdge.TOP).single().knownValue()
+        )
+        assertEquals("medium", topPaddingToken.name)
+        assertEquals(16f, topPaddingToken.suggestedDp)
+
         // Dialog handling is extracted as a ChoiceNode
         val dialogChoice = assertInstanceOf(ChoiceNode::class.java, bodyContent[1])
         assertTrue(dialogChoice.branches.isNotEmpty())
@@ -1036,9 +1051,9 @@ class ComposeIrTransformerTest {
         val transformer = ComposeIrTransformer()
         val root = transformer.transform(parsed, resolution)
 
-        // Root is Scaffold
-        val scaffold = assertInstanceOf(ContainerNode::class.java, root)
-        assertTrue(scaffold.children.isNotEmpty())
+        // Root is synthetic vertical Container wrapping Scaffold and ActionSheet ChoiceNode
+        val rootContainer = assertInstanceOf(ContainerNode::class.java, root)
+        val scaffold = assertInstanceOf(ContainerNode::class.java, rootContainer.children.first())
 
         // TopBar is AppTopBar
         val topBar = scaffold.children.first()
@@ -1050,8 +1065,34 @@ class ComposeIrTransformerTest {
         assertEquals("LazyColumn", lazyColumn.name)
         assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction)
 
-        // LazyColumn contains 5 sections: profile/family, admin (conditional), general, danger, and about
-        assertEquals(5, lazyColumn.children.size)
+        // LazyColumn outer padding preserves small token across all edges alongside innerPadding parameter
+        val lazyPadding = assertInstanceOf(PaddingValues::class.java, lazyColumn.padding.knownValue())
+        assertEquals(0f, lazyPadding.topDp)
+        assertEquals(0f, lazyPadding.bottomDp)
+        assertEquals(0f, lazyPadding.startDp)
+        assertEquals(0f, lazyPadding.endDp)
+        for (edge in listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM, PaddingEdge.START, PaddingEdge.END)) {
+            val edgeContributions = lazyPadding.contributions.getValue(edge)
+            assertTrue(edgeContributions.any { it is IrValue.Unknown })
+            val token = assertInstanceOf(
+                DimensionValue.TokenRef::class.java,
+                edgeContributions.last().knownValue()
+            )
+            assertEquals("small", token.name)
+            assertEquals(8f, token.suggestedDp)
+        }
+
+        // LazyColumn scrollContentInsets preserves bottom token from contentPadding = PaddingValues(...)
+        val scrollInsets = assertInstanceOf(PaddingValues::class.java, lazyColumn.scrollContentInsets.knownValue())
+        assertEquals(0f, scrollInsets.bottomDp)
+        val bottomInsetToken = assertInstanceOf(
+            DimensionValue.TokenRef::class.java,
+            scrollInsets.contributions.getValue(PaddingEdge.BOTTOM).single().knownValue()
+        )
+        assertEquals("bottomInsetMedium", bottomInsetToken.name)
+
+        // LazyColumn contains 3 sections: profile/family, admin (conditional), and about
+        assertEquals(3, lazyColumn.children.size)
 
         // Section 0: Profile/Family settings (non-optional)
         val profileSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[0])
@@ -1064,15 +1105,52 @@ class ComposeIrTransformerTest {
         val adminHeading = assertInstanceOf(LeafNode::class.java, adminSection.children[0])
         assertEquals("TextHeadingMedium", adminHeading.name)
 
-        // Subsequent sections retain their position and non-optional status
-        val generalSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[2])
-        assertFalse(generalSection.isOptional)
-
-        val dangerSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[3])
-        assertFalse(dangerSection.isOptional)
-
-        val aboutSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[4])
+        // Section 2: About / version / User ID section (non-optional)
+        val aboutSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[2])
         assertFalse(aboutSection.isOptional)
+    }
+
+    /**
+     * Checks that the transformer transforms real-world LifeTogether SignupScreen extracting symmetric vertical padding tokens.
+     */
+    @Test
+    fun `transforms real-world LifeTogether SignupScreen extracting symmetric vertical padding tokens`(
+        psi: PsiTestEnvironment
+    ) {
+        val signupPath = Path.of("../compose_examples/lt_signup.kt")
+        val parsed = psi.parser.parseFile(signupPath)
+        val resolution = psi.resolver.resolve(parsed, overrideTargetName = "SignupScreen")
+
+        val transformer = ComposeIrTransformer()
+        val root = transformer.transform(parsed, resolution)
+
+        // Root is Scaffold
+        val scaffold = assertInstanceOf(ContainerNode::class.java, root)
+        val topBar = scaffold.children.first()
+        assertInstanceOf(LeafNode::class.java, topBar)
+        assertEquals("AppTopBar", (topBar as LeafNode).name)
+
+        val lazyColumn = assertInstanceOf(ContainerNode::class.java, scaffold.children[1])
+        assertEquals("LazyColumn", lazyColumn.name)
+
+        // LazyColumn contains 1 item: the form Column
+        val formColumn = assertInstanceOf(ContainerNode::class.java, lazyColumn.children.single())
+        assertEquals("Column", formColumn.name)
+
+        val formPadding = assertInstanceOf(PaddingValues::class.java, formColumn.padding.knownValue())
+        assertEquals(0f, formPadding.topDp)
+        assertEquals(0f, formPadding.bottomDp)
+        assertEquals(0f, formPadding.startDp)
+        assertEquals(0f, formPadding.endDp)
+
+        for (edge in listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM)) {
+            val token = assertInstanceOf(
+                DimensionValue.TokenRef::class.java,
+                formPadding.contributions.getValue(edge).single().knownValue()
+            )
+            assertEquals("xLarge", token.name)
+            assertEquals(32f, token.suggestedDp)
+        }
     }
 
     /**
