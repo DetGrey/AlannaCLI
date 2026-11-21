@@ -224,30 +224,16 @@ class AlannaCommand(
                 }
             }
 
-            is PipelineResult.SourceError -> {
+            is PipelineResult.Failure -> {
                 if (jsonOption) {
                     echo(activeSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
                 } else {
-                    val locPrefix = result.location?.toCompilerPrefix() ?: ""
-                    echo("${locPrefix}error: ${result.message}", err = true)
-                }
-                throw ProgramResult(1)
-            }
-
-            is PipelineResult.FigmaError -> {
-                if (jsonOption) {
-                    echo(activeSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
-                } else {
-                    echo("error: [Figma Ingestion] ${result.message}", err = true)
-                }
-                throw ProgramResult(1)
-            }
-
-            is PipelineResult.ConfigurationError -> {
-                if (jsonOption) {
-                    echo(activeSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
-                } else {
-                    echo("error: [Configuration] ${result.message}", err = true)
+                    val formatted = when (result) {
+                        is PipelineResult.SourceError -> "${result.location?.toCompilerPrefix().orEmpty()}error: ${result.message}"
+                        is PipelineResult.FigmaError -> "error: [Figma Ingestion] ${result.message}"
+                        is PipelineResult.ConfigurationError -> "error: [Configuration] ${result.message}"
+                    }
+                    echo(formatted, err = true)
                 }
                 throw ProgramResult(1)
             }

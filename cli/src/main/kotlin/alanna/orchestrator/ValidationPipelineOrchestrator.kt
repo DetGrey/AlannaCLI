@@ -189,7 +189,7 @@ open class ValidationPipelineOrchestrator(
 
     private sealed interface IrResult {
         data class Success(val ir: LayoutNode) : IrResult
-        data class Failure(val error: PipelineResult) : IrResult
+        data class Failure(val error: PipelineResult.Failure) : IrResult
     }
 
     override fun close() {

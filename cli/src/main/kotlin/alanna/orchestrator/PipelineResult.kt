@@ -8,9 +8,7 @@ import alanna.core.ir.SourceLocation
  *
  * Implements strict Fail-Fast short-circuiting:
  * - [Success]: Both Compose and Figma canonical IRs were successfully extracted and normalized.
- * - [SourceError]: Source file syntax error or target composable resolution failure.
- * - [FigmaError]: Figma network, authentication, caching, or AutoLayout structure failure.
- * - [ConfigurationError]: Missing file, invalid parameter, or configuration failure.
+ * - [Failure]: Pipeline execution failed fast due to a source, Figma, or configuration error.
  */
 sealed interface PipelineResult {
 
@@ -26,15 +24,22 @@ sealed interface PipelineResult {
     ) : PipelineResult
 
     /**
+     * Common interface for all pipeline failure modes.
+     */
+    sealed interface Failure : PipelineResult {
+        val message: String
+    }
+
+    /**
      * Source code error preventing AST parsing or IR transformation.
      *
      * @property message Actionable description of the source error.
      * @property location Optional source code location of the syntax error.
      */
     data class SourceError(
-        val message: String,
+        override val message: String,
         val location: SourceLocation? = null
-    ) : PipelineResult
+    ) : Failure
 
     /**
      * Error during Figma ingestion, caching, or transformation.
@@ -42,8 +47,8 @@ sealed interface PipelineResult {
      * @property message Actionable description of the Figma error.
      */
     data class FigmaError(
-        val message: String
-    ) : PipelineResult
+        override val message: String
+    ) : Failure
 
     /**
      * User or environment configuration error (e.g. file not found).
@@ -51,6 +56,6 @@ sealed interface PipelineResult {
      * @property message Description of the configuration issue.
      */
     data class ConfigurationError(
-        val message: String
-    ) : PipelineResult
+        override val message: String
+    ) : Failure
 }
