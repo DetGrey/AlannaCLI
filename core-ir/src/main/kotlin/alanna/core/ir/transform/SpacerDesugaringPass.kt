@@ -52,7 +52,7 @@ fun LayoutNode.desugarSpacers(): LayoutNode = when (this) {
 private fun ContainerNode.desugarContainer(): ContainerNode {
     val dir = direction.knownValue()
     if (dir == null || dir == LayoutDirection.STACK || flow != null || children.isEmpty() ||
-        spacing == IrValue.Absent || name == "LazyColumn" || name == "LazyRow") { //TODo this logic could be in ContainerNode
+        spacing == IrValue.Absent || isScrollable) {
         return copy(children = children.map { it.desugarSpacers() })
     }
 

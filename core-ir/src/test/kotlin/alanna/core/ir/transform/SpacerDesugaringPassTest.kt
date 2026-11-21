@@ -61,6 +61,25 @@ class SpacerDesugaringPassTest {
     }
 
     /**
+     * Checks that the spacer pass keeps fixed spacers as children of scrollable containers.
+     */
+    @ParameterizedTest
+    @CsvSource("HORIZONTAL", "VERTICAL")
+    fun `keeps fixed spacers as children of scrollable containers`(direction: LayoutDirection) {
+        val spacer = LeafNode(
+            kind = LeafKind.SPACER,
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(8f)), vertical = IrValue.Known(SizingRule.FIXED(8f)))
+        )
+        val scrollable = ContainerNode(
+            direction = IrValue.Known(direction),
+            children = listOf(spacer),
+            isScrollable = true
+        )
+
+        assertEquals(scrollable, scrollable.desugarSpacers())
+    }
+
+    /**
      * Checks that the spacer pass keeps fixed spacers as children of wrapping containers.
      */
     @ParameterizedTest

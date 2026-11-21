@@ -63,7 +63,8 @@ class LazyListHandler : ComposableCallHandler {
                 scrollContentInsets = contentPadding,
                 children = children,
                 sourceLocation = location,
-                name = calleeName
+                name = calleeName,
+                isScrollable = true
             )
         )
     }

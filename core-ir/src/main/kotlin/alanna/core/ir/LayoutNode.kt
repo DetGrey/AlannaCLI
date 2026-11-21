@@ -30,6 +30,9 @@ data class SourceLocation(
 
 /**
  * Container node corresponding to Column, Row, or Box in Jetpack Compose and AutoLayout in Figma.
+ *
+ * @property isScrollable Indicates whether this container scrolls its content (e.g. scrollable lists).
+ * Spacers inside scrollable containers represent dynamic item templates rather than static viewport insets.
  */
 @Serializable
 @SerialName("container")
@@ -48,7 +51,8 @@ data class ContainerNode(
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false,
     val flow: FlowLayout? = null,
-    val scrollContentInsets: IrValue<PaddingValues> = IrValue.Absent
+    val scrollContentInsets: IrValue<PaddingValues> = IrValue.Absent,
+    val isScrollable: Boolean = false
 ) : LayoutNode
 
 /**

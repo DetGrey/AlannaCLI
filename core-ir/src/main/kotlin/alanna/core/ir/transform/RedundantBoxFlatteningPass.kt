@@ -69,6 +69,7 @@ private fun ContainerNode.isRedundantBox(flattenedChildren: List<LayoutNode>): B
     if (direction != IrValue.Known(LayoutDirection.STACK)) return false
     if (flattenedChildren.size != 1) return false
     if (isOptional) return false
+    if (isScrollable) return false
     if (style != StyleProperties()) return false
     if (padding != IrValue.Known(PaddingValues()) && padding != IrValue.Absent) return false
     if (constraints.horizontal != IrValue.Absent || constraints.vertical != IrValue.Absent) return false
