@@ -88,7 +88,7 @@ object ComposeArrangementParser {
         }
 
         val (space, alignment) = readSpacedByArguments(gapCall)
-        val gap = space?.let(KtPsiUtil::deparenthesize)?.takeUnless { PsiExpressionUtils.unpackCall(it) != null }
+        val gap = space?.let(KtPsiUtil::deparenthesize)?.takeIf { PsiExpressionUtils.unpackCall(it) == null }
         return FlowLayout(
             lineSpacing = readSpacing(gap).knownOrUnknown(),
             lineArrangement = spacedByPosition(alignment, axis)

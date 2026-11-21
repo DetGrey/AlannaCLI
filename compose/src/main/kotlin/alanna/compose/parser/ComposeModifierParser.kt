@@ -161,25 +161,26 @@ object ComposeModifierParser {
         // Statically derive missing fixed dimension if aspectRatio and one fixed literal dimension are known
         val knownRatio = aspectRatio?.knownValue()
         if (knownRatio != null && knownRatio > 0f) {
-            val hFixedDp = (horizontalSizing?.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()?.let {
-                (it as? DimensionValue.Literal)?.dp
+            val hFixedDp = horizontalSizing.fixedLiteralDp
+            val vFixedDp = verticalSizing.fixedLiteralDp
+
+            fun deriveHeight() {
+                if (hFixedDp != null && (verticalSizing == null || verticalSizing == IrValue.Absent)) {
+                    verticalSizing = IrValue.Known(SizingRule.FIXED(hFixedDp / knownRatio))
+                }
             }
-            val vFixedDp = (verticalSizing?.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()?.let {
-                (it as? DimensionValue.Literal)?.dp
+            fun deriveWidth() {
+                if (vFixedDp != null && (horizontalSizing == null || horizontalSizing == IrValue.Absent)) {
+                    horizontalSizing = IrValue.Known(SizingRule.FIXED(vFixedDp * knownRatio))
+                }
             }
 
             if (!matchHeightConstraintsFirst) {
-                if (hFixedDp != null && (verticalSizing == null || verticalSizing == IrValue.Absent)) {
-                    verticalSizing = IrValue.Known(SizingRule.FIXED(hFixedDp / knownRatio))
-                } else if (vFixedDp != null && (horizontalSizing == null || horizontalSizing == IrValue.Absent)) {
-                    horizontalSizing = IrValue.Known(SizingRule.FIXED(vFixedDp * knownRatio))
-                }
+                deriveHeight()
+                deriveWidth()
             } else {
-                if (vFixedDp != null && (horizontalSizing == null || horizontalSizing == IrValue.Absent)) {
-                    horizontalSizing = IrValue.Known(SizingRule.FIXED(vFixedDp * knownRatio))
-                } else if (hFixedDp != null && (verticalSizing == null || verticalSizing == IrValue.Absent)) {
-                    verticalSizing = IrValue.Known(SizingRule.FIXED(hFixedDp / knownRatio))
-                }
+                deriveWidth()
+                deriveHeight()
             }
         }
 
@@ -718,4 +719,7 @@ object ComposeModifierParser {
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 0)
         return ComposeValueParser.extractCornerRadius(shapeExpr, themeTokens).knownOrUnknown("Clip shape could not be read")
     }
+
+    private val IrValue<SizingRule>?.fixedLiteralDp: Float?
+        get() = ((this?.knownValue() as? SizingRule.FIXED)?.measure?.knownValue() as? DimensionValue.Literal)?.dp
 }

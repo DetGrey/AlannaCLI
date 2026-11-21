@@ -256,17 +256,28 @@ object PsiExpressionUtils {
     }
 
     /**
-     * Extracts a literal string value from an expression, stripping surrounding quotes
-     * and handling string templates if present.
+     * Extracts a literal string value from an expression, resolving string templates
+     * or single-variable local constant references. Returns null if the expression
+     * is not a statically resolvable string literal.
      */
     fun extractStringLiteral(expr: KtExpression?): String? {
-        if (expr == null) return null
-        if (expr is KtStringTemplateExpression) {
-            val entries = expr.entries
-            if (entries.size == 1) {
-                return entries.first().text
+        val unwrapped = expr?.let(KtPsiUtil::deparenthesize) ?: return null
+        if (unwrapped is KtStringTemplateExpression) {
+            val entries = unwrapped.entries
+            if (entries.isEmpty()) return ""
+            if (!unwrapped.hasInterpolation()) {
+                return entries.joinToString("") { it.text }
             }
+            return null
         }
-        return expr.text.removeSurrounding("\"")
+        val constant = readOneLocalValue(unwrapped)
+        if (constant != null && constant != unwrapped) {
+            return extractStringLiteral(constant)
+        }
+        val text = unwrapped.text
+        if (text.startsWith("\"") && text.endsWith("\"") && text.length >= 2) {
+            return text.substring(1, text.length - 1)
+        }
+        return null
     }
 }

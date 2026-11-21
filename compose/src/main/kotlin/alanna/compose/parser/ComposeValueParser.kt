@@ -393,10 +393,10 @@ object ComposeValueParser {
             }
 
             // Subcase 2B: Individual corner arguments
-            var topStart: IrValue<Float> = IrValue.Known(0f)
-            var topEnd: IrValue<Float> = IrValue.Known(0f)
-            var bottomEnd: IrValue<Float> = IrValue.Known(0f)
-            var bottomStart: IrValue<Float> = IrValue.Known(0f)
+            var topStart: IrValue<Float> = CornerRadius.ZERO_DP
+            var topEnd: IrValue<Float> = CornerRadius.ZERO_DP
+            var bottomEnd: IrValue<Float> = CornerRadius.ZERO_DP
+            var bottomStart: IrValue<Float> = CornerRadius.ZERO_DP
 
             for ((index, arg) in args.withIndex()) {
                 val name = arg.getArgumentName()?.asName?.asString()

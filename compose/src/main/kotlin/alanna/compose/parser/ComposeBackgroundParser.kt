@@ -58,9 +58,7 @@ private fun extractPaint(expression: KtExpression, resolveReference: Boolean): I
     if (resolveReference) {
         val property = PsiExpressionUtils.resolveSameFileDeclaration(expression) as? KtProperty
         // Mutable, custom getter, and overridable properties can return a different paint at runtime.
-        val initializer = property?.takeUnless {
-            it.isVar || it.getter != null || it.hasModifier(KtTokens.OPEN_KEYWORD)
-        }?.initializer
+        val initializer = property?.takeIf { !it.isVar && it.getter == null && !it.hasModifier(KtTokens.OPEN_KEYWORD) }?.initializer
         // Inspect one initializer without following a second property reference.
         if (initializer != null) return extractPaint(initializer, resolveReference = false)
     }
