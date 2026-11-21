@@ -1,6 +1,7 @@
 package alanna.compose.parser
 
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -8,29 +9,35 @@ import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtProperty
 
 /**
- * Syntactically extracts semantic design tokens from Jetpack Compose theme, color, and shape
- * definition files (e.g. `Theme.kt`, `Color.kt`, `Shape.kt`, `DesignSystem.kt`) via Kotlin PSI AST (FR-15, Rule 3).
+ * Syntactically extracts semantic design tokens from Jetpack Compose theme, color, shape,
+ * and dimension definition files (e.g. `Theme.kt`, `Color.kt`, `Shape.kt`, `Dimens.kt`) via Kotlin PSI AST (FR-15, Rule 3).
  *
  * Implements a constant-folding pipeline:
  * 1. Palette Extraction: Resolves top-level color constants (`val Purple40 = Color(0xFF6650a4)`).
  * 2. ColorScheme Parsing: Resolves semantic color token mappings from `lightColorScheme(...)` and `darkColorScheme(...)`.
  * 3. Shape Parsing: Resolves semantic shape tokens from `Shapes(...)` constructor calls and shape properties.
+ * 4. Dimension Parsing: Resolves semantic dp dimension tokens from top-level dp properties.
  */
 class ComposeThemeParser {
 
     /**
      * Parses the provided Kotlin AST files and returns a normalized [ThemeTokensMap].
      *
-     * @param files Theme, color, and shape definition files.
-     * @return [ThemeTokensMap] containing light and dark token hex values and resolved shapes.
+     * @param files Theme, color, shape, and dimension definition files.
+     * @return [ThemeTokensMap] containing light and dark token hex values, resolved shapes, and dimensions.
      */
     fun parse(files: Collection<KtFile>): ThemeTokensMap {
         if (files.isEmpty()) return ThemeTokensMap()
 
-        val palette = extractPalette(files)
-        val colorSchemes = parseColorSchemes(files, palette)
-        val shapes = extractShapes(files)
-        return colorSchemes.copy(shapes = shapes)
+        val properties = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtProperty::class.java) }
+        val calls = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtCallExpression::class.java) }
+
+        val palette = extractPalette(properties)
+        val colorSchemes = parseColorSchemes(calls, palette)
+        val shapes = extractShapes(properties, calls)
+        val dimensions = extractDimensions(properties)
+
+        return colorSchemes.copy(shapes = shapes, dimensions = dimensions)
     }
 
     /**
@@ -41,9 +48,8 @@ class ComposeThemeParser {
     /**
      * Extracts top-level and companion color definitions into an in-memory palette map.
      */
-    private fun extractPalette(files: Collection<KtFile>): Map<String, String> {
+    private fun extractPalette(properties: List<KtProperty>): Map<String, String> {
         val palette = mutableMapOf<String, String>() // In-memory lookup map from color identifier to resolved hex
-        val properties = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtProperty::class.java) } // Extract all property declarations across files
 
         // Pass 1: Extract direct Color(...) and Color.X literals
         for (prop in properties) {
@@ -71,23 +77,20 @@ class ComposeThemeParser {
     }
 
     /**
-     * Finds calls to `lightColorScheme` and `darkColorScheme` across the AST and resolves their tokens.
+     * Finds calls to `lightColorScheme` and `darkColorScheme` across pre-indexed calls and resolves their tokens.
      */
     private fun parseColorSchemes(
-        files: Collection<KtFile>,
+        calls: List<KtCallExpression>,
         palette: Map<String, String>
     ): ThemeTokensMap {
         val lightTokens = mutableMapOf<String, String>()
         val darkTokens = mutableMapOf<String, String>()
 
-        for (file in files) {
-            val calls = PsiTreeUtil.findChildrenOfType(file, KtCallExpression::class.java)
-            for (call in calls) {
-                val calleeName = PsiExpressionUtils.unpackName(call) ?: continue
-                when {
-                    isLightSchemeCall(calleeName) -> parseSchemeCall(call, palette, lightTokens)
-                    isDarkSchemeCall(calleeName) -> parseSchemeCall(call, palette, darkTokens)
-                }
+        for (call in calls) {
+            val calleeName = PsiExpressionUtils.unpackName(call) ?: continue
+            when {
+                isLightSchemeCall(calleeName) -> parseSchemeCall(call, palette, lightTokens)
+                isDarkSchemeCall(calleeName) -> parseSchemeCall(call, palette, darkTokens)
             }
         }
 
@@ -141,9 +144,11 @@ class ComposeThemeParser {
     /**
      * Extracts shape token mappings from calls to `Shapes(...)` and shape property declarations.
      */
-    private fun extractShapes(files: Collection<KtFile>): Map<String, CornerRadius> {
+    private fun extractShapes(
+        properties: List<KtProperty>,
+        calls: List<KtCallExpression>
+    ): Map<String, CornerRadius> {
         val shapeDefinitions = mutableMapOf<String, CornerRadius>()
-        val properties = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtProperty::class.java) }
 
         // Pass 1: Extract top-level properties initializing shapes (e.g. val LargeCorner = RoundedCornerShape(20.dp))
         for (prop in properties) {
@@ -158,7 +163,6 @@ class ComposeThemeParser {
         val resolvedShapes = mutableMapOf<String, CornerRadius>()
 
         // Pass 2: Find calls to Shapes(...) constructor
-        val calls = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtCallExpression::class.java) }
         for (call in calls) {
             val calleeName = PsiExpressionUtils.unpackName(call) ?: continue
             if (calleeName != "Shapes") continue
@@ -194,6 +198,37 @@ class ComposeThemeParser {
         }
 
         return resolvedShapes
+    }
+
+    /**
+     * Extracts top-level dp dimension constants (e.g. `val SpacingMedium = 16.dp`) into an in-memory dimensions map.
+     */
+    private fun extractDimensions(properties: List<KtProperty>): Map<String, Float> {
+        val dimensions = mutableMapOf<String, Float>()
+
+        // Pass 1: Extract direct dp literal dimensions
+        for (prop in properties) {
+            val name = prop.name ?: continue
+            val initializer = prop.initializer ?: continue
+            val dim = ComposeValueParser.extractDimension(initializer)
+            if (dim is DimensionValue.Literal) {
+                dimensions[name] = dim.dp
+            }
+        }
+
+        // Pass 2: Resolve property-to-property references (e.g. val SpacingDefault = SpacingMedium)
+        for (prop in properties) {
+            val name = prop.name ?: continue
+            if (name in dimensions) continue
+            val initializer = prop.initializer ?: continue
+            val refName = PsiExpressionUtils.unpackName(initializer) ?: initializer.text.substringAfterLast('.')
+            val resolvedDp = dimensions[refName]
+            if (resolvedDp != null) {
+                dimensions[name] = resolvedDp
+            }
+        }
+
+        return dimensions
     }
 
     companion object {

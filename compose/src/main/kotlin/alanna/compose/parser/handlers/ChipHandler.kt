@@ -1,9 +1,7 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
-import alanna.compose.parser.extractBackgroundPaint
 import alanna.core.ir.Alignment
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
@@ -17,7 +15,6 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
-import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -50,7 +47,7 @@ class ChipHandler : ComposableCallHandler {
         val style = extractStyleProperties(call, context)
         val children = extractChipChildren(call, context)
         val hasLeadingIcon = PsiExpressionUtils.findArgumentExpression(call, "leadingIcon") != null
-        val contentPadding = ChildExtractionUtils.extractContentPadding(call, context.localDeclarations)
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.localDeclarations)
         val chipPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForChip(hasLeadingIcon)) else contentPadding
 
         return listOf(
@@ -87,13 +84,13 @@ class ChipHandler : ComposableCallHandler {
         val nodes = mutableListOf<LayoutNode>()
 
         // 1. Leading icon slot (e.g. leadingIcon = { Icon(...) })
-        nodes.addAll(ChildExtractionUtils.extractSlot(call, "leadingIcon", context))
+        nodes.addAll(HandlerExtractionUtils.extractSlot(call, "leadingIcon", context))
 
         // 2. Label slot (e.g. label = { Text("Trending") })
-        nodes.addAll(ChildExtractionUtils.extractSlot(call, "label", context))
+        nodes.addAll(HandlerExtractionUtils.extractSlot(call, "label", context))
 
         // 3. Trailing icon slot (e.g. trailingIcon = { Icon(...) })
-        nodes.addAll(ChildExtractionUtils.extractSlot(call, "trailingIcon", context))
+        nodes.addAll(HandlerExtractionUtils.extractSlot(call, "trailingIcon", context))
 
         return nodes
     }
@@ -102,32 +99,21 @@ class ChipHandler : ComposableCallHandler {
      * Reads the chip's shape, border, and background and supplies the component defaults the parser models.
      */
     private fun extractStyleProperties(call: KtCallExpression, context: TransformContext): StyleProperties {
-        // 1. CornerRadius resolution (shape parameter, defaults to 8dp in M3)
-        val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
-        val cornerRadius = if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr, context.themeTokens).knownOrUnknown("Shape could not be read")
-        } else {
-            IrValue.Known(CornerRadius.all(8f))
-        }
+        val cornerRadius = HandlerExtractionUtils.extractShape(
+            call = call,
+            themeTokens = context.themeTokens,
+            defaultRadius = CornerRadius.all(8f)
+        )
 
-        // 2. Border resolution (border parameter, defaults to 1dp outline)
-        val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border")
-        val border = if (borderExpr != null) {
-            if (borderExpr.text == "null") IrValue.Absent
-            else ComposeValueParser.extractBorder(borderExpr).knownOrUnknown("Border could not be read")
-        } else {
-            IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outline")))
-        }
+        val border = HandlerExtractionUtils.extractBorder(
+            call = call,
+            defaultBorder = IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outline")))
+        )
 
-        // 3. Background color resolution (colors parameter)
-        val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
-        val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
-        val background = if (colorsCall != null) {
-            val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "containerColor", positionalIndex = 0)
-            containerColorExpr?.let(::extractBackgroundPaint)
-        } else {
-            null
-        } ?: IrValue.Unknown("Chip color comes from the component")
+        val background = HandlerExtractionUtils.extractContainerColor(
+            call = call,
+            defaultReason = "Chip color comes from the component"
+        )
 
         return StyleProperties(
             background = background,

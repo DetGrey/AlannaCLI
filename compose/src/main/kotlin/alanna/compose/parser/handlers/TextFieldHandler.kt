@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -13,7 +12,6 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
-import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -66,14 +64,14 @@ class TextFieldHandler : ComposableCallHandler {
         val nodes = mutableListOf<LayoutNode>()
 
         // 1. Leading icon slot (e.g. leadingIcon = { Icon(Icons.Default.Search, ...) })
-        nodes.addAll(ChildExtractionUtils.extractSlot(call, "leadingIcon", context))
+        nodes.addAll(HandlerExtractionUtils.extractSlot(call, "leadingIcon", context))
 
         // 2. Primary text content: prioritize placeholder, fall back to label, then static value
-        val placeholderNodes = ChildExtractionUtils.extractSlot(call, "placeholder", context)
+        val placeholderNodes = HandlerExtractionUtils.extractSlot(call, "placeholder", context)
         if (placeholderNodes.isNotEmpty()) {
             nodes.addAll(placeholderNodes)
         } else {
-            val labelNodes = ChildExtractionUtils.extractSlot(call, "label", context)
+            val labelNodes = HandlerExtractionUtils.extractSlot(call, "label", context)
             if (labelNodes.isNotEmpty()) {
                 nodes.addAll(labelNodes)
             } else {
@@ -94,7 +92,7 @@ class TextFieldHandler : ComposableCallHandler {
         }
 
         // 3. Trailing icon slot (e.g. trailingIcon = { Icon(Icons.Default.Clear, ...) })
-        nodes.addAll(ChildExtractionUtils.extractSlot(call, "trailingIcon", context))
+        nodes.addAll(HandlerExtractionUtils.extractSlot(call, "trailingIcon", context))
 
         return nodes
     }
@@ -104,24 +102,20 @@ class TextFieldHandler : ComposableCallHandler {
      */
     private fun extractStyleProperties(call: KtCallExpression, calleeName: String, context: TransformContext): StyleProperties {
         // CornerRadius resolution (shape parameter)
-        val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
-        val cornerRadius = if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr, context.themeTokens).knownOrUnknown("Shape could not be read")
-        } else {
-            // TODO: Verify the default shapes supplied by Material text fields.
-            IrValue.Unknown("Text field shape comes from the component")
-        }
+        // TODO: Verify the default shapes supplied by Material text fields.
+        val cornerRadius = HandlerExtractionUtils.extractShape(
+            call = call,
+            themeTokens = context.themeTokens,
+            defaultUnknownReason = "Text field shape comes from the component"
+        )
 
         // Border resolution (border parameter or M3 OutlinedTextField default)
-        val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border")
-        val border = if (borderExpr != null) {
-            if (borderExpr.text == "null") IrValue.Absent
-            else ComposeValueParser.extractBorder(borderExpr).knownOrUnknown("Border could not be read")
-        } else if (calleeName == "OutlinedTextField") {
+        val defaultBorder = if (calleeName == "OutlinedTextField") {
             IrValue.Unknown("Text field border depends on focus")
         } else {
             IrValue.Absent
         }
+        val border = HandlerExtractionUtils.extractBorder(call, defaultBorder)
 
         // Background color resolution (colors parameter)
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
@@ -137,5 +131,4 @@ class TextFieldHandler : ComposableCallHandler {
             border = border
         )
     }
-
 }

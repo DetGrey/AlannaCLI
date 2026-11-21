@@ -14,7 +14,6 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
-import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -43,7 +42,7 @@ class StyledContainerHandler : ComposableCallHandler {
         if (calleeName !in supportedCallees) return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
-        val children = ChildExtractionUtils.extractChildren(call, context)
+        val children = HandlerExtractionUtils.extractChildren(call, context)
 
         return listOf(
             ContainerNode(
@@ -60,27 +59,19 @@ class StyledContainerHandler : ComposableCallHandler {
      * Reads shape, border, and background from the container and supplies supported defaults.
      */
     private fun extractStyleProperties(call: KtCallExpression, calleeName: String, context: TransformContext): StyleProperties {
-        // 1. CornerRadius resolution (shape parameter)
-        val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
-        val cornerRadius = if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr, context.themeTokens).knownOrUnknown("Shape could not be read")
-        } else {
-            IrValue.Known(defaultCornerRadiusFor(calleeName))
-        }
+        val cornerRadius = HandlerExtractionUtils.extractShape(
+            call = call,
+            themeTokens = context.themeTokens,
+            defaultRadius = defaultCornerRadiusFor(calleeName)
+        )
 
-        // 2. Border resolution (border parameter)
-        val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border")
-        val border = if (borderExpr != null) {
-            if (borderExpr.text == "null") IrValue.Absent
-            else ComposeValueParser.extractBorder(borderExpr).knownOrUnknown("Border could not be read")
-        } else if (calleeName == "OutlinedCard") {
-            // Material 3 OutlinedCard defaults to a 1dp outline token border
+        val defaultBorder = if (calleeName == "OutlinedCard") {
             IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outline")))
         } else {
             IrValue.Absent
         }
+        val border = HandlerExtractionUtils.extractBorder(call, defaultBorder)
 
-        // 3. Background color resolution (color / colors parameter)
         val background = extractBackground(call, calleeName)
 
         return StyleProperties(
@@ -100,18 +91,11 @@ class StyledContainerHandler : ComposableCallHandler {
             return colorExpr?.let(::extractBackgroundPaint) ?: IrValue.Unknown("Surface color comes from the component")
         }
 
-        // Card / ElevatedCard / OutlinedCard: check colors parameter
-        val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
-            ?: return IrValue.Unknown("Card color comes from the component")
-        val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
-        if (PsiExpressionUtils.unpackName(colorsCall) !in setOf("cardColors", "elevatedCardColors", "outlinedCardColors")) {
-            return IrValue.Unknown("Card container color could not be read")
-        }
-
-        val containerColorExpr = colorsCall?.let {
-            PsiExpressionUtils.findArgumentExpression(it, "containerColor", positionalIndex = 0)
-        }
-        return containerColorExpr?.let(::extractBackgroundPaint) ?: IrValue.Unknown("Card color comes from the component")
+        return HandlerExtractionUtils.extractContainerColor(
+            call = call,
+            defaultReason = "Card color comes from the component",
+            allowedFactoryCalls = setOf("cardColors", "elevatedCardColors", "outlinedCardColors")
+        )
     }
 
     /**

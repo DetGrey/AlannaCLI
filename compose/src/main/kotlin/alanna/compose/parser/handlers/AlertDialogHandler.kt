@@ -17,10 +17,10 @@ class AlertDialogHandler : ComposableCallHandler { //TODO skal måske senere bli
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val title = ChildExtractionUtils.extractSlot(call, "title", context)
-        val body = ChildExtractionUtils.extractSlot(call, "text", context)
-        val actions = ChildExtractionUtils.extractSlot(call, "dismissButton", context) +
-            ChildExtractionUtils.extractSlot(call, "confirmButton", context)
+        val title = HandlerExtractionUtils.extractSlot(call, "title", context)
+        val body = HandlerExtractionUtils.extractSlot(call, "text", context)
+        val actions = HandlerExtractionUtils.extractSlot(call, "dismissButton", context) +
+            HandlerExtractionUtils.extractSlot(call, "confirmButton", context)
 
         val children = buildList {
             addAll(title)

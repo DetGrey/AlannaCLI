@@ -11,7 +11,6 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
-import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 
@@ -81,7 +80,7 @@ class StandardContainerHandler : ComposableCallHandler {
                 primary = items.alignment,
                 counter = ComposeAlignmentParser.parseCounterAlignment(call, itemAlignment, positionalIndex = 3)
             ),
-            children = ChildExtractionUtils.extractChildren(call, context),
+            children = HandlerExtractionUtils.extractChildren(call, context),
             sourceLocation = location,
             name = calleeName,
             // Item alignment is at position 3. The two limits come after it.
@@ -96,7 +95,7 @@ class StandardContainerHandler : ComposableCallHandler {
     private fun flowLimit(argument: KtValueArgument?): IrValue<Int> {
         if (argument == null) return IrValue.Absent
         val value = ComposeValueParser.extractIntegerLiteral(argument.getArgumentExpression())
-        return value?.takeIf { it >= 0 }.knownOrUnknown()
+        return if (value != null && value >= 0) IrValue.Known(value) else IrValue.Unknown()
     }
 
     /**
@@ -111,7 +110,7 @@ class StandardContainerHandler : ComposableCallHandler {
         val arrangement = ComposeArrangementParser.parse(call, "verticalArrangement", positionalIndex = 1)
         val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment", positionalIndex = 2)
         val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
-        val children = ChildExtractionUtils.extractChildren(call, context)
+        val children = HandlerExtractionUtils.extractChildren(call, context)
 
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
@@ -135,7 +134,7 @@ class StandardContainerHandler : ComposableCallHandler {
         val arrangement = ComposeArrangementParser.parse(call, "horizontalArrangement", positionalIndex = 1)
         val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "verticalAlignment", positionalIndex = 2)
         val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
-        val children = ChildExtractionUtils.extractChildren(call, context)
+        val children = HandlerExtractionUtils.extractChildren(call, context)
 
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
@@ -156,7 +155,7 @@ class StandardContainerHandler : ComposableCallHandler {
         context: TransformContext
     ): ContainerNode {
         val alignment = ComposeAlignmentParser.parseBoxContentAlignment(call)
-        val children = ChildExtractionUtils.extractChildren(call, context)
+        val children = HandlerExtractionUtils.extractChildren(call, context)
 
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),

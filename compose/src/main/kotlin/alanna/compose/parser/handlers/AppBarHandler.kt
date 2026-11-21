@@ -64,13 +64,13 @@ class AppBarHandler : ComposableCallHandler {
         val children = mutableListOf<LayoutNode>()
 
         // 1. Navigation icon slot (e.g. back button / drawer trigger)
-        children.addAll(ChildExtractionUtils.extractSlot(call, "navigationIcon", context))
+        children.addAll(HandlerExtractionUtils.extractSlot(call, "navigationIcon", context))
 
         // 2. Title slot
-        children.addAll(ChildExtractionUtils.extractSlot(call, "title", context))
+        children.addAll(HandlerExtractionUtils.extractSlot(call, "title", context))
 
         // 3. Actions slot (e.g. search, overflow menu)
-        children.addAll(ChildExtractionUtils.extractSlot(call, "actions", context))
+        children.addAll(HandlerExtractionUtils.extractSlot(call, "actions", context))
 
         val primaryAlign = if (calleeName == "CenterAlignedTopAppBar") {
             PrimaryAlignment.SPACE_BETWEEN
@@ -108,8 +108,8 @@ class AppBarHandler : ComposableCallHandler {
                 val callee = PsiExpressionUtils.unpackName(itemCall)
                 if (itemCall != null && callee == "NavigationBarItem") {
                     val itemLoc = context.extractSourceLocation(itemCall, context)
-                    val iconNodes = ChildExtractionUtils.extractSlot(itemCall, "icon", context)
-                    val labelNodes = ChildExtractionUtils.extractSlot(itemCall, "label", context)
+                    val iconNodes = HandlerExtractionUtils.extractSlot(itemCall, "icon", context)
+                    val labelNodes = HandlerExtractionUtils.extractSlot(itemCall, "label", context)
 
                     children.add(
                         ContainerNode(

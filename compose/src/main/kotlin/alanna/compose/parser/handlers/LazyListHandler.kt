@@ -53,7 +53,7 @@ class LazyListHandler : ComposableCallHandler {
         val children = extractLazyChildren(call, context)
 
         // ContentPadding extraction (contentPadding = PaddingValues(...))
-        val contentPadding = ChildExtractionUtils.extractContentPadding(call, context.localDeclarations, positionalIndex = 2)
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.localDeclarations, positionalIndex = 2)
 
         return listOf(
             ContainerNode(

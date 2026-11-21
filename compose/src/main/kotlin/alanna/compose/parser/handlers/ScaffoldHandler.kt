@@ -31,16 +31,16 @@ class ScaffoldHandler : ComposableCallHandler {
         val children = mutableListOf<LayoutNode>()
 
         // 1. Top navigation slot: topBar = { ... }
-        children.addAll(ChildExtractionUtils.extractSlot(call, "topBar", context))
+        children.addAll(HandlerExtractionUtils.extractSlot(call, "topBar", context))
 
         // 2. Primary screen content: { innerPadding -> ... } or content = { ... }
-        children.addAll(ChildExtractionUtils.extractChildren(call, context))
+        children.addAll(HandlerExtractionUtils.extractChildren(call, context))
 
         // 3. Bottom navigation slot: bottomBar = { ... }
-        children.addAll(ChildExtractionUtils.extractSlot(call, "bottomBar", context))
+        children.addAll(HandlerExtractionUtils.extractSlot(call, "bottomBar", context))
 
         // 4. Floating action button slot: floatingActionButton = { ... }
-        children.addAll(ChildExtractionUtils.extractSlot(call, "floatingActionButton", context))
+        children.addAll(HandlerExtractionUtils.extractSlot(call, "floatingActionButton", context))
 
         return listOf(
             ContainerNode(

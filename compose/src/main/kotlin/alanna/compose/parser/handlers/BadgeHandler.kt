@@ -57,10 +57,10 @@ class BadgeHandler : ComposableCallHandler {
         val children = mutableListOf<LayoutNode>()
 
         // 1. Primary content (e.g. Icon inside BadgedBox { Icon(...) })
-        children.addAll(ChildExtractionUtils.extractChildren(call, context))
+        children.addAll(HandlerExtractionUtils.extractChildren(call, context))
 
         // 2. Overlay badge slot: badge = { Badge { Text("3") } }
-        children.addAll(ChildExtractionUtils.extractSlot(call, "badge", context))
+        children.addAll(HandlerExtractionUtils.extractSlot(call, "badge", context))
 
         return listOf(
             ContainerNode(
@@ -80,7 +80,7 @@ class BadgeHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val children = ChildExtractionUtils.extractChildren(call, context)
+        val children = HandlerExtractionUtils.extractChildren(call, context)
 
         // Background color resolution (containerColor parameter)
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "containerColor")

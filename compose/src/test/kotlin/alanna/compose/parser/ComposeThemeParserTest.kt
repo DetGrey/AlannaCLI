@@ -413,4 +413,32 @@ class ComposeThemeParserTest {
 
         assertEquals(CornerRadius.all(20f), tokens.resolveShape("large"))
     }
+
+    /**
+     * Checks that the theme parser extracts top-level dp dimension constants and aliases into dimensions tokens.
+     */
+    @Test
+    fun `parses top-level dp dimension constants and aliases`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val file = psi.createAndParse(
+            tempDir,
+            "Dimens.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.ui.unit.dp
+
+            val SpacingSmall = 8.dp
+            val SpacingMedium = 16.dp
+            val SpacingDefault = SpacingMedium
+            """
+        )
+
+        val tokens = themeParser.parse(file.ktFile)
+
+        assertEquals(8f, tokens.resolveDimension("SpacingSmall"))
+        assertEquals(16f, tokens.resolveDimension("SpacingMedium"))
+        assertEquals(16f, tokens.resolveDimension("SpacingDefault"))
+    }
 }
