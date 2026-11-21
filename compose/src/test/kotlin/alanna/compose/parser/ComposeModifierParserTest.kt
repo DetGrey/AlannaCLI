@@ -19,12 +19,12 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -554,7 +554,7 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, (values.background as IrValue.Known).value)
+        val solid = assertIs<BackgroundStyle.Solid>((values.background as IrValue.Known).value)
         assertEquals(ColorValue.Literal("#FFFF0000"), solid.color)
         assertEquals(CornerRadius.all(12f), values.cornerRadius?.knownValue())
     }
@@ -594,8 +594,8 @@ class ComposeModifierParserTest {
         val values = ComposeModifierParser.parse(call)
         val border = values.border?.knownValue()
         assertNotNull(border)
-        assertEquals(2f, border?.widthDp?.knownValue())
-        assertEquals(ColorValue.Literal("#FF0000FF"), border?.color?.knownValue())
+        assertEquals(2f, border.widthDp.knownValue())
+        assertEquals(ColorValue.Literal("#FF0000FF"), border.color.knownValue())
         assertEquals(CornerRadius.all(8f), values.cornerRadius?.knownValue())
     }
 
@@ -748,7 +748,7 @@ class ComposeModifierParserTest {
         val values = ComposeModifierParser.parse(call)
         assertEquals(0f, values.padding.topDp)
         assertEquals(0f, values.padding.startDp)
-        val token = assertInstanceOf(DimensionValue.TokenRef::class.java,
+        val token = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(PaddingEdge.TOP).single().knownValue())
         assertEquals("medium", token.name)
         assertEquals(IrValue.Unknown(), token.resolvedDp)
@@ -782,7 +782,7 @@ class ComposeModifierParserTest {
 
         val values = ComposeModifierParser.parse(call)
         assertEquals(0f, values.padding.topDp)
-        val token = assertInstanceOf(DimensionValue.TokenRef::class.java,
+        val token = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(PaddingEdge.TOP).single().knownValue())
         assertEquals("customUnknown", token.name)
         assertEquals(IrValue.Unknown(), token.resolvedDp)
@@ -1089,9 +1089,9 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        val firstToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+        val firstToken = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(firstEdge).single().knownValue())
-        val secondToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+        val secondToken = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(secondEdge).single().knownValue())
 
         assertEquals(expectedTokenName, firstToken.name)
@@ -1135,15 +1135,15 @@ class ComposeModifierParserTest {
         assertEquals(0f, values.padding.endDp)
         assertEquals(0f, values.padding.bottomDp)
 
-        val topToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+        val topToken = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(PaddingEdge.TOP).single().knownValue())
         assertEquals("medium", topToken.name)
 
-        val startToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+        val startToken = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(PaddingEdge.START).single().knownValue())
         assertEquals("small", startToken.name)
 
-        val endToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+        val endToken = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(PaddingEdge.END).single().knownValue())
         assertEquals("small", endToken.name)
     }
@@ -1177,7 +1177,7 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        val bottomToken = assertInstanceOf(DimensionValue.TokenRef::class.java,
+        val bottomToken = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(PaddingEdge.BOTTOM).single().knownValue())
         assertEquals("bottomInsetMedium", bottomToken.name)
     }
@@ -1204,7 +1204,7 @@ class ComposeModifierParserTest {
 
         assertEquals(IrValue.Known(SizingRule.FIXED(100f)), root.constraints.horizontal)
         assertEquals(IrValue.Known(SizingRule.FIXED(150f)), root.constraints.vertical)
-        val ratio = assertInstanceOf(IrValue.Known::class.java, root.constraints.aspectRatio)
+        val ratio = assertIs<IrValue.Known<*>>(root.constraints.aspectRatio)
         assertEquals(2f / 3f, ratio.value as Float, 0.0001f)
     }
 
@@ -1230,7 +1230,7 @@ class ComposeModifierParserTest {
 
         assertEquals(IrValue.Known(SizingRule.FIXED(100f)), root.constraints.horizontal)
         assertEquals(IrValue.Known(SizingRule.FIXED(150f)), root.constraints.vertical)
-        val ratio = assertInstanceOf(IrValue.Known::class.java, root.constraints.aspectRatio)
+        val ratio = assertIs<IrValue.Known<*>>(root.constraints.aspectRatio)
         assertEquals(2f / 3f, ratio.value as Float, 0.0001f)
     }
 
@@ -1256,7 +1256,7 @@ class ComposeModifierParserTest {
 
         assertEquals(IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))), root.constraints.horizontal)
         assertEquals(IrValue.Absent, root.constraints.vertical)
-        val ratio = assertInstanceOf(IrValue.Known::class.java, root.constraints.aspectRatio)
+        val ratio = assertIs<IrValue.Known<*>>(root.constraints.aspectRatio)
         assertEquals(16f / 9f, ratio.value as Float, 0.0001f)
     }
 
@@ -1282,7 +1282,7 @@ class ComposeModifierParserTest {
 
         assertEquals(IrValue.Known(SizingRule.FIXED(100f)), root.constraints.horizontal)
         assertEquals(IrValue.Absent, root.constraints.vertical)
-        assertInstanceOf(IrValue.Unknown::class.java, root.constraints.aspectRatio)
+        assertIs<IrValue.Unknown>(root.constraints.aspectRatio)
     }
 
     /**
@@ -1457,7 +1457,7 @@ class ComposeModifierParserTest {
             }
         """)
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(
             IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))),
             container.constraints.horizontal
@@ -1485,7 +1485,7 @@ class ComposeModifierParserTest {
             }
         """)
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(
             IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))),
             container.constraints.horizontal

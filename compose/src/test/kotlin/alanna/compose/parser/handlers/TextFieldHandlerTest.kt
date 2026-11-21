@@ -11,9 +11,9 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -58,12 +58,12 @@ class TextFieldHandlerTest {
             """
         )
 
-        val field = assertInstanceOf(ContainerNode::class.java, root)
+        val field = assertIs<ContainerNode>(root)
         assertEquals(calleeName, field.name)
         assertEquals(LayoutDirection.HORIZONTAL, field.direction.knownValue())
         assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.START), counter = IrValue.Known(CounterAlignment.CENTER)), field.alignment)
         assertEquals(1, field.children.size)
-        val text = assertInstanceOf(TextNode::class.java, field.children.first())
+        val text = assertIs<TextNode>(field.children.first())
         assertEquals("Enter text...", text.text)
     }
 
@@ -95,9 +95,9 @@ class TextFieldHandlerTest {
             """
         )
 
-        val field = assertInstanceOf(ContainerNode::class.java, root)
+        val field = assertIs<ContainerNode>(root)
         assertEquals(1, field.children.size)
-        val text = assertInstanceOf(TextNode::class.java, field.children.first())
+        val text = assertIs<TextNode>(field.children.first())
         assertEquals("Email Address", text.text)
     }
 
@@ -132,11 +132,11 @@ class TextFieldHandlerTest {
             """
         )
 
-        val field = assertInstanceOf(ContainerNode::class.java, root)
+        val field = assertIs<ContainerNode>(root)
         assertEquals(3, field.children.size)
-        val leadingIcon = assertInstanceOf(LeafNode::class.java, field.children[0])
-        val placeholderText = assertInstanceOf(TextNode::class.java, field.children[1])
-        val trailingIcon = assertInstanceOf(LeafNode::class.java, field.children[2])
+        val leadingIcon = assertIs<LeafNode>(field.children[0])
+        val placeholderText = assertIs<TextNode>(field.children[1])
+        val trailingIcon = assertIs<LeafNode>(field.children[2])
 
         assertEquals("Icon", leadingIcon.name)
         assertEquals("Search...", placeholderText.text)
@@ -171,7 +171,7 @@ class TextFieldHandlerTest {
             """
         )
 
-        val field = assertInstanceOf(ContainerNode::class.java, root)
+        val field = assertIs<ContainerNode>(root)
         assertTrue(field.style.cornerRadius is IrValue.Unknown)
         assertTrue(field.style.border is IrValue.Unknown)
     }

@@ -9,9 +9,9 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.ThemeTokensMap
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -118,7 +118,7 @@ class ComposeValueParserTest {
         val arg = call.valueArguments.first().getArgumentExpression()
         val dimension = ComposeValueParser.extractDimension(arg)
 
-        val literal = assertInstanceOf(DimensionValue.Literal::class.java, dimension)
+        val literal = assertIs<DimensionValue.Literal>(dimension)
         assertEquals(expectedDp, literal.dp)
         assertEquals(IrValue.Known(expectedDp), literal.valueDp)
     }
@@ -145,7 +145,7 @@ class ComposeValueParserTest {
         val arg = call.valueArguments.first().getArgumentExpression()
         val dimension = ComposeValueParser.extractDimension(arg)
 
-        val token = assertInstanceOf(DimensionValue.TokenRef::class.java, dimension)
+        val token = assertIs<DimensionValue.TokenRef>(dimension)
         assertEquals(expectedName, token.name)
         assertEquals(IrValue.Unknown(), token.resolvedDp)
         assertEquals(IrValue.Unknown(), token.valueDp)
@@ -283,7 +283,7 @@ class ComposeValueParserTest {
 
         assertNotNull(border)
         assertEquals(2f, border.widthDp.knownValue())
-        val token = assertInstanceOf(ColorValue.TokenRef::class.java, border.color.knownValue())
+        val token = assertIs<ColorValue.TokenRef>(border.color.knownValue())
         assertEquals("outline", token.name)
     }
 
@@ -320,7 +320,7 @@ class ComposeValueParserTest {
         val arg = call.valueArguments.first().getArgumentExpression()
         val color = ComposeValueParser.extractColor(arg)
 
-        val token = assertInstanceOf(ColorValue.TokenRef::class.java, color)
+        val token = assertIs<ColorValue.TokenRef>(color)
         assertEquals("primary", token.name)
     }
 
@@ -333,7 +333,7 @@ class ComposeValueParserTest {
         val arg = call.valueArguments.first().getArgumentExpression()
         val color = ComposeValueParser.extractColor(arg)
 
-        val token = assertInstanceOf(ColorValue.TokenRef::class.java, color)
+        val token = assertIs<ColorValue.TokenRef>(color)
         assertEquals("primary", token.name)
     }
 
@@ -355,7 +355,7 @@ class ComposeValueParserTest {
         val arg = call.valueArguments.first().getArgumentExpression()
         val color = ComposeValueParser.extractColor(arg)
 
-        val token = assertInstanceOf(ColorValue.TokenRef::class.java, color)
+        val token = assertIs<ColorValue.TokenRef>(color)
         assertEquals(expectedTokenName, token.name)
     }
 

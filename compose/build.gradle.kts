@@ -12,15 +12,8 @@ dependencies {
 
 tasks.named<Test>("test") {
     useJUnitPlatform {
-        excludeTags("feasibility")
-    }
-
-    doFirst {
-        // Allow explicit test execution (e.g. IDE right-click "Run" or --tests flag) to run feasibility tests
-        if (filter.includePatterns.any { it.contains("Feasibility") } || project.hasProperty("runFeasibility")) {
-            (options as? JUnitPlatformOptions)?.let {
-                it.excludeTags = it.excludeTags - "feasibility"
-            }
+        if (!providers.gradleProperty("runFeasibility").isPresent) {
+            excludeTags("feasibility")
         }
     }
 }

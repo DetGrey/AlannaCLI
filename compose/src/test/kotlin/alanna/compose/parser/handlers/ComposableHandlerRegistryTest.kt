@@ -4,9 +4,9 @@ import alanna.compose.parser.TransformContext
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource

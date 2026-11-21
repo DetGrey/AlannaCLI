@@ -12,9 +12,9 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.TextOverflow
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.ThemeTokensMap
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -158,7 +158,7 @@ class TextHandlerTest {
 
     private fun extractText(callCode: String, psi: PsiTestEnvironment, tempDir: Path): TextNode {
         val nodes = handler.handle(psi.parseCall(tempDir, callCode), dummyLocation, context(tempDir))
-        return assertInstanceOf(TextNode::class.java, nodes.single())
+        return assertIs<TextNode>(nodes.single())
     }
 
     /**

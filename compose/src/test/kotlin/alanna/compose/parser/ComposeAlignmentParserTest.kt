@@ -8,8 +8,8 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.transform.flattenRedundantBoxes
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -131,7 +131,7 @@ class ComposeAlignmentParserTest {
             }
         """)
 
-        val box = assertInstanceOf(ContainerNode::class.java, root.flattenRedundantBoxes())
+        val box = assertIs<ContainerNode>(root.flattenRedundantBoxes())
         assertEquals(vertical.knownOrUnknown(), box.alignment.primary)
     }
 }

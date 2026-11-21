@@ -3,7 +3,7 @@ package alanna.compose.psi
 import alanna.compose.testutils.PsiTestExtension
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.junit.jupiter.api.assertThrows
+import kotlin.test.assertFailsWith
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -100,7 +100,7 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         val brokenFile = tempDir.resolve("BrokenScreen.kt")
         Files.writeString(brokenFile, sourceCode, StandardCharsets.UTF_8)
 
-        val exception = assertThrows<KotlinSyntaxException> {
+        val exception = assertFailsWith<KotlinSyntaxException> {
             parser.parseFile(brokenFile)
         }
 
@@ -133,7 +133,7 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         """.trimIndent()
         Files.writeString(multiErrorFile, sourceCode, StandardCharsets.UTF_8)
 
-        val exception = assertThrows<KotlinSyntaxException> {
+        val exception = assertFailsWith<KotlinSyntaxException> {
             parser.parseFile(multiErrorFile)
         }
 
@@ -153,7 +153,7 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         val screenFile = tempDir.resolve("EditableScreen.kt")
 
         Files.writeString(screenFile, "fun Broken( {", StandardCharsets.UTF_8)
-        assertThrows<KotlinSyntaxException> {
+        assertFailsWith<KotlinSyntaxException> {
             parser.parseFile(screenFile)
         }
 
@@ -168,7 +168,7 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
     fun `throws NoSuchFileException when source file does not exist`() {
         val missingFile = tempDir.resolve("DoesNotExist.kt")
 
-        assertThrows<NoSuchFileException> {
+        assertFailsWith<NoSuchFileException> {
             parser.parseFile(missingFile)
         }
     }
@@ -177,7 +177,7 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
     fun `throws IllegalArgumentException when target path is a directory`() {
         val directoryPath = Files.createDirectory(tempDir.resolve("subdir"))
 
-        assertThrows<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             parser.parseFile(directoryPath)
         }
     }
@@ -188,7 +188,7 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         val nonKtFile = tempDir.resolve(fileName)
         Files.writeString(nonKtFile, "content", StandardCharsets.UTF_8)
 
-        assertThrows<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             parser.parseFile(nonKtFile)
         }
     }

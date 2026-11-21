@@ -5,9 +5,9 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -50,7 +50,7 @@ class VisualLeafHandlerTest {
             """
         )
 
-        val leaf = assertInstanceOf(LeafNode::class.java, root)
+        val leaf = assertIs<LeafNode>(root)
         assertEquals(expectedKind, leaf.kind)
         assertEquals(calleeName, leaf.name)
 
@@ -87,7 +87,7 @@ class VisualLeafHandlerTest {
             """
         )
 
-        val leaf = assertInstanceOf(LeafNode::class.java, root)
+        val leaf = assertIs<LeafNode>(root)
         assertEquals(LeafKind.ICON, leaf.kind)
         assertEquals(calleeName, leaf.name)
         assertEquals(IrValue.Absent, leaf.constraints.horizontal)

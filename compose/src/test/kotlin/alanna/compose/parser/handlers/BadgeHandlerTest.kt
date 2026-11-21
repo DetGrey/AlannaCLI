@@ -12,9 +12,9 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -61,17 +61,17 @@ class BadgeHandlerTest {
             """
         )
 
-        val badgedBox = assertInstanceOf(ContainerNode::class.java, root)
+        val badgedBox = assertIs<ContainerNode>(root)
         assertEquals("BadgedBox", badgedBox.name)
         assertEquals(LayoutDirection.STACK, badgedBox.direction.knownValue())
         assertEquals(2, badgedBox.children.size)
 
         // 1. Primary content: Icon
-        val content = assertInstanceOf(LeafNode::class.java, badgedBox.children[0])
+        val content = assertIs<LeafNode>(badgedBox.children[0])
         assertEquals("Icon", content.name)
 
         // 2. Overlay badge: Badge container
-        val badge = assertInstanceOf(ContainerNode::class.java, badgedBox.children[1])
+        val badge = assertIs<ContainerNode>(badgedBox.children[1])
         assertEquals("Badge", badge.name)
         assertEquals(LayoutDirection.HORIZONTAL, badge.direction.knownValue())
         assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), badge.alignment)
@@ -79,7 +79,7 @@ class BadgeHandlerTest {
 
         // Badge indicator text
         assertEquals(1, badge.children.size)
-        val text = assertInstanceOf(TextNode::class.java, badge.children[0])
+        val text = assertIs<TextNode>(badge.children[0])
         assertEquals("8", text.text)
     }
 
@@ -106,7 +106,7 @@ class BadgeHandlerTest {
             """
         )
 
-        val badge = assertInstanceOf(ContainerNode::class.java, root)
+        val badge = assertIs<ContainerNode>(root)
         assertEquals("Badge", badge.name)
         assertTrue(badge.children.isEmpty())
         assertEquals(CornerRadius.Circular, badge.style.cornerRadius.knownValue())

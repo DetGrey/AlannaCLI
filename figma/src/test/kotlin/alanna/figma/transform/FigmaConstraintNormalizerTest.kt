@@ -13,11 +13,11 @@ import alanna.figma.model.FigmaInstanceNode
 import alanna.figma.model.FigmaNode
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaVectorNode
-import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import kotlin.test.assertEquals
 
 /**
  * Isolated unit tests for [FigmaConstraintNormalizer].

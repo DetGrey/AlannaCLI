@@ -1,9 +1,9 @@
 package alanna.core.ir
 
 import kotlinx.serialization.json.Json
-import org.junit.jupiter.api.Assertions.assertFalse
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 

@@ -11,8 +11,8 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -64,15 +64,15 @@ class AppBarHandlerTest {
             """
         )
 
-        val bar = assertInstanceOf(ContainerNode::class.java, root)
+        val bar = assertIs<ContainerNode>(root)
         assertEquals(calleeName, bar.name)
         assertEquals(LayoutDirection.HORIZONTAL, bar.direction.knownValue())
         assertEquals(Alignment(primary = IrValue.Known(expectedPrimary), counter = IrValue.Known(CounterAlignment.CENTER)), bar.alignment)
         assertEquals(3, bar.children.size)
 
-        val navIcon = assertInstanceOf(LeafNode::class.java, bar.children[0])
-        val titleText = assertInstanceOf(TextNode::class.java, bar.children[1])
-        val actionIcon = assertInstanceOf(LeafNode::class.java, bar.children[2])
+        val navIcon = assertIs<LeafNode>(bar.children[0])
+        val titleText = assertIs<TextNode>(bar.children[1])
+        val actionIcon = assertIs<LeafNode>(bar.children[2])
 
         assertEquals("Icon", navIcon.name)
         assertEquals("App Title", titleText.text)
@@ -118,24 +118,24 @@ class AppBarHandlerTest {
             """
         )
 
-        val navBar = assertInstanceOf(ContainerNode::class.java, root)
+        val navBar = assertIs<ContainerNode>(root)
         assertEquals("NavigationBar", navBar.name)
         assertEquals(LayoutDirection.HORIZONTAL, navBar.direction.knownValue())
         assertEquals(2, navBar.children.size)
 
-        val homeItem = assertInstanceOf(ContainerNode::class.java, navBar.children[0])
+        val homeItem = assertIs<ContainerNode>(navBar.children[0])
         assertEquals("NavigationBarItem", homeItem.name)
         assertEquals(LayoutDirection.VERTICAL, homeItem.direction.knownValue())
         assertEquals(2, homeItem.children.size)
-        assertInstanceOf(LeafNode::class.java, homeItem.children[0])
-        val homeLabel = assertInstanceOf(TextNode::class.java, homeItem.children[1])
+        assertIs<LeafNode>(homeItem.children[0])
+        val homeLabel = assertIs<TextNode>(homeItem.children[1])
         assertEquals("Home", homeLabel.text)
 
-        val settingsItem = assertInstanceOf(ContainerNode::class.java, navBar.children[1])
+        val settingsItem = assertIs<ContainerNode>(navBar.children[1])
         assertEquals("NavigationBarItem", settingsItem.name)
         assertEquals(LayoutDirection.VERTICAL, settingsItem.direction.knownValue())
         assertEquals(2, settingsItem.children.size)
-        val settingsLabel = assertInstanceOf(TextNode::class.java, settingsItem.children[1])
+        val settingsLabel = assertIs<TextNode>(settingsItem.children[1])
         assertEquals("Settings", settingsLabel.text)
     }
 }

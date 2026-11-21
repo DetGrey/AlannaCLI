@@ -2,9 +2,9 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -81,7 +81,7 @@ class PsiExpressionUtilsTest {
         val call = psi.parseCall(tempDir, "Button(onClick = { doSomething() }) { Text(\"Hi\") }")
         val lambda = PsiExpressionUtils.findLambda(call)
         assertNotNull(lambda)
-        assertEquals("{ Text(\"Hi\") }", lambda?.text)
+        assertEquals("{ Text(\"Hi\") }", lambda.text)
     }
 
     @Test
@@ -95,7 +95,7 @@ class PsiExpressionUtilsTest {
         )
         val lambda = PsiExpressionUtils.findLambda(call, "content")
         assertNotNull(lambda)
-        assertEquals("{ Text(\"Inside Surface\") }", lambda?.text)
+        assertEquals("{ Text(\"Inside Surface\") }", lambda.text)
     }
 
     @Test
@@ -109,7 +109,7 @@ class PsiExpressionUtilsTest {
         )
         val lambda = PsiExpressionUtils.findLambda(call, "itemContent")
         assertNotNull(lambda)
-        assertEquals("{ item -> MovieCard(item) }", lambda?.text)
+        assertEquals("{ item -> MovieCard(item) }", lambda.text)
     }
 
     @Test
@@ -120,7 +120,7 @@ class PsiExpressionUtilsTest {
         val expr = psi.parseExpression(tempDir, "androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)")
         val unpackedCall = PsiExpressionUtils.unpackCall(expr)
         assertNotNull(unpackedCall)
-        assertEquals("spacedBy", unpackedCall?.calleeExpression?.text)
+        assertEquals("spacedBy", unpackedCall.calleeExpression?.text)
         assertEquals("spacedBy", PsiExpressionUtils.unpackName(expr))
     }
 
@@ -158,7 +158,7 @@ class PsiExpressionUtilsTest {
         val call = psi.parseCall(tempDir, "Scaffold(topBar = { Text(\"Bar\") }) { Text(\"Body\") }")
         val namedLambda = PsiExpressionUtils.findNamedLambda(call, "topBar")
         assertNotNull(namedLambda)
-        assertEquals("{ Text(\"Bar\") }", namedLambda?.text)
+        assertEquals("{ Text(\"Bar\") }", namedLambda.text)
 
         assertNull(PsiExpressionUtils.findNamedLambda(call, "bottomBar"))
     }

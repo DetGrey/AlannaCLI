@@ -2,7 +2,6 @@ package alanna.figma.target
 
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -10,6 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class FigmaTargetParserTest {
@@ -50,7 +50,7 @@ class FigmaTargetParserTest {
     )
     @DisplayName("parse throws IllegalArgumentException for invalid or incomplete Figma URLs")
     fun `parse throws for invalid or incomplete URLs`(invalidUrl: String) {
-        assertThrows<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             FigmaTargetParser.parse(invalidUrl)
         }
     }
@@ -68,7 +68,7 @@ class FigmaTargetParserTest {
     @Test
     @DisplayName("parse throws when raw fileKey is provided without nodeId")
     fun `parse throws when raw fileKey lacks nodeId`() {
-        val exception = assertThrows<IllegalArgumentException> {
+        val exception = assertFailsWith<IllegalArgumentException> {
             FigmaTargetParser.parse("myFileKey123", nodeId = null)
         }
         assertEquals(
@@ -93,7 +93,7 @@ class FigmaTargetParserTest {
     @Test
     @DisplayName("parse throws when rawTarget is blank")
     fun `parse throws when rawTarget is blank`() {
-        assertThrows<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             FigmaTargetParser.parse("   ")
         }
     }

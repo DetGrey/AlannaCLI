@@ -6,9 +6,9 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.ThemeTokensMap
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -324,7 +324,7 @@ class ComposeThemeParserTest {
         // TokenRef colors should be enriched with light and dark resolved hex values
         val token = ColorValue.TokenRef("primary")
         val resolved = map.resolveColor(token)
-        val resolvedToken = assertInstanceOf(ColorValue.TokenRef::class.java, resolved)
+        val resolvedToken = assertIs<ColorValue.TokenRef>(resolved)
         assertEquals(IrValue.Known("#FF6650A4"), resolvedToken.resolvedHex)
         assertEquals(IrValue.Known("#FFD0BCFF"), resolvedToken.resolvedDarkHex)
     }

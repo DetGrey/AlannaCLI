@@ -8,9 +8,9 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertNotNull
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -53,7 +53,7 @@ class StyledContainerHandlerTest {
             """
         )
 
-        val card = assertInstanceOf(ContainerNode::class.java, root)
+        val card = assertIs<ContainerNode>(root)
         assertEquals("Card", card.name)
         assertEquals(CornerRadius.all(16f), card.style.cornerRadius.knownValue())
     }
@@ -83,7 +83,7 @@ class StyledContainerHandlerTest {
             """
         )
 
-        val card = assertInstanceOf(ContainerNode::class.java, root)
+        val card = assertIs<ContainerNode>(root)
         assertEquals(calleeName, card.name)
         assertEquals(CornerRadius.all(12f), card.style.cornerRadius.knownValue())
     }
@@ -114,7 +114,7 @@ class StyledContainerHandlerTest {
             """
         )
 
-        val card = assertInstanceOf(ContainerNode::class.java, root)
+        val card = assertIs<ContainerNode>(root)
         assertEquals("OutlinedCard", card.name)
         assertNotNull(card.style.border.knownValue())
         assertEquals(1f, card.style.border.knownValue()?.widthDp?.knownValue())
@@ -148,9 +148,9 @@ class StyledContainerHandlerTest {
             """
         )
 
-        val surface = assertInstanceOf(ContainerNode::class.java, root)
+        val surface = assertIs<ContainerNode>(root)
         assertEquals("Surface", surface.name)
-        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, (surface.style.background as IrValue.Known).value)
+        val solid = assertIs<BackgroundStyle.Solid>((surface.style.background as IrValue.Known).value)
         assertNotNull(solid.color)
     }
 }

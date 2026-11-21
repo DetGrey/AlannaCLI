@@ -14,9 +14,9 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertNotNull
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -71,12 +71,12 @@ class ButtonHandlerTest {
             """
         )
 
-        val button = assertInstanceOf(ContainerNode::class.java, root)
+        val button = assertIs<ContainerNode>(root)
         assertEquals(calleeName, button.name)
         assertEquals(LayoutDirection.HORIZONTAL, button.direction.knownValue())
         assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), button.alignment)
         assertEquals(1, button.children.size)
-        val text = assertInstanceOf(TextNode::class.java, button.children.first())
+        val text = assertIs<TextNode>(button.children.first())
         assertEquals("Action", text.text)
     }
 
@@ -106,11 +106,11 @@ class ButtonHandlerTest {
             """
         )
 
-        val button = assertInstanceOf(ContainerNode::class.java, root)
+        val button = assertIs<ContainerNode>(root)
         val border = button.style.border.knownValue()
         assertNotNull(border)
-        assertEquals(1f, border?.widthDp?.knownValue())
-        assertEquals(ColorValue.TokenRef("outline"), border?.color?.knownValue())
+        assertEquals(1f, border.widthDp.knownValue())
+        assertEquals(ColorValue.TokenRef("outline"), border.color.knownValue())
     }
 
     /**
@@ -141,7 +141,7 @@ class ButtonHandlerTest {
             """
         )
 
-        val button = assertInstanceOf(ContainerNode::class.java, root)
+        val button = assertIs<ContainerNode>(root)
         assertEquals(CornerRadius.all(16f), button.style.cornerRadius.knownValue())
     }
 
@@ -176,8 +176,8 @@ class ButtonHandlerTest {
             """
         )
 
-        val button = assertInstanceOf(ContainerNode::class.java, root)
-        val solid = assertInstanceOf(BackgroundStyle.Solid::class.java, (button.style.background as IrValue.Known).value)
+        val button = assertIs<ContainerNode>(root)
+        val solid = assertIs<BackgroundStyle.Solid>((button.style.background as IrValue.Known).value)
         assertNotNull(solid.color)
     }
 
@@ -207,9 +207,9 @@ class ButtonHandlerTest {
             """
         )
 
-        val column = assertInstanceOf(ContainerNode::class.java, root)
-        val standardButton = assertInstanceOf(ContainerNode::class.java, column.children[0])
-        val textButton = assertInstanceOf(ContainerNode::class.java, column.children[1])
+        val column = assertIs<ContainerNode>(root)
+        val standardButton = assertIs<ContainerNode>(column.children[0])
+        val textButton = assertIs<ContainerNode>(column.children[1])
 
         assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), standardButton.padding.knownValue())
         assertEquals(PaddingValues.symmetric(horizontalDp = 12f, verticalDp = 8f), textButton.padding.knownValue())
@@ -243,7 +243,7 @@ class ButtonHandlerTest {
             """
         )
 
-        val button = assertInstanceOf(ContainerNode::class.java, root)
+        val button = assertIs<ContainerNode>(root)
         assertEquals(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 4f), button.padding.knownValue())
     }
 }

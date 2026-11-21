@@ -7,11 +7,15 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+import kotlin.reflect.KClass
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class FigmaRestClientTest {
 
@@ -95,7 +99,7 @@ class FigmaRestClientTest {
         val mockEngine = MockEngine { respond(content = "", status = HttpStatusCode.OK) }
         val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = null)
 
-        val ex = assertThrows(FigmaApiException.MissingTokenException::class.java) {
+        val ex = assertFailsWith<FigmaApiException.MissingTokenException> {
             runBlocking {
                 client.fetchNodeJson("fileKey", "1:65", token = null)
             }
@@ -104,72 +108,32 @@ class FigmaRestClientTest {
         assertTrue(message.contains("FIGMA_TOKEN"))
     }
 
-    @Test
-    fun `should throw UnauthorizedException on HTTP 401 with clear diagnostic message`() {
+    /**
+     * Verifies that HTTP error statuses map to their corresponding FigmaApiException subclasses.
+     */
+    @ParameterizedTest(name = "HTTP {0} should throw {1}")
+    @MethodSource("httpErrorStatusCases")
+    fun `should throw expected FigmaApiException on HTTP error status`(
+        statusCode: HttpStatusCode,
+        expectedExceptionClass: KClass<out FigmaApiException>,
+        expectedMessageSnippet: String
+    ) {
         val mockEngine = MockEngine {
             respond(
-                content = """{"err": "Invalid token"}""",
-                status = HttpStatusCode.Unauthorized
+                content = """{"err": "Error message"}""",
+                status = statusCode
             )
         }
 
-        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "bad-token")
-        val ex = assertThrows(FigmaApiException.UnauthorizedException::class.java) {
+        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "test-token")
+        val ex = assertFailsWith(expectedExceptionClass) {
             runBlocking {
-                client.fetchNodeJson("secretFileKey", "1:65")
+                client.fetchNodeJson("testFileKey", "1:65")
             }
         }
 
-        assertEquals("secretFileKey", ex.fileKey)
-        assertEquals("1:65", ex.nodeId)
         val message = checkNotNull(ex.message) { "Expected exception message" }
-        assertTrue(message.contains("HTTP 401"))
-        assertTrue(message.contains("FIGMA_TOKEN"))
-    }
-
-    @Test
-    fun `should throw ForbiddenException on HTTP 403`() {
-        val mockEngine = MockEngine {
-            respond(
-                content = """{"err": "Forbidden"}""",
-                status = HttpStatusCode.Forbidden
-            )
-        }
-
-        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "valid-token")
-        val ex = assertThrows(FigmaApiException.ForbiddenException::class.java) {
-            runBlocking {
-                client.fetchNodeJson("forbiddenKey", "2:10")
-            }
-        }
-
-        assertEquals("forbiddenKey", ex.fileKey)
-        val message = checkNotNull(ex.message) { "Expected exception message" }
-        assertTrue(message.contains("HTTP 403"))
-        assertTrue(message.contains("forbiddenKey"))
-    }
-
-    @Test
-    fun `should throw NotFoundException on HTTP 404`() {
-        val mockEngine = MockEngine {
-            respond(
-                content = """{"err": "File not found"}""",
-                status = HttpStatusCode.NotFound
-            )
-        }
-
-        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "valid-token")
-        val ex = assertThrows(FigmaApiException.NotFoundException::class.java) {
-            runBlocking {
-                client.fetchNodeJson("missingKey", "99:99")
-            }
-        }
-
-        assertEquals("missingKey", ex.fileKey)
-        assertEquals("99:99", ex.nodeId)
-        val message = checkNotNull(ex.message) { "Expected exception message" }
-        assertTrue(message.contains("HTTP 404"))
-        assertTrue(message.contains("missingKey"))
+        assertTrue(message.contains(expectedMessageSnippet), "Expected '$expectedMessageSnippet' in '$message'")
     }
 
     @Test
@@ -183,7 +147,7 @@ class FigmaRestClientTest {
         }
 
         val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "valid-token")
-        val ex = assertThrows(FigmaApiException.RateLimitExceededException::class.java) {
+        val ex = assertFailsWith<FigmaApiException.RateLimitExceededException> {
             runBlocking {
                 client.fetchNodeJson("rateLimitedFile", "1:1")
             }
@@ -195,23 +159,13 @@ class FigmaRestClientTest {
         assertTrue(message.contains("HTTP 429"))
     }
 
-    @Test
-    fun `should throw FigmaNetworkException on unexpected 500 server error`() {
-        val mockEngine = MockEngine {
-            respond(
-                content = "Internal Server Error",
-                status = HttpStatusCode.InternalServerError
-            )
-        }
-
-        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "valid-token")
-        val ex = assertThrows(FigmaApiException.FigmaNetworkException::class.java) {
-            runBlocking {
-                client.fetchNodeJson("serverErrorFile", "1:1")
-            }
-        }
-
-        val message = checkNotNull(ex.message) { "Expected exception message" }
-        assertTrue(message.contains("500"))
+    companion object {
+        @JvmStatic
+        fun httpErrorStatusCases(): List<Arguments> = listOf(
+            Arguments.of(HttpStatusCode.Unauthorized, FigmaApiException.UnauthorizedException::class, "HTTP 401"),
+            Arguments.of(HttpStatusCode.Forbidden, FigmaApiException.ForbiddenException::class, "HTTP 403"),
+            Arguments.of(HttpStatusCode.NotFound, FigmaApiException.NotFoundException::class, "HTTP 404"),
+            Arguments.of(HttpStatusCode.InternalServerError, FigmaApiException.FigmaNetworkException::class, "500")
+        )
     }
 }

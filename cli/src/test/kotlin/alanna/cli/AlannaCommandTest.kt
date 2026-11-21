@@ -8,12 +8,13 @@ import alanna.orchestrator.DumpTarget
 import alanna.orchestrator.PipelineOrchestrator
 import alanna.orchestrator.PipelineResult
 import alanna.orchestrator.ValidationConfig
+import com.github.ajalt.clikt.core.PrintHelpMessage
+import com.github.ajalt.clikt.core.PrintMessage
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.core.parse
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
@@ -21,6 +22,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import java.nio.file.Path
 import java.util.stream.Stream
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -126,7 +128,7 @@ class AlannaCommandTest {
     fun `throws UsageError when source is missing`() {
         val command = AlannaCommand()
 
-        val exception = assertThrows<UsageError> {
+        val exception = assertFailsWith<UsageError> {
             command.parse(listOf("-u", "https://www.figma.com/design/key123/Doc?node-id=1-65"))
         }
         assertTrue(exception.message?.contains("Missing Kotlin source file") == true)
@@ -137,52 +139,47 @@ class AlannaCommandTest {
     fun `throws UsageError when Figma target is missing`() {
         val command = AlannaCommand()
 
-        val exception = assertThrows<UsageError> {
+        val exception = assertFailsWith<UsageError> {
             command.parse(listOf("Screen.kt"))
         }
         assertTrue(exception.message?.contains("Missing Figma design target") == true)
     }
 
-    @Test
-    @DisplayName("throws ProgramResult(1) when pipeline returns SourceError")
-    fun `throws ProgramResult 1 on SourceError`() {
-        val errorOrchestrator = RecordingOrchestrator(
-            stubResult = PipelineResult.SourceError(message = "Unresolved composable")
-        )
+    @ParameterizedTest(name = "throws ProgramResult(1) when pipeline returns {0}")
+    @MethodSource("pipelineErrorCases")
+    @DisplayName("throws ProgramResult(1) when pipeline returns an error result")
+    fun `throws ProgramResult 1 on pipeline errors`(
+        @Suppress("UNUSED_PARAMETER") caseName: String,
+        stubResult: PipelineResult
+    ) {
+        val errorOrchestrator = RecordingOrchestrator(stubResult = stubResult)
         val command = AlannaCommand(orchestratorFactory = { errorOrchestrator })
 
-        val result = assertThrows<ProgramResult> {
+        val result = assertFailsWith<ProgramResult> {
             command.parse(listOf("Screen.kt", "https://www.figma.com/design/key/Doc?node-id=1-65"))
         }
         assertEquals(1, result.statusCode)
     }
 
     @Test
-    @DisplayName("throws ProgramResult(1) when pipeline returns FigmaError")
-    fun `throws ProgramResult 1 on FigmaError`() {
-        val errorOrchestrator = RecordingOrchestrator(
-            stubResult = PipelineResult.FigmaError(message = "401 Unauthorized")
-        )
-        val command = AlannaCommand(orchestratorFactory = { errorOrchestrator })
-
-        val result = assertThrows<ProgramResult> {
-            command.parse(listOf("Screen.kt", "https://www.figma.com/design/key/Doc?node-id=1-65"))
+    @DisplayName("parses --version flag and prints current version")
+    fun `parses version flag and prints current version`() {
+        val command = AlannaCommand()
+        val exception = assertFailsWith<PrintMessage> {
+            command.parse(listOf("--version"))
         }
-        assertEquals(1, result.statusCode)
+        assertEquals(exception.message?.contains(AlannaVersion.CURRENT), true)
     }
 
     @Test
-    @DisplayName("throws ProgramResult(1) when pipeline returns ConfigurationError")
-    fun `throws ProgramResult 1 on ConfigurationError`() {
-        val errorOrchestrator = RecordingOrchestrator(
-            stubResult = PipelineResult.ConfigurationError(message = "Source file does not exist")
-        )
-        val command = AlannaCommand(orchestratorFactory = { errorOrchestrator })
-
-        val result = assertThrows<ProgramResult> {
-            command.parse(listOf("Screen.kt", "https://www.figma.com/design/key/Doc?node-id=1-65"))
+    @DisplayName("parses --help flag and prints usage instructions")
+    fun `parses help flag and prints usage instructions`() {
+        val command = AlannaCommand()
+        assertFailsWith<PrintHelpMessage> {
+            command.parse(listOf("--help"))
         }
-        assertEquals(1, result.statusCode)
+        val help = assertNotNull(command.getFormattedHelp())
+        assertTrue(help.contains("Usage:"))
     }
 
     @ParameterizedTest
@@ -228,7 +225,7 @@ class AlannaCommandTest {
     ) {
         val command = AlannaCommand()
 
-        val exception = assertThrows<UsageError> {
+        val exception = assertFailsWith<UsageError> {
             command.parse(listOf(flag))
         }
         assertEquals(exception.message?.contains(expectedErrorSubstring), true)
@@ -239,7 +236,7 @@ class AlannaCommandTest {
     fun `throws UsageError on invalid dump-ir target value`() {
         val command = AlannaCommand()
 
-        val exception = assertThrows<UsageError> {
+        val exception = assertFailsWith<UsageError> {
             command.parse(listOf("Screen.kt", "figma.json", "--dump-ir=unknown"))
         }
         assertEquals(exception.message?.contains("Invalid --dump-ir target"), true)
@@ -258,6 +255,13 @@ class AlannaCommandTest {
     }
 
     companion object {
+        @JvmStatic
+        fun pipelineErrorCases(): Stream<Arguments> = Stream.of(
+            Arguments.of("SourceError", PipelineResult.SourceError(message = "Unresolved composable")),
+            Arguments.of("FigmaError", PipelineResult.FigmaError(message = "401 Unauthorized")),
+            Arguments.of("ConfigurationError", PipelineResult.ConfigurationError(message = "Source file does not exist"))
+        )
+
         @JvmStatic
         fun dumpIrArgumentCases(): Stream<Arguments> = Stream.of(
             Arguments.of(

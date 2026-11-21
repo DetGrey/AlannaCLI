@@ -1,12 +1,13 @@
 package alanna.figma.model
 
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class FigmaSerializationTest {
 
@@ -63,8 +64,7 @@ class FigmaSerializationTest {
 
         val node = FigmaJsonParser.parseNode(json)
 
-        assertTrue(node is FigmaFrameNode)
-        val frame = node as FigmaFrameNode
+        val frame = assertIs<FigmaFrameNode>(node)
         assertEquals("10:1", frame.id)
         assertEquals("HeaderFrame", frame.name)
         assertEquals("FRAME", frame.type)
@@ -84,9 +84,8 @@ class FigmaSerializationTest {
         assertEquals(8f, frame.cornerRadius)
 
         assertEquals(1, frame.children.size)
-        val child = frame.children[0]
-        assertTrue(child is FigmaTextNode)
-        assertEquals("Welcome Back", (child as FigmaTextNode).characters)
+        val child = assertIs<FigmaTextNode>(frame.children[0])
+        assertEquals("Welcome Back", child.characters)
     }
 
     /**
@@ -129,8 +128,7 @@ class FigmaSerializationTest {
 
         val node = FigmaJsonParser.parseNode(json)
 
-        assertTrue(node is FigmaTextNode)
-        val text = node as FigmaTextNode
+        val text = assertIs<FigmaTextNode>(node)
         assertEquals("20:5", text.id)
         assertEquals("PriceTag", text.name)
         assertEquals("$99.99", text.characters)
@@ -188,8 +186,7 @@ class FigmaSerializationTest {
 
         val node = FigmaJsonParser.parseNode(json)
 
-        assertTrue(node is FigmaVectorNode)
-        val vector = node as FigmaVectorNode
+        val vector = assertIs<FigmaVectorNode>(node)
         assertEquals("30:12", vector.id)
         assertEquals("DividerLine", vector.name)
         assertEquals("RECTANGLE", vector.type)
@@ -230,8 +227,7 @@ class FigmaSerializationTest {
 
         val node = FigmaJsonParser.parseNode(json)
 
-        assertTrue(node is FigmaInstanceNode)
-        val instance = node as FigmaInstanceNode
+        val instance = assertIs<FigmaInstanceNode>(node)
         assertEquals("40:8", instance.id)
         assertEquals("PrimaryButtonInstance", instance.name)
         assertEquals("INSTANCE", instance.type)
@@ -261,8 +257,7 @@ class FigmaSerializationTest {
 
         val node = FigmaJsonParser.parseNode(json)
 
-        assertTrue(node is FigmaUnknownNode)
-        val unknown = node as FigmaUnknownNode
+        val unknown = assertIs<FigmaUnknownNode>(node)
         assertEquals("99:1", unknown.id)
         assertEquals("ExperimentalSection", unknown.name)
         assertEquals("SECTION", unknown.type)
@@ -302,7 +297,7 @@ class FigmaSerializationTest {
         assertEquals("OnboardingScreen", doc2.name)
 
         // Test missing ID throwing clear exception
-        val ex = assertThrows(IllegalArgumentException::class.java) {
+        val ex = assertFailsWith<IllegalArgumentException> {
             FigmaJsonParser.extractDocument(json, "999:999")
         }
         val message = checkNotNull(ex.message) { "Expected exception message" }
@@ -323,8 +318,7 @@ class FigmaSerializationTest {
         val json = file.readText()
 
         val rootNode = FigmaJsonParser.extractDocument(json, "1:180")
-        assertTrue(rootNode is FigmaFrameNode)
-        val detailScreen = rootNode as FigmaFrameNode
+        val detailScreen = assertIs<FigmaFrameNode>(rootNode)
 
         assertEquals("1:180", detailScreen.id)
         assertEquals("Detail", detailScreen.name)
@@ -378,8 +372,7 @@ class FigmaSerializationTest {
         val json = file.readText()
 
         val rootNode = FigmaJsonParser.extractDocument(json, "108:559")
-        assertTrue(rootNode is FigmaFrameNode)
-        val reservationScreen = rootNode as FigmaFrameNode
+        val reservationScreen = assertIs<FigmaFrameNode>(rootNode)
 
         assertEquals("108:559", reservationScreen.id)
         assertEquals("Reservation", reservationScreen.name)
@@ -412,8 +405,7 @@ class FigmaSerializationTest {
         val json = file.readText()
 
         val rootNode = FigmaJsonParser.extractDocument(json, "1:2")
-        assertTrue(rootNode is FigmaFrameNode)
-        val calendarScreen = rootNode as FigmaFrameNode
+        val calendarScreen = assertIs<FigmaFrameNode>(rootNode)
 
         assertEquals("1:2", calendarScreen.id)
         assertEquals("Onboarding", calendarScreen.name)

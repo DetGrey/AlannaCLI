@@ -14,9 +14,9 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertNotNull
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -67,12 +67,12 @@ class ChipHandlerTest {
             """
         )
 
-        val chip = assertInstanceOf(ContainerNode::class.java, root)
+        val chip = assertIs<ContainerNode>(root)
         assertEquals(calleeName, chip.name)
         assertEquals(LayoutDirection.HORIZONTAL, chip.direction.knownValue())
         assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), chip.alignment)
         assertEquals(1, chip.children.size)
-        val label = assertInstanceOf(TextNode::class.java, chip.children.first())
+        val label = assertIs<TextNode>(chip.children.first())
         assertEquals("Trending", label.text)
     }
 
@@ -107,12 +107,12 @@ class ChipHandlerTest {
             """
         )
 
-        val chip = assertInstanceOf(ContainerNode::class.java, root)
+        val chip = assertIs<ContainerNode>(root)
         assertEquals(3, chip.children.size)
 
-        val leading = assertInstanceOf(LeafNode::class.java, chip.children[0])
-        val label = assertInstanceOf(TextNode::class.java, chip.children[1])
-        val trailing = assertInstanceOf(LeafNode::class.java, chip.children[2])
+        val leading = assertIs<LeafNode>(chip.children[0])
+        val label = assertIs<TextNode>(chip.children[1])
+        val trailing = assertIs<LeafNode>(chip.children[2])
 
         assertEquals("Icon", leading.name)
         assertEquals("Active Filter", label.text)
@@ -146,7 +146,7 @@ class ChipHandlerTest {
             """
         )
 
-        val chip = assertInstanceOf(ContainerNode::class.java, root)
+        val chip = assertIs<ContainerNode>(root)
         assertEquals(CornerRadius.all(8f), chip.style.cornerRadius.knownValue())
         assertNotNull(chip.style.border.knownValue())
         assertEquals(1f, chip.style.border.knownValue()?.widthDp?.knownValue())
@@ -189,9 +189,9 @@ class ChipHandlerTest {
             """
         )
 
-        val column = assertInstanceOf(ContainerNode::class.java, root)
-        val chipNoIcon = assertInstanceOf(ContainerNode::class.java, column.children[0])
-        val chipWithIcon = assertInstanceOf(ContainerNode::class.java, column.children[1])
+        val column = assertIs<ContainerNode>(root)
+        val chipNoIcon = assertIs<ContainerNode>(column.children[0])
+        val chipWithIcon = assertIs<ContainerNode>(column.children[1])
 
         assertEquals(
             PaddingValues(startDp = 16f, topDp = 8f, endDp = 16f, bottomDp = 8f),

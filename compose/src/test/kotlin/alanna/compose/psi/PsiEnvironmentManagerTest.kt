@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import org.junit.jupiter.api.assertThrows
+import kotlin.test.assertFailsWith
 
 class PsiEnvironmentManagerTest {
 
@@ -29,7 +29,7 @@ class PsiEnvironmentManagerTest {
         val manager = PsiEnvironmentManager()
         manager.close()
 
-        assertThrows<IllegalStateException> {
+        assertFailsWith<IllegalStateException> {
             manager.project
         }
     }

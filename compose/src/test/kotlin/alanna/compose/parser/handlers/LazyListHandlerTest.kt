@@ -13,10 +13,10 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -59,7 +59,7 @@ class LazyListHandlerTest {
             }
         """)
 
-        assertEquals(placement.knownOrUnknown(), assertInstanceOf(ContainerNode::class.java, root).alignment.primary)
+        assertEquals(placement.knownOrUnknown(), assertIs<ContainerNode>(root).alignment.primary)
     }
 
     /**
@@ -96,10 +96,10 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(expectedDirection, container.direction.knownValue())
         assertEquals(1, container.children.size)
-        val text = assertInstanceOf(TextNode::class.java, container.children[0])
+        val text = assertIs<TextNode>(container.children[0])
         assertEquals("Item", text.text)
     }
 
@@ -139,7 +139,7 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(Spacing.Uniform(16f), container.spacing.knownValue())
     }
 
@@ -174,10 +174,10 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children[0])
-        assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
+        val repeatNode = assertIs<RepeatNode>(container.children[0])
+        assertIs<TextNode>(repeatNode.nodes.single())
     }
 
     /**
@@ -211,10 +211,10 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children[0])
-        val count = assertInstanceOf(IrValue.Known::class.java, repeatNode.count)
+        val repeatNode = assertIs<RepeatNode>(container.children[0])
+        val count = assertIs<IrValue.Known<*>>(repeatNode.count)
         assertEquals(5, count.value)
     }
 
@@ -252,11 +252,11 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(2, container.children.size)
-        val header = assertInstanceOf(TextNode::class.java, container.children[0])
-        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children[1])
-        val row = assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
+        val header = assertIs<TextNode>(container.children[0])
+        val repeatNode = assertIs<RepeatNode>(container.children[1])
+        val row = assertIs<TextNode>(repeatNode.nodes.single())
         assertEquals("List Title", header.text)
         assertEquals("List Row", row.text)
     }
@@ -291,7 +291,7 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(PaddingValues.all(16f), container.scrollContentInsets.knownValue())
     }
 
@@ -327,9 +327,9 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val textNode = assertInstanceOf(TextNode::class.java, container.children[0])
+        val textNode = assertIs<TextNode>(container.children[0])
         assertTrue(textNode.isOptional)
         assertEquals("Admin Section", textNode.text)
     }
@@ -371,17 +371,17 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val choice = assertInstanceOf(ChoiceNode::class.java, container.children[0])
+        val choice = assertIs<ChoiceNode>(container.children[0])
         assertFalse(choice.isOptional)
         assertEquals(2, choice.branches.size)
 
-        val emptyText = assertInstanceOf(TextNode::class.java, choice.branches[0].nodes.single())
+        val emptyText = assertIs<TextNode>(choice.branches[0].nodes.single())
         assertEquals("Empty State", emptyText.text)
 
-        val repeatNode = assertInstanceOf(RepeatNode::class.java, choice.branches[1].nodes.single())
-        val bookText = assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
+        val repeatNode = assertIs<RepeatNode>(choice.branches[1].nodes.single())
+        val bookText = assertIs<TextNode>(repeatNode.nodes.single())
         assertEquals("Book Card", bookText.text)
     }
 
@@ -416,9 +416,9 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val choice = assertInstanceOf(ChoiceNode::class.java, container.children[0])
+        val choice = assertIs<ChoiceNode>(container.children[0])
         assertEquals(2, choice.branches.size)
         assertEquals(2, choice.branches[0].nodes.size)
         assertTrue(choice.branches[1].nodes.isEmpty())
@@ -456,11 +456,11 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(3, container.children.size)
-        val header = assertInstanceOf(TextNode::class.java, container.children[0])
-        val admin = assertInstanceOf(TextNode::class.java, container.children[1])
-        val footer = assertInstanceOf(TextNode::class.java, container.children[2])
+        val header = assertIs<TextNode>(container.children[0])
+        val admin = assertIs<TextNode>(container.children[1])
+        val footer = assertIs<TextNode>(container.children[2])
 
         assertEquals("Header", header.text)
         assertFalse(header.isOptional)
@@ -505,11 +505,11 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children[0])
+        val repeatNode = assertIs<RepeatNode>(container.children[0])
         assertTrue(repeatNode.isOptional)
-        assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
+        assertIs<TextNode>(repeatNode.nodes.single())
     }
 
     /**
@@ -555,18 +555,18 @@ class LazyListHandlerTest {
             """
         )
 
-        val outerContainer = assertInstanceOf(ContainerNode::class.java, root)
+        val outerContainer = assertIs<ContainerNode>(root)
         assertEquals(expectedOuterDirection, outerContainer.direction.knownValue())
         assertEquals(2, outerContainer.children.size)
 
-        val categoryText = assertInstanceOf(TextNode::class.java, outerContainer.children[0])
+        val categoryText = assertIs<TextNode>(outerContainer.children[0])
         assertEquals("Category", categoryText.text)
 
-        val innerContainer = assertInstanceOf(ContainerNode::class.java, outerContainer.children[1])
+        val innerContainer = assertIs<ContainerNode>(outerContainer.children[1])
         assertEquals(expectedInnerDirection, innerContainer.direction.knownValue())
         assertEquals(1, innerContainer.children.size)
-        val repeatNode = assertInstanceOf(RepeatNode::class.java, innerContainer.children[0])
-        val rowItem = assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
+        val repeatNode = assertIs<RepeatNode>(innerContainer.children[0])
+        val rowItem = assertIs<TextNode>(repeatNode.nodes.single())
         assertEquals("Row Item", rowItem.text)
     }
 
@@ -600,7 +600,7 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(0, container.children.size)
     }
 
@@ -639,10 +639,10 @@ class LazyListHandlerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(2, container.children.size)
-        val header = assertInstanceOf(TextNode::class.java, container.children[0])
-        val admin = assertInstanceOf(TextNode::class.java, container.children[1])
+        val header = assertIs<TextNode>(container.children[0])
+        val admin = assertIs<TextNode>(container.children[1])
         assertEquals("Header", header.text)
         assertEquals("Inlined Admin", admin.text)
     }

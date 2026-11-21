@@ -13,9 +13,9 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -70,7 +70,7 @@ class StandardContainerHandlerTest {
 
         val nodes = handler.handle(call, dummyLocation, context)
         assertEquals(1, nodes.size)
-        val container = assertInstanceOf(ContainerNode::class.java, nodes.first())
+        val container = assertIs<ContainerNode>(nodes.first())
         assertEquals(expectedDirection, container.direction.knownValue())
         assertEquals(calleeName, container.name)
         assertTrue(container.children.isEmpty())
@@ -194,7 +194,7 @@ class StandardContainerHandlerTest {
             parseExpression = { _, _ -> emptyList() },
             extractSourceLocation = { _, _ -> dummyLocation }
         )
-        return assertInstanceOf(ContainerNode::class.java, handler.handle(call, dummyLocation, context).single())
+        return assertIs<ContainerNode>(handler.handle(call, dummyLocation, context).single())
     }
 
     /**

@@ -6,8 +6,8 @@ import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.TextNode
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertInstanceOf
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -46,14 +46,14 @@ class ScaffoldHandlerTest {
             """
         )
 
-        val scaffold = assertInstanceOf(ContainerNode::class.java, root)
+        val scaffold = assertIs<ContainerNode>(root)
         assertEquals("Scaffold", scaffold.name)
         assertEquals(LayoutDirection.VERTICAL, scaffold.direction.knownValue())
         assertEquals(3, scaffold.children.size)
 
-        val topBarNode = assertInstanceOf(TextNode::class.java, scaffold.children[0])
-        val contentNode = assertInstanceOf(TextNode::class.java, scaffold.children[1])
-        val bottomBarNode = assertInstanceOf(TextNode::class.java, scaffold.children[2])
+        val topBarNode = assertIs<TextNode>(scaffold.children[0])
+        val contentNode = assertIs<TextNode>(scaffold.children[1])
+        val bottomBarNode = assertIs<TextNode>(scaffold.children[2])
 
         assertEquals("Top Header", topBarNode.text)
         assertEquals("Main Body", contentNode.text)
@@ -85,11 +85,11 @@ class ScaffoldHandlerTest {
             """
         )
 
-        val scaffold = assertInstanceOf(ContainerNode::class.java, root)
+        val scaffold = assertIs<ContainerNode>(root)
         assertEquals(2, scaffold.children.size)
 
-        val contentNode = assertInstanceOf(TextNode::class.java, scaffold.children[0])
-        val fabNode = assertInstanceOf(TextNode::class.java, scaffold.children[1])
+        val contentNode = assertIs<TextNode>(scaffold.children[0])
+        val fabNode = assertIs<TextNode>(scaffold.children[1])
 
         assertEquals("Body", contentNode.text)
         assertEquals("FAB", fabNode.text)

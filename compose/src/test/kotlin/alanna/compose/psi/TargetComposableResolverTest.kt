@@ -1,12 +1,12 @@
 package alanna.compose.psi
 
 import alanna.compose.testutils.PsiTestExtension
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -111,7 +111,7 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
             """
         )
 
-        val exception = assertThrows<TargetComposableNotFoundException> {
+        val exception = assertFailsWith<TargetComposableNotFoundException> {
             resolver.resolve(parsed, overrideTargetName = "NonExistentComposable")
         }
 
@@ -140,7 +140,7 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
             """
         )
 
-        val exception = assertThrows<TargetComposableNotFoundException> {
+        val exception = assertFailsWith<TargetComposableNotFoundException> {
             resolver.resolve(parsed, overrideTargetName = "LoginScreenPreview")
         }
 
@@ -248,7 +248,7 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
             """
         )
 
-        val exception = assertThrows<NoComposableFoundException> {
+        val exception = assertFailsWith<NoComposableFoundException> {
             resolver.resolve(parsed)
         }
 
@@ -276,7 +276,7 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
             """
         )
 
-        val exception = assertThrows<NoComposableFoundException> {
+        val exception = assertFailsWith<NoComposableFoundException> {
             resolver.resolve(parsed)
         }
 
@@ -304,7 +304,7 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
             """
         )
 
-        val exception = assertThrows<AmbiguousComposableException> {
+        val exception = assertFailsWith<AmbiguousComposableException> {
             resolver.resolve(parsed)
         }
 

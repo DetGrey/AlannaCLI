@@ -22,11 +22,11 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -73,7 +73,7 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(expectedDirection, container.direction.knownValue())
     }
 
@@ -105,8 +105,8 @@ class ComposeIrTransformerTest {
         val resolution = psi.resolver.resolve(parsed)
         val root = psi.transformer.transform(parsed, resolution)
 
-        val column = assertInstanceOf(ContainerNode::class.java, root)
-        val textNode = assertInstanceOf(TextNode::class.java, column.children.first())
+        val column = assertIs<ContainerNode>(root)
+        val textNode = assertIs<TextNode>(column.children.first())
         assertNotNull(textNode.sourceLocation)
         assertEquals(parsed.filePath.toString(), textNode.sourceLocation?.file)
         assertEquals(9, textNode.sourceLocation?.line)
@@ -144,9 +144,9 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val column = assertInstanceOf(ContainerNode::class.java, root)
+        val column = assertIs<ContainerNode>(root)
         assertEquals(1, column.children.size)
-        val inlinedText = assertInstanceOf(TextNode::class.java, column.children.first())
+        val inlinedText = assertIs<TextNode>(column.children.first())
         assertEquals("Inlined Header", inlinedText.text)
     }
 
@@ -180,11 +180,11 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val column = assertInstanceOf(ContainerNode::class.java, root)
+        val column = assertIs<ContainerNode>(root)
         assertEquals(1, column.children.size)
-        val cycleNode = assertInstanceOf(LeafNode::class.java, column.children.first())
+        val cycleNode = assertIs<LeafNode>(column.children.first())
         assertEquals(LeafKind.GENERIC, cycleNode.kind)
-        assertTrue(cycleNode.name?.contains("recursive") == true)
+        assertEquals(cycleNode.name?.contains("recursive"), true)
     }
 
     /**
@@ -214,9 +214,9 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val column = assertInstanceOf(ContainerNode::class.java, root)
+        val column = assertIs<ContainerNode>(root)
         assertEquals(1, column.children.size)
-        val textNode = assertInstanceOf(TextNode::class.java, column.children.first())
+        val textNode = assertIs<TextNode>(column.children.first())
         assertEquals("Only UI Node", textNode.text)
     }
 
@@ -245,9 +245,9 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val column = assertInstanceOf(ContainerNode::class.java, root)
+        val column = assertIs<ContainerNode>(root)
         assertEquals(1, column.children.size)
-        val unknownLeaf = assertInstanceOf(LeafNode::class.java, column.children.first())
+        val unknownLeaf = assertIs<LeafNode>(column.children.first())
         assertEquals(LeafKind.GENERIC, unknownLeaf.kind)
         assertEquals("ExternalAvatarBadge", unknownLeaf.name)
     }
@@ -287,12 +287,12 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val column = assertInstanceOf(ContainerNode::class.java, root)
+        val column = assertIs<ContainerNode>(root)
         assertEquals(PaddingValues.all(16f), column.padding.knownValue())
         assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), column.constraints.horizontal.knownValue())
 
         assertEquals(1, column.children.size)
-        val spacer = assertInstanceOf(LeafNode::class.java, column.children.first())
+        val spacer = assertIs<LeafNode>(column.children.first())
         assertEquals(LeafKind.SPACER, spacer.kind)
         assertEquals(SizingRule.FIXED(24f), spacer.constraints.vertical.knownValue())
     }
@@ -339,25 +339,25 @@ class ComposeIrTransformerTest {
         )
 
         // Verify container background and border styling are resolved
-        val box = assertInstanceOf(ContainerNode::class.java, root)
-        val bg = assertInstanceOf(BackgroundStyle.Solid::class.java, (box.style.background as IrValue.Known).value)
-        val bgToken = assertInstanceOf(ColorValue.TokenRef::class.java, bg.color)
+        val box = assertIs<ContainerNode>(root)
+        val bg = assertIs<BackgroundStyle.Solid>((box.style.background as IrValue.Known).value)
+        val bgToken = assertIs<ColorValue.TokenRef>(bg.color)
         assertEquals("surface", bgToken.name)
         assertEquals(IrValue.Known("#FFFFFFFF"), bgToken.resolvedHex)
         assertEquals(IrValue.Known("#FF121212"), bgToken.resolvedDarkHex)
 
         val border = box.style.border.knownValue()
         assertNotNull(border)
-        val borderToken = assertInstanceOf(ColorValue.TokenRef::class.java, border!!.color.knownValue())
+        val borderToken = assertIs<ColorValue.TokenRef>(border.color.knownValue())
         assertEquals("outline", borderToken.name)
         assertEquals(IrValue.Known("#FF79747E"), borderToken.resolvedHex)
         assertEquals(IrValue.Known("#FF938F99"), borderToken.resolvedDarkHex)
 
         // Verify recursive traversal resolves child text node color
         assertEquals(1, box.children.size)
-        val textChild = assertInstanceOf(TextNode::class.java, box.children.first())
+        val textChild = assertIs<TextNode>(box.children.first())
         assertEquals("Themed", textChild.text)
-        val textToken = assertInstanceOf(ColorValue.TokenRef::class.java, (textChild.color as IrValue.Known).value)
+        val textToken = assertIs<ColorValue.TokenRef>((textChild.color as IrValue.Known).value)
         assertEquals("primary", textToken.name)
         assertEquals(IrValue.Known("#FF6650A4"), textToken.resolvedHex)
         assertEquals(IrValue.Known("#FFD0BCFF"), textToken.resolvedDarkHex)
@@ -457,7 +457,7 @@ class ComposeIrTransformerTest {
         """)
         val transformer = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
         val root = transformer.transform(parsed, psi.resolver.resolve(parsed), projectRoot = tempDir)
-        val text = assertInstanceOf(TextNode::class.java, root)
+        val text = assertIs<TextNode>(root)
 
         assertEquals(Triple("displaySmall", fontSize.knownOrUnknown(), fontWeight.knownOrUnknown()), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
     }
@@ -491,8 +491,8 @@ class ComposeIrTransformerTest {
             themeTokens = themeTokens
         )
 
-        val textNode = assertInstanceOf(TextNode::class.java, root)
-        val token = assertInstanceOf(ColorValue.TokenRef::class.java, (textNode.color as IrValue.Known).value)
+        val textNode = assertIs<TextNode>(root)
+        val token = assertIs<ColorValue.TokenRef>((textNode.color as IrValue.Known).value)
         assertEquals("tertiary", token.name)
         assertEquals(IrValue.Unknown(), token.resolvedHex)
         assertEquals(IrValue.Unknown(), token.resolvedDarkHex)
@@ -549,8 +549,8 @@ class ComposeIrTransformerTest {
         )
         val root = transformerWithFinder.transform(parsed, resolution, projectRoot = tempDir)
 
-        val textNode = assertInstanceOf(TextNode::class.java, root)
-        val token = assertInstanceOf(ColorValue.TokenRef::class.java, (textNode.color as IrValue.Known).value)
+        val textNode = assertIs<TextNode>(root)
+        val token = assertIs<ColorValue.TokenRef>((textNode.color as IrValue.Known).value)
         assertEquals("primary", token.name)
         assertEquals(IrValue.Known("#FF6650A4"), token.resolvedHex)
         assertEquals(IrValue.Known("#FFD0BCFF"), token.resolvedDarkHex)
@@ -610,7 +610,7 @@ class ComposeIrTransformerTest {
         )
         val root = transformerWithFinder.transform(parsed, resolution, projectRoot = tempDir)
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(IrValue.Known(CornerRadius.all(20f)), container.style.cornerRadius)
     }
 
@@ -645,7 +645,7 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val textNode = assertInstanceOf(TextNode::class.java, root)
+        val textNode = assertIs<TextNode>(root)
         assertEquals("Unwrapped text", textNode.text)
     }
 
@@ -677,12 +677,12 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(LayoutDirection.STACK, container.direction.knownValue())
         assertEquals("CustomCard", container.name)
         assertEquals(16f, container.padding.knownValue()!!.topDp)
         assertEquals(1, container.children.size)
-        val textNode = assertInstanceOf(TextNode::class.java, container.children.first())
+        val textNode = assertIs<TextNode>(container.children.first())
         assertEquals("Inside custom card", textNode.text)
     }
 
@@ -708,7 +708,7 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val leafNode = assertInstanceOf(LeafNode::class.java, root)
+        val leafNode = assertIs<LeafNode>(root)
         assertEquals("CustomTopBar", leafNode.name)
     }
 
@@ -751,16 +751,16 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children.first())
+        val repeatNode = assertIs<RepeatNode>(container.children.first())
         if (countKind == "KNOWN") {
-            val count = assertInstanceOf(IrValue.Known::class.java, repeatNode.count)
+            val count = assertIs<IrValue.Known<*>>(repeatNode.count)
             assertEquals(expectedCount, count.value)
         } else {
-            assertInstanceOf(IrValue.Unknown::class.java, repeatNode.count)
+            assertIs<IrValue.Unknown>(repeatNode.count)
         }
-        val child = assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
+        val child = assertIs<TextNode>(repeatNode.nodes.single())
         assertEquals(expectedText, child.text)
     }
 
@@ -791,7 +791,7 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertTrue(container.children.isEmpty())
     }
 
@@ -824,12 +824,12 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val repeatNode = assertInstanceOf(RepeatNode::class.java, container.children.first())
-        val count = assertInstanceOf(IrValue.Known::class.java, repeatNode.count)
+        val repeatNode = assertIs<RepeatNode>(container.children.first())
+        val count = assertIs<IrValue.Known<*>>(repeatNode.count)
         assertEquals(4, count.value)
-        val child = assertInstanceOf(TextNode::class.java, repeatNode.nodes.single())
+        val child = assertIs<TextNode>(repeatNode.nodes.single())
         assertEquals("Repeated", child.text)
     }
 
@@ -864,13 +864,13 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val choice = assertInstanceOf(ChoiceNode::class.java, container.children.first())
+        val choice = assertIs<ChoiceNode>(container.children.first())
         assertFalse(choice.isOptional)
         assertEquals(
             listOf(listOf("Edit Mode", "Form"), listOf("View Mode")),
-            choice.branches.map { branch -> branch.nodes.map { assertInstanceOf(TextNode::class.java, it).text } }
+            choice.branches.map { branch -> branch.nodes.map { assertIs<TextNode>(it).text } }
         )
     }
 
@@ -902,9 +902,9 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val textNode = assertInstanceOf(TextNode::class.java, container.children.first())
+        val textNode = assertIs<TextNode>(container.children.first())
         assertTrue(textNode.isOptional)
         assertEquals("Error message", textNode.text)
     }
@@ -939,13 +939,13 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val container = assertInstanceOf(ContainerNode::class.java, root)
+        val container = assertIs<ContainerNode>(root)
         assertEquals(1, container.children.size)
-        val choice = assertInstanceOf(ChoiceNode::class.java, container.children.first())
+        val choice = assertIs<ChoiceNode>(container.children.first())
         assertFalse(choice.isOptional)
         assertEquals(
             listOf(listOf("Step 1"), listOf("Step 2"), emptyList()),
-            choice.branches.map { branch -> branch.nodes.map { assertInstanceOf(TextNode::class.java, it).text } }
+            choice.branches.map { branch -> branch.nodes.map { assertIs<TextNode>(it).text } }
         )
     }
 
@@ -969,9 +969,9 @@ class ComposeIrTransformerTest {
             }
         """)
 
-        val choice = assertInstanceOf(ChoiceNode::class.java, root)
+        val choice = assertIs<ChoiceNode>(root)
         val branches = choice.branches.map { branch ->
-            branch.nodes.map { node -> assertInstanceOf(TextNode::class.java, node).let { it.text to it.isOptional } }
+            branch.nodes.map { node -> assertIs<TextNode>(node).let { it.text to it.isOptional } }
         }
         assertEquals(listOf(listOf("First" to false, "Nested" to true), emptyList()), branches)
     }
@@ -1001,7 +1001,7 @@ class ComposeIrTransformerTest {
             }
         """)
 
-        val choice = assertInstanceOf(ChoiceNode::class.java, root)
+        val choice = assertIs<ChoiceNode>(root)
         assertEquals(listOf(thenCount, elseCount), choice.branches.map { it.nodes.size })
     }
 
@@ -1021,7 +1021,7 @@ class ComposeIrTransformerTest {
             }
         """)
 
-        assertTrue(assertInstanceOf(TextNode::class.java, root).isOptional)
+        assertTrue(assertIs<TextNode>(root).isOptional)
     }
 
     /**
@@ -1047,9 +1047,9 @@ class ComposeIrTransformerTest {
             }
         """)
 
-        val children = assertInstanceOf(ContainerNode::class.java, root).children
-        val loading = assertInstanceOf(ChoiceNode::class.java, children[1])
-        val missing = assertInstanceOf(ChoiceNode::class.java, loading.branches[1].nodes.single())
+        val children = assertIs<ContainerNode>(root).children
+        val loading = assertIs<ChoiceNode>(children[1])
+        val missing = assertIs<ChoiceNode>(loading.branches[1].nodes.single())
         val alternatives = listOf(
             listOf(children[0]),
             loading.branches[0].nodes,
@@ -1058,7 +1058,7 @@ class ComposeIrTransformerTest {
         )
         assertEquals(
             listOf(listOf("Header"), listOf("Loading"), emptyList(), listOf("Main")),
-            alternatives.map { nodes -> nodes.map { assertInstanceOf(TextNode::class.java, it).text } }
+            alternatives.map { nodes -> nodes.map { assertIs<TextNode>(it).text } }
         )
     }
 
@@ -1085,8 +1085,8 @@ class ComposeIrTransformerTest {
             }
         """)
 
-        val children = assertInstanceOf(ContainerNode::class.java, root).children
-        assertEquals("Main" to false, assertInstanceOf(TextNode::class.java, children.last()).let { it.text to it.isOptional })
+        val children = assertIs<ContainerNode>(root).children
+        assertEquals("Main" to false, assertIs<TextNode>(children.last()).let { it.text to it.isOptional })
     }
 
     /**
@@ -1112,10 +1112,10 @@ class ComposeIrTransformerTest {
             }
         """)
 
-        val dialog = assertInstanceOf(ContainerNode::class.java, root)
-        val actions = assertInstanceOf(ContainerNode::class.java, dialog.children.last())
+        val dialog = assertIs<ContainerNode>(root)
+        val actions = assertIs<ContainerNode>(dialog.children.last())
         val slotTexts = listOf(dialog.children.dropLast(1), actions.children).map { nodes ->
-            nodes.map { assertInstanceOf(TextNode::class.java, it).text }
+            nodes.map { assertIs<TextNode>(it).text }
         }
         assertEquals(true to listOf(listOf("Title", "Body"), listOf("Cancel", "Confirm")), dialog.isOptional to slotTexts)
     }
@@ -1135,45 +1135,44 @@ class ComposeIrTransformerTest {
         val root = transformer.transform(parsed, resolution)
 
         // Root is Scaffold container
-        val scaffoldContainer = assertInstanceOf(ContainerNode::class.java, root)
+        val scaffoldContainer = assertIs<ContainerNode>(root)
         assertTrue(scaffoldContainer.children.isNotEmpty())
 
         // Find the topBar (AppTopBar)
         val topBar = scaffoldContainer.children.first()
-        assertInstanceOf(LeafNode::class.java, topBar)
-        assertEquals("AppTopBar", (topBar as LeafNode).name)
+        assertIs<LeafNode>(topBar)
+        assertEquals("AppTopBar", topBar.name)
 
         // Content contains the LazyColumn (unwrapped from AnimatedLoadingContent) and the dialog ChoiceNode
         val bodyContent = scaffoldContainer.children.drop(1)
         assertTrue(bodyContent.size >= 2)
 
-        val lazyColumn = assertInstanceOf(ContainerNode::class.java, bodyContent.first())
+        val lazyColumn = assertIs<ContainerNode>(bodyContent.first())
         assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction.knownValue())
         assertEquals("LazyColumn", lazyColumn.name)
 
         // LazyColumn contains 2 items: the main content Column and the bottom Spacer
         assertEquals(2, lazyColumn.children.size)
-        val mainColumn = assertInstanceOf(ContainerNode::class.java, lazyColumn.children.first())
+        val mainColumn = assertIs<ContainerNode>(lazyColumn.children.first())
         assertEquals(LayoutDirection.VERTICAL, mainColumn.direction.knownValue())
 
         // Main Column contains Box, inlined FamilyTogetherSinceRow, TextHeadingMedium, members.forEach ProfileDetails, Spacers, and SettingsItems
         assertTrue(mainColumn.children.size >= 5)
 
         // Find image Box and verify directional padding tokens (top = LifeTogetherTokens.spacing.medium)
-        val centerBox = assertInstanceOf(ContainerNode::class.java, mainColumn.children.first())
-        val topEndBox = assertInstanceOf(ContainerNode::class.java, centerBox.children.first())
-        val imageBox = assertInstanceOf(ContainerNode::class.java, topEndBox.children.first())
-        val imagePadding = assertInstanceOf(PaddingValues::class.java, imageBox.padding.knownValue())
+        val centerBox = assertIs<ContainerNode>(mainColumn.children.first())
+        val topEndBox = assertIs<ContainerNode>(centerBox.children.first())
+        val imageBox = assertIs<ContainerNode>(topEndBox.children.first())
+        val imagePadding = assertIs<PaddingValues>(imageBox.padding.knownValue())
         assertEquals(0f, imagePadding.topDp)
-        val topPaddingToken = assertInstanceOf(
-            DimensionValue.TokenRef::class.java,
+        val topPaddingToken = assertIs<DimensionValue.TokenRef>(
             imagePadding.contributions.getValue(PaddingEdge.TOP).single().knownValue()
         )
         assertEquals("medium", topPaddingToken.name)
         assertEquals(16f, topPaddingToken.suggestedDp)
 
         // Dialog handling is extracted as a ChoiceNode
-        val dialogChoice = assertInstanceOf(ChoiceNode::class.java, bodyContent[1])
+        val dialogChoice = assertIs<ChoiceNode>(bodyContent[1])
         assertTrue(dialogChoice.branches.isNotEmpty())
     }
 
@@ -1192,21 +1191,21 @@ class ComposeIrTransformerTest {
         val root = transformer.transform(parsed, resolution)
 
         // Root is synthetic vertical Container wrapping Scaffold and ActionSheet ChoiceNode
-        val rootContainer = assertInstanceOf(ContainerNode::class.java, root)
-        val scaffold = assertInstanceOf(ContainerNode::class.java, rootContainer.children.first())
+        val rootContainer = assertIs<ContainerNode>(root)
+        val scaffold = assertIs<ContainerNode>(rootContainer.children.first())
 
         // TopBar is AppTopBar
         val topBar = scaffold.children.first()
-        assertInstanceOf(LeafNode::class.java, topBar)
-        assertEquals("AppTopBar", (topBar as LeafNode).name)
+        assertIs<LeafNode>(topBar)
+        assertEquals("AppTopBar", topBar.name)
 
         // LazyColumn is unwrapped from AnimatedLoadingContent in content lambda
-        val lazyColumn = assertInstanceOf(ContainerNode::class.java, scaffold.children[1])
+        val lazyColumn = assertIs<ContainerNode>(scaffold.children[1])
         assertEquals("LazyColumn", lazyColumn.name)
         assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction.knownValue())
 
         // LazyColumn outer padding preserves small token across all edges alongside innerPadding parameter
-        val lazyPadding = assertInstanceOf(PaddingValues::class.java, lazyColumn.padding.knownValue())
+        val lazyPadding = assertIs<PaddingValues>(lazyColumn.padding.knownValue())
         assertEquals(0f, lazyPadding.topDp)
         assertEquals(0f, lazyPadding.bottomDp)
         assertEquals(0f, lazyPadding.startDp)
@@ -1214,8 +1213,7 @@ class ComposeIrTransformerTest {
         for (edge in listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM, PaddingEdge.START, PaddingEdge.END)) {
             val edgeContributions = lazyPadding.contributions.getValue(edge)
             assertTrue(edgeContributions.any { it is IrValue.Unknown })
-            val token = assertInstanceOf(
-                DimensionValue.TokenRef::class.java,
+            val token = assertIs<DimensionValue.TokenRef>(
                 edgeContributions.last().knownValue()
             )
             assertEquals("small", token.name)
@@ -1223,10 +1221,9 @@ class ComposeIrTransformerTest {
         }
 
         // LazyColumn scrollContentInsets preserves bottom token from contentPadding = PaddingValues(...)
-        val scrollInsets = assertInstanceOf(PaddingValues::class.java, lazyColumn.scrollContentInsets.knownValue())
+        val scrollInsets = assertIs<PaddingValues>(lazyColumn.scrollContentInsets.knownValue())
         assertEquals(0f, scrollInsets.bottomDp)
-        val bottomInsetToken = assertInstanceOf(
-            DimensionValue.TokenRef::class.java,
+        val bottomInsetToken = assertIs<DimensionValue.TokenRef>(
             scrollInsets.contributions.getValue(PaddingEdge.BOTTOM).single().knownValue()
         )
         assertEquals("bottomInsetMedium", bottomInsetToken.name)
@@ -1235,18 +1232,18 @@ class ComposeIrTransformerTest {
         assertEquals(3, lazyColumn.children.size)
 
         // Section 0: Profile/Family settings (non-optional)
-        val profileSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[0])
+        val profileSection = assertIs<ContainerNode>(lazyColumn.children[0])
         assertFalse(profileSection.isOptional)
 
         // Section 1: Admin section from `if (content.isAdmin) { item { Column { ... } } }`
-        val adminSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[1])
+        val adminSection = assertIs<ContainerNode>(lazyColumn.children[1])
         assertTrue(adminSection.isOptional)
         assertEquals("Column", adminSection.name)
-        val adminHeading = assertInstanceOf(LeafNode::class.java, adminSection.children[0])
+        val adminHeading = assertIs<LeafNode>(adminSection.children[0])
         assertEquals("TextHeadingMedium", adminHeading.name)
 
         // Section 2: About / version / User ID section (non-optional)
-        val aboutSection = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[2])
+        val aboutSection = assertIs<ContainerNode>(lazyColumn.children[2])
         assertFalse(aboutSection.isOptional)
     }
 
@@ -1265,27 +1262,26 @@ class ComposeIrTransformerTest {
         val root = transformer.transform(parsed, resolution)
 
         // Root is Scaffold
-        val scaffold = assertInstanceOf(ContainerNode::class.java, root)
+        val scaffold = assertIs<ContainerNode>(root)
         val topBar = scaffold.children.first()
-        assertInstanceOf(LeafNode::class.java, topBar)
-        assertEquals("AppTopBar", (topBar as LeafNode).name)
+        assertIs<LeafNode>(topBar)
+        assertEquals("AppTopBar", topBar.name)
 
-        val lazyColumn = assertInstanceOf(ContainerNode::class.java, scaffold.children[1])
+        val lazyColumn = assertIs<ContainerNode>(scaffold.children[1])
         assertEquals("LazyColumn", lazyColumn.name)
 
         // LazyColumn contains 1 item: the form Column
-        val formColumn = assertInstanceOf(ContainerNode::class.java, lazyColumn.children.single())
+        val formColumn = assertIs<ContainerNode>(lazyColumn.children.single())
         assertEquals("Column", formColumn.name)
 
-        val formPadding = assertInstanceOf(PaddingValues::class.java, formColumn.padding.knownValue())
+        val formPadding = assertIs<PaddingValues>(formColumn.padding.knownValue())
         assertEquals(0f, formPadding.topDp)
         assertEquals(0f, formPadding.bottomDp)
         assertEquals(0f, formPadding.startDp)
         assertEquals(0f, formPadding.endDp)
 
         for (edge in listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM)) {
-            val token = assertInstanceOf(
-                DimensionValue.TokenRef::class.java,
+            val token = assertIs<DimensionValue.TokenRef>(
                 formPadding.contributions.getValue(edge).single().knownValue()
             )
             assertEquals("xLarge", token.name)
@@ -1308,12 +1304,12 @@ class ComposeIrTransformerTest {
         val root = transformer.transform(parsed, resolution)
 
         // Root is synthetic vertical Container wrapping LazyColumn and BookshelfFilterSheet
-        val rootContainer = assertInstanceOf(ContainerNode::class.java, root)
+        val rootContainer = assertIs<ContainerNode>(root)
         assertEquals(LayoutDirection.VERTICAL, rootContainer.direction.knownValue())
         assertEquals(2, rootContainer.children.size)
 
         // LazyColumn unwrapped from MainScreenContainer
-        val lazyColumn = assertInstanceOf(ContainerNode::class.java, rootContainer.children[0])
+        val lazyColumn = assertIs<ContainerNode>(rootContainer.children[0])
         assertEquals("LazyColumn", lazyColumn.name)
         assertEquals(LayoutDirection.VERTICAL, lazyColumn.direction.knownValue())
 
@@ -1321,49 +1317,49 @@ class ComposeIrTransformerTest {
         assertEquals(7, lazyColumn.children.size)
 
         // 0: PageHeader (item, non-optional)
-        val pageHeader = assertInstanceOf(LeafNode::class.java, lazyColumn.children[0])
+        val pageHeader = assertIs<LeafNode>(lazyColumn.children[0])
         assertEquals("PageHeader", pageHeader.name)
         assertFalse(pageHeader.isOptional)
 
         // 1: SearchAndFiltersBar (item, non-optional)
-        val searchBar = assertInstanceOf(LeafNode::class.java, lazyColumn.children[1])
+        val searchBar = assertIs<LeafNode>(lazyColumn.children[1])
         assertEquals("SearchAndFiltersBar", searchBar.name)
         assertFalse(searchBar.isOptional)
 
         // 2: WaitingUpdateSection (conditional item without else -> isOptional)
-        val waitingSection = assertInstanceOf(LeafNode::class.java, lazyColumn.children[2])
+        val waitingSection = assertIs<LeafNode>(lazyColumn.children[2])
         assertEquals("WaitingUpdateSection", waitingSection.name)
         assertTrue(waitingSection.isOptional)
 
         // 3: Loading Box (conditional item without else -> isOptional)
-        val loadingBox = assertInstanceOf(ContainerNode::class.java, lazyColumn.children[3])
+        val loadingBox = assertIs<ContainerNode>(lazyColumn.children[3])
         assertEquals("Box", loadingBox.name)
         assertTrue(loadingBox.isOptional)
 
         // 4: Books found count (conditional item without else -> isOptional)
-        val countText = assertInstanceOf(TextNode::class.java, lazyColumn.children[4])
+        val countText = assertIs<TextNode>(lazyColumn.children[4])
         assertTrue(countText.isOptional)
 
         // 5: Choice between empty state Box and BookCard template (if-else -> ChoiceNode)
-        val booksChoice = assertInstanceOf(ChoiceNode::class.java, lazyColumn.children[5])
+        val booksChoice = assertIs<ChoiceNode>(lazyColumn.children[5])
         assertFalse(booksChoice.isOptional)
         assertEquals(2, booksChoice.branches.size)
 
-        val emptyBox = assertInstanceOf(ContainerNode::class.java, booksChoice.branches[0].nodes.single())
+        val emptyBox = assertIs<ContainerNode>(booksChoice.branches[0].nodes.single())
         assertEquals("Box", emptyBox.name)
 
-        val repeatNode = assertInstanceOf(RepeatNode::class.java, booksChoice.branches[1].nodes.single())
-        assertInstanceOf(IrValue.Unknown::class.java, repeatNode.count)
-        val bookCard = assertInstanceOf(LeafNode::class.java, repeatNode.nodes.single())
+        val repeatNode = assertIs<RepeatNode>(booksChoice.branches[1].nodes.single())
+        assertIs<IrValue.Unknown>(repeatNode.count)
+        val bookCard = assertIs<LeafNode>(repeatNode.nodes.single())
         assertEquals("BookCard", bookCard.name)
 
         // 6: PaginationRow (conditional item without else -> isOptional)
-        val pagination = assertInstanceOf(LeafNode::class.java, lazyColumn.children[6])
+        val pagination = assertIs<LeafNode>(lazyColumn.children[6])
         assertEquals("PaginationRow", pagination.name)
         assertTrue(pagination.isOptional)
 
         // BookshelfFilterSheet outside the LazyColumn
-        val filterSheet = assertInstanceOf(LeafNode::class.java, rootContainer.children[1])
+        val filterSheet = assertIs<LeafNode>(rootContainer.children[1])
         assertEquals("BookshelfFilterSheet", filterSheet.name)
         assertTrue(filterSheet.isOptional)
     }
@@ -1404,7 +1400,7 @@ class ComposeIrTransformerTest {
                     (child is LeafNode && child.name == "SuggestionChip")
             }
         }
-        assertInstanceOf(IrValue.Unknown::class.java, genresRepeat.count)
+        assertIs<IrValue.Unknown>(genresRepeat.count)
         assertEquals(1, genresRepeat.nodes.size)
 
         // 2. Stats grid for-loop repeat containing Row template
@@ -1413,9 +1409,9 @@ class ComposeIrTransformerTest {
                 child is ContainerNode && (child.name == "Row" || child.direction.knownValue() == LayoutDirection.HORIZONTAL)
             }
         }
-        assertInstanceOf(IrValue.Unknown::class.java, statsGridRepeat.count)
+        assertIs<IrValue.Unknown>(statsGridRepeat.count)
         assertEquals(1, statsGridRepeat.nodes.size)
-        val statRow = assertInstanceOf(ContainerNode::class.java, statsGridRepeat.nodes.single())
+        val statRow = assertIs<ContainerNode>(statsGridRepeat.nodes.single())
         assertTrue(statRow.children.isNotEmpty())
     }
 
@@ -1438,8 +1434,8 @@ class ComposeIrTransformerTest {
                 Row { $childCall }
             }
         """)
-        val row = assertInstanceOf(ContainerNode::class.java, root)
-        val wrapper = assertInstanceOf(ContainerNode::class.java, row.children.single())
+        val row = assertIs<ContainerNode>(root)
+        val wrapper = assertIs<ContainerNode>(row.children.single())
 
         assertEquals(IrValue.Known(LayoutWeight(IrValue.Known(2f), IrValue.Known(false))) to IrValue.Absent, wrapper.constraints.weight to wrapper.children.single().constraints.weight)
     }
@@ -1463,8 +1459,8 @@ class ComposeIrTransformerTest {
                 if (show) Text("Visible", modifier) else {}
             }
         """)
-        val row = assertInstanceOf(ContainerNode::class.java, root)
-        val choice = assertInstanceOf(ChoiceNode::class.java, row.children.single())
+        val row = assertIs<ContainerNode>(root)
+        val choice = assertIs<ChoiceNode>(row.children.single())
 
         assertEquals(
             IrValue.Absent to listOf(listOf(IrValue.Known(LayoutWeight(IrValue.Known(2f), IrValue.Known(true)))), emptyList()),
@@ -1498,11 +1494,11 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val wrapper = assertInstanceOf(ContainerNode::class.java, root)
+        val wrapper = assertIs<ContainerNode>(root)
         assertEquals(LayoutDirection.STACK, wrapper.direction.knownValue())
         assertEquals(PaddingValues.all(16f), wrapper.padding.knownValue())
         assertEquals(1, wrapper.children.size)
-        val text = assertInstanceOf(TextNode::class.java, wrapper.children[0])
+        val text = assertIs<TextNode>(wrapper.children[0])
         assertEquals("Padded Text", text.text)
     }
 
@@ -1538,12 +1534,12 @@ class ComposeIrTransformerTest {
             """
         )
 
-        val outer = assertInstanceOf(ContainerNode::class.java, root)
+        val outer = assertIs<ContainerNode>(root)
         assertEquals(LayoutDirection.STACK, outer.direction.knownValue())
         assertEquals(PaddingValues.all(16f), outer.padding.knownValue())
 
         assertEquals(1, outer.children.size)
-        val button = assertInstanceOf(ContainerNode::class.java, outer.children[0])
+        val button = assertIs<ContainerNode>(outer.children[0])
         assertEquals("Button", button.name)
         assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), button.padding.knownValue())
     }

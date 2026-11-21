@@ -7,11 +7,11 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 class FigmaIngestionServiceTest {
 
@@ -134,8 +134,7 @@ class FigmaIngestionServiceTest {
         val service = FigmaIngestionService(restClient, diskCache)
         val documentNode = service.fetchParsedDocument("file123", "1:65")
 
-        assertTrue(documentNode is FigmaFrameNode)
-        val frame = documentNode as FigmaFrameNode
+        val frame = assertIs<FigmaFrameNode>(documentNode)
         assertEquals("1:65", frame.id)
         assertEquals("MainScreen", frame.name)
         assertEquals("VERTICAL", frame.layoutMode)
