@@ -1,13 +1,16 @@
 plugins {
+    `java-library`
+    `java-test-fixtures`
     alias(libs.plugins.kotlin.jvm)
 }
 
 dependencies {
-    implementation(project(":core-ir"))
-    implementation(libs.kotlin.compiler.embeddable)
+    api(project(":core-ir"))
+    api(libs.kotlin.compiler.embeddable)
 
-    testImplementation(libs.kotlin.test)
-    testImplementation(libs.junit.jupiter)
+    testFixturesApi(libs.junit.jupiter)
+    testFixturesApi(libs.kotlin.test.junit5)
+    testFixturesRuntimeOnly(libs.junit.platform.launcher)
 }
 
 tasks.named<Test>("test") {

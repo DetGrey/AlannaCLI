@@ -40,11 +40,9 @@ class ComposeAlignmentParserTest {
     fun `extracts counter alignment from alignment expression`(
         alignmentConstant: String,
         expectedAlignment: CounterAlignment?,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Column(horizontalAlignment = $alignmentConstant) {}"
         )
 
@@ -73,11 +71,9 @@ class ComposeAlignmentParserTest {
         alignmentConstant: String,
         expectedPrimary: PrimaryAlignment?,
         expectedCounter: CounterAlignment?,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Box(contentAlignment = $alignmentConstant) {}"
         )
 
@@ -92,11 +88,9 @@ class ComposeAlignmentParserTest {
      */
     @Test
     fun `returns CounterAlignment START as fallback when parameter is omitted`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Column {}"
         )
 

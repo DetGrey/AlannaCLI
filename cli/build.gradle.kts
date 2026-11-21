@@ -41,6 +41,7 @@ dependencies {
     implementation(libs.ktor.client.core)
     runtimeOnly(libs.slf4j.nop)
 
-    testImplementation(libs.kotlin.test)
+    testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.junit.jupiter)
+    testImplementation(testFixtures(project(":compose")))
 }

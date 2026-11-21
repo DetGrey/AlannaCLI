@@ -1,6 +1,7 @@
 package alanna.orchestrator
 
-import alanna.compose.psi.PsiEnvironmentManager
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
 import alanna.figma.api.FigmaIngestionService
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.InMemoryFigmaCache
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -20,16 +22,15 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class ValidationPipelineOrchestratorTest {
+@ExtendWith(PsiTestExtension::class)
+class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
 
-    private lateinit var psiEnvironment: PsiEnvironmentManager
     private lateinit var inMemoryCache: InMemoryFigmaCache
     private lateinit var ingestionService: FigmaIngestionService
     private lateinit var orchestrator: ValidationPipelineOrchestrator
 
     @BeforeEach
     fun setUp() {
-        psiEnvironment = PsiEnvironmentManager()
         inMemoryCache = InMemoryFigmaCache()
         ingestionService = FigmaIngestionService(
             restClient = FigmaRestClient.create(token = "dummy_token"),
@@ -37,14 +38,14 @@ class ValidationPipelineOrchestratorTest {
             inMemoryCache = inMemoryCache
         )
         orchestrator = ValidationPipelineOrchestrator(
-            environmentManager = psiEnvironment,
+            environmentManager = psi.envManager,
             figmaIngestionService = ingestionService
         )
     }
 
     @AfterEach
     fun tearDown() {
-        orchestrator.close()
+        ingestionService.close()
     }
 
     @Test

@@ -7,8 +7,10 @@ import alanna.compose.psi.PsiEnvironmentManager
 import alanna.compose.psi.TargetComposableResolver
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.ThemeTokensMap
+import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.junit.jupiter.api.extension.AfterAllCallback
 import org.junit.jupiter.api.extension.BeforeAllCallback
@@ -54,31 +56,30 @@ class PsiTestEnvironment(
     }
 
     /**
-     * Parses a standalone statement or expression inside a synthetic wrapper function
-     * and returns the resulting [KtExpression].
+     * Parses a standalone statement or expression in-memory without filesystem I/O.
      */
-    fun parseExpression(tempDir: Path, code: String): KtExpression {
-        val file = tempDir.resolve("TempExpr_${System.nanoTime()}.kt")
-        Files.writeString(
-            file,
-            """
+    fun parseExpression(code: String): KtExpression {
+        envManager.ensureOpen()
+        val source = """
             package test
             fun TempWrapper() {
                 $code
             }
-            """.trimIndent()
-        )
-        val parsed = parser.parseFile(file)
-        val fn = parsed.ktFile.declarations.first() as KtNamedFunction
+        """.trimIndent()
+        val psiFile = envManager.psiFileFactory.createFileFromText(
+            "TempExpr.kt",
+            KotlinLanguage.INSTANCE,
+            source
+        ) as KtFile
+        val fn = psiFile.declarations.first() as KtNamedFunction
         return fn.bodyBlockExpression?.statements?.first() as KtExpression
     }
 
     /**
-     * Parses a call expression statement inside a synthetic wrapper function
-     * and returns the resulting [KtCallExpression].
+     * Parses a call expression statement in-memory without filesystem I/O.
      */
-    fun parseCall(tempDir: Path, code: String): KtCallExpression =
-        parseExpression(tempDir, code) as KtCallExpression
+    fun parseCall(code: String): KtCallExpression =
+        parseExpression(code) as KtCallExpression
 }
 
 /**

@@ -1,7 +1,6 @@
 package alanna.compose.parser.handlers
 
-import alanna.core.ir.knownValue
-import alanna.core.ir.IrValue
+import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
@@ -10,25 +9,56 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
+import org.jetbrains.kotlin.psi.KtCallExpression
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.ExtendWith
-import org.junit.jupiter.api.io.TempDir
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
-import java.nio.file.Path
 
 /**
  * Unit tests for [ButtonHandler], verifying button transformation, alignment, styling, and child extraction.
  */
 @ExtendWith(PsiTestExtension::class)
 class ButtonHandlerTest {
+
+    private val handler = ButtonHandler()
+    private val dummyLocation = SourceLocation("Test.kt", 1, 1)
+
+    private fun testContext(): TransformContext =
+        TransformContext(
+            filePath = Path.of("Test.kt"),
+            document = null,
+            intraFileComposables = emptyMap(),
+            inliningStack = mutableSetOf(),
+            extractNodesFromBlock = { block, _ ->
+                block.statements.mapNotNull { stmt ->
+                    (stmt as? KtCallExpression)?.let { call ->
+                        val text = call.valueArguments.firstOrNull()?.getArgumentExpression()?.text?.trim('"') ?: ""
+                        TextNode(text = text, fontSizeSp = IrValue.Absent)
+                    }
+                }
+            },
+            parseExpression = { _, _ -> emptyList() },
+            extractSourceLocation = { _, _ -> dummyLocation }
+        )
+
+    private fun handleButton(psi: PsiTestEnvironment, code: String): ContainerNode {
+        val call = psi.parseCall(code)
+        val nodes = handler.handle(call, dummyLocation, testContext())
+        return assertIs<ContainerNode>(nodes.single())
+    }
 
     /**
      * Checks that the handler transforms all button variants into horizontal container with centered alignment.
@@ -50,31 +80,19 @@ class ButtonHandlerTest {
     )
     fun `transforms all button variants into horizontal container with centered alignment`(
         calleeName: String,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "${calleeName}Screen.kt",
-            """
-            package test
-            import androidx.compose.material3.$calleeName
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
+        val button = handleButton(psi, "$calleeName(onClick = {}) { Text(\"Action\") }")
 
-            @Composable
-            fun ${calleeName}Screen() {
-                $calleeName(onClick = {}) {
-                    Text("Action")
-                }
-            }
-            """
-        )
-
-        val button = assertIs<ContainerNode>(root)
         assertEquals(calleeName, button.name)
         assertEquals(LayoutDirection.HORIZONTAL, button.direction.knownValue())
-        assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), button.alignment)
+        assertEquals(
+            Alignment(
+                primary = IrValue.Known(PrimaryAlignment.CENTER),
+                counter = IrValue.Known(CounterAlignment.CENTER)
+            ),
+            button.alignment
+        )
         assertEquals(1, button.children.size)
         val text = assertIs<TextNode>(button.children.first())
         assertEquals("Action", text.text)
@@ -84,29 +102,9 @@ class ButtonHandlerTest {
      * Checks that the handler transforms OutlinedButton with default 1dp outline border.
      */
     @Test
-    fun `transforms OutlinedButton with default 1dp outline border`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
-    ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "OutlinedBtnScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.OutlinedButton
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
+    fun `transforms OutlinedButton with default 1dp outline border`(psi: PsiTestEnvironment) {
+        val button = handleButton(psi, "OutlinedButton(onClick = {}) { Text(\"Cancel\") }")
 
-            @Composable
-            fun OutlinedBtnScreen() {
-                OutlinedButton(onClick = {}) {
-                    Text("Cancel")
-                }
-            }
-            """
-        )
-
-        val button = assertIs<ContainerNode>(root)
         val border = button.style.border.knownValue()
         assertNotNull(border)
         assertEquals(1f, border.widthDp.knownValue())
@@ -117,31 +115,9 @@ class ButtonHandlerTest {
      * Checks that the handler extracts custom shape parameter into cornerRadius.
      */
     @Test
-    fun `extracts custom shape parameter into cornerRadius`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
-    ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "CustomShapeBtnScreen.kt",
-            """
-            package test
-            import androidx.compose.foundation.shape.RoundedCornerShape
-            import androidx.compose.material3.Button
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-            import androidx.compose.ui.unit.dp
+    fun `extracts custom shape parameter into cornerRadius`(psi: PsiTestEnvironment) {
+        val button = handleButton(psi, "Button(onClick = {}, shape = RoundedCornerShape(16.dp)) { Text(\"Rounded\") }")
 
-            @Composable
-            fun CustomShapeBtnScreen() {
-                Button(onClick = {}, shape = RoundedCornerShape(16.dp)) {
-                    Text("Rounded")
-                }
-            }
-            """
-        )
-
-        val button = assertIs<ContainerNode>(root)
         assertEquals(CornerRadius.all(16f), button.style.cornerRadius.knownValue())
     }
 
@@ -149,101 +125,51 @@ class ButtonHandlerTest {
      * Checks that the handler extracts containerColor from buttonColors into BackgroundStyle Solid.
      */
     @Test
-    fun `extracts containerColor from buttonColors into BackgroundStyle Solid`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
-    ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "ColoredBtnScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.Button
-            import androidx.compose.material3.ButtonDefaults
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-            import androidx.compose.ui.graphics.Color
-
-            @Composable
-            fun ColoredBtnScreen() {
-                Button(
-                    onClick = {},
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Blue)
-                ) {
-                    Text("Colored")
-                }
-            }
-            """
+    fun `extracts containerColor from buttonColors into BackgroundStyle Solid`(psi: PsiTestEnvironment) {
+        val button = handleButton(
+            psi,
+            "Button(onClick = {}, colors = ButtonDefaults.buttonColors(containerColor = Color.Blue)) { Text(\"Colored\") }"
         )
 
-        val button = assertIs<ContainerNode>(root)
         val solid = assertIs<BackgroundStyle.Solid>((button.style.background as IrValue.Known).value)
         assertNotNull(solid.color)
     }
 
-    @Test
-    fun `applies default padding for Button and TextButton` (
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+    /**
+     * Checks that the handler applies default padding for button variants.
+     */
+    @ParameterizedTest(name = "applies default padding for {0} (horizontal={1}dp, vertical={2}dp)")
+    @CsvSource(
+        "Button, 24.0, 8.0",
+        "TextButton, 12.0, 8.0"
+    )
+    fun `applies default padding for button variants`(
+        calleeName: String,
+        expectedHorizontalDp: Float,
+        expectedVerticalDp: Float,
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "DefaultButtonPaddingScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.Button
-            import androidx.compose.material3.Text
-            import androidx.compose.material3.TextButton
-            import androidx.compose.runtime.Composable
-            import androidx.compose.foundation.layout.Column
+        val button = handleButton(psi, "$calleeName(onClick = {}) { Text(\"Standard\") }")
 
-            @Composable
-            fun DefaultButtonPaddingScreen() {
-                Column {
-                    Button(onClick = {}) { Text("Standard") }
-                    TextButton(onClick = {}) { Text("Text") }
-                }
-            }
-            """
+        assertEquals(
+            PaddingValues.symmetric(horizontalDp = expectedHorizontalDp, verticalDp = expectedVerticalDp),
+            button.padding.knownValue()
         )
-
-        val column = assertIs<ContainerNode>(root)
-        val standardButton = assertIs<ContainerNode>(column.children[0])
-        val textButton = assertIs<ContainerNode>(column.children[1])
-
-        assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), standardButton.padding.knownValue())
-        assertEquals(PaddingValues.symmetric(horizontalDp = 12f, verticalDp = 8f), textButton.padding.knownValue())
     }
 
+    /**
+     * Checks that the handler extracts explicit contentPadding on Button.
+     */
     @Test
-    fun `extracts explicit contentPadding on Button` (
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
-    ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "ContentPaddingButtonScreen.kt",
-            """
-            package test
-            import androidx.compose.foundation.layout.PaddingValues
-            import androidx.compose.material3.Button
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-            import androidx.compose.ui.unit.dp
-
-            @Composable
-            fun ContentPaddingButtonScreen() {
-                Button(
-                    onClick = {},
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
-                ) {
-                    Text("Custom")
-                }
-            }
-            """
+    fun `extracts explicit contentPadding on Button`(psi: PsiTestEnvironment) {
+        val button = handleButton(
+            psi,
+            "Button(onClick = {}, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) { Text(\"Custom\") }"
         )
 
-        val button = assertIs<ContainerNode>(root)
-        assertEquals(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 4f), button.padding.knownValue())
+        assertEquals(
+            PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 4f),
+            button.padding.knownValue()
+        )
     }
 }

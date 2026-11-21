@@ -1,7 +1,6 @@
 package alanna.compose.parser.handlers
 
-import alanna.core.ir.knownValue
-import alanna.core.ir.IrValue
+import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
@@ -9,20 +8,25 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
+import org.jetbrains.kotlin.psi.KtCallExpression
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.ExtendWith
-import org.junit.jupiter.api.io.TempDir
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
-import java.nio.file.Path
 
 /**
  * Unit tests for [ChipHandler], verifying label extraction, leading/trailing icons,
@@ -30,6 +34,36 @@ import java.nio.file.Path
  */
 @ExtendWith(PsiTestExtension::class)
 class ChipHandlerTest {
+
+    private val handler = ChipHandler()
+    private val dummyLocation = SourceLocation("Test.kt", 1, 1)
+
+    private fun testContext(): TransformContext =
+        TransformContext(
+            filePath = Path.of("Test.kt"),
+            document = null,
+            intraFileComposables = emptyMap(),
+            inliningStack = mutableSetOf(),
+            extractNodesFromBlock = { block, _ ->
+                block.statements.mapNotNull { stmt ->
+                    (stmt as? KtCallExpression)?.let { call ->
+                        when (call.calleeExpression?.text) {
+                            "Text" -> TextNode(text = call.valueArguments.firstOrNull()?.getArgumentExpression()?.text?.trim('"') ?: "", fontSizeSp = IrValue.Absent)
+                            "Icon" -> LeafNode(kind = LeafKind.ICON, name = "Icon")
+                            else -> null
+                        }
+                    }
+                }
+            },
+            parseExpression = { _, _ -> emptyList() },
+            extractSourceLocation = { _, _ -> dummyLocation }
+        )
+
+    private fun handleChip(psi: PsiTestEnvironment, code: String): ContainerNode {
+        val call = psi.parseCall(code)
+        val nodes = handler.handle(call, dummyLocation, testContext())
+        return assertIs<ContainerNode>(nodes.single())
+    }
 
     /**
      * Checks that the handler transforms chip variants into horizontal container with centered alignment.
@@ -45,32 +79,19 @@ class ChipHandlerTest {
     )
     fun `transforms chip variants into horizontal container with centered alignment`(
         calleeName: String,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "${calleeName}Screen.kt",
-            """
-            package test
-            import androidx.compose.material3.$calleeName
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
+        val chip = handleChip(psi, "$calleeName(onClick = {}, label = { Text(\"Trending\") })")
 
-            @Composable
-            fun ${calleeName}Screen() {
-                $calleeName(
-                    onClick = {},
-                    label = { Text("Trending") }
-                )
-            }
-            """
-        )
-
-        val chip = assertIs<ContainerNode>(root)
         assertEquals(calleeName, chip.name)
         assertEquals(LayoutDirection.HORIZONTAL, chip.direction.knownValue())
-        assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), chip.alignment)
+        assertEquals(
+            Alignment(
+                primary = IrValue.Known(PrimaryAlignment.CENTER),
+                counter = IrValue.Known(CounterAlignment.CENTER)
+            ),
+            chip.alignment
+        )
         assertEquals(1, chip.children.size)
         val label = assertIs<TextNode>(chip.children.first())
         assertEquals("Trending", label.text)
@@ -80,34 +101,20 @@ class ChipHandlerTest {
      * Checks that the handler extracts leading and trailing icons sequentially around label.
      */
     @Test
-    fun `extracts leading and trailing icons sequentially around label`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
-    ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "FilterChipScreen.kt",
+    fun `extracts leading and trailing icons sequentially around label`(psi: PsiTestEnvironment) {
+        val chip = handleChip(
+            psi,
             """
-            package test
-            import androidx.compose.material3.FilterChip
-            import androidx.compose.material3.Icon
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-
-            @Composable
-            fun FilterChipScreen() {
-                FilterChip(
-                    selected = true,
-                    onClick = {},
-                    leadingIcon = { Icon() },
-                    label = { Text("Active Filter") },
-                    trailingIcon = { Icon() }
-                )
-            }
-            """
+            FilterChip(
+                selected = true,
+                onClick = {},
+                leadingIcon = { Icon() },
+                label = { Text("Active Filter") },
+                trailingIcon = { Icon() }
+            )
+            """.trimIndent()
         )
 
-        val chip = assertIs<ContainerNode>(root)
         assertEquals(3, chip.children.size)
 
         val leading = assertIs<LeafNode>(chip.children[0])
@@ -123,30 +130,9 @@ class ChipHandlerTest {
      * Checks that the handler applies default 8dp corner radius and 1dp outline border.
      */
     @Test
-    fun `applies default 8dp corner radius and 1dp outline border`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
-    ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "DefaultChipScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.AssistChip
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
+    fun `applies default 8dp corner radius and 1dp outline border`(psi: PsiTestEnvironment) {
+        val chip = handleChip(psi, "AssistChip(onClick = {}, label = { Text(\"Assist\") })")
 
-            @Composable
-            fun DefaultChipScreen() {
-                AssistChip(
-                    onClick = {},
-                    label = { Text("Assist") }
-                )
-            }
-            """
-        )
-
-        val chip = assertIs<ContainerNode>(root)
         assertEquals(CornerRadius.all(8f), chip.style.cornerRadius.knownValue())
         assertNotNull(chip.style.border.knownValue())
         assertEquals(1f, chip.style.border.knownValue()?.widthDp?.knownValue())
@@ -154,52 +140,31 @@ class ChipHandlerTest {
     }
 
     /**
-     * Checks that the handler applies default padding for chip with and without leading icon.
+     * Checks that the handler applies default padding according to leading icon presence.
      */
-    @Test
-    fun `applies default padding for chip with and without leading icon`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+    @ParameterizedTest(name = "applies default padding when hasLeadingIcon={0}")
+    @CsvSource(
+        "false, 16.0, 8.0, 16.0, 8.0",
+        "true, 8.0, 8.0, 16.0, 8.0"
+    )
+    fun `applies default padding according to leading icon presence`(
+        hasLeadingIcon: Boolean,
+        expectedStart: Float,
+        expectedTop: Float,
+        expectedEnd: Float,
+        expectedBottom: Float,
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "ChipPaddingScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.AssistChip
-            import androidx.compose.material3.Icon
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-            import androidx.compose.foundation.layout.Column
-
-            @Composable
-            fun ChipPaddingScreen() {
-                Column {
-                    AssistChip(
-                        onClick = {},
-                        label = { Text("No Icon") }
-                    )
-                    AssistChip(
-                        onClick = {},
-                        leadingIcon = { Icon() },
-                        label = { Text("With Icon") }
-                    )
-                }
-            }
-            """
-        )
-
-        val column = assertIs<ContainerNode>(root)
-        val chipNoIcon = assertIs<ContainerNode>(column.children[0])
-        val chipWithIcon = assertIs<ContainerNode>(column.children[1])
+        val callCode = if (hasLeadingIcon) {
+            "AssistChip(onClick = {}, leadingIcon = { Icon() }, label = { Text(\"Icon\") })"
+        } else {
+            "AssistChip(onClick = {}, label = { Text(\"No Icon\") })"
+        }
+        val chip = handleChip(psi, callCode)
 
         assertEquals(
-            PaddingValues(startDp = 16f, topDp = 8f, endDp = 16f, bottomDp = 8f),
-            chipNoIcon.padding.knownValue()
-        )
-        assertEquals(
-            PaddingValues(startDp = 8f, topDp = 8f, endDp = 16f, bottomDp = 8f),
-            chipWithIcon.padding.knownValue()
+            PaddingValues(startDp = expectedStart, topDp = expectedTop, endDp = expectedEnd, bottomDp = expectedBottom),
+            chip.padding.knownValue()
         )
     }
 }

@@ -75,8 +75,8 @@ class ComposeModifierParserTest {
      * Checks that a top padding subtotal and token survive alongside an unreadable term.
      */
     @Test
-    fun `keeps all directional padding contributions`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
-        val box = psi.parseCall(tempDir,
+    fun `keeps all directional padding contributions`(psi: PsiTestEnvironment) {
+        val box = psi.parseCall(
             "Box(Modifier.padding(top = 4.dp).padding(top = Spacing.medium).padding(top = getExtra())) {}")
         val padding = ComposeModifierParser.parse(box).padding
         val expected = PaddingValues(
@@ -419,10 +419,9 @@ class ComposeModifierParserTest {
         modifier: String,
         weight: Float?,
         fill: Boolean?,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "Box(modifier = Modifier.$modifier)")
+        val call = psi.parseCall("Box(modifier = Modifier.$modifier)")
 
         assertEquals(LayoutWeight(weight.knownOrUnknown(), fill.knownOrUnknown()), ComposeModifierParser.parse(call).weight)
     }
@@ -476,10 +475,9 @@ class ComposeModifierParserTest {
      */
     @Test
     fun `keeps width and height rules independent of weight`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "Box(modifier = Modifier.height(48.dp).weight(2f).fillMaxWidth(0.5f))")
+        val call = psi.parseCall("Box(modifier = Modifier.height(48.dp).weight(2f).fillMaxWidth(0.5f))")
         val values = ComposeModifierParser.parse(call)
 
         assertEquals(Triple(SizingRule.FILL(fraction = IrValue.Known(0.5f)), SizingRule.FIXED(48f), LayoutWeight(IrValue.Known(2f), IrValue.Known(true))),

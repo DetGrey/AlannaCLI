@@ -2,25 +2,24 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeTextStyle
 import alanna.compose.parser.TransformContext
-import alanna.core.ir.IrValue
-import alanna.core.ir.knownOrUnknown
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ColorValue
+import alanna.core.ir.IrValue
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextOverflow
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.ThemeTokensMap
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
+import alanna.core.ir.knownOrUnknown
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
  * Unit tests for [TextHandler], verifying argument resolution and callee guards.
@@ -51,10 +50,9 @@ class TextHandlerTest {
         callCode: String,
         expectedText: String,
         expectedKind: TextSourceKind?,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val text = extractText(callCode, psi, tempDir)
+        val text = extractText(callCode, psi)
 
         assertEquals(expectedText to expectedKind, text.text to text.textSourceKind)
     }
@@ -82,10 +80,9 @@ class TextHandlerTest {
         role: String?,
         size: Float?,
         weight: Int?,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val text = extractText(callCode, psi, tempDir)
+        val text = extractText(callCode, psi)
 
         assertEquals(Triple(role, size.knownOrUnknown(), weight.knownOrUnknown()), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
     }
@@ -108,10 +105,9 @@ class TextHandlerTest {
         callCode: String,
         name: String?,
         hex: String?,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val text = extractText(callCode, psi, tempDir)
+        val text = extractText(callCode, psi)
 
         assertEquals(name?.let { ColorValue.TokenRef(it, resolvedHex = hex.knownOrUnknown()) }.knownOrUnknown(), text.color)
     }
@@ -133,10 +129,9 @@ class TextHandlerTest {
         callCode: String,
         maxLines: Int?,
         overflow: TextOverflow?,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val text = extractText(callCode, psi, tempDir)
+        val text = extractText(callCode, psi)
 
         val expected = if (callCode == "Text(title)") IrValue.Absent to IrValue.Absent
         else maxLines.knownOrUnknown() to overflow.knownOrUnknown()
@@ -148,25 +143,24 @@ class TextHandlerTest {
      */
     @Test
     fun `returns empty list when callee is not Text`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "Button {}")
-        val nodes = handler.handle(call, dummyLocation, context(tempDir))
+        val call = psi.parseCall("Button {}")
+        val nodes = handler.handle(call, dummyLocation, context())
         assertTrue(nodes.isEmpty())
     }
 
-    private fun extractText(callCode: String, psi: PsiTestEnvironment, tempDir: Path): TextNode {
-        val nodes = handler.handle(psi.parseCall(tempDir, callCode), dummyLocation, context(tempDir))
+    private fun extractText(callCode: String, psi: PsiTestEnvironment): TextNode {
+        val nodes = handler.handle(psi.parseCall(callCode), dummyLocation, context())
         return assertIs<TextNode>(nodes.single())
     }
 
     /**
      * Creates the text handler context with the theme colors and typography used by the tests.
      */
-    private fun context(tempDir: Path): TransformContext =
+    private fun context(): TransformContext =
         TransformContext(
-            filePath = tempDir.resolve("Test.kt"),
+            filePath = Path.of("Test.kt"),
             document = null,
             intraFileComposables = emptyMap(),
             inliningStack = mutableSetOf(),

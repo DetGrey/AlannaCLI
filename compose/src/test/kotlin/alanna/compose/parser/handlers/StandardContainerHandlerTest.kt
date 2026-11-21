@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.core.ir.knownValue
 import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
@@ -8,20 +7,20 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
-import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
+import alanna.core.ir.knownOrUnknown
+import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
  * Unit tests for [StandardContainerHandler], verifying container dispatching and callee guards.
@@ -54,12 +53,11 @@ class StandardContainerHandlerTest {
     fun `transforms empty container calls into ContainerNode`(
         calleeName: String,
         expectedDirection: LayoutDirection,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "$calleeName {}")
+        val call = psi.parseCall("$calleeName {}")
         val context = TransformContext(
-            filePath = tempDir.resolve("Test.kt"),
+            filePath = Path.of("Test.kt"),
             document = null,
             intraFileComposables = emptyMap(),
             inliningStack = mutableSetOf(),
@@ -92,10 +90,9 @@ class StandardContainerHandlerTest {
     fun `maps flow spacing within and between lines on the correct axes`(
         callCode: String,
         direction: LayoutDirection,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val flow = parseFlow(callCode, psi, tempDir)
+        val flow = parseFlow(callCode, psi)
 
         assertEquals(
             Triple(direction, Spacing.Uniform(6f), IrValue.Known(Spacing.Uniform(4f))),
@@ -122,10 +119,9 @@ class StandardContainerHandlerTest {
     fun `reads how lines are placed independently of item alignment`(
         callCode: String,
         placement: PrimaryAlignment?,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val flow = parseFlow(callCode, psi, tempDir)
+        val flow = parseFlow(callCode, psi)
 
         assertEquals(placement.knownOrUnknown(), requireNotNull(flow.flow).lineArrangement)
     }
@@ -149,10 +145,9 @@ class StandardContainerHandlerTest {
         callCode: String,
         items: String,
         lines: String,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val flow = parseFlow(callCode, psi, tempDir)
+        val flow = parseFlow(callCode, psi)
 
         assertEquals(
             FlowLayout(maxItemsPerLine = expectedLimit(items), maxLines = expectedLimit(lines)),
@@ -165,12 +160,11 @@ class StandardContainerHandlerTest {
      */
     @Test
     fun `returns empty list when callee is not supported`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "LazyColumn {}")
+        val call = psi.parseCall("LazyColumn {}")
         val context = TransformContext(
-            filePath = tempDir.resolve("Test.kt"),
+            filePath = Path.of("Test.kt"),
             document = null,
             intraFileComposables = emptyMap(),
             inliningStack = mutableSetOf(),
@@ -183,10 +177,10 @@ class StandardContainerHandlerTest {
         assertTrue(nodes.isEmpty())
     }
 
-    private fun parseFlow(callCode: String, psi: PsiTestEnvironment, tempDir: Path): ContainerNode {
-        val call = psi.parseCall(tempDir, "$callCode { Text(\"Item\") }")
+    private fun parseFlow(callCode: String, psi: PsiTestEnvironment): ContainerNode {
+        val call = psi.parseCall("$callCode { Text(\"Item\") }")
         val context = TransformContext(
-            filePath = tempDir.resolve("Test.kt"),
+            filePath = Path.of("Test.kt"),
             document = null,
             intraFileComposables = emptyMap(),
             inliningStack = mutableSetOf(),
@@ -213,10 +207,9 @@ class StandardContainerHandlerTest {
     fun `stores item placement on the counter axis`(
         callCode: String,
         placement: CounterAlignment?,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        assertEquals(placement.knownOrUnknown(), parseFlow(callCode, psi, tempDir).alignment.counter)
+        assertEquals(placement.knownOrUnknown(), parseFlow(callCode, psi).alignment.counter)
     }
 
     private fun expectedLimit(value: String): IrValue<Int> =

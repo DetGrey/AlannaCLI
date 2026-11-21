@@ -11,10 +11,8 @@ import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -32,8 +30,8 @@ class ComposeValueParserTest {
      * Checks that a readable corner survives when another corner cannot be extracted.
      */
     @Test
-    fun `keeps known corners beside unknown corners`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
-        val call = psi.parseCall(tempDir, "Box(shape = RoundedCornerShape(topStart = 12.dp, topEnd = getRadius()))")
+    fun `keeps known corners beside unknown corners`(psi: PsiTestEnvironment) {
+        val call = psi.parseCall("Box(shape = RoundedCornerShape(topStart = 12.dp, topEnd = getRadius()))")
         val radius = ComposeValueParser.extractCornerRadius(call.valueArguments.single().getArgumentExpression())
         assertEquals(CornerRadius(topStartDp = IrValue.Known(12f),
             topEndDp = IrValue.Unknown("Dimension could not be read")), radius)
@@ -43,8 +41,8 @@ class ComposeValueParserTest {
      * Checks that a known stroke color survives when the stroke width is unknown.
      */
     @Test
-    fun `keeps a border color beside an unknown width`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
-        val call = psi.parseCall(tempDir, "Card(border = BorderStroke(getWidth(), Color.Red)) {}")
+    fun `keeps a border color beside an unknown width`(psi: PsiTestEnvironment) {
+        val call = psi.parseCall("Card(border = BorderStroke(getWidth(), Color.Red)) {}")
         val border = ComposeValueParser.extractBorder(PsiExpressionUtils.findArgumentExpression(call, "border"))
         assertEquals(BorderStroke(IrValue.Unknown("Dimension could not be read"),
             IrValue.Known(ColorValue.Literal("#FFFF0000"))), border)
@@ -70,10 +68,9 @@ class ComposeValueParserTest {
     fun `extracts Color from various literal representations`(
         colorExpression: String,
         expectedHex: String,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "Surface(color = $colorExpression) {}")
+        val call = psi.parseCall("Surface(color = $colorExpression) {}")
         val colorArg = call.valueArguments.first().getArgumentExpression()
         val color = ComposeValueParser.extractColor(colorArg)
 
@@ -91,10 +88,9 @@ class ComposeValueParserTest {
     fun `extracts dp dimensions across literal and extension variants`(
         dimensionCode: String,
         expectedDp: Float,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "Spacer(width = $dimensionCode)")
+        val call = psi.parseCall("Spacer(width = $dimensionCode)")
         val arg = call.valueArguments.first().getArgumentExpression()
         val extracted = ComposeValueParser.extractDp(arg)
 
@@ -111,10 +107,9 @@ class ComposeValueParserTest {
     fun `extracts DimensionValue Literal across numeric and dp expressions`(
         dimensionCode: String,
         expectedDp: Float,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "Spacer(width = $dimensionCode)")
+        val call = psi.parseCall("Spacer(width = $dimensionCode)")
         val arg = call.valueArguments.first().getArgumentExpression()
         val dimension = ComposeValueParser.extractDimension(arg)
 
@@ -138,10 +133,9 @@ class ComposeValueParserTest {
         tokenExpr: String,
         expectedName: String,
         expectedSuggestedDp: Float,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "Spacer(width = $tokenExpr)")
+        val call = psi.parseCall("Spacer(width = $tokenExpr)")
         val arg = call.valueArguments.first().getArgumentExpression()
         val dimension = ComposeValueParser.extractDimension(arg)
 
@@ -155,11 +149,9 @@ class ComposeValueParserTest {
 
     @Test
     fun `extracts CornerRadius from dot-qualified RoundedCornerShape call`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Card(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) {}"
         )
         val shapeArg = call.valueArguments.first().getArgumentExpression()
@@ -171,11 +163,9 @@ class ComposeValueParserTest {
 
     @Test
     fun `extracts CircleShape as CornerRadius Circular without magic numbers`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Surface(shape = CircleShape) {}"
         )
         val shapeArg = call.valueArguments.first().getArgumentExpression()
@@ -191,11 +181,9 @@ class ComposeValueParserTest {
      */
     @Test
     fun `extracts CornerRadius from MaterialTheme shapes token with custom theme`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Box(shape = MaterialTheme.shapes.large)"
         )
         val shapeArg = call.valueArguments.first().getArgumentExpression()
@@ -221,11 +209,9 @@ class ComposeValueParserTest {
     fun `resolves standard Material 3 shape tokens as fallback`(
         tokenName: String,
         expectedDp: Float,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Box(shape = MaterialTheme.shapes.$tokenName)"
         )
         val shapeArg = call.valueArguments.first().getArgumentExpression()
@@ -239,11 +225,9 @@ class ComposeValueParserTest {
      */
     @Test
     fun `resolves standard Material 3 full shape token as Circular`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Box(shape = MaterialTheme.shapes.full)"
         )
         val shapeArg = call.valueArguments.first().getArgumentExpression()
@@ -254,11 +238,9 @@ class ComposeValueParserTest {
 
     @Test
     fun `extracts BorderStroke with explicit dp width and color literal`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Card(border = BorderStroke(2.dp, Color.Red)) {}"
         )
         val borderArg = call.valueArguments.first().getArgumentExpression()
@@ -271,11 +253,9 @@ class ComposeValueParserTest {
 
     @Test
     fun `extracts BorderStroke and falls back to TokenRef for semantic theme tokens`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Card(border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline)) {}"
         )
         val borderArg = call.valueArguments.first().getArgumentExpression()
@@ -289,34 +269,31 @@ class ComposeValueParserTest {
 
     @Test
     fun `extractDp preserves uncertainty for null and invalid expressions`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         assertEquals(IrValue.Unknown("Dimension could not be read"), ComposeValueParser.extractDp(null))
 
-        val call = psi.parseCall(tempDir, "Spacer(width = \"invalid\")")
+        val call = psi.parseCall("Spacer(width = \"invalid\")")
         val arg = call.valueArguments.first().getArgumentExpression()
         assertEquals(IrValue.Unknown("Dimension could not be read"), ComposeValueParser.extractDp(arg))
     }
 
     @Test
     fun `extractColor safely returns null for null or invalid expressions`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         assertNull(ComposeValueParser.extractColor(null))
 
-        val call = psi.parseCall(tempDir, "Surface(color = 42) {}")
+        val call = psi.parseCall("Surface(color = 42) {}")
         val arg = call.valueArguments.first().getArgumentExpression()
         assertNull(ComposeValueParser.extractColor(arg))
     }
 
     @Test
     fun `extractColor returns TokenRef for semantic theme references`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "Surface(color = MaterialTheme.colorScheme.primary) {}")
+        val call = psi.parseCall("Surface(color = MaterialTheme.colorScheme.primary) {}")
         val arg = call.valueArguments.first().getArgumentExpression()
         val color = ComposeValueParser.extractColor(arg)
 
@@ -326,10 +303,9 @@ class ComposeValueParserTest {
 
     @Test
     fun `extractColor resolves token name from copy expression on theme token`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) {}")
+        val call = psi.parseCall("Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) {}")
         val arg = call.valueArguments.first().getArgumentExpression()
         val color = ComposeValueParser.extractColor(arg)
 
@@ -348,10 +324,9 @@ class ComposeValueParserTest {
     fun `extractColor universally resolves custom design tokens and identifier references`(
         colorExpression: String,
         expectedTokenName: String,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "Surface(color = $colorExpression) {}")
+        val call = psi.parseCall("Surface(color = $colorExpression) {}")
         val arg = call.valueArguments.first().getArgumentExpression()
         val color = ComposeValueParser.extractColor(arg)
 
@@ -361,24 +336,22 @@ class ComposeValueParserTest {
 
     @Test
     fun `extractCornerRadius safely returns null for null or unsupported shape expressions`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         assertNull(ComposeValueParser.extractCornerRadius(null))
 
-        val call = psi.parseCall(tempDir, "Surface(shape = CutCornerShape(8.dp)) {}")
+        val call = psi.parseCall("Surface(shape = CutCornerShape(8.dp)) {}")
         val arg = call.valueArguments.first().getArgumentExpression()
         assertNull(ComposeValueParser.extractCornerRadius(arg))
     }
 
     @Test
     fun `extractBorder safely returns null for null or non-border expressions`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         assertNull(ComposeValueParser.extractBorder(null))
 
-        val call = psi.parseCall(tempDir, "Card(border = 16.dp) {}")
+        val call = psi.parseCall("Card(border = 16.dp) {}")
         val arg = call.valueArguments.first().getArgumentExpression()
         assertNull(ComposeValueParser.extractBorder(arg))
     }
@@ -404,10 +377,9 @@ class ComposeValueParserTest {
     fun `evaluates floating point expressions and fractions`(
         expression: String,
         expected: Float,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(tempDir, "RatioConsumer($expression)")
+        val call = psi.parseCall("RatioConsumer($expression)")
         val arg = call.valueArguments.first().getArgumentExpression()
         val result = ComposeValueParser.extractFloat(arg)
         assertNotNull(result)
@@ -418,8 +390,8 @@ class ComposeValueParserTest {
      * Checks that extractFloat safely returns null for invalid expressions such as division by zero.
      */
     @Test
-    fun `returns null for division by zero`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
-        val call = psi.parseCall(tempDir, "RatioConsumer(1f / 0f)")
+    fun `returns null for division by zero`(psi: PsiTestEnvironment) {
+        val call = psi.parseCall("RatioConsumer(1f / 0f)")
         val arg = call.valueArguments.first().getArgumentExpression()
         assertNull(ComposeValueParser.extractFloat(arg))
     }

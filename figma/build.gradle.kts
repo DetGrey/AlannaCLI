@@ -9,7 +9,7 @@ dependencies {
     implementation(libs.ktor.client.java)
     implementation(libs.kotlinx.serialization.json)
 
-    testImplementation(libs.kotlin.test)
+    testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.ktor.client.mock)
 }
