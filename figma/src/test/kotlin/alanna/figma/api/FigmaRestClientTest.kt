@@ -17,6 +17,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/**
+ * Unit tests for [FigmaRestClient], verifying HTTP header dispatching, URL query formation,
+ * and error handling.
+ */
 class FigmaRestClientTest {
 
     private val sampleJson = """
@@ -34,6 +38,9 @@ class FigmaRestClientTest {
         }
     """.trimIndent()
 
+    /**
+     * Verifies that requests using a Personal Access Token dispatch the token via the X-Figma-Token header.
+     */
     @Test
     fun `should fetch JSON successfully and send X-Figma-Token header for Personal Access Token`() = runBlocking {
         var recordedUrl: String? = null
@@ -61,6 +68,9 @@ class FigmaRestClientTest {
         assertNull(recordedAuthHeader, "Authorization header should not be set for PAT")
     }
 
+    /**
+     * Verifies that requests using an OAuth token dispatch the token via the Authorization Bearer header.
+     */
     @Test
     fun `should send Authorization Bearer header when token starts with Bearer prefix`() = runBlocking {
         var recordedFigmaTokenHeader: String? = null
@@ -79,6 +89,9 @@ class FigmaRestClientTest {
         assertNull(recordedFigmaTokenHeader, "X-Figma-Token should not be set for OAuth Bearer token")
     }
 
+    /**
+     * Verifies that hyphenated node IDs from Figma URLs are normalized to colon format in query parameters.
+     */
     @Test
     fun `should normalize hyphenated node ID from URL to colon in query parameters`() = runBlocking {
         var recordedUrl: String? = null
@@ -94,6 +107,9 @@ class FigmaRestClientTest {
         assertEquals("https://api.figma.com/v1/files/key123/nodes?ids=1:65", recordedUrl)
     }
 
+    /**
+     * Verifies that omitting authentication tokens results in a [FigmaApiException.MissingTokenException].
+     */
     @Test
     fun `should throw MissingTokenException when no token is provided or configured in environment`() {
         val mockEngine = MockEngine { respond(content = "", status = HttpStatusCode.OK) }
@@ -136,6 +152,9 @@ class FigmaRestClientTest {
         assertTrue(message.contains(expectedMessageSnippet), "Expected '$expectedMessageSnippet' in '$message'")
     }
 
+    /**
+     * Verifies that HTTP 429 Too Many Requests responses parse the Retry-After header and throw [FigmaApiException.RateLimitExceededException].
+     */
     @Test
     fun `should throw RateLimitExceededException on HTTP 429 with retry-after header`() {
         val mockEngine = MockEngine {

@@ -14,6 +14,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+/**
+ * Verifies resolution heuristics for target `@Composable` functions,
+ * including filename matching, explicit CLI overrides, and preview filtering.
+ */
 @ExtendWith(PsiTestExtension::class)
 class TargetComposableResolverTest(private val parser: KotlinFileParser) {
 
@@ -25,6 +29,9 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         return parser.parseFile(file)
     }
 
+    /**
+     * Verifies that a Composable function whose name matches the file base name is selected by convention.
+     */
     @Test
     fun `resolves target composable matching filename convention`(@TempDir tempDir: Path) {
         val parsed = createAndParse(
@@ -50,6 +57,9 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         assertEquals("LoginScreen", resolution.target.name)
     }
 
+    /**
+     * Verifies fallback to the single candidate Composable when no function name matches the file name.
+     */
     @Test
     fun `resolves single candidate fallback when filename does not match`(@TempDir tempDir: Path) {
         val parsed = createAndParse(
@@ -70,6 +80,9 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         assertEquals("CustomProfileView", resolution.target.name)
     }
 
+    /**
+     * Verifies that an explicit override target name takes precedence over the filename convention.
+     */
     @Test
     fun `resolves target composable using manual override flag`(@TempDir tempDir: Path) {
         val parsed = createAndParse(
@@ -93,6 +106,9 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         assertEquals("SpecificSection", resolution.target.name)
     }
 
+    /**
+     * Verifies that requesting a non-existent override Composable throws [TargetComposableNotFoundException].
+     */
     @Test
     fun `throws TargetComposableNotFoundException when explicit override target is missing`(@TempDir tempDir: Path) {
         val parsed = createAndParse(
@@ -118,9 +134,12 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         assertEquals("NonExistentComposable", exception.targetName)
         assertEquals(parsed.filePath, exception.filePath)
         assertEquals(listOf("DashboardScreen", "SpecificSection"), exception.availableCandidates)
-        assertTrue(exception.message?.contains("NonExistentComposable") == true)
+        assertEquals(exception.message?.contains("NonExistentComposable"), true)
     }
 
+    /**
+     * Verifies that specifying an override target that is annotated as a preview throws [TargetComposableNotFoundException].
+     */
     @Test
     fun `throws TargetComposableNotFoundException when override target is a preview function`(@TempDir tempDir: Path) {
         val parsed = createAndParse(
@@ -148,6 +167,9 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         assertEquals(listOf("LoginScreen"), exception.availableCandidates)
     }
 
+    /**
+     * Verifies that functions annotated with various Preview annotation aliases are excluded from candidates.
+     */
     @ParameterizedTest(name = "Excludes preview function with annotation @{0}")
     @ValueSource(
         strings = [
@@ -188,6 +210,9 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         assertFalse(resolution.intraFileComposables.containsKey("LoginScreenPreview"))
     }
 
+    /**
+     * Verifies that fully-qualified `@androidx.compose.runtime.Composable` annotations are correctly recognized.
+     */
     @Test
     fun `recognizes fully-qualified androidx compose runtime Composable annotation`(@TempDir tempDir: Path) {
         val parsed = createAndParse(
@@ -207,6 +232,9 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         assertEquals(1, resolution.allCandidates.size)
     }
 
+    /**
+     * Verifies that non-Composable helper functions and top-level properties are excluded from resolution candidates.
+     */
     @Test
     fun `ignores non-composable helper functions in same file`(@TempDir tempDir: Path) {
         val parsed = createAndParse(
@@ -235,6 +263,9 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         assertFalse(resolution.intraFileComposables.containsKey("calculatePadding"))
     }
 
+    /**
+     * Verifies that files with zero Composable functions throw [NoComposableFoundException].
+     */
     @Test
     fun `throws NoComposableFoundException when file has no composables at all`(@TempDir tempDir: Path) {
         val parsed = createAndParse(
@@ -253,9 +284,12 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         }
 
         assertEquals(parsed.filePath, exception.filePath)
-        assertTrue(exception.message?.contains("No @Composable functions found") == true)
+        assertEquals(exception.message?.contains("No @Composable functions found"), true)
     }
 
+    /**
+     * Verifies that files where all Composable functions are preview functions throw [NoComposableFoundException].
+     */
     @Test
     fun `throws NoComposableFoundException when all composables in file are previews`(@TempDir tempDir: Path) {
         val parsed = createAndParse(
@@ -283,6 +317,9 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         assertEquals(parsed.filePath, exception.filePath)
     }
 
+    /**
+     * Verifies that multiple candidate Composables without a filename match throw [AmbiguousComposableException].
+     */
     @Test
     fun `throws AmbiguousComposableException when multiple composables exist without filename match`(@TempDir tempDir: Path) {
         val parsed = createAndParse(
@@ -310,9 +347,12 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
 
         assertEquals(parsed.filePath, exception.filePath)
         assertEquals(listOf("HeaderComponent", "BodyComponent", "FooterComponent"), exception.candidates)
-        assertTrue(exception.message?.contains("--composable") == true)
+        assertEquals(exception.message?.contains("--composable"), true)
     }
 
+    /**
+     * Verifies that all non-preview Composables (including private and internal) are indexed in the intra-file map.
+     */
     @Test
     fun `populates intra-file lookup map with all non-preview composables including private functions`(@TempDir tempDir: Path) {
         val parsed = createAndParse(

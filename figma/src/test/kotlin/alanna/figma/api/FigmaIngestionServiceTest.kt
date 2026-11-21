@@ -8,12 +8,31 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.reflect.KClass
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
+/**
+ * Unit tests for [FigmaIngestionService], verifying multi-tier caching semantics,
+ * transparent API fallbacks, and typed error propagation.
+ */
 class FigmaIngestionServiceTest {
+
+    companion object {
+        @JvmStatic
+        fun httpErrorStatusCases() = listOf(
+            Arguments.of(HttpStatusCode.Unauthorized, FigmaApiException.UnauthorizedException::class),
+            Arguments.of(HttpStatusCode.NotFound, FigmaApiException.NotFoundException::class),
+            Arguments.of(HttpStatusCode.TooManyRequests, FigmaApiException.RateLimitExceededException::class),
+            Arguments.of(HttpStatusCode.InternalServerError, FigmaApiException.FigmaNetworkException::class)
+        )
+    }
 
     private val sampleJson = """
         {
@@ -31,6 +50,9 @@ class FigmaIngestionServiceTest {
         }
     """.trimIndent()
 
+    /**
+     * Checks that a cache hit immediately returns cached JSON without making any remote HTTP network calls.
+     */
     @Test
     fun `should return cached JSON immediately on cache hit without making HTTP call`() = runBlocking {
         val networkCallCount = AtomicInteger(0)
@@ -53,6 +75,9 @@ class FigmaIngestionServiceTest {
         assertEquals(0, networkCallCount.get(), "No network call should be made on cache hit")
     }
 
+    /**
+     * Checks that a cache miss triggers a remote HTTP network call and stores the response in cache.
+     */
     @Test
     fun `should make HTTP call on cache miss and store result in cache`() = runBlocking {
         val networkCallCount = AtomicInteger(0)
@@ -77,6 +102,9 @@ class FigmaIngestionServiceTest {
         assertEquals(sampleJson, cachedEntry.json)
     }
 
+    /**
+     * Checks that refresh = true forces a live remote fetch, bypassing cache read and updating stored data.
+     */
     @Test
     fun `should bypass cache read and update cache when refresh is true`() = runBlocking {
         val networkCallCount = AtomicInteger(0)
@@ -102,6 +130,9 @@ class FigmaIngestionServiceTest {
         assertEquals(freshJson, updatedEntry.json)
     }
 
+    /**
+     * Checks that noCache = true isolates caching in ephemeral RAM and prevents disk writes.
+     */
     @Test
     fun `should use in-memory RAM cache and avoid disk cache writes when noCache is true`() = runBlocking {
         val mockEngine = MockEngine {
@@ -122,6 +153,9 @@ class FigmaIngestionServiceTest {
         assertEquals(sampleJson, ramEntry.json)
     }
 
+    /**
+     * Checks that fetchParsedDocument retrieves and parses raw JSON into strongly-typed FigmaNode.
+     */
     @Test
     fun `should fetch and parse target document into strongly-typed FigmaNode`() = runBlocking {
         val mockEngine = MockEngine {
@@ -138,5 +172,50 @@ class FigmaIngestionServiceTest {
         assertEquals("1:65", frame.id)
         assertEquals("MainScreen", frame.name)
         assertEquals("VERTICAL", frame.layoutMode)
+    }
+
+    /**
+     * Checks that HTTP API errors propagate as typed FigmaApiException on cache miss and keep the cache clean.
+     */
+    @ParameterizedTest(name = "HTTP {0} propagates as {1} on cache miss")
+    @MethodSource("httpErrorStatusCases")
+    fun `propagates typed FigmaApiException on cache miss and leaves cache empty`(
+        status: HttpStatusCode,
+        expectedExceptionClass: KClass<out FigmaApiException>
+    ) = runBlocking {
+        val mockEngine = MockEngine {
+            respond(content = "Error", status = status)
+        }
+        val restClient = FigmaRestClient(HttpClient(mockEngine), defaultToken = "token")
+        val diskCache = InMemoryFigmaCache()
+        val service = FigmaIngestionService(restClient, diskCache)
+
+        assertFailsWith(expectedExceptionClass) {
+            service.fetchNodeJson("file123", "1:65", refresh = false)
+        }
+        assertNull(diskCache.get("file123", "1:65"), "Cache must remain empty when network call fails")
+    }
+
+    /**
+     * Checks that a failed refresh call preserves the existing cached entry without overwriting or corruption.
+     */
+    @Test
+    fun `failed refresh preserves existing cached node without corruption`() = runBlocking {
+        val oldJson = """{"name": "Stale", "nodes": {"1:65": {"document": {"id": "1:65"}}}}"""
+        val mockEngine = MockEngine {
+            respond(content = "Internal Server Error", status = HttpStatusCode.InternalServerError)
+        }
+        val restClient = FigmaRestClient(HttpClient(mockEngine), defaultToken = "token")
+        val diskCache = InMemoryFigmaCache()
+        diskCache.put("file123", "1:65", oldJson)
+
+        val service = FigmaIngestionService(restClient, diskCache)
+
+        assertFailsWith<FigmaApiException.FigmaNetworkException> {
+            service.fetchNodeJson("file123", "1:65", refresh = true)
+        }
+
+        val preservedEntry = diskCache.get("file123", "1:65")
+        assertEquals(oldJson, preservedEntry?.json, "Existing cache entry must be preserved on network failure")
     }
 }

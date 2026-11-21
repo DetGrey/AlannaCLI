@@ -27,6 +27,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
+/**
+ * Unit tests for [AlannaCommand], verifying CLI argument parsing, flags, and error codes.
+ */
 class AlannaCommandTest {
 
     private class RecordingOrchestrator(
@@ -48,6 +51,9 @@ class AlannaCommandTest {
         }
     }
 
+    /**
+     * Checks that positional arguments are parsed into Kotlin source path and Figma target URL.
+     */
     @Test
     @DisplayName("parses positional arguments for source and Figma URL")
     fun `parses positional arguments correctly`() {
@@ -69,6 +75,9 @@ class AlannaCommandTest {
         assertTrue(orchestrator.isClosed)
     }
 
+    /**
+     * Checks that explicit named options override or specify source, url, refresh, and no-cache flags.
+     */
     @Test
     @DisplayName("parses explicit named flags for source, url, refresh and no-cache")
     fun `parses explicit named flags correctly`() {
@@ -100,6 +109,9 @@ class AlannaCommandTest {
         assertEquals("4:20", target.nodeId)
     }
 
+    /**
+     * Checks that --file and --node-id flags allow manual parameter specification.
+     */
     @Test
     @DisplayName("parses file and node-id flags for manual parameter specification")
     fun `parses file and node-id flags`() {
@@ -123,6 +135,9 @@ class AlannaCommandTest {
         assertEquals("10:20", target.nodeId)
     }
 
+    /**
+     * Checks that UsageError is thrown when source file argument is missing.
+     */
     @Test
     @DisplayName("throws UsageError when source file argument is missing")
     fun `throws UsageError when source is missing`() {
@@ -134,6 +149,9 @@ class AlannaCommandTest {
         assertTrue(exception.message?.contains("Missing Kotlin source file") == true)
     }
 
+    /**
+     * Checks that UsageError is thrown when Figma design target is missing.
+     */
     @Test
     @DisplayName("throws UsageError when Figma target is missing")
     fun `throws UsageError when Figma target is missing`() {
@@ -145,6 +163,9 @@ class AlannaCommandTest {
         assertTrue(exception.message?.contains("Missing Figma design target") == true)
     }
 
+    /**
+     * Checks that ProgramResult with status code 1 is thrown on pipeline error results.
+     */
     @ParameterizedTest(name = "throws ProgramResult(1) when pipeline returns {0}")
     @MethodSource("pipelineErrorCases")
     @DisplayName("throws ProgramResult(1) when pipeline returns an error result")
@@ -161,6 +182,9 @@ class AlannaCommandTest {
         assertEquals(1, result.statusCode)
     }
 
+    /**
+     * Checks that --version flag outputs the current semantic version.
+     */
     @Test
     @DisplayName("parses --version flag and prints current version")
     fun `parses version flag and prints current version`() {
@@ -171,6 +195,9 @@ class AlannaCommandTest {
         assertEquals(exception.message?.contains(AlannaVersion.CURRENT), true)
     }
 
+    /**
+     * Checks that --help flag outputs usage documentation and exits.
+     */
     @Test
     @DisplayName("parses --help flag and prints usage instructions")
     fun `parses help flag and prints usage instructions`() {
@@ -182,6 +209,9 @@ class AlannaCommandTest {
         assertTrue(help.contains("Usage:"))
     }
 
+    /**
+     * Checks that --dump-ir variants correctly configure DumpTarget and selective arguments.
+     */
     @ParameterizedTest
     @MethodSource("dumpIrArgumentCases")
     @DisplayName("parses --dump-ir variants with correct DumpTarget and selective arguments")
@@ -213,6 +243,9 @@ class AlannaCommandTest {
         }
     }
 
+    /**
+     * Checks that selective --dump-ir flag throws UsageError when required target argument is missing.
+     */
     @ParameterizedTest
     @CsvSource(
         "--dump-ir=compose, Missing Kotlin source file",
@@ -231,6 +264,9 @@ class AlannaCommandTest {
         assertEquals(exception.message?.contains(expectedErrorSubstring), true)
     }
 
+    /**
+     * Checks that invalid --dump-ir target values trigger a UsageError.
+     */
     @Test
     @DisplayName("throws UsageError on invalid --dump-ir target value")
     fun `throws UsageError on invalid dump-ir target value`() {
@@ -242,6 +278,9 @@ class AlannaCommandTest {
         assertEquals(exception.message?.contains("Invalid --dump-ir target"), true)
     }
 
+    /**
+     * Checks that verbose flags (-v and --verbose) correctly enable verbose logging.
+     */
     @Test
     @DisplayName("parses -v and --verbose flags correctly")
     fun `parses verbose flags correctly`() {

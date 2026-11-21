@@ -17,6 +17,9 @@ import kotlin.test.assertNull
 @ExtendWith(PsiTestExtension::class)
 class PsiExpressionUtilsTest {
 
+    /**
+     * Verifies that named arguments in call expressions are resolved by name, returning null for unknown names.
+     */
     @Test
     fun `findArgumentExpression resolves named arguments correctly`(
         psi: PsiTestEnvironment
@@ -27,6 +30,9 @@ class PsiExpressionUtilsTest {
         assertNull(PsiExpressionUtils.findArgumentExpression(call, "unknown"))
     }
 
+    /**
+     * Verifies that positional arguments are resolved correctly using their positional index when unnamed.
+     */
     @Test
     fun `findArgumentExpression resolves positional arguments when unnamed`(
         psi: PsiTestEnvironment
@@ -36,6 +42,9 @@ class PsiExpressionUtilsTest {
         assertEquals("200", PsiExpressionUtils.findArgumentExpression(posCall, "second", positionalIndex = 1)?.text)
     }
 
+    /**
+     * Verifies that argument lookup prioritizes named arguments and correctly indices positional arguments inside parentheses.
+     */
     @ParameterizedTest
     @CsvSource(
         delimiter = '|',
@@ -56,6 +65,9 @@ class PsiExpressionUtilsTest {
         assertEquals(expectedArgument, PsiExpressionUtils.findArgument(call, "wanted", positionalIndex = 1)?.text)
     }
 
+    /**
+     * Verifies that both trailing lambdas and explicit named content lambda expressions are successfully extracted.
+     */
     @Test
     fun `findLambda resolves both trailing and named content lambdas`(
         psi: PsiTestEnvironment
@@ -67,6 +79,9 @@ class PsiExpressionUtilsTest {
         assertNotNull(PsiExpressionUtils.findLambda(namedCall))
     }
 
+    /**
+     * Verifies that a trailing lambda is prioritized over earlier lambdas when no specific lambda parameter name is given.
+     */
     @Test
     fun `findLambda prioritizes trailing lambda over earlier lambda arguments`(
         psi: PsiTestEnvironment
@@ -77,6 +92,9 @@ class PsiExpressionUtilsTest {
         assertEquals("{ Text(\"Hi\") }", lambda.text)
     }
 
+    /**
+     * Verifies that a named content lambda is resolved even when preceded by other lambda arguments such as onClick.
+     */
     @Test
     fun `findLambda resolves named content when preceded by other lambda arguments`(
         psi: PsiTestEnvironment
@@ -89,6 +107,9 @@ class PsiExpressionUtilsTest {
         assertEquals("{ Text(\"Inside Surface\") }", lambda.text)
     }
 
+    /**
+     * Verifies that itemContent lambdas are resolved correctly when preceded by key selection lambdas.
+     */
     @Test
     fun `findLambda resolves itemContent when preceded by key lambda`(
         psi: PsiTestEnvironment
@@ -101,6 +122,9 @@ class PsiExpressionUtilsTest {
         assertEquals("{ item -> MovieCard(item) }", lambda.text)
     }
 
+    /**
+     * Verifies that dot-qualified expression chains are unwrapped to retrieve the target call and callee name.
+     */
     @Test
     fun `unpackCall and unpackName handle deep dot-qualified chains`(
         psi: PsiTestEnvironment
@@ -112,6 +136,9 @@ class PsiExpressionUtilsTest {
         assertEquals("spacedBy", PsiExpressionUtils.unpackName(expr))
     }
 
+    /**
+     * Verifies that string literal expressions have their surrounding quotes stripped cleanly.
+     */
     @Test
     fun `extractStringLiteral strips quotes cleanly`(
         psi: PsiTestEnvironment
@@ -121,6 +148,9 @@ class PsiExpressionUtilsTest {
         assertEquals("Hello World", PsiExpressionUtils.extractStringLiteral(expr))
     }
 
+    /**
+     * Verifies that out-of-bounds or negative positional indices safely return null.
+     */
     @Test
     fun `findArgumentExpression returns null for out of bounds or negative positional indices`(
         psi: PsiTestEnvironment
@@ -130,12 +160,18 @@ class PsiExpressionUtilsTest {
         assertNull(PsiExpressionUtils.findArgumentExpression(call, "second", positionalIndex = -1))
     }
 
+    /**
+     * Verifies safe null-handling when unpacking calls or names from null expressions.
+     */
     @Test
     fun `unpackCall and unpackName safely return null for null input`() {
         assertNull(PsiExpressionUtils.unpackCall(null))
         assertNull(PsiExpressionUtils.unpackName(null))
     }
 
+    /**
+     * Verifies that explicit named slot parameters are resolved without erroneously falling back to trailing lambdas.
+     */
     @Test
     fun `findNamedLambda resolves explicit named slot parameter without trailing lambda fallback`(
         psi: PsiTestEnvironment
@@ -148,6 +184,9 @@ class PsiExpressionUtilsTest {
         assertNull(PsiExpressionUtils.findNamedLambda(call, "bottomBar"))
     }
 
+    /**
+     * Verifies that extracting string literals returns null for null expressions and empty strings for empty literals.
+     */
     @Test
     fun `extractStringLiteral returns null for null input and empty string for blank quotes`(
         psi: PsiTestEnvironment

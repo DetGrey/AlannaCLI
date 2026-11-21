@@ -15,52 +15,88 @@ class ValueObjectsTest {
     }
 
     /**
-     * Checks that `PaddingValues` companion helpers create expected insets.
+     * Checks that the default constructor initializes all directional insets to zero.
      */
     @Test
-    fun `PaddingValues companion helpers create expected insets`() {
+    fun `PaddingValues default constructor initializes all insets to zero`() {
         val defaultPadding = PaddingValues()
         assertEquals(0f, defaultPadding.topDp)
         assertEquals(0f, defaultPadding.startDp)
         assertEquals(0f, defaultPadding.bottomDp)
         assertEquals(0f, defaultPadding.endDp)
+    }
 
+    /**
+     * Checks that the all companion helper applies uniform insets to all edges.
+     */
+    @Test
+    fun `PaddingValues all helper applies uniform insets to all edges`() {
         val allPadding = PaddingValues.all(16f)
         assertEquals(16f, allPadding.topDp)
         assertEquals(16f, allPadding.startDp)
         assertEquals(16f, allPadding.bottomDp)
         assertEquals(16f, allPadding.endDp)
+    }
 
+    /**
+     * Checks that the symmetric companion helper applies horizontal and vertical insets.
+     */
+    @Test
+    fun `PaddingValues symmetric helper applies horizontal and vertical insets`() {
         val symmetricPadding = PaddingValues.symmetric(horizontalDp = 8f, verticalDp = 12f)
         assertEquals(12f, symmetricPadding.topDp)
         assertEquals(8f, symmetricPadding.startDp)
         assertEquals(12f, symmetricPadding.bottomDp)
         assertEquals(8f, symmetricPadding.endDp)
+    }
 
+    /**
+     * Checks that PaddingValues serializes to JSON and round-trips correctly.
+     */
+    @Test
+    fun `PaddingValues serializes to JSON and round-trips correctly`() {
+        val symmetricPadding = PaddingValues.symmetric(horizontalDp = 8f, verticalDp = 12f)
         val serialized = json.encodeToString(symmetricPadding)
         val deserialized = json.decodeFromString<PaddingValues>(serialized)
         assertEquals(symmetricPadding, deserialized)
     }
 
     /**
-     * Checks that `Spacing` handles uniform and variable spacing correctly.
+     * Checks that Spacing Uniform exposes a constant gap across all index positions.
      */
     @Test
-    fun `Spacing handles uniform and variable spacing correctly`() {
+    fun `Spacing Uniform exposes constant gap across all indices`() {
         val uniform: Spacing = Spacing.Uniform(12f)
         assertEquals(IrValue.Known(12f), uniform.gapDp(0))
+        assertEquals(IrValue.Known(12f), uniform.gapDp(5))
+    }
 
+    /**
+     * Checks that Spacing Variable resolves specific gaps per index and falls back to Unknown when empty.
+     */
+    @Test
+    fun `Spacing Variable resolves specific gap per index and falls back to Unknown when empty`() {
         val variable: Spacing = Spacing.Variable(listOf(4f, 8f, 16f))
         assertEquals(IrValue.Known(4f), variable.gapDp(0))
+        assertEquals(IrValue.Known(8f), variable.gapDp(1))
+        assertEquals(IrValue.Known(16f), variable.gapDp(2))
+        assertEquals(IrValue.Unknown(), variable.gapDp(3))
 
         val emptyVariable: Spacing = Spacing.Variable(emptyList())
         assertEquals(IrValue.Unknown(), emptyVariable.gapDp(0))
+    }
 
-        // Verify polymorphic round-trip serialization
+    /**
+     * Checks that Spacing serializes polymorphically to JSON with uniform and variable discriminators.
+     */
+    @Test
+    fun `Spacing serializes polymorphically to JSON with type discriminator`() {
+        val uniform: Spacing = Spacing.Uniform(12f)
         val uniformJson = json.encodeToString(uniform)
         assertTrue(uniformJson.contains("\"type\": \"uniform\""))
         assertEquals(uniform, json.decodeFromString<Spacing>(uniformJson))
 
+        val variable: Spacing = Spacing.Variable(listOf(4f, 8f, 16f))
         val variableJson = json.encodeToString(variable)
         assertTrue(variableJson.contains("\"type\": \"variable\""))
         val deserializedVariable = json.decodeFromString<Spacing>(variableJson)
@@ -132,10 +168,10 @@ class ValueObjectsTest {
     }
 
     /**
-     * Checks that `ColorValue` correctly exposes hex value and preserves token references.
+     * Checks that ColorValue Literal and TokenRef correctly resolve their hex values.
      */
     @Test
-    fun `ColorValue correctly exposes hex value and preserves token references`() {
+    fun `ColorValue Literal and TokenRef correctly resolve hex values`() {
         val literal: ColorValue = ColorValue.Literal("#FF0000")
         val tokenResolved: ColorValue = ColorValue.TokenRef("primary", IrValue.Known("#6750A4"))
         val tokenUnresolved: ColorValue = ColorValue.TokenRef("secondary")
@@ -143,6 +179,16 @@ class ValueObjectsTest {
         assertEquals(IrValue.Known("#FF0000"), literal.hexValue)
         assertEquals(IrValue.Known("#6750A4"), tokenResolved.hexValue)
         assertEquals(IrValue.Unknown(), tokenUnresolved.hexValue)
+    }
+
+    /**
+     * Checks that ColorValue serializes polymorphically to JSON preserving literal values and token references.
+     */
+    @Test
+    fun `ColorValue serializes polymorphically to JSON preserving token references`() {
+        val literal: ColorValue = ColorValue.Literal("#FF0000")
+        val tokenResolved: ColorValue = ColorValue.TokenRef("primary", IrValue.Known("#6750A4"))
+        val tokenUnresolved: ColorValue = ColorValue.TokenRef("secondary")
 
         // Round-trip literal
         val literalJson = json.encodeToString(literal)
@@ -163,10 +209,10 @@ class ValueObjectsTest {
     }
 
     /**
-     * Checks that `CornerRadius` supports defaults, uniform all helper, and per-corner round-trip serialization.
+     * Checks that CornerRadius default constructor and uniform all helper initialize corner insets.
      */
     @Test
-    fun `CornerRadius supports defaults, uniform all helper, and per-corner round-trip serialization`() {
+    fun `CornerRadius defaults and all helper initialize corner insets`() {
         val defaultRadius = CornerRadius()
         assertEquals(0f, defaultRadius.topStartDp.knownValue())
         assertEquals(0f, defaultRadius.topEndDp.knownValue())
@@ -178,7 +224,13 @@ class ValueObjectsTest {
         assertEquals(12f, uniform.topEndDp.knownValue())
         assertEquals(12f, uniform.bottomEndDp.knownValue())
         assertEquals(12f, uniform.bottomStartDp.knownValue())
+    }
 
+    /**
+     * Checks that CornerRadius serializes per-corner dimensions to JSON and round-trips correctly.
+     */
+    @Test
+    fun `CornerRadius serializes per-corner dimensions to JSON and round-trips correctly`() {
         val asymmetric = CornerRadius(
             topStartDp = IrValue.Known(16f),
             topEndDp = IrValue.Known(16f),

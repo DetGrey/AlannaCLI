@@ -22,6 +22,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/**
+ * Verifies end-to-end orchestration of Compose and Figma ingestion pipelines,
+ * error handling, and target filtering.
+ */
 @ExtendWith(PsiTestExtension::class)
 class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
 
@@ -48,6 +52,10 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         ingestionService.close()
     }
 
+    /**
+     * Verifies that valid Compose source and local Figma JSON targets produce
+     * both canonical Compose and Figma IR representations.
+     */
     @Test
     @DisplayName("execute successfully generates canonical IR for valid Compose source and local Figma JSON")
     fun `execute returns Success for valid Compose and Figma targets`(@TempDir tempDir: Path) {
@@ -111,6 +119,10 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         assertNotNull(result.figmaIr)
     }
 
+    /**
+     * Verifies that a missing Kotlin source file aborts execution early
+     * with a [PipelineResult.ConfigurationError].
+     */
     @Test
     @DisplayName("execute returns ConfigurationError when source file does not exist")
     fun `execute returns ConfigurationError for missing source file`(@TempDir tempDir: Path) {
@@ -126,6 +138,10 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         assertTrue(result.message.contains("Kotlin source file not found"))
     }
 
+    /**
+     * Verifies that Kotlin syntax errors fail fast and return a [PipelineResult.SourceError]
+     * with precise source location without invoking Figma ingestion.
+     */
     @Test
     @DisplayName("execute fails fast on Kotlin syntax error and does not invoke Figma ingestion")
     fun `execute returns SourceError on syntax error`(@TempDir tempDir: Path) {
@@ -155,6 +171,10 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         assertTrue(result.message.contains("Kotlin syntax error"))
     }
 
+    /**
+     * Verifies that Kotlin source files containing no Composable functions
+     * return a [PipelineResult.SourceError].
+     */
     @Test
     @DisplayName("execute returns SourceError when no Composable function is found")
     fun `execute returns SourceError when no Composable is present`(@TempDir tempDir: Path) {
@@ -181,6 +201,9 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         assertTrue(result.message.contains("Failed to resolve target Composable"))
     }
 
+    /**
+     * Verifies that missing node IDs in local Figma JSON files return a [PipelineResult.FigmaError].
+     */
     @Test
     @DisplayName("execute returns FigmaError when target node is missing in local JSON")
     fun `execute returns FigmaError on missing node in JSON`(@TempDir tempDir: Path) {
@@ -213,6 +236,9 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         assertTrue(result.message.contains("Node ID '99:99'"))
     }
 
+    /**
+     * Verifies that [DumpTarget] options restrict IR extraction exclusively to the requested targets.
+     */
     @ParameterizedTest
     @EnumSource(DumpTarget::class)
     @DisplayName("execute respects DumpTarget by extracting only requested canonical IR trees")

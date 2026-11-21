@@ -19,6 +19,9 @@ import kotlin.test.assertTrue
 @ExtendWith(PsiTestExtension::class)
 class ThemeFinderTest {
 
+    /**
+     * Verifies that theme definition files are discovered via wildcard, explicit class, and property import styles.
+     */
     @ParameterizedTest(name = "finds theme via import: {0}")
     @ValueSource(strings = [
         "import com.example.ui.theme.*",
@@ -64,6 +67,9 @@ class ThemeFinderTest {
         assertTrue(fileNames.contains("HomeScreen.kt"))
     }
 
+    /**
+     * Verifies that theme files in standard theme directories are discovered across various directory nesting depths without explicit imports.
+     */
     @ParameterizedTest(name = "finds theme from screen at depth: {0}")
     @ValueSource(strings = [
         "MainScreen.kt",
@@ -107,6 +113,9 @@ class ThemeFinderTest {
         assertTrue(fileNames.contains(screenFile.fileName.toString()))
     }
 
+    /**
+     * Verifies that non-standard named files defining color schemes are detected via content heuristic scanning.
+     */
     @Test
     fun `finds theme file via content heuristic scan when file has nonstandard name`(
         psi: PsiTestEnvironment,
@@ -143,6 +152,9 @@ class ThemeFinderTest {
         assertTrue(fileNames.contains("DesignTokens.kt"))
     }
 
+    /**
+     * Verifies that generated files inside build or .gradle directories are ignored during theme discovery.
+     */
     @Test
     fun `ignores theme files located inside build or dot-gradle directories`(
         psi: PsiTestEnvironment,
@@ -178,6 +190,9 @@ class ThemeFinderTest {
         assertFalse(fileNames.contains("Theme.kt"))
     }
 
+    /**
+     * Verifies that malformed Kotlin files with syntax errors are safely skipped without failing theme discovery.
+     */
     @Test
     fun `safely ignores candidate files with syntax errors without crashing theme discovery`(
         psi: PsiTestEnvironment,
@@ -225,6 +240,9 @@ class ThemeFinderTest {
         assertFalse(fileNames.contains("CorruptedTheme.kt"))
     }
 
+    /**
+     * Verifies that co-located theme definitions within the target screen file are included exactly once without duplication.
+     */
     @Test
     fun `includes target file exactly once without duplication when theme is co-located`(
         psi: PsiTestEnvironment,
@@ -253,6 +271,9 @@ class ThemeFinderTest {
         assertEquals(1, matchingCount)
     }
 
+    /**
+     * Verifies that imports with words merely containing 'theme' or 'color' as substrings are not mistakenly matched as themes.
+     */
     @Test
     fun `ignores imports containing color or theme as substring of another word`(
         psi: PsiTestEnvironment,

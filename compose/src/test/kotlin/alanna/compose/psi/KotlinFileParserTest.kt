@@ -19,12 +19,20 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+/**
+ * Verifies parsing of Kotlin source files into AST ([org.jetbrains.kotlin.psi.KtFile]) structures,
+ * syntax error collection, line endings, and file validation.
+ */
 @ExtendWith(PsiTestExtension::class)
 class KotlinFileParserTest(private val parser: KotlinFileParser) {
 
     @TempDir
     lateinit var tempDir: Path
 
+    /**
+     * Verifies that a valid Jetpack Compose Kotlin file is parsed into a syntax-tree KtFile
+     * without syntax errors, preserving declaration names and package structure.
+     */
     @Test
     fun `parses valid Jetpack Compose file into KtFile AST with preserved path`() {
         val sourceFile = tempDir.resolve("LoginScreen.kt")
@@ -58,6 +66,9 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         assertEquals(listOf("LoginScreen"), functions.map { it.name })
     }
 
+    /**
+     * Verifies that an empty Kotlin source file produces a valid KtFile AST with zero declarations.
+     */
     @Test
     fun `parses empty Kotlin file with zero declarations`() {
         val emptyFile = tempDir.resolve("Empty.kt")
@@ -68,6 +79,9 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         assertFalse(PsiTreeUtil.hasErrorElements(parsed.ktFile))
     }
 
+    /**
+     * Verifies consistent parsing across different OS line separators (LF and CRLF) with UTF-8 encoding.
+     */
     @ParameterizedTest(name = "parses UTF-8 file using {0} line separators")
     @MethodSource("lineSeparatorCases")
     fun `parses UTF-8 content consistently across line separator formats`(
@@ -89,6 +103,9 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         assertFalse(PsiTreeUtil.hasErrorElements(parsed.ktFile))
     }
 
+    /**
+     * Verifies that syntax errors fail fast by throwing [KotlinSyntaxException] with 1-based line and column locations.
+     */
     @ParameterizedTest(name = "fails fast on {0}")
     @MethodSource("syntaxErrorCases")
     fun `fails fast with KotlinSyntaxException and 1-based file-line-column formatting`(
@@ -121,6 +138,9 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         assertTrue(exception.message.orEmpty().contains(expectedPrefix))
     }
 
+    /**
+     * Verifies that multiple syntax errors within a single file are collected and sorted by source offset.
+     */
     @Test
     fun `collects multiple PsiErrorElements ordered by offset in a single file`() {
         val multiErrorFile = tempDir.resolve("MultiError.kt")
@@ -148,6 +168,10 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         assertEquals(exception.errors.size, exception.formatCompilerErrors().lines().size)
     }
 
+    /**
+     * Verifies that the parser environment remains reusable after encountering a syntax error,
+     * correctly parsing subsequent fixed code.
+     */
     @Test
     fun `reuses environment after syntax failure and reads fresh file updates from disk`() {
         val screenFile = tempDir.resolve("EditableScreen.kt")
@@ -164,6 +188,9 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         assertEquals(listOf("FixedScreen"), functions.map { it.name })
     }
 
+    /**
+     * Verifies that attempting to parse a non-existent file path throws [NoSuchFileException].
+     */
     @Test
     fun `throws NoSuchFileException when source file does not exist`() {
         val missingFile = tempDir.resolve("DoesNotExist.kt")
@@ -173,6 +200,9 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         }
     }
 
+    /**
+     * Verifies that attempting to parse a directory path throws [IllegalArgumentException].
+     */
     @Test
     fun `throws IllegalArgumentException when target path is a directory`() {
         val directoryPath = Files.createDirectory(tempDir.resolve("subdir"))
@@ -182,6 +212,9 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
         }
     }
 
+    /**
+     * Verifies that non-Kotlin file extensions are rejected with [IllegalArgumentException].
+     */
     @ParameterizedTest(name = "rejects non-kt file: {0}")
     @ValueSource(strings = ["Notes.txt", "MainActivity.java", "build.gradle.kts", "Makefile"])
     fun `throws IllegalArgumentException for non-kt file extensions`(fileName: String) {

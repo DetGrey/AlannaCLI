@@ -11,6 +11,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/**
+ * Unit tests for [DiskFigmaCache], verifying file persistence, timestamp tracking,
+ * eviction, and clearing.
+ */
 class DiskFigmaCacheTest {
 
     @TempDir
@@ -23,6 +27,9 @@ class DiskFigmaCacheTest {
         cache = DiskFigmaCache(cacheDir = tempDir)
     }
 
+    /**
+     * Verifies that JSON content written to disk cache is accurately retrieved with a valid lastModified timestamp.
+     */
     @Test
     fun `put writes raw JSON and get retrieves identical content and valid timestamp`() {
         val fileKey = "testFileKey"
@@ -43,12 +50,18 @@ class DiskFigmaCacheTest {
         )
     }
 
+    /**
+     * Verifies that requesting a cache entry that does not exist returns null.
+     */
     @Test
     fun `get returns null when key does not exist`() {
         val cached = cache.get("nonExistentKey", "0:0")
         assertNull(cached)
     }
 
+    /**
+     * Verifies that removing an existing cache entry deletes the corresponding file and returns true.
+     */
     @Test
     fun `remove deletes existing file and returns true`() {
         val fileKey = "fileToDelete"
@@ -60,6 +73,9 @@ class DiskFigmaCacheTest {
         assertFalse(cache.remove(fileKey, nodeId), "second remove should return false")
     }
 
+    /**
+     * Verifies that clearing the cache removes all JSON cache files while leaving non-cache files intact.
+     */
     @Test
     fun `clear removes all cached json files in the cache directory`() {
         cache.put("fileA", "1:1", """{"id":"A"}""")
@@ -76,6 +92,9 @@ class DiskFigmaCacheTest {
         assertTrue(Files.exists(otherFile), "Non-json files should not be deleted by clear")
     }
 
+    /**
+     * Verifies that saving new content under an existing file key and node ID overwrites the previous entry.
+     */
     @Test
     fun `put overwrites existing cache entry with new content`() {
         val fileKey = "updateKey"

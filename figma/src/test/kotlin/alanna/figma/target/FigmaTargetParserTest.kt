@@ -12,8 +12,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
+/**
+ * Unit tests for [FigmaTargetParser], verifying URL parsing, nodeId normalization,
+ * and target resolution.
+ */
 class FigmaTargetParserTest {
 
+    /**
+     * Verifies that various Figma URL formats extract the expected fileKey and normalize node-ids to colon notation.
+     */
     @ParameterizedTest(name = "[{index}] URL: {0} -> fileKey={1}, nodeId={2}")
     @CsvSource(
         // Modern /design/ URL with hyphenated nodeId and extra query params
@@ -40,6 +47,9 @@ class FigmaTargetParserTest {
         assertEquals(expectedNodeId, target.nodeId)
     }
 
+    /**
+     * Verifies that invalid, unsupported, or incomplete Figma URLs throw [IllegalArgumentException].
+     */
     @ParameterizedTest(name = "[{index}] Invalid URL: {0}")
     @ValueSource(
         strings = [
@@ -55,6 +65,9 @@ class FigmaTargetParserTest {
         }
     }
 
+    /**
+     * Verifies that raw file keys supplied with explicit node ID parameters parse successfully into remote targets.
+     */
     @Test
     @DisplayName("parse handles raw fileKey with explicit nodeId parameter")
     fun `parse handles raw fileKey with explicit nodeId`() {
@@ -65,6 +78,9 @@ class FigmaTargetParserTest {
         assertEquals("1:65", target.nodeId)
     }
 
+    /**
+     * Verifies that providing a raw file key without an accompanying node ID throws [IllegalArgumentException].
+     */
     @Test
     @DisplayName("parse throws when raw fileKey is provided without nodeId")
     fun `parse throws when raw fileKey lacks nodeId`() {
@@ -77,6 +93,9 @@ class FigmaTargetParserTest {
         )
     }
 
+    /**
+     * Verifies that paths referencing local JSON files parse into local file targets preserving node ID references.
+     */
     @Test
     @DisplayName("parse identifies local json files and preserves optional nodeId")
     fun `parse identifies local json files`(@TempDir tempDir: Path) {
@@ -90,6 +109,9 @@ class FigmaTargetParserTest {
         assertEquals("1:65", target.nodeId)
     }
 
+    /**
+     * Verifies that blank or whitespace-only target strings throw [IllegalArgumentException].
+     */
     @Test
     @DisplayName("parse throws when rawTarget is blank")
     fun `parse throws when rawTarget is blank`() {
