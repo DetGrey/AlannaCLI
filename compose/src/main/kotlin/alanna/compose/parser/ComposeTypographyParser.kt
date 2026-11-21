@@ -66,7 +66,7 @@ internal fun parseThemeTypography(
 ): Map<String, ComposeTextStyle> {
     // Look for typography = ... inside MaterialTheme calls to find the styles the app uses.
     val themeArguments = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtCallExpression::class.java) }
-        .filter { PsiExpressionUtils.unpackName(it) == "MaterialTheme" }
+        .filter { PsiExpressionUtils.extractIdentifierName(it) == "MaterialTheme" }
         .mapNotNull { PsiExpressionUtils.findArgumentExpression(it, "typography") }
     // Several calls may use the same styles. Leave the styles unknown if the calls disagree or we cannot read one.
     val definition = themeArguments.map { resolveTypography(it, files) ?: return emptyMap() }
@@ -75,8 +75,8 @@ internal fun parseThemeTypography(
     return buildMap {
         for (argument in definition.valueArguments) {
             // In displaySmall = TextStyle(...), displaySmall is the style name we save.
-            val role = PsiExpressionUtils.getArgumentName(argument) ?: continue
-            val style = typographyCall(argument.getArgumentExpression(), "TextStyle") ?: continue
+            val role = PsiExpressionUtils.extractArgumentName(argument) ?: continue
+            val style = findCallNamed(argument.getArgumentExpression(), "TextStyle") ?: continue
             put(role, ComposeTextStyle().withArguments(style, themeTokens))
         }
     }
@@ -88,14 +88,14 @@ internal fun parseThemeTypography(
 private fun resolveTypography(expression: KtExpression, files: Collection<KtFile>): KtCallExpression? {
     val reference = KtPsiUtil.deparenthesize(expression) ?: return null
     // First check for MaterialTheme(typography = Typography(...)).
-    typographyCall(reference, "Typography")?.let { return it }
+    findCallNamed(reference, "Typography")?.let { return it }
 
     // For typography = AppType, look for AppType here before searching other theme files.
     val declaration = PsiExpressionUtils.resolveSameFileDeclaration(reference) ?: findThemeProperty(reference, files)
     val property = declaration as? KtProperty ?: return null
     // Skip properties whose value can change or is worked out when the app runs.
     if (property.isVar || property.getter != null || property.hasModifier(KtTokens.OPEN_KEYWORD)) return null
-    return typographyCall(property.initializer, "Typography")
+    return findCallNamed(property.initializer, "Typography")
 }
 
 /**
@@ -128,9 +128,9 @@ private fun findThemeProperty(reference: KtExpression, files: Collection<KtFile>
     return named.singleOrNull { it.containingKtFile.packageFqName in importedPackages }
 }
 
-private fun typographyCall(expression: KtExpression?, name: String): KtCallExpression? {
+private fun findCallNamed(expression: KtExpression?, name: String): KtCallExpression? {
     val unwrapped = expression?.let(KtPsiUtil::deparenthesize)
-    return PsiExpressionUtils.unpackCall(unwrapped)?.takeIf { PsiExpressionUtils.unpackName(it) == name }
+    return PsiExpressionUtils.extractCallExpression(unwrapped)?.takeIf { PsiExpressionUtils.extractIdentifierName(it) == name }
 }
 
 private fun extractFontSize(expression: KtExpression): Float? {
@@ -148,10 +148,10 @@ private val namedWeights = listOf("Thin", "ExtraLight", "Light", "Normal", "Medi
  * Reads a Compose font weight from a recognized constant or supported number.
  */
 private fun extractFontWeight(expression: KtExpression): Int? {
-    val call = PsiExpressionUtils.unpackCall(expression)
+    val call = PsiExpressionUtils.extractCallExpression(expression)
     // Handle weights written as a number, such as FontWeight(550).
     if (call != null) {
-        if (PsiExpressionUtils.unpackName(call) != "FontWeight") return null
+        if (PsiExpressionUtils.extractIdentifierName(call) != "FontWeight") return null
         val argument = PsiExpressionUtils.findArgumentExpression(call, "weight", positionalIndex = 0)
         val weightVal = ComposeValueParser.extractIntegerLiteral(argument)
         return if (weightVal != null && weightVal in 1..1000) weightVal else null

@@ -36,7 +36,7 @@ class TextHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         // Step 1. Read the text from Text(text = ...) or from the first argument in Text(...).
@@ -44,9 +44,9 @@ class TextHandler : ComposableCallHandler {
         val (preview, sourceKind) = extractPreview(textExpr)
 
         // Step 2. In bodyMedium.copy(...), look before .copy() to find the style name bodyMedium.
-        val style = argument(call, "style") as? KtDotQualifiedExpression
+        val style = findUnwrappedArgument(call, "style") as? KtDotQualifiedExpression
         val copyCall = (style?.selectorExpression as? KtCallExpression)
-            ?.takeIf { PsiExpressionUtils.unpackName(it) == "copy" }
+            ?.takeIf { PsiExpressionUtils.extractIdentifierName(it) == "copy" }
         val roleExpression = if (copyCall == null) style else KtPsiUtil.deparenthesize(style.receiverExpression)
         val role = extractRole(roleExpression)
         val baseStyle = context.typographyStyles[role] ?: ComposeTextStyle()
@@ -55,10 +55,10 @@ class TextHandler : ComposableCallHandler {
         val copiedStyle = copyCall?.let { baseStyle.withArguments(it, context.themeTokens) } ?: baseStyle
         val finalStyle = copiedStyle.withArguments(call, context.themeTokens, directTextArguments = true)
 
-        val maxLines = argument(call, "maxLines")?.let {
+        val maxLines = findUnwrappedArgument(call, "maxLines")?.let {
             ComposeValueParser.extractIntegerLiteral(it)?.takeIf { value -> value > 0 }.knownOrUnknown()
         } ?: IrValue.Absent
-        val overflow = argument(call, "overflow")?.let { extractOverflow(it).knownOrUnknown() } ?: IrValue.Absent
+        val overflow = findUnwrappedArgument(call, "overflow")?.let { extractOverflow(it).knownOrUnknown() } ?: IrValue.Absent
 
         return listOf(
             TextNode(
@@ -66,7 +66,7 @@ class TextHandler : ComposableCallHandler {
                 fontSizeSp = finalStyle.fontSizeSp.knownOrUnknown(),
                 fontWeight = finalStyle.fontWeight.knownOrUnknown(),
                 color = finalStyle.color.knownOrUnknown(),
-                textAlign = readTextAlignment(argument(call, "textAlign") ?: copyCall?.let { argument(it, "textAlign") }),
+                textAlign = extractTextAlignment(findUnwrappedArgument(call, "textAlign") ?: copyCall?.let { findUnwrappedArgument(it, "textAlign") }),
                 sourceLocation = location,
                 name = "Text",
                 textSourceKind = sourceKind,
@@ -96,8 +96,8 @@ class TextHandler : ComposableCallHandler {
         }
 
         // For stringResource(R.string.cancel), show R.string.cancel as the preview.
-        val resourceCall = PsiExpressionUtils.unpackCall(preview)
-        if (resourceCall != null && PsiExpressionUtils.unpackName(resourceCall) == "stringResource") {
+        val resourceCall = PsiExpressionUtils.extractCallExpression(preview)
+        if (resourceCall != null && PsiExpressionUtils.extractIdentifierName(resourceCall) == "stringResource") {
             val id = PsiExpressionUtils.findArgumentExpression(resourceCall, "id", positionalIndex = 0)
             if (id != null && resourceKey.matches(id.text)) return id.text to TextSourceKind.RESOURCE_REFERENCE
         }
@@ -108,7 +108,7 @@ class TextHandler : ComposableCallHandler {
     /**
      * Reads one of the explicit Compose text alignments. A missing value may be inherited.
      */
-    private fun readTextAlignment(expression: KtExpression?): IrValue<TextAlign> {
+    private fun extractTextAlignment(expression: KtExpression?): IrValue<TextAlign> {
         val name = PsiExpressionUtils.readConstantName(expression, "androidx.compose.ui.text.style.TextAlign")
         return when (name) {
             "Start" -> TextAlign.START
@@ -135,7 +135,7 @@ class TextHandler : ComposableCallHandler {
         return TextOverflow.entries.firstOrNull { it.name == reference.selectorExpression?.text }
     }
 
-    private fun argument(call: KtCallExpression, name: String): KtExpression? =
+    private fun findUnwrappedArgument(call: KtCallExpression, name: String): KtExpression? =
         PsiExpressionUtils.findArgumentExpression(call, name)?.let(KtPsiUtil::deparenthesize)
 
     private companion object {

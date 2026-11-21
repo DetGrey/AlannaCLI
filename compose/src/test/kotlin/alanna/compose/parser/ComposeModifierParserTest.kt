@@ -913,7 +913,7 @@ class ComposeModifierParserTest {
         val function = parsed.ktFile.declarations.filterIsInstance<KtNamedFunction>().first()
         val body = function.bodyBlockExpression ?: error("Missing body block")
         val statement = body.statements.first()
-        return PsiExpressionUtils.unpackCall(statement) ?: error("Expected call expression")
+        return PsiExpressionUtils.extractCallExpression(statement) ?: error("Expected call expression")
     }
 
     /**
@@ -1553,7 +1553,7 @@ class ComposeModifierParserTest {
             val init = prop.initializer ?: return@mapNotNull null
             name to init
         }.toMap()
-        val call = body.statements.firstNotNullOf { PsiExpressionUtils.unpackCall(it) }
+        val call = body.statements.firstNotNullOf { PsiExpressionUtils.extractCallExpression(it) }
         return call to decls
     }
 }

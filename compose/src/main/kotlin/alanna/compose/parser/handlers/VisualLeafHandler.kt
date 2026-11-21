@@ -36,7 +36,7 @@ class VisualLeafHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         val kind = when (calleeName) {

@@ -18,7 +18,7 @@ class ComposableHandlerRegistry(
     /**
      * Looks up the registered handler for the given [calleeName], or null if unsupported.
      */
-    fun get(calleeName: String): ComposableCallHandler? = handlerMap[calleeName]
+    operator fun get(calleeName: String): ComposableCallHandler? = handlerMap[calleeName]
 
     companion object {
         /**

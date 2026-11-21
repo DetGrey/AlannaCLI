@@ -95,7 +95,7 @@ class MultiFileFeasibilityTest {
 
             val resolvedSiblings = linkedSetOf<Path>()
             for (call in calls) {
-                val calleeName = PsiExpressionUtils.unpackName(call) ?: continue
+                val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: continue
                 if (!calleeName.first().isUpperCase()) continue
                 if (calleeName in declaredFunctionNames) continue
 

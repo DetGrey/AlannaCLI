@@ -186,7 +186,7 @@ object ComposeValueParser {
         }
 
         // Case 4: Identifier reference (e.g. smallPadding or local val)
-        val name = PsiExpressionUtils.unpackName(expr)
+        val name = PsiExpressionUtils.extractIdentifierName(expr)
         if (name != null && expr is KtNameReferenceExpression) {
             if (PsiExpressionUtils.resolveSameFileDeclaration(expr) is KtParameter) return null
             // First check local variable declarations table
@@ -264,7 +264,7 @@ object ComposeValueParser {
                 else -> null
             }
         }
-        val name = PsiExpressionUtils.unpackName(unwrapped)
+        val name = PsiExpressionUtils.extractIdentifierName(unwrapped)
         if (name != null && unwrapped is KtNameReferenceExpression && name !in visited) {
             val resolved = localDeclarations[name]
             if (resolved != null && resolved != unwrapped) {
@@ -301,7 +301,7 @@ object ComposeValueParser {
             return ColorValue.TokenRef(name = extractTokenName(expr))
         }
 
-        val name = PsiExpressionUtils.unpackName(expr)
+        val name = PsiExpressionUtils.extractIdentifierName(expr)
         if (name != null && expr is KtNameReferenceExpression) {
             return ColorValue.TokenRef(name = name)
         }
@@ -317,8 +317,8 @@ object ComposeValueParser {
             return STANDARD_COLORS[expr.selectorExpression?.text]?.let { ColorValue.Literal(it) }
         }
 
-        val call = PsiExpressionUtils.unpackCall(expr) ?: return null
-        if (PsiExpressionUtils.unpackName(call) != "Color") return null
+        val call = PsiExpressionUtils.extractCallExpression(expr) ?: return null
+        if (PsiExpressionUtils.extractIdentifierName(call) != "Color") return null
         if (expr is KtDotQualifiedExpression && expr.receiverExpression.text != "androidx.compose.ui.graphics") {
             return null
         }
@@ -326,7 +326,7 @@ object ComposeValueParser {
         val args = call.valueArguments
         if (args.size == 1) {
             val arg = args.single()
-            if (PsiExpressionUtils.getArgumentName(arg) !in setOf(null, "color")) return null
+            if (PsiExpressionUtils.extractArgumentName(arg) !in setOf(null, "color")) return null
             val text = arg.getArgumentExpression()?.text?.replace("_", "") ?: return null
             val hex = PACKED_HEX.matchEntire(text)
             val packed = if (hex != null) {
@@ -342,7 +342,7 @@ object ComposeValueParser {
 
         val channels = mutableMapOf<String, Int>()
         for ((index, arg) in args.withIndex()) {
-            val name = PsiExpressionUtils.getArgumentName(arg) ?: COLOR_CHANNELS.getOrNull(index) ?: return null
+            val name = PsiExpressionUtils.extractArgumentName(arg) ?: COLOR_CHANNELS.getOrNull(index) ?: return null
             if (name !in COLOR_CHANNELS || name in channels) return null
             channels[name] = parseColorComponent(arg.getArgumentExpression()) ?: return null
         }
@@ -371,15 +371,15 @@ object ComposeValueParser {
         val receiver = expr.receiverExpression
 
         // If selector is a call to .copy(...), resolve from the receiver expression
-        val selectorCall = PsiExpressionUtils.unpackCall(selector)
-        if (selectorCall != null && PsiExpressionUtils.unpackName(selectorCall) == "copy") {
+        val selectorCall = PsiExpressionUtils.extractCallExpression(selector)
+        if (selectorCall != null && PsiExpressionUtils.extractIdentifierName(selectorCall) == "copy") {
             return when (receiver) {
                 is KtDotQualifiedExpression -> extractTokenName(receiver)
-                else -> PsiExpressionUtils.unpackName(receiver) ?: receiver.text
+                else -> PsiExpressionUtils.extractIdentifierName(receiver) ?: receiver.text
             }
         }
 
-        return PsiExpressionUtils.unpackName(selector) ?: selector?.text ?: expr.text
+        return PsiExpressionUtils.extractIdentifierName(selector) ?: selector?.text ?: expr.text
     }
 
     /**
@@ -397,15 +397,15 @@ object ComposeValueParser {
         val unwrapped = if (expr != null) KtPsiUtil.deparenthesize(expr) ?: expr else return null
 
         // Case 1: CircleShape or RectangleShape
-        val shapeName = PsiExpressionUtils.unpackName(unwrapped)
+        val shapeName = PsiExpressionUtils.extractIdentifierName(unwrapped)
         if (shapeName == "RectangleShape") return CornerRadius()
         if (shapeName == "CircleShape") {
             return CornerRadius.Circular
         }
 
         // Case 2: Call to RoundedCornerShape(...) (unpacked from direct or dot-qualified expression)
-        val shapeCall = PsiExpressionUtils.unpackCall(unwrapped)
-        if (shapeCall != null && PsiExpressionUtils.unpackName(shapeCall) == "RoundedCornerShape") {
+        val shapeCall = PsiExpressionUtils.extractCallExpression(unwrapped)
+        if (shapeCall != null && PsiExpressionUtils.extractIdentifierName(shapeCall) == "RoundedCornerShape") {
             val args = shapeCall.valueArguments
             if (args.isEmpty()) return null
 
@@ -452,7 +452,7 @@ object ComposeValueParser {
         // Case 3: Shape token reference, e.g. MaterialTheme.shapes.large or AppShapes.large
         if (unwrapped is KtDotQualifiedExpression) {
             val selectorName = (unwrapped.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
-                ?: PsiExpressionUtils.unpackName(unwrapped.selectorExpression)
+                ?: PsiExpressionUtils.extractIdentifierName(unwrapped.selectorExpression)
             if (selectorName != null) {
                 val receiverText = unwrapped.receiverExpression.text
                 val isShapeReceiver = receiverText.endsWith("shapes", ignoreCase = true) ||
@@ -505,8 +505,8 @@ object ComposeValueParser {
     fun extractBorder(expr: KtExpression?): BorderStroke? {
         if (expr == null) return null
 
-        val borderCall = PsiExpressionUtils.unpackCall(expr)
-        if (borderCall != null && PsiExpressionUtils.unpackName(borderCall) == "BorderStroke") {
+        val borderCall = PsiExpressionUtils.extractCallExpression(expr)
+        if (borderCall != null && PsiExpressionUtils.extractIdentifierName(borderCall) == "BorderStroke") {
             val widthExpr = PsiExpressionUtils.findArgumentExpression(borderCall, "width", positionalIndex = 0)
             val colorExpr = PsiExpressionUtils.findArgumentExpression(borderCall, "color", positionalIndex = 1)
 

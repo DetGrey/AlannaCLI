@@ -194,9 +194,9 @@ data class PaddingValues(
         get() = contributions.isEmpty() && startDp == endDp && topDp == bottomDp
 
     /**
-     * Reads the literal subtotal on the requested edge.
+     * Reads the literal base value on the requested edge before contributions.
      */
-    fun subtotalDp(edge: PaddingEdge): Float = when (edge) {
+    fun baseLiteralDp(edge: PaddingEdge): Float = when (edge) {
         PaddingEdge.TOP -> topDp
         PaddingEdge.START -> startDp
         PaddingEdge.BOTTOM -> bottomDp
@@ -204,10 +204,10 @@ data class PaddingValues(
     }
 
     /**
-     * Adds resolved contributions to the subtotal. An unreadable term leaves the total unknown.
+     * Adds resolved contributions to the base literal. An unreadable term leaves the total unknown.
      */
     fun effectiveDp(edge: PaddingEdge): IrValue<Float> {
-        var total = subtotalDp(edge)
+        var total = baseLiteralDp(edge)
         for (contribution in contributions[edge].orEmpty()) {
             when (contribution) {
                 IrValue.Absent -> Unit

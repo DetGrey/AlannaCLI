@@ -34,7 +34,7 @@ object ComposeAlignmentParser {
         } else {
             LayoutDirection.VERTICAL
         }
-        val alignment = readAxisAlignment(argument.getArgumentExpression(), axis)
+        val alignment = parseAxisAlignment(argument.getArgumentExpression(), axis)
         return alignment?.let { IrValue.Known(it) }
             ?: IrValue.Unknown("Unknown $argumentName counter alignment")
     }
@@ -76,7 +76,7 @@ object ComposeAlignmentParser {
      * @param axis The horizontal or vertical axis the value must apply to.
      * @return The matching alignment, or null when the expression cannot be read for this axis.
      */
-    internal fun readAxisAlignment(expression: KtExpression?, axis: LayoutDirection): CounterAlignment? {
+    internal fun parseAxisAlignment(expression: KtExpression?, axis: LayoutDirection): CounterAlignment? {
         val name = PsiExpressionUtils.readConstantName(expression, "androidx.compose.ui.Alignment")
         return when (axis) {
             LayoutDirection.HORIZONTAL -> when (name) {

@@ -38,7 +38,7 @@ class StyledContainerHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
@@ -62,7 +62,7 @@ class StyledContainerHandler : ComposableCallHandler {
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
             themeTokens = context.themeTokens,
-            defaultRadius = defaultCornerRadiusFor(calleeName)
+            defaultRadius = defaultCornerRadiusForContainer(calleeName)
         )
 
         val defaultBorder = if (calleeName == "OutlinedCard") {
@@ -78,7 +78,7 @@ class StyledContainerHandler : ComposableCallHandler {
             background = background,
             cornerRadius = cornerRadius,
             border = border,
-            elevationDp = readElevation(call, calleeName)
+            elevationDp = extractElevation(call, calleeName)
         )
     }
 
@@ -99,9 +99,9 @@ class StyledContainerHandler : ComposableCallHandler {
     }
 
     /**
-     * Reads the geometric shadow elevation. A card's elevation can depend on its state.
+     * Extracts the geometric shadow elevation. A card's elevation can depend on its state.
      */
-    private fun readElevation(call: KtCallExpression, calleeName: String): IrValue<Float> {
+    private fun extractElevation(call: KtCallExpression, calleeName: String): IrValue<Float> {
         if (calleeName == "Surface") {
             val argument = PsiExpressionUtils.findArgument(call, "shadowElevation")
                 ?: return IrValue.Known(0f)
@@ -110,7 +110,7 @@ class StyledContainerHandler : ComposableCallHandler {
         return IrValue.Unknown("Card elevation comes from component state")
     }
 
-    private fun defaultCornerRadiusFor(calleeName: String): CornerRadius {
+    private fun defaultCornerRadiusForContainer(calleeName: String): CornerRadius {
         return when (calleeName) {
             "Card", "ElevatedCard", "OutlinedCard" -> CornerRadius.all(12f) // Material 3 card default
             "Surface" -> CornerRadius.all(0f)

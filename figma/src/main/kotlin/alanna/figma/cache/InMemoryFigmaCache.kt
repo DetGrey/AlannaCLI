@@ -14,17 +14,17 @@ class InMemoryFigmaCache : FigmaCache {
     private val entries = ConcurrentHashMap<String, CachedNode>()
 
     override fun get(fileKey: String, nodeId: String): CachedNode? {
-        val key = FigmaCachePathResolver.sanitizeKey(fileKey, nodeId)
+        val key = FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId)
         return entries[key]
     }
 
     override fun put(fileKey: String, nodeId: String, json: String) {
-        val key = FigmaCachePathResolver.sanitizeKey(fileKey, nodeId)
+        val key = FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId)
         entries[key] = CachedNode(json = json, lastModified = Instant.now())
     }
 
     override fun remove(fileKey: String, nodeId: String): Boolean {
-        val key = FigmaCachePathResolver.sanitizeKey(fileKey, nodeId)
+        val key = FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId)
         return entries.remove(key) != null
     }
 

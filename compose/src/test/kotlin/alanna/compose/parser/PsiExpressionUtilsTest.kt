@@ -126,14 +126,14 @@ class PsiExpressionUtilsTest {
      * Verifies that dot-qualified expression chains are unwrapped to retrieve the target call and callee name.
      */
     @Test
-    fun `unpackCall and unpackName handle deep dot-qualified chains`(
+    fun `extractCallExpression and extractIdentifierName handle deep dot-qualified chains`(
         psi: PsiTestEnvironment
     ) {
         val expr = psi.parseExpression("androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)")
-        val unpackedCall = PsiExpressionUtils.unpackCall(expr)
+        val unpackedCall = PsiExpressionUtils.extractCallExpression(expr)
         assertNotNull(unpackedCall)
         assertEquals("spacedBy", unpackedCall.calleeExpression?.text)
-        assertEquals("spacedBy", PsiExpressionUtils.unpackName(expr))
+        assertEquals("spacedBy", PsiExpressionUtils.extractIdentifierName(expr))
     }
 
     /**
@@ -164,9 +164,9 @@ class PsiExpressionUtilsTest {
      * Verifies safe null-handling when unpacking calls or names from null expressions.
      */
     @Test
-    fun `unpackCall and unpackName safely return null for null input`() {
-        assertNull(PsiExpressionUtils.unpackCall(null))
-        assertNull(PsiExpressionUtils.unpackName(null))
+    fun `extractCallExpression and extractIdentifierName safely return null for null input`() {
+        assertNull(PsiExpressionUtils.extractCallExpression(null))
+        assertNull(PsiExpressionUtils.extractIdentifierName(null))
     }
 
     /**

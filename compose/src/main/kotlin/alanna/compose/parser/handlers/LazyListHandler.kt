@@ -31,7 +31,7 @@ class LazyListHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         val isVertical = calleeName == "LazyColumn"
@@ -75,7 +75,7 @@ class LazyListHandler : ComposableCallHandler {
     private fun defaultPrimaryAlignment(call: KtCallExpression): IrValue<PrimaryAlignment> {
         val reverse = PsiExpressionUtils.findArgument(call, "reverseLayout", positionalIndex = 3)
             ?: return IrValue.Known(PrimaryAlignment.START)
-        val value = PsiExpressionUtils.readOneLocalValue(reverse.getArgumentExpression()) as? KtConstantExpression
+        val value = PsiExpressionUtils.resolveLocalValInitializer(reverse.getArgumentExpression()) as? KtConstantExpression
         return when (value?.text) {
             "true" -> IrValue.Known(PrimaryAlignment.END)
             "false" -> IrValue.Known(PrimaryAlignment.START)

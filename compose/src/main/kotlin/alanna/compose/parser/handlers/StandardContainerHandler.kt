@@ -36,7 +36,7 @@ class StandardContainerHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         return when (calleeName) {
@@ -85,14 +85,14 @@ class StandardContainerHandler : ComposableCallHandler {
             name = calleeName,
             // Item alignment is at position 3. The two limits come after it.
             flow = lines.copy(
-                maxItemsPerLine = flowLimit(PsiExpressionUtils.findArgument(call, itemLimit, positionalIndex = 4)),
-                maxLines = flowLimit(PsiExpressionUtils.findArgument(call, "maxLines", positionalIndex = 5))
+                maxItemsPerLine = parseFlowLimit(PsiExpressionUtils.findArgument(call, itemLimit, positionalIndex = 4)),
+                maxLines = parseFlowLimit(PsiExpressionUtils.findArgument(call, "maxLines", positionalIndex = 5))
             )
         )
     }
 
     // Keep the field for an explicit limit even when its value comes from a call.
-    private fun flowLimit(argument: KtValueArgument?): IrValue<Int> {
+    private fun parseFlowLimit(argument: KtValueArgument?): IrValue<Int> {
         if (argument == null) return IrValue.Absent
         val value = ComposeValueParser.extractIntegerLiteral(argument.getArgumentExpression())
         return if (value != null && value >= 0) IrValue.Known(value) else IrValue.Unknown()

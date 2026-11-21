@@ -33,10 +33,10 @@ import org.jetbrains.kotlin.psi.KtValueArgument
 object PsiExpressionUtils {
 
     /**
-     * Reads the initializer of one visible, immutable local variable.
+     * Resolves the initializer of one visible, immutable local variable (`val`).
      * Returns the original expression when there is no matching declaration.
      */
-    internal fun readOneLocalValue(expression: KtExpression?): KtExpression? {
+    internal fun resolveLocalValInitializer(expression: KtExpression?): KtExpression? {
         val value = expression?.let(KtPsiUtil::deparenthesize) ?: return null
         if (value !is KtNameReferenceExpression) return value
         val declaration = resolveSameFileDeclaration(value) ?: return value
@@ -51,7 +51,7 @@ object PsiExpressionUtils {
      * Accepts qualified names and matching imports, including imported aliases.
      */
     internal fun readConstantName(expression: KtExpression?, owner: String): String? {
-        return when (val value = readOneLocalValue(expression)) {
+        return when (val value = resolveLocalValInitializer(expression)) {
             // In Alignment.Bottom, only read Bottom when it belongs to Alignment.
             is KtDotQualifiedExpression -> {
                 if (value.receiverExpression.text !in setOf(owner, owner.substringAfterLast('.'))) return null
@@ -79,7 +79,7 @@ object PsiExpressionUtils {
      * Also handles qualified properties such as `Palette.badge`.
      */
     internal fun resolveSameFileDeclaration(reference: KtExpression): KtNamedDeclaration? = when (reference) {
-        is KtNameReferenceExpression -> visibleDeclaration(reference)
+        is KtNameReferenceExpression -> findVisibleDeclaration(reference)
         is KtDotQualifiedExpression -> {
             // For Palette.badge, first find Palette and then look for badge inside it.
             val name = (reference.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
@@ -97,7 +97,7 @@ object PsiExpressionUtils {
      * Searches from the innermost scope outward for a visible declaration with the same name.
      * A declaration later in the same block is outside the search.
      */
-    private fun visibleDeclaration(reference: KtNameReferenceExpression): KtNamedDeclaration? {
+    private fun findVisibleDeclaration(reference: KtNameReferenceExpression): KtNamedDeclaration? {
         val name = reference.getReferencedName()
         val offset = reference.textRange.startOffset
         // Look in the nearest block first, then move outward.
@@ -131,10 +131,10 @@ object PsiExpressionUtils {
     }
 
     /**
-     * Unpacks a [KtCallExpression] whether it is invoked directly or as the selector
+     * Extracts a [KtCallExpression] whether it is invoked directly or as the selector
      * of a dot-qualified expression.
      */
-    fun unpackCall(expr: KtExpression?): KtCallExpression? = when (expr) {
+    fun extractCallExpression(expr: KtExpression?): KtCallExpression? = when (expr) {
         is KtCallExpression -> expr
         is KtDotQualifiedExpression -> expr.selectorExpression as? KtCallExpression
         else -> null
@@ -143,7 +143,7 @@ object PsiExpressionUtils {
     /**
      * Extracts the simple identifier name from an expression (reference, call, or dot-qualified selector).
      */
-    fun unpackName(expr: KtExpression?): String? = when (expr) {
+    fun extractIdentifierName(expr: KtExpression?): String? = when (expr) {
         is KtNameReferenceExpression -> expr.getReferencedName()
         is KtCallExpression -> expr.calleeExpression?.text
         is KtDotQualifiedExpression -> {
@@ -159,7 +159,7 @@ object PsiExpressionUtils {
     /**
      * Extracts the parameter name from a value argument, or null if unnamed or positional.
      */
-    fun getArgumentName(arg: KtValueArgument): String? =
+    fun extractArgumentName(arg: KtValueArgument): String? =
         arg.getArgumentName()?.asName?.asString()
 
     /**
@@ -170,12 +170,12 @@ object PsiExpressionUtils {
         paramName: String,
         positionalIndex: Int? = null
     ): KtValueArgument? {
-        val named = call.valueArguments.find { getArgumentName(it) == paramName }
+        val named = call.valueArguments.find { extractArgumentName(it) == paramName }
         if (named != null || positionalIndex == null) return named
 
         // In FlowRow(Modifier) { ... }, the block is outside the parentheses and has no argument index here.
         return call.valueArgumentList?.arguments?.getOrNull(positionalIndex)?.takeIf {
-            getArgumentName(it) == null
+            extractArgumentName(it) == null
         }
     }
 
@@ -238,7 +238,7 @@ object PsiExpressionUtils {
         return call.valueArguments
             .reversed()
             .filter { arg ->
-                val name = getArgumentName(arg)
+                val name = extractArgumentName(arg)
                 name == null || !(name.startsWith("on") && name.length > 2 && name[2].isUpperCase())
             }
             .firstNotNullOfOrNull { unwrapLambda(it.getArgumentExpression()) }
@@ -270,7 +270,7 @@ object PsiExpressionUtils {
             }
             return null
         }
-        val constant = readOneLocalValue(unwrapped)
+        val constant = resolveLocalValInitializer(unwrapped)
         if (constant != null && constant != unwrapped) {
             return extractStringLiteral(constant)
         }

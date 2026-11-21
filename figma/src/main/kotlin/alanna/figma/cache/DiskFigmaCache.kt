@@ -27,7 +27,7 @@ class DiskFigmaCache(
     }
 
     override fun get(fileKey: String, nodeId: String): CachedNode? {
-        val fileName = FigmaCachePathResolver.sanitizeKey(fileKey, nodeId)
+        val fileName = FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId)
         val filePath = cacheDir.resolve(fileName)
         if (!Files.isRegularFile(filePath)) {
             return null
@@ -42,7 +42,7 @@ class DiskFigmaCache(
     }
 
     override fun put(fileKey: String, nodeId: String, json: String) {
-        val fileName = FigmaCachePathResolver.sanitizeKey(fileKey, nodeId)
+        val fileName = FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId)
         val filePath = cacheDir.resolve(fileName)
         try {
             if (!Files.exists(cacheDir)) {
@@ -61,7 +61,7 @@ class DiskFigmaCache(
     }
 
     override fun remove(fileKey: String, nodeId: String): Boolean {
-        val fileName = FigmaCachePathResolver.sanitizeKey(fileKey, nodeId)
+        val fileName = FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId)
         val filePath = cacheDir.resolve(fileName)
         return try {
             Files.deleteIfExists(filePath)

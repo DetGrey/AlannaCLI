@@ -35,7 +35,7 @@ class TextFieldHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
@@ -119,7 +119,7 @@ class TextFieldHandler : ComposableCallHandler {
 
         // Background color resolution (colors parameter)
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
-        val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
+        val colorsCall = PsiExpressionUtils.extractCallExpression(colorsExpr)
         // The field can use a different color when it has focus.
         val background = IrValue.Unknown(
             if (colorsCall == null) "Text field color comes from the component" else "Text field color depends on focus"

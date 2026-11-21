@@ -109,7 +109,7 @@ object FigmaConstraintNormalizer {
     ): IrValue<LayoutWeight> {
         if (parentLayoutMode == null || parentLayoutMode == "NONE") return IrValue.Absent
 
-        val growth = getGrowth(layoutGrow)
+        val growth = validGrowthOrNull(layoutGrow)
         val isHorizontalParent = parentLayoutMode == "HORIZONTAL"
         val isVerticalParent = parentLayoutMode == "VERTICAL"
 
@@ -147,7 +147,7 @@ object FigmaConstraintNormalizer {
         val isPrimaryAxis = parentLayoutMode == axisLayoutMode
         val isCounterAxis = parentLayoutMode == oppositeLayoutMode
 
-        val growth = getGrowth(layoutGrow)
+        val growth = validGrowthOrNull(layoutGrow)
         // Bounds provide a measurement only after the rule has established fixed sizing.
         val fixedMeasure = when {
             dimensionDp == null -> IrValue.Unknown("Figma fixed dimension is missing")
@@ -171,4 +171,4 @@ object FigmaConstraintNormalizer {
     }
 }
 
-private fun getGrowth(layoutGrow: Float?) = if (layoutGrow != null && layoutGrow.isFinite() && layoutGrow >= 0f) layoutGrow else null
+private fun validGrowthOrNull(layoutGrow: Float?) = if (layoutGrow != null && layoutGrow.isFinite() && layoutGrow >= 0f) layoutGrow else null

@@ -249,7 +249,7 @@ class ComposeThemeParserTest {
     /**
      * Checks that `ThemeTokensMap` resolves tokens with dark mode priority and light fallback.
      */
-    @ParameterizedTest(name = "ThemeTokensMap resolve {0} (isDark={1}) -> {2}")
+    @ParameterizedTest(name = "ThemeTokensMap resolveColorHex {0} (isDark={1}) -> {2}")
     @CsvSource(
         "primary, false, #LIGHT_PRI",
         "primary, true, #DARK_PRI",
@@ -268,7 +268,7 @@ class ComposeThemeParserTest {
             dark = mapOf("primary" to "#DARK_PRI")
         )
 
-        assertEquals(expected, map.resolve(tokenName, isDark))
+        assertEquals(expected, map.resolveColorHex(tokenName, isDark))
     }
 
     /**

@@ -105,14 +105,14 @@ class ThemeFinder(
             )
             val matchedDir = candidateSourceDirs.firstOrNull { Files.isDirectory(it) }
             if (matchedDir != null) {
-                collectKotlinFiles(matchedDir, candidatePaths)
+                collectAllKotlinFiles(matchedDir, candidatePaths)
             } else {
                 // Fallback: search for directory matching the imported package under the project root, skipping ignored paths
                 runCatching {
                     Files.walk(root, 12).asSequence()
                         .filter { !isIgnoredPath(it) && Files.isDirectory(it) && it.toString().endsWith(relativeDir) }
                         .forEach { dir ->
-                            collectKotlinFiles(dir, candidatePaths)
+                            collectAllKotlinFiles(dir, candidatePaths)
                         }
                 }
             }
@@ -130,18 +130,18 @@ class ThemeFinder(
         // Traverse upwards through ancestor directories (e.g. components -> feature -> ui)
         while (current != null && current != root && levelsUp < 6) {
             // Look for theme files in this folder before moving up.
-            collectMatchingKotlinFiles(current, candidatePaths)
+            collectThemeNamedKotlinFiles(current, candidatePaths)
 
             // Check if an immediate theme/ subfolder exists at this level
             val directThemeDir = current.resolve("theme")
             if (Files.isDirectory(directThemeDir)) {
-                collectKotlinFiles(directThemeDir, candidatePaths)
+                collectAllKotlinFiles(directThemeDir, candidatePaths)
             }
 
             // Check if a standard ui/theme/ subfolder exists at this level
             val uiThemeDir = current.resolve("ui").resolve("theme")
             if (Files.isDirectory(uiThemeDir)) {
-                collectKotlinFiles(uiThemeDir, candidatePaths)
+                collectAllKotlinFiles(uiThemeDir, candidatePaths)
             }
 
             // Stop ascending once candidate theme files have been located
@@ -170,7 +170,7 @@ class ThemeFinder(
 
     private fun isThemeCandidateFile(path: Path): Boolean {
         // Match standard Jetpack Compose theme naming conventions
-        if (hasThemeFileName(path)) {
+        if (matchesThemeFileNameConvention(path)) {
             return true
         }
 
@@ -184,24 +184,24 @@ class ThemeFinder(
         }.getOrDefault(false)
     }
 
-    private fun collectMatchingKotlinFiles(dir: Path, candidatePaths: MutableSet<Path>) {
+    private fun collectThemeNamedKotlinFiles(dir: Path, candidatePaths: MutableSet<Path>) {
         if (!Files.isDirectory(dir)) return
         // Collect files with names such as Theme.kt, Color.kt, and Type.kt.
         runCatching {
             Files.list(dir).asSequence()
                 .filter { it.isRegularFile() && it.extension == "kt" }
-                .filter { hasThemeFileName(it) }
+                .filter { matchesThemeFileNameConvention(it) }
                 .forEach { candidatePaths.add(it) }
         }
     }
 
     // Include Type.kt and Shape.kt because apps often define typography and shape tokens there.
-    private fun hasThemeFileName(path: Path): Boolean =
+    private fun matchesThemeFileNameConvention(path: Path): Boolean =
         path.name.equals("Type.kt", ignoreCase = true) ||
             path.name.equals("Shape.kt", ignoreCase = true) ||
             listOf("Theme", "Color", "Typography", "Shape").any { path.name.contains(it, ignoreCase = true) }
 
-    private fun collectKotlinFiles(dir: Path, candidatePaths: MutableSet<Path>) {
+    private fun collectAllKotlinFiles(dir: Path, candidatePaths: MutableSet<Path>) {
         if (!Files.isDirectory(dir)) return
         // Collect all .kt files inside confirmed theme directories
         runCatching {

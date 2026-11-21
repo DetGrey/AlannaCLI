@@ -54,9 +54,9 @@ object ComposeArrangementParser {
      */
     internal fun parseArrangementExpression(expression: KtExpression?, axis: LayoutDirection): ParsedArrangement {
         if (expression == null) return ParsedArrangement()
-        val gapCall = spacedByCall(expression)
+        val gapCall = findSpacedByCall(expression)
         if (gapCall == null) {
-            val position = arrangementPosition(expression, axis)
+            val position = parseArrangementAlignment(expression, axis)
             val spacing = when (position) {
                 is IrValue.Unknown -> position
                 IrValue.Known(PrimaryAlignment.SPACE_BETWEEN) -> IrValue.Absent
@@ -66,10 +66,10 @@ object ComposeArrangementParser {
         }
 
         // Keep the gap even when the second argument does not tell us where to place the items.
-        val (space, alignment) = readSpacedByArguments(gapCall)
+        val (space, alignment) = extractSpacedByArguments(gapCall)
         return ParsedArrangement(
-            spacing = readSpacing(space).knownOrUnknown("Arrangement gap could not be read"),
-            alignment = spacedByPosition(alignment, axis)
+            spacing = extractSpacing(space).knownOrUnknown("Arrangement gap could not be read"),
+            alignment = parseSpacedByAlignment(alignment, axis)
         )
     }
 
@@ -79,33 +79,33 @@ object ComposeArrangementParser {
      */
     internal fun parseFlowLines(expression: KtExpression?, axis: LayoutDirection): FlowLayout {
         if (expression == null) return FlowLayout()
-        val gapCall = spacedByCall(expression)
+        val gapCall = findSpacedByCall(expression)
         if (gapCall == null) {
-            val position = arrangementPosition(expression, axis)
+            val position = parseArrangementAlignment(expression, axis)
             // A known arrangement like Center declares no fixed gap. An unreadable arrangement could.
             val spacing = if (position is IrValue.Known) IrValue.Absent else IrValue.Unknown("Flow line spacing could not be read")
             return FlowLayout(lineSpacing = spacing, lineArrangement = position)
         }
 
-        val (space, alignment) = readSpacedByArguments(gapCall)
-        val gap = space?.let(KtPsiUtil::deparenthesize)?.takeIf { PsiExpressionUtils.unpackCall(it) == null }
+        val (space, alignment) = extractSpacedByArguments(gapCall)
+        val gap = space?.let(KtPsiUtil::deparenthesize)?.takeIf { PsiExpressionUtils.extractCallExpression(it) == null }
         return FlowLayout(
-            lineSpacing = readSpacing(gap).knownOrUnknown("Flow line spacing could not be read"),
-            lineArrangement = spacedByPosition(alignment, axis)
+            lineSpacing = extractSpacing(gap).knownOrUnknown("Flow line spacing could not be read"),
+            lineArrangement = parseSpacedByAlignment(alignment, axis)
         )
     }
 
-    private fun spacedByCall(expression: KtExpression): KtCallExpression? {
+    private fun findSpacedByCall(expression: KtExpression): KtCallExpression? {
         val expr = KtPsiUtil.deparenthesize(expression)
-        val call = PsiExpressionUtils.unpackCall(expr) ?: return null
-        if (PsiExpressionUtils.unpackName(call) != "spacedBy") return null
+        val call = PsiExpressionUtils.extractCallExpression(expr) ?: return null
+        if (PsiExpressionUtils.extractIdentifierName(call) != "spacedBy") return null
         if (expr is KtDotQualifiedExpression && expr.receiverExpression.text !in setOf("Arrangement", arrangementOwner)) {
             return null
         }
         return call
     }
 
-    private fun arrangementPosition(expression: KtExpression, axis: LayoutDirection): IrValue<PrimaryAlignment> {
+    private fun parseArrangementAlignment(expression: KtExpression, axis: LayoutDirection): IrValue<PrimaryAlignment> {
         val horizontal = axis == LayoutDirection.HORIZONTAL
         val position = when (PsiExpressionUtils.readConstantName(expression, arrangementOwner)) {
             "Center" -> PrimaryAlignment.CENTER
@@ -121,9 +121,9 @@ object ComposeArrangementParser {
      * Maps the optional alignment in `Arrangement.spacedBy` to placement along the arrangement axis.
      * Uses the start of that axis when no alignment is supplied.
      */
-    private fun spacedByPosition(expression: KtExpression?, axis: LayoutDirection): IrValue<PrimaryAlignment> {
+    private fun parseSpacedByAlignment(expression: KtExpression?, axis: LayoutDirection): IrValue<PrimaryAlignment> {
         if (expression == null) return IrValue.Known(PrimaryAlignment.START)
-        val position = when (ComposeAlignmentParser.readAxisAlignment(expression, axis)) {
+        val position = when (ComposeAlignmentParser.parseAxisAlignment(expression, axis)) {
             CounterAlignment.START -> PrimaryAlignment.START
             CounterAlignment.CENTER -> PrimaryAlignment.CENTER
             CounterAlignment.END -> PrimaryAlignment.END
@@ -132,14 +132,14 @@ object ComposeArrangementParser {
         return position.knownOrUnknown("SpacedBy alignment could not be read")
     }
 
-    private fun readSpacedByArguments(call: KtCallExpression): Pair<KtExpression?, KtExpression?> {
+    private fun extractSpacedByArguments(call: KtCallExpression): Pair<KtExpression?, KtExpression?> {
         // In spacedBy(4.dp, Alignment.Bottom), the gap comes first and placement comes second.
         val space = PsiExpressionUtils.findArgumentExpression(call, "space", positionalIndex = 0)
         val alignment = PsiExpressionUtils.findArgumentExpression(call, "alignment", positionalIndex = 1)
         return space to alignment
     }
 
-    private fun readSpacing(expression: KtExpression?): Spacing? =
+    private fun extractSpacing(expression: KtExpression?): Spacing? =
         when (val dimension = ComposeValueParser.extractDimension(expression)) {
             is DimensionValue.Literal -> Spacing.Uniform(dimension.dp)
             is DimensionValue.TokenRef -> Spacing.Token(dimension)

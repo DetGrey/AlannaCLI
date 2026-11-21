@@ -16,7 +16,7 @@ data class ThemeTokensMap(
     /**
      * Resolves a token name to its hex string, optionally prioritizing dark theme values.
      */
-    fun resolve(tokenName: String, isDark: Boolean = false): String? =
+    fun resolveColorHex(tokenName: String, isDark: Boolean = false): String? =
         if (isDark) dark[tokenName] ?: light[tokenName] else light[tokenName]
 
     /**

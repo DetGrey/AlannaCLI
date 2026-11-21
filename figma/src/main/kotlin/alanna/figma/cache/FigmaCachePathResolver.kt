@@ -53,7 +53,7 @@ object FigmaCachePathResolver {
      * @param nodeId The Figma node identifier.
      * @return A sanitized file name formatted as `${fileKey}_${sanitizedNodeId}.json`.
      */
-    fun sanitizeKey(fileKey: String, nodeId: String): String {
+    fun buildCacheFileName(fileKey: String, nodeId: String): String {
         val sanitizedFileKey = fileKey
             .replace(':', '_')
             .replace('/', '_')

@@ -66,7 +66,7 @@ class ComposeThemeParser {
             val name = prop.name ?: continue // Skip unnamed or malformed property declarations
             if (name in palette) continue // Skip properties already resolved in Pass 1
             val initializer = prop.initializer ?: continue // Skip uninitialized properties
-            val refName = PsiExpressionUtils.unpackName(initializer) ?: initializer.text.substringAfterLast('.') // Extract target identifier
+            val refName = PsiExpressionUtils.extractIdentifierName(initializer) ?: initializer.text.substringAfterLast('.') // Extract target identifier
             val resolvedHex = palette[refName] // Look up referenced color in palette
             if (resolvedHex != null) {
                 palette[name] = resolvedHex // Assign resolved hex to alias property
@@ -87,7 +87,7 @@ class ComposeThemeParser {
         val darkTokens = mutableMapOf<String, String>()
 
         for (call in calls) {
-            val calleeName = PsiExpressionUtils.unpackName(call) ?: continue
+            val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: continue
             when {
                 isLightSchemeCall(calleeName) -> parseSchemeCall(call, palette, lightTokens)
                 isDarkSchemeCall(calleeName) -> parseSchemeCall(call, palette, darkTokens)
@@ -119,7 +119,7 @@ class ComposeThemeParser {
     ) {
         val args = call.valueArguments
         for ((index, arg) in args.withIndex()) {
-            val paramName = PsiExpressionUtils.getArgumentName(arg)
+            val paramName = PsiExpressionUtils.extractArgumentName(arg)
                 ?: STANDARD_COLOR_SCHEME_PARAMS.getOrNull(index)
                 ?: continue
 
@@ -133,7 +133,7 @@ class ComposeThemeParser {
             }
 
             // 2. Check if argument references a palette constant: Purple40, Palette.Purple40, etc.
-            val refName = PsiExpressionUtils.unpackName(argExpr) ?: argExpr.text.substringAfterLast('.')
+            val refName = PsiExpressionUtils.extractIdentifierName(argExpr) ?: argExpr.text.substringAfterLast('.')
             val paletteHex = palette[refName]
             if (paletteHex != null) {
                 targetMap[paramName] = paletteHex
@@ -164,7 +164,7 @@ class ComposeThemeParser {
 
         // Pass 2: Find calls to Shapes(...) constructor
         for (call in calls) {
-            val calleeName = PsiExpressionUtils.unpackName(call) ?: continue
+            val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: continue
             if (calleeName != "Shapes") continue
 
             val args = call.valueArguments
@@ -175,7 +175,7 @@ class ComposeThemeParser {
             }
 
             for ((index, arg) in args.withIndex()) {
-                val paramName = PsiExpressionUtils.getArgumentName(arg)
+                val paramName = PsiExpressionUtils.extractArgumentName(arg)
                     ?: positionalParams.getOrNull(index)
                     ?: continue
 
@@ -189,7 +189,7 @@ class ComposeThemeParser {
                 }
 
                 // Check if argument references a top-level shape property
-                val refName = PsiExpressionUtils.unpackName(argExpr) ?: argExpr.text.substringAfterLast('.')
+                val refName = PsiExpressionUtils.extractIdentifierName(argExpr) ?: argExpr.text.substringAfterLast('.')
                 val referencedRadius = shapeDefinitions[refName]
                 if (referencedRadius != null) {
                     resolvedShapes[paramName] = referencedRadius
@@ -221,7 +221,7 @@ class ComposeThemeParser {
             val name = prop.name ?: continue
             if (name in dimensions) continue
             val initializer = prop.initializer ?: continue
-            val refName = PsiExpressionUtils.unpackName(initializer) ?: initializer.text.substringAfterLast('.')
+            val refName = PsiExpressionUtils.extractIdentifierName(initializer) ?: initializer.text.substringAfterLast('.')
             val resolvedDp = dimensions[refName]
             if (resolvedDp != null) {
                 dimensions[name] = resolvedDp

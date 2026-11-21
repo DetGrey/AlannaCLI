@@ -62,12 +62,12 @@ class FigmaCachePathResolverTest {
         "codaquest, 108:880, codaquest_108_880.json",
         "movies, home_page_108_433, movies_home_page_108_433.json"
     )
-    fun `sanitizeKey replaces illegal path characters deterministically`(
+    fun `buildCacheFileName replaces illegal path characters deterministically`(
         fileKey: String,
         nodeId: String,
         expectedFileName: String
     ) {
-        val fileName = FigmaCachePathResolver.sanitizeKey(fileKey, nodeId)
+        val fileName = FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId)
         assertEquals(expectedFileName, fileName)
     }
 }

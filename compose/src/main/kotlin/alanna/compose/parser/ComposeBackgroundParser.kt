@@ -44,7 +44,7 @@ private fun extractPaint(expression: KtExpression, resolveReference: Boolean): I
         ) {
             return IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(selector.getReferencedName())))
         }
-        if (selector is KtCallExpression && PsiExpressionUtils.unpackName(selector) == "copy") {
+        if (selector is KtCallExpression && PsiExpressionUtils.extractIdentifierName(selector) == "copy") {
             val base = extractPaint(receiver, resolveReference)
             val solid = (base as? IrValue.Known)?.value as? BackgroundStyle.Solid ?: return base
             return applyAlphaOverride(solid, selector)
@@ -75,7 +75,7 @@ private fun applyAlphaOverride(base: BackgroundStyle.Solid, copyCall: KtCallExpr
 
     // Color.copy takes alpha as its first positional argument.
     val argument = arguments.singleOrNull()
-    if (argument == null || PsiExpressionUtils.getArgumentName(argument) !in setOf(null, "alpha")) {
+    if (argument == null || PsiExpressionUtils.extractArgumentName(argument) !in setOf(null, "alpha")) {
         return IrValue.Unknown("Color copy changes channels other than alpha")
     }
 
@@ -86,9 +86,9 @@ private fun applyAlphaOverride(base: BackgroundStyle.Solid, copyCall: KtCallExpr
 }
 
 private fun isBrushExpression(expression: KtExpression): Boolean {
-    val call = PsiExpressionUtils.unpackCall(expression) ?: return false
+    val call = PsiExpressionUtils.extractCallExpression(expression) ?: return false
     // SolidColor is a Brush even though its name describes a solid paint.
-    if (PsiExpressionUtils.unpackName(call) == "SolidColor") return true
+    if (PsiExpressionUtils.extractIdentifierName(call) == "SolidColor") return true
 
     val receiver = (expression as? KtDotQualifiedExpression)?.receiverExpression ?: return false
     return receiver.text in setOf("Brush", "androidx.compose.ui.graphics.Brush")

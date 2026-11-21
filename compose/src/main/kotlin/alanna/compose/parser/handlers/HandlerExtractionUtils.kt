@@ -76,17 +76,17 @@ object HandlerExtractionUtils {
             ?: return IrValue.Absent
 
         // 2. Direct inline call: contentPadding = PaddingValues(...)
-        val callExpr = PsiExpressionUtils.unpackCall(argExpr)
-        if (callExpr != null && PsiExpressionUtils.unpackName(callExpr) == "PaddingValues") {
+        val callExpr = PsiExpressionUtils.extractCallExpression(argExpr)
+        if (callExpr != null && PsiExpressionUtils.extractIdentifierName(callExpr) == "PaddingValues") {
             return IrValue.Known(ComposeModifierParser.parsePadding(callExpr, localDeclarations))
         }
 
         // 3. Local variable reference: contentPadding = myPaddingValues
-        val name = PsiExpressionUtils.unpackName(argExpr)
+        val name = PsiExpressionUtils.extractIdentifierName(argExpr)
         if (name != null && localDeclarations.containsKey(name)) {
             val resolved = localDeclarations[name]
-            val resolvedCall = PsiExpressionUtils.unpackCall(resolved)
-            if (resolvedCall != null && PsiExpressionUtils.unpackName(resolvedCall) == "PaddingValues") {
+            val resolvedCall = PsiExpressionUtils.extractCallExpression(resolved)
+            if (resolvedCall != null && PsiExpressionUtils.extractIdentifierName(resolvedCall) == "PaddingValues") {
                 return IrValue.Known(ComposeModifierParser.parsePadding(resolvedCall, localDeclarations))
             }
         }
@@ -152,9 +152,9 @@ object HandlerExtractionUtils {
     ): IrValue<BackgroundStyle> {
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
             ?: return IrValue.Unknown(defaultReason)
-        val colorsCall = PsiExpressionUtils.unpackCall(colorsExpr)
+        val colorsCall = PsiExpressionUtils.extractCallExpression(colorsExpr)
         if (colorsCall != null) {
-            val calleeName = PsiExpressionUtils.unpackName(colorsCall)
+            val calleeName = PsiExpressionUtils.extractIdentifierName(colorsCall)
             if (allowedFactoryCalls != null && calleeName !in allowedFactoryCalls) {
                 return IrValue.Unknown("Card container color could not be read")
             }

@@ -205,13 +205,13 @@ class ComposeIrTransformer(
         for (index in startIndex until statements.size) {
             val statement = statements[index]
             // An unconditional return makes the rest of this block unreachable.
-            if (statement is KtReturnExpression && returnsFromBlock(statement, block)) break
+            if (statement is KtReturnExpression && isReturnFromBlock(statement, block)) break
 
             // Handle guards that end the current block before parsing ordinary conditionals.
             if (statement is KtIfExpression && statement.`else` == null) {
                 val then = statement.then
                 val lastStatement = if (then is KtBlockExpression) then.statements.lastOrNull() else then
-                if (then != null && lastStatement is KtReturnExpression && returnsFromBlock(lastStatement, block)) {
+                if (then != null && lastStatement is KtReturnExpression && isReturnFromBlock(lastStatement, block)) {
                     // The remaining statements are reachable only when the guard is false.
                     val exitNodes = parseBranchExpression(then, context)
                     val continuation = extractStatements(block, statements, index + 1, context)
@@ -229,7 +229,7 @@ class ComposeIrTransformer(
      * Checks whether a return exits this function or lambda body.
      * For a lambda, checks the explicit label or the enclosing call's implicit label.
      */
-    private fun returnsFromBlock(returnExpr: KtReturnExpression, block: KtBlockExpression): Boolean {
+    private fun isReturnFromBlock(returnExpr: KtReturnExpression, block: KtBlockExpression): Boolean {
         val label = returnExpr.getLabelName()
         val owner = block.parent
         // An unlabeled return exits a function body.
@@ -250,7 +250,7 @@ class ComposeIrTransformer(
         val argument = lambda.parent as? KtValueArgument ?: return false
         val parent = argument.parent
         val call = (if (parent is KtValueArgumentList) parent.parent else parent) as? KtCallExpression
-        return PsiExpressionUtils.unpackName(call) == label
+        return PsiExpressionUtils.extractIdentifierName(call) == label
     }
 
     /**
@@ -276,7 +276,7 @@ class ComposeIrTransformer(
         if (expr is KtIfExpression) {
             val thenNodes = expr.then?.let { parseBranchExpression(it, context) }.orEmpty()
             // Without else, one node is optional and multiple nodes share a choice with an empty alternative.
-            val elseExpr = expr.`else` ?: return conditionalNodes(expr, thenNodes, context)
+            val elseExpr = expr.`else` ?: return wrapInConditionalNodes(expr, thenNodes, context)
             // With else, preserve both mutually exclusive alternatives, including an empty branch.
             return createChoice(expr, listOf(thenNodes, parseBranchExpression(elseExpr, context)), context)
         }
@@ -294,13 +294,13 @@ class ComposeIrTransformer(
         if (expr is KtSafeQualifiedExpression) {
             val call = expr.selectorExpression as? KtCallExpression ?: return emptyList()
             // Other safe-call selectors are outside the supported UI pattern.
-            if (PsiExpressionUtils.unpackName(call) != "let") return emptyList()
+            if (PsiExpressionUtils.extractIdentifierName(call) != "let") return emptyList()
             val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
-            return conditionalNodes(expr, extractNodesFromBlock(body, context), context)
+            return wrapInConditionalNodes(expr, extractNodesFromBlock(body, context), context)
         }
 
         // Case 5: Composable function calls (direct or dot-qualified)
-        val call = PsiExpressionUtils.unpackCall(expr)
+        val call = PsiExpressionUtils.extractCallExpression(expr)
         if (call != null) {
             return parseCallExpression(call, context)
         }
@@ -316,7 +316,7 @@ class ComposeIrTransformer(
         call: KtCallExpression,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
 
         // Single Template Extraction for LazyListScope DSL declarations (item, items, itemsIndexed)
         if (context.inLazyListScope && calleeName in LAZY_ITEM_CALLEE_NAMES) {
@@ -512,13 +512,13 @@ class ComposeIrTransformer(
         }
     }
 
-    private fun conditionalNodes(
+    private fun wrapInConditionalNodes(
         expression: KtExpression,
         nodes: List<LayoutNode>,
         context: TransformContext
     ): List<LayoutNode> = when (nodes.size) {
         0 -> emptyList()
-        1 -> listOf(nodes.single().asOptional())
+        1 -> listOf(nodes.single().markOptional())
         else -> createChoice(expression, listOf(nodes, emptyList()), context)
     }
 
@@ -542,7 +542,7 @@ class ComposeIrTransformer(
         )
     }
 
-    private fun LayoutNode.asOptional(): LayoutNode = when (this) {
+    private fun LayoutNode.markOptional(): LayoutNode = when (this) {
         is ContainerNode -> copy(isOptional = true)
         is LeafNode -> copy(isOptional = true)
         is TextNode -> copy(isOptional = true)
@@ -635,9 +635,9 @@ class ComposeIrTransformer(
         localDeclarations: Map<String, KtExpression>
     ): Int? {
         if (expression == null) return null
-        val name = PsiExpressionUtils.unpackName(expression)
+        val name = PsiExpressionUtils.extractIdentifierName(expression)
         val source = (if (name != null) localDeclarations[name] else null)
-            ?: PsiExpressionUtils.readOneLocalValue(expression)
+            ?: PsiExpressionUtils.resolveLocalValInitializer(expression)
             ?: expression
         val text = (source as? KtConstantExpression)?.text ?: source.text
         return text?.toIntOrNull()?.takeIf { it >= 0 }

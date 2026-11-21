@@ -39,7 +39,7 @@ class AppBarHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         return if (isTopAppBar(calleeName)) {
@@ -104,8 +104,8 @@ class AppBarHandler : ComposableCallHandler {
 
         if (block != null) {
             for (statement in block.statements) {
-                val itemCall = PsiExpressionUtils.unpackCall(statement)
-                val callee = PsiExpressionUtils.unpackName(itemCall)
+                val itemCall = PsiExpressionUtils.extractCallExpression(statement)
+                val callee = PsiExpressionUtils.extractIdentifierName(itemCall)
                 if (itemCall != null && callee == "NavigationBarItem") {
                     val itemLoc = context.extractSourceLocation(itemCall, context)
                     val iconNodes = HandlerExtractionUtils.extractSlot(itemCall, "icon", context)

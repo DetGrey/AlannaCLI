@@ -248,10 +248,10 @@ object AsciiTreePrinter {
     }
 
     private fun formatPaddingEdge(padding: PaddingValues, edge: PaddingEdge): String {
-        val subtotal = padding.subtotalDp(edge)
+        val baseLiteral = padding.baseLiteralDp(edge)
         val terms = padding.contributions[edge].orEmpty().mapNotNull { formatValue(it, false, ::formatDimension) }
-        return if (terms.isEmpty() || subtotal != 0f) {
-            (listOf("${subtotal.formatClean()}dp") + terms).joinToString(" + ")
+        return if (terms.isEmpty() || baseLiteral != 0f) {
+            (listOf("${baseLiteral.formatClean()}dp") + terms).joinToString(" + ")
         } else terms.joinToString(" + ")
     }
 

@@ -47,7 +47,7 @@ class ButtonHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = PsiExpressionUtils.unpackName(call) ?: return emptyList()
+        val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
@@ -87,7 +87,7 @@ class ButtonHandler : ComposableCallHandler {
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
             themeTokens = context.themeTokens,
-            defaultRadius = defaultCornerRadiusFor
+            defaultRadius = defaultButtonCornerRadius
         )
 
         val defaultBorder = if (calleeName == "OutlinedButton") {
@@ -110,5 +110,5 @@ class ButtonHandler : ComposableCallHandler {
     }
 
     // Material 3 standard buttons default to stadium/circle shape (CircleShape)
-    val defaultCornerRadiusFor: CornerRadius = CornerRadius.Circular
+    val defaultButtonCornerRadius: CornerRadius = CornerRadius.Circular
 }

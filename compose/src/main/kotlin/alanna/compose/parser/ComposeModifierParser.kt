@@ -75,7 +75,7 @@ object ComposeModifierParser {
         var matchHeightConstraintsFirst = false
 
         for (call in calls) {
-            val name = PsiExpressionUtils.unpackName(call) ?: continue
+            val name = PsiExpressionUtils.extractIdentifierName(call) ?: continue
             when (name) {
                 "padding" -> {
                     hasPaddingCall = true
@@ -143,7 +143,7 @@ object ComposeModifierParser {
                 }
                 "aspectRatio" -> {
                     val ratioExpr = PsiExpressionUtils.findArgumentExpression(call, "ratio", 0)
-                    val ratioSource = PsiExpressionUtils.readOneLocalValue(ratioExpr) ?: ratioExpr
+                    val ratioSource = PsiExpressionUtils.resolveLocalValInitializer(ratioExpr) ?: ratioExpr
                     val ratio = ComposeValueParser.extractFloat(ratioSource, localDeclarations)
                     aspectRatio = if (ratio != null && ratio.isFinite() && ratio > 0f) {
                         IrValue.Known(ratio)
@@ -152,7 +152,7 @@ object ComposeModifierParser {
                     }
 
                     val matchHeightExpr = PsiExpressionUtils.findArgumentExpression(call, "matchHeightConstraintsFirst", 1)
-                    val matchHeightConstant = matchHeightExpr?.let { PsiExpressionUtils.readOneLocalValue(it) ?: it } as? KtConstantExpression
+                    val matchHeightConstant = matchHeightExpr?.let { PsiExpressionUtils.resolveLocalValInitializer(it) ?: it } as? KtConstantExpression
                     matchHeightConstraintsFirst = matchHeightConstant?.text?.toBooleanStrictOrNull() ?: false
                 }
                 else -> {
@@ -218,7 +218,7 @@ object ComposeModifierParser {
         val named = PsiExpressionUtils.findArgumentExpression(call, "modifier")
         if (named != null) {
             if (isModifierExpression(named)) return named
-            val name = PsiExpressionUtils.unpackName(named)
+            val name = PsiExpressionUtils.extractIdentifierName(named)
             if (name != null && localDeclarations.containsKey(name)) {
                 val resolved = localDeclarations[name]
                 if (resolved != null && isModifierExpression(resolved)) {
@@ -234,7 +234,7 @@ object ComposeModifierParser {
             if (isModifierExpression(expr)) {
                 return expr
             }
-            val name = PsiExpressionUtils.unpackName(expr)
+            val name = PsiExpressionUtils.extractIdentifierName(expr)
             if (name != null && localDeclarations.containsKey(name)) {
                 val resolved = localDeclarations[name]
                 if (resolved != null && isModifierExpression(resolved)) {
@@ -243,7 +243,7 @@ object ComposeModifierParser {
             }
         }
         // Standard containers put modifier first, even when its expression cannot be inspected.
-        return if (PsiExpressionUtils.unpackName(call) in STANDARD_CONTAINER_NAMES) {
+        return if (PsiExpressionUtils.extractIdentifierName(call) in STANDARD_CONTAINER_NAMES) {
             PsiExpressionUtils.findArgumentExpression(call, "modifier", 0)
         } else null
     }
@@ -360,8 +360,8 @@ object ComposeModifierParser {
         // 2. Slow-path fallback: If base has an arbitrary identifier (e.g. 'm'), inspect chained method calls
         var current: KtExpression? = expr
         while (current is KtDotQualifiedExpression) {
-            val selectorCall = PsiExpressionUtils.unpackCall(current.selectorExpression)
-            val methodName = PsiExpressionUtils.unpackName(selectorCall)
+            val selectorCall = PsiExpressionUtils.extractCallExpression(current.selectorExpression)
+            val methodName = PsiExpressionUtils.extractIdentifierName(selectorCall)
             if (methodName != null && methodName in KNOWN_MODIFIER_METHODS) {
                 return true
             }
@@ -416,8 +416,8 @@ object ComposeModifierParser {
 
         // Chained dot-qualified call (e.g. Modifier.clickable { })
         if (unwrapped is KtDotQualifiedExpression) {
-            val call = PsiExpressionUtils.unpackCall(unwrapped.selectorExpression) ?: return false
-            val name = PsiExpressionUtils.unpackName(call) ?: return false
+            val call = PsiExpressionUtils.extractCallExpression(unwrapped.selectorExpression) ?: return false
+            val name = PsiExpressionUtils.extractIdentifierName(call) ?: return false
             return when (name) {
                 "then" -> {
                     val other = PsiExpressionUtils.findArgumentExpression(call, "other", 0) ?: return false
@@ -440,7 +440,7 @@ object ComposeModifierParser {
         }
 
         // Local variable reference resolving to a modifier expression
-        val initializer = locals[unwrapped.text] ?: PsiExpressionUtils.readOneLocalValue(unwrapped)
+        val initializer = locals[unwrapped.text] ?: PsiExpressionUtils.resolveLocalValInitializer(unwrapped)
         return initializer != null && initializer != unwrapped && isLayoutNeutralModifier(initializer, locals, next)
     }
 
@@ -469,8 +469,8 @@ object ComposeModifierParser {
         }
 
         if (unwrapped is KtDotQualifiedExpression) {
-            val call = PsiExpressionUtils.unpackCall(unwrapped.selectorExpression) ?: return true
-            val name = PsiExpressionUtils.unpackName(call)
+            val call = PsiExpressionUtils.extractCallExpression(unwrapped.selectorExpression) ?: return true
+            val name = PsiExpressionUtils.extractIdentifierName(call)
             if (name == "then") {
                 val other = PsiExpressionUtils.findArgumentExpression(call, "other", 0) ?: return true
                 if (hasUnreadableModifier(other, locals, next)) return true
@@ -479,7 +479,7 @@ object ComposeModifierParser {
             }
             return hasUnreadableModifier(unwrapped.receiverExpression, locals, next)
         }
-        val initializer = locals[unwrapped.text] ?: PsiExpressionUtils.readOneLocalValue(unwrapped)
+        val initializer = locals[unwrapped.text] ?: PsiExpressionUtils.resolveLocalValInitializer(unwrapped)
         return initializer == null || initializer == unwrapped || hasUnreadableModifier(initializer, locals, next)
     }
 
@@ -515,8 +515,8 @@ object ComposeModifierParser {
         while (current != null) {
             if (current is KtDotQualifiedExpression) {
                 val selector = current.selectorExpression
-                val call = PsiExpressionUtils.unpackCall(selector)
-                if (call != null && PsiExpressionUtils.unpackName(call) == "then") {
+                val call = PsiExpressionUtils.extractCallExpression(selector)
+                if (call != null && PsiExpressionUtils.extractIdentifierName(call) == "then") {
                     val other = PsiExpressionUtils.findArgumentExpression(call, "other", positionalIndex = 0)
                     if (other != null) {
                         // Keep the order of backgrounds and weights added through then(Modifier...).
@@ -528,7 +528,7 @@ object ComposeModifierParser {
                 }
                 current = current.receiverExpression
             } else {
-                val name = PsiExpressionUtils.unpackName(current)
+                val name = PsiExpressionUtils.extractIdentifierName(current)
                 if (name != null && name !in visitedNames && localDeclarations.containsKey(name)) {
                     visitedNames.add(name)
                     current = localDeclarations[name]
@@ -560,14 +560,14 @@ object ComposeModifierParser {
         if (call in visited) return unknownPadding("Padding refers to itself")
         val all = PsiExpressionUtils.findArgumentExpression(call, "all")
         val argument = call.valueArguments.singleOrNull()
-        val uniform = all ?: argument?.takeIf { PsiExpressionUtils.getArgumentName(it) == null }?.getArgumentExpression()
+        val uniform = all ?: argument?.takeIf { PsiExpressionUtils.extractArgumentName(it) == null }?.getArgumentExpression()
         if (uniform != null) {
-            val source = PsiExpressionUtils.readOneLocalValue(uniform) ?: uniform
-            val constructor = PsiExpressionUtils.unpackCall(source)
-            if (constructor != null && PsiExpressionUtils.unpackName(constructor) == "PaddingValues") {
+            val source = PsiExpressionUtils.resolveLocalValInitializer(uniform) ?: uniform
+            val constructor = PsiExpressionUtils.extractCallExpression(source)
+            if (constructor != null && PsiExpressionUtils.extractIdentifierName(constructor) == "PaddingValues") {
                 return parsePadding(constructor, localDeclarations, visited + call)
             }
-            val value = readPaddingDimension(source, localDeclarations)
+            val value = parsePaddingDimension(source, localDeclarations)
             return PaddingEdge.entries.fold(PaddingValues()) { padding, edge ->
                 padding.withContribution(edge, value)
             }
@@ -575,10 +575,10 @@ object ComposeModifierParser {
 
         // Two positional arguments use horizontal and vertical padding.
         val symmetric = listOf("horizontal", "vertical").any { PsiExpressionUtils.findArgument(call, it) != null } ||
-            (call.valueArguments.size == 2 && call.valueArguments.all { PsiExpressionUtils.getArgumentName(it) == null })
+            (call.valueArguments.size == 2 && call.valueArguments.all { PsiExpressionUtils.extractArgumentName(it) == null })
         if (symmetric) {
-            val horizontal = readPaddingDimension(PsiExpressionUtils.findArgumentExpression(call, "horizontal", 0), localDeclarations)
-            val vertical = readPaddingDimension(PsiExpressionUtils.findArgumentExpression(call, "vertical", 1), localDeclarations)
+            val horizontal = parsePaddingDimension(PsiExpressionUtils.findArgumentExpression(call, "horizontal", 0), localDeclarations)
+            val vertical = parsePaddingDimension(PsiExpressionUtils.findArgumentExpression(call, "vertical", 1), localDeclarations)
             return PaddingValues()
                 .withContribution(PaddingEdge.START, horizontal)
                 .withContribution(PaddingEdge.END, horizontal)
@@ -590,11 +590,11 @@ object ComposeModifierParser {
         val edges = listOf(PaddingEdge.START, PaddingEdge.TOP, PaddingEdge.END, PaddingEdge.BOTTOM)
         return edges.foldIndexed(PaddingValues()) { index, padding, edge ->
             val expression = PsiExpressionUtils.findArgumentExpression(call, edge.name.lowercase(), index)
-            padding.withContribution(edge, readPaddingDimension(expression, localDeclarations))
+            padding.withContribution(edge, parsePaddingDimension(expression, localDeclarations))
         }
     }
 
-    private fun readPaddingDimension(expr: KtExpression?, locals: Map<String, KtExpression>): IrValue<DimensionValue> {
+    private fun parsePaddingDimension(expr: KtExpression?, locals: Map<String, KtExpression>): IrValue<DimensionValue> {
         if (expr == null) return IrValue.Absent
         // A Scaffold lambda can forward an inset such as innerPadding.
         if (PsiExpressionUtils.resolveSameFileDeclaration(expr) is KtParameter) {
@@ -657,7 +657,7 @@ object ComposeModifierParser {
     private fun parseFraction(call: KtCallExpression): IrValue<Float> {
         val argument = PsiExpressionUtils.findArgument(call, "fraction", positionalIndex = 0)
             ?: return IrValue.Known(1f)
-        val fraction = ComposeValueParser.extractFloat(PsiExpressionUtils.readOneLocalValue(argument.getArgumentExpression()))
+        val fraction = ComposeValueParser.extractFloat(PsiExpressionUtils.resolveLocalValInitializer(argument.getArgumentExpression()))
         return if (fraction != null && fraction in 0f..1f) {
             IrValue.Known(fraction)
         } else {
@@ -670,7 +670,7 @@ object ComposeModifierParser {
      */
     private fun parseWeight(call: KtCallExpression): LayoutWeight {
         val valueExpr = PsiExpressionUtils.findArgumentExpression(call, "weight", positionalIndex = 0)
-        val rawWeight = ComposeValueParser.extractFloat(PsiExpressionUtils.readOneLocalValue(valueExpr))
+        val rawWeight = ComposeValueParser.extractFloat(PsiExpressionUtils.resolveLocalValInitializer(valueExpr))
         val value = if (rawWeight != null && rawWeight.isFinite() && rawWeight > 0f) {
             IrValue.Known(rawWeight)
         } else {
@@ -682,7 +682,7 @@ object ComposeModifierParser {
         val fill = if (fillArg == null) {
             true
         } else {
-            val literal = PsiExpressionUtils.readOneLocalValue(fillArg.getArgumentExpression()) as? KtConstantExpression
+            val literal = PsiExpressionUtils.resolveLocalValInitializer(fillArg.getArgumentExpression()) as? KtConstantExpression
             literal?.text?.toBooleanStrictOrNull()
         }
         return LayoutWeight(value, fill.knownOrUnknown())
