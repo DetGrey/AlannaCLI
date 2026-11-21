@@ -22,10 +22,12 @@ import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.map
 import alanna.core.ir.transform.RoundingGranularity
 import alanna.core.ir.transform.roundSubpixels
+import alanna.figma.model.FigmaAutoLayoutNode
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
 import alanna.figma.model.FigmaNode
 import alanna.figma.model.FigmaPaint
+import alanna.figma.model.FigmaStyledNode
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaUnknownNode
 import alanna.figma.model.FigmaVectorNode
@@ -90,8 +92,7 @@ object FigmaIrTransformer {
     }
 
     private fun containsAnyAutoLayout(node: FigmaNode): Boolean = when (node) {
-        is FigmaFrameNode -> node.visible && (node.hasAutoLayout || node.children.any { containsAnyAutoLayout(it) })
-        is FigmaInstanceNode -> node.visible && (node.hasAutoLayout || node.children.any { containsAnyAutoLayout(it) })
+        is FigmaAutoLayoutNode -> node.visible && (node.hasAutoLayout || node.children.any { containsAnyAutoLayout(it) })
         is FigmaUnknownNode -> node.visible && node.children.any { containsAnyAutoLayout(it) }
         else -> false
     }
@@ -100,9 +101,7 @@ object FigmaIrTransformer {
      * Checks whether [node] or any of its visible descendants carries an image fill.
      */
     private fun hasImageFillInSubtree(node: FigmaNode): Boolean = when (node) {
-        is FigmaFrameNode -> node.fills.orEmpty().any { it.visible && it.type == "IMAGE" } ||
-            node.children.any { it.visible && hasImageFillInSubtree(it) }
-        is FigmaInstanceNode -> node.fills.orEmpty().any { it.visible && it.type == "IMAGE" } ||
+        is FigmaAutoLayoutNode -> node.fills.orEmpty().any { it.visible && it.type == "IMAGE" } ||
             node.children.any { it.visible && hasImageFillInSubtree(it) }
         is FigmaVectorNode -> node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
         is FigmaUnknownNode -> node.children.any { it.visible && hasImageFillInSubtree(it) }
@@ -151,34 +150,13 @@ object FigmaIrTransformer {
     }
 
     private fun extractDirectNodeStyle(node: FigmaNode): StyleProperties = when (node) {
-        is FigmaFrameNode -> extractStyle(
-            fills = node.fills,
-            strokes = node.strokes,
-            strokeWeight = node.strokeWeight,
-            cornerRadius = node.cornerRadius,
-            rectangleCornerRadii = node.rectangleCornerRadii
-        )
-        is FigmaInstanceNode -> extractStyle(
-            fills = node.fills,
-            strokes = node.strokes,
-            strokeWeight = node.strokeWeight,
-            cornerRadius = node.cornerRadius,
-            rectangleCornerRadii = node.rectangleCornerRadii
-        )
-        is FigmaVectorNode -> extractStyle(
-            fills = node.fills,
-            strokes = node.strokes,
-            strokeWeight = node.strokeWeight,
-            cornerRadius = node.cornerRadius,
-            rectangleCornerRadii = node.rectangleCornerRadii
-        )
+        is FigmaStyledNode -> extractStyle(node)
         else -> StyleProperties()
     }
 
     private fun findFirstDescendantStyle(node: FigmaNode): StyleProperties? {
         val children = when (node) {
-            is FigmaFrameNode -> node.children
-            is FigmaInstanceNode -> node.children
+            is FigmaAutoLayoutNode -> node.children
             is FigmaUnknownNode -> node.children
             else -> emptyList()
         }
@@ -194,69 +172,31 @@ object FigmaIrTransformer {
         return null
     }
 
+    private fun mapLeafImage(node: FigmaAutoLayoutNode, parentLayoutMode: String?): LeafNode {
+        return LeafNode(
+            kind = LeafKind.IMAGE,
+            id = node.id,
+            name = node.name,
+            sourceLocation = null,
+            constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
+            style = extractStyle(node)
+        )
+    }
+
     /**
      * Maps a Figma node and its visible content to IR, skipping nodes that cannot be represented.
      */
     private fun mapNode(node: FigmaNode, parentLayoutMode: String?): LayoutNode? = when (node) {
         is FigmaFrameNode -> {
             val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
-            if (node.type == "BOOLEAN_OPERATION") {
-                mapBooleanOperation(node, parentLayoutMode)
-            } else if (node.children.isEmpty() && hasImageFill) {
-                LeafNode(
-                    kind = LeafKind.IMAGE,
-                    id = node.id,
-                    name = node.name,
-                    sourceLocation = null,
-                    constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-                    style = extractStyle(
-                        fills = node.fills,
-                        strokes = node.strokes,
-                        strokeWeight = node.strokeWeight,
-                        cornerRadius = node.cornerRadius,
-                        rectangleCornerRadii = node.rectangleCornerRadii
-                    )
-                )
-            } else {
-                mapContainer(
-                    node = node,
-                    layoutMode = node.layoutMode,
-                    itemSpacing = node.itemSpacing,
-                    paddingLeft = node.paddingLeft,
-                    paddingRight = node.paddingRight,
-                    paddingTop = node.paddingTop,
-                    paddingBottom = node.paddingBottom,
-                    primaryAxisAlignItems = node.primaryAxisAlignItems,
-                    counterAxisAlignItems = node.counterAxisAlignItems,
-                    fills = node.fills,
-                    strokes = node.strokes,
-                    strokeWeight = node.strokeWeight,
-                    cornerRadius = node.cornerRadius,
-                    rectangleCornerRadii = node.rectangleCornerRadii,
-                    children = node.children,
-                    parentLayoutMode = parentLayoutMode
-                )
+            when {
+                node.type == "BOOLEAN_OPERATION" -> mapBooleanOperation(node, parentLayoutMode)
+                node.children.isEmpty() && hasImageFill -> mapLeafImage(node, parentLayoutMode)
+                else -> mapContainer(node, parentLayoutMode)
             }
         }
 
-        is FigmaInstanceNode -> mapContainer(
-            node = node,
-            layoutMode = node.layoutMode,
-            itemSpacing = node.itemSpacing,
-            paddingLeft = node.paddingLeft,
-            paddingRight = node.paddingRight,
-            paddingTop = node.paddingTop,
-            paddingBottom = node.paddingBottom,
-            primaryAxisAlignItems = node.primaryAxisAlignItems,
-            counterAxisAlignItems = node.counterAxisAlignItems,
-            fills = node.fills,
-            strokes = node.strokes,
-            strokeWeight = node.strokeWeight,
-            cornerRadius = node.cornerRadius,
-            rectangleCornerRadii = node.rectangleCornerRadii,
-            children = node.children,
-            parentLayoutMode = parentLayoutMode
-        )
+        is FigmaInstanceNode -> mapContainer(node, parentLayoutMode)
 
         is FigmaTextNode -> TextNode(
             text = node.characters,
@@ -284,13 +224,7 @@ object FigmaIrTransformer {
                 name = node.name,
                 sourceLocation = null,
                 constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-                style = extractStyle(
-                    fills = node.fills,
-                    strokes = node.strokes,
-                    strokeWeight = node.strokeWeight,
-                    cornerRadius = node.cornerRadius,
-                    rectangleCornerRadii = node.rectangleCornerRadii
-                )
+                style = extractStyle(node)
             )
         }
 
@@ -318,55 +252,41 @@ object FigmaIrTransformer {
      * Builds a container from Figma layout data, style, and visible children.
      */
     private fun mapContainer(
-        node: FigmaNode,
-        layoutMode: String?,
-        itemSpacing: Float?,
-        paddingLeft: Float?,
-        paddingRight: Float?,
-        paddingTop: Float?,
-        paddingBottom: Float?,
-        primaryAxisAlignItems: String?,
-        counterAxisAlignItems: String?,
-        fills: List<FigmaPaint>?,
-        strokes: List<FigmaPaint>?,
-        strokeWeight: Float?,
-        cornerRadius: Float?,
-        rectangleCornerRadii: List<Float?>,
-        children: List<FigmaNode>,
+        node: FigmaAutoLayoutNode,
         parentLayoutMode: String?
     ): ContainerNode {
-        val direction: IrValue<LayoutDirection> = when (layoutMode) {
+        val direction: IrValue<LayoutDirection> = when (node.layoutMode) {
             "VERTICAL" -> IrValue.Known(LayoutDirection.VERTICAL)
             "HORIZONTAL" -> IrValue.Known(LayoutDirection.HORIZONTAL)
             else -> IrValue.Unknown("Figma container lacks Auto Layout direction")
         }
 
         val spacing = when {
-            layoutMode == null || layoutMode == "NONE" || direction is IrValue.Unknown -> IrValue.Absent
+            node.layoutMode == null || node.layoutMode == "NONE" || direction is IrValue.Unknown -> IrValue.Absent
             direction == IrValue.Known(LayoutDirection.STACK) -> IrValue.Unknown("Figma layout mode is unsupported")
-            primaryAxisAlignItems == "SPACE_BETWEEN" -> IrValue.Absent
-            else -> readItemSpacing(itemSpacing)
+            node.primaryAxisAlignItems == "SPACE_BETWEEN" -> IrValue.Absent
+            else -> readItemSpacing(node.itemSpacing)
         }
 
         val padding = when {
-            layoutMode == null || layoutMode == "NONE" || direction is IrValue.Unknown -> IrValue.Absent
+            node.layoutMode == null || node.layoutMode == "NONE" || direction is IrValue.Unknown -> IrValue.Absent
             direction == IrValue.Known(LayoutDirection.STACK) -> IrValue.Unknown("Figma layout mode is unsupported")
             else -> IrValue.Known(PaddingValues()
-                .withContribution(PaddingEdge.TOP, readPaddingMeasure(paddingTop))
-                .withContribution(PaddingEdge.START, readPaddingMeasure(paddingLeft))
-                .withContribution(PaddingEdge.BOTTOM, readPaddingMeasure(paddingBottom))
-                .withContribution(PaddingEdge.END, readPaddingMeasure(paddingRight)))
+                .withContribution(PaddingEdge.TOP, readPaddingMeasure(node.paddingTop))
+                .withContribution(PaddingEdge.START, readPaddingMeasure(node.paddingLeft))
+                .withContribution(PaddingEdge.BOTTOM, readPaddingMeasure(node.paddingBottom))
+                .withContribution(PaddingEdge.END, readPaddingMeasure(node.paddingRight)))
         }
 
         val alignment = FigmaConstraintNormalizer.normalizeAlignment(
-            primaryAxisAlignItems = primaryAxisAlignItems,
-            counterAxisAlignItems = counterAxisAlignItems,
-            hasLayout = layoutMode != null && layoutMode != "NONE" && direction is IrValue.Known
+            primaryAxisAlignItems = node.primaryAxisAlignItems,
+            counterAxisAlignItems = node.counterAxisAlignItems,
+            hasLayout = node.layoutMode != null && node.layoutMode != "NONE" && direction is IrValue.Known
         )
 
         // Filter out hidden elements (visible = false) promptly during ingestion (A.21)
-        val mappedChildren = children.mapNotNull { child ->
-            if (child.visible) mapNode(child, parentLayoutMode = layoutMode) else null
+        val mappedChildren = node.children.mapNotNull { child ->
+            if (child.visible) mapNode(child, parentLayoutMode = node.layoutMode) else null
         }
 
         return ContainerNode(
@@ -379,13 +299,7 @@ object FigmaIrTransformer {
             name = node.name,
             sourceLocation = null,
             constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-            style = extractStyle(
-                fills = fills,
-                strokes = strokes,
-                strokeWeight = strokeWeight,
-                cornerRadius = cornerRadius,
-                rectangleCornerRadii = rectangleCornerRadii
-            )
+            style = extractStyle(node)
         )
     }
 
@@ -434,33 +348,28 @@ object FigmaIrTransformer {
     /**
      * Reads the fill, border, and corner radii for a Figma node.
      */
-    private fun extractStyle(
-        fills: List<FigmaPaint>?,
-        strokes: List<FigmaPaint>?,
-        strokeWeight: Float?,
-        cornerRadius: Float?,
-        rectangleCornerRadii: List<Float?>
-    ): StyleProperties {
-        val background = readFillColor(fills).map { BackgroundStyle.Solid(it) }
-        val effectiveCornerRadius = if (rectangleCornerRadii.isNotEmpty()) {
+    private fun extractStyle(node: FigmaStyledNode): StyleProperties {
+        val background = readFillColor(node.fills).map { BackgroundStyle.Solid(it) }
+        val radius = node.cornerRadius
+        val effectiveCornerRadius = if (node.rectangleCornerRadii.isNotEmpty()) {
             val radii = (0..3).map { index ->
-                readNonNegativeFloat(rectangleCornerRadii.getOrNull(index), "corner radius")
+                readNonNegativeFloat(node.rectangleCornerRadii.getOrNull(index), "corner radius")
             }
             IrValue.Known(CornerRadius(radii[0], radii[1], radii[2], radii[3]))
         } else {
             when {
-                cornerRadius == null -> IrValue.Unknown("Figma corner radius is missing")
-                !cornerRadius.isFinite() -> IrValue.Unknown("Figma corner radius is non-finite ($cornerRadius)")
-                cornerRadius < 0f -> IrValue.Unknown("Figma corner radius is negative ($cornerRadius)")
-                else -> IrValue.Known(CornerRadius.all(cornerRadius))
+                radius == null -> IrValue.Unknown("Figma corner radius is missing")
+                !radius.isFinite() -> IrValue.Unknown("Figma corner radius is non-finite ($radius)")
+                radius < 0f -> IrValue.Unknown("Figma corner radius is negative ($radius)")
+                else -> IrValue.Known(CornerRadius.all(radius))
             }
         }
 
-        val border = when (val color = readFillColor(strokes, "stroke")) {
+        val border = when (val color = readFillColor(node.strokes, "stroke")) {
             IrValue.Absent -> IrValue.Absent
-            else -> if (strokes == null) IrValue.Unknown("Figma did not provide strokes")
+            else -> if (node.strokes == null) IrValue.Unknown("Figma did not provide strokes")
             else IrValue.Known(BorderStroke(
-                readNonNegativeFloat(strokeWeight, "stroke width"),
+                readNonNegativeFloat(node.strokeWeight, "stroke width"),
                 color
             ))
         }

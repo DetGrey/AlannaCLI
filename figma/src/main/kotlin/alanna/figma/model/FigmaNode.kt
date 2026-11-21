@@ -21,6 +21,50 @@ sealed interface FigmaNode {
 }
 
 /**
+ * Common interface for Figma AST nodes declaring sizing constraints and bounding box.
+ */
+sealed interface FigmaSizedNode : FigmaNode {
+    val layoutSizingHorizontal: String?
+    val layoutSizingVertical: String?
+    val layoutAlign: String?
+    val layoutGrow: Float?
+    val absoluteBoundingBox: FigmaBoundingBox?
+}
+
+/**
+ * Common interface for Figma AST nodes declaring visual styling (fills, strokes, corner radii).
+ */
+sealed interface FigmaStyledNode : FigmaNode {
+    val fills: List<FigmaPaint>?
+    val strokes: List<FigmaPaint>?
+    val strokeWeight: Float?
+    val cornerRadius: Float?
+    val rectangleCornerRadii: List<Float?>
+}
+
+/**
+ * Common interface for Figma container nodes declaring AutoLayout and nested children.
+ */
+sealed interface FigmaAutoLayoutNode : FigmaSizedNode, FigmaStyledNode {
+    val children: List<FigmaNode>
+    val layoutMode: String?
+    val itemSpacing: Float?
+    val paddingLeft: Float?
+    val paddingRight: Float?
+    val paddingTop: Float?
+    val paddingBottom: Float?
+    val primaryAxisAlignItems: String?
+    val counterAxisAlignItems: String?
+    val layoutWrap: String?
+
+    /**
+     * Whether this container explicitly activates Figma AutoLayout (VERTICAL or HORIZONTAL).
+     */
+    val hasAutoLayout: Boolean
+        get() = layoutMode == "VERTICAL" || layoutMode == "HORIZONTAL"
+}
+
+/**
  * Container node representing Figma FRAME, GROUP, COMPONENT, and COMPONENT_SET elements.
  * Contains AutoLayout configuration, dimensional sizing rules, styling, and nested children.
  */
@@ -30,40 +74,34 @@ data class FigmaFrameNode(
     override val name: String = "",
     override val type: String = "FRAME",
     override val visible: Boolean = true,
-    val children: List<FigmaNode> = emptyList(),
+    override val children: List<FigmaNode> = emptyList(),
 
     // AutoLayout parameters
-    val layoutMode: String? = null,
-    val itemSpacing: Float? = 0f,
-    val paddingLeft: Float? = 0f,
-    val paddingRight: Float? = 0f,
-    val paddingTop: Float? = 0f,
-    val paddingBottom: Float? = 0f,
-    val primaryAxisAlignItems: String? = null,
-    val counterAxisAlignItems: String? = null,
-    val layoutWrap: String? = null,
+    override val layoutMode: String? = null,
+    override val itemSpacing: Float? = 0f,
+    override val paddingLeft: Float? = 0f,
+    override val paddingRight: Float? = 0f,
+    override val paddingTop: Float? = 0f,
+    override val paddingBottom: Float? = 0f,
+    override val primaryAxisAlignItems: String? = null,
+    override val counterAxisAlignItems: String? = null,
+    override val layoutWrap: String? = null,
 
     // Layout Sizing constraints
-    val layoutSizingHorizontal: String? = null,
-    val layoutSizingVertical: String? = null,
-    val layoutAlign: String? = null,
-    val layoutGrow: Float? = null,
+    override val layoutSizingHorizontal: String? = null,
+    override val layoutSizingVertical: String? = null,
+    override val layoutAlign: String? = null,
+    override val layoutGrow: Float? = null,
 
     // Geometry & Visual styling
-    val absoluteBoundingBox: FigmaBoundingBox? = null,
-    val fills: List<FigmaPaint>? = null,
-    val strokes: List<FigmaPaint>? = emptyList(),
-    val strokeWeight: Float? = null,
-    val cornerRadius: Float? = null,
-    val rectangleCornerRadii: List<Float?> = emptyList(),
+    override val absoluteBoundingBox: FigmaBoundingBox? = null,
+    override val fills: List<FigmaPaint>? = null,
+    override val strokes: List<FigmaPaint>? = emptyList(),
+    override val strokeWeight: Float? = null,
+    override val cornerRadius: Float? = null,
+    override val rectangleCornerRadii: List<Float?> = emptyList(),
     val clipsContent: Boolean = false
-) : FigmaNode {
-    /**
-     * Whether this container explicitly activates Figma AutoLayout (VERTICAL or HORIZONTAL).
-     */
-    val hasAutoLayout: Boolean
-        get() = layoutMode == "VERTICAL" || layoutMode == "HORIZONTAL"
-}
+) : FigmaAutoLayoutNode
 
 /**
  * Text node representing typographic elements in Figma.
@@ -78,15 +116,15 @@ data class FigmaTextNode(
     val style: FigmaTextStyle? = null,
 
     // Layout Sizing constraints
-    val layoutSizingHorizontal: String? = null,
-    val layoutSizingVertical: String? = null,
-    val layoutAlign: String? = null,
-    val layoutGrow: Float? = null,
+    override val layoutSizingHorizontal: String? = null,
+    override val layoutSizingVertical: String? = null,
+    override val layoutAlign: String? = null,
+    override val layoutGrow: Float? = null,
 
     // Geometry & Visual styling
-    val absoluteBoundingBox: FigmaBoundingBox? = null,
+    override val absoluteBoundingBox: FigmaBoundingBox? = null,
     val fills: List<FigmaPaint>? = null
-) : FigmaNode
+) : FigmaSizedNode
 
 /**
  * Graphical vector and primitive shape node (VECTOR, RECTANGLE, ELLIPSE, LINE, REGULAR_POLYGON, STAR).
@@ -99,19 +137,19 @@ data class FigmaVectorNode(
     override val visible: Boolean = true,
 
     // Layout Sizing constraints
-    val layoutSizingHorizontal: String? = null,
-    val layoutSizingVertical: String? = null,
-    val layoutAlign: String? = null,
-    val layoutGrow: Float? = null,
+    override val layoutSizingHorizontal: String? = null,
+    override val layoutSizingVertical: String? = null,
+    override val layoutAlign: String? = null,
+    override val layoutGrow: Float? = null,
 
     // Geometry & Visual styling
-    val absoluteBoundingBox: FigmaBoundingBox? = null,
-    val fills: List<FigmaPaint>? = null,
-    val strokes: List<FigmaPaint>? = emptyList(),
-    val strokeWeight: Float? = null,
-    val cornerRadius: Float? = null,
-    val rectangleCornerRadii: List<Float?> = emptyList()
-) : FigmaNode
+    override val absoluteBoundingBox: FigmaBoundingBox? = null,
+    override val fills: List<FigmaPaint>? = null,
+    override val strokes: List<FigmaPaint>? = emptyList(),
+    override val strokeWeight: Float? = null,
+    override val cornerRadius: Float? = null,
+    override val rectangleCornerRadii: List<Float?> = emptyList()
+) : FigmaSizedNode, FigmaStyledNode
 
 /**
  * Component instance node pointing to a reusable component master via [componentId].
@@ -123,40 +161,34 @@ data class FigmaInstanceNode(
     override val type: String = "INSTANCE",
     override val visible: Boolean = true,
     val componentId: String? = null,
-    val children: List<FigmaNode> = emptyList(),
+    override val children: List<FigmaNode> = emptyList(),
     val overrides: List<FigmaOverride> = emptyList(),
 
     // AutoLayout parameters
-    val layoutMode: String? = null,
-    val itemSpacing: Float? = 0f,
-    val paddingLeft: Float? = 0f,
-    val paddingRight: Float? = 0f,
-    val paddingTop: Float? = 0f,
-    val paddingBottom: Float? = 0f,
-    val primaryAxisAlignItems: String? = null,
-    val counterAxisAlignItems: String? = null,
-    val layoutWrap: String? = null,
+    override val layoutMode: String? = null,
+    override val itemSpacing: Float? = 0f,
+    override val paddingLeft: Float? = 0f,
+    override val paddingRight: Float? = 0f,
+    override val paddingTop: Float? = 0f,
+    override val paddingBottom: Float? = 0f,
+    override val primaryAxisAlignItems: String? = null,
+    override val counterAxisAlignItems: String? = null,
+    override val layoutWrap: String? = null,
 
     // Layout Sizing constraints
-    val layoutSizingHorizontal: String? = null,
-    val layoutSizingVertical: String? = null,
-    val layoutAlign: String? = null,
-    val layoutGrow: Float? = null,
+    override val layoutSizingHorizontal: String? = null,
+    override val layoutSizingVertical: String? = null,
+    override val layoutAlign: String? = null,
+    override val layoutGrow: Float? = null,
 
     // Geometry & Visual styling
-    val absoluteBoundingBox: FigmaBoundingBox? = null,
-    val fills: List<FigmaPaint>? = null,
-    val strokes: List<FigmaPaint>? = emptyList(),
-    val strokeWeight: Float? = null,
-    val cornerRadius: Float? = null,
-    val rectangleCornerRadii: List<Float?> = emptyList()
-) : FigmaNode {
-    /**
-     * Whether this instance explicitly activates Figma AutoLayout.
-     */
-    val hasAutoLayout: Boolean
-        get() = layoutMode == "VERTICAL" || layoutMode == "HORIZONTAL"
-}
+    override val absoluteBoundingBox: FigmaBoundingBox? = null,
+    override val fills: List<FigmaPaint>? = null,
+    override val strokes: List<FigmaPaint>? = emptyList(),
+    override val strokeWeight: Float? = null,
+    override val cornerRadius: Float? = null,
+    override val rectangleCornerRadii: List<Float?> = emptyList()
+) : FigmaAutoLayoutNode
 
 /**
  * Fallback node for unhandled or future Figma node types (e.g., SECTION, BOOLEAN_OPERATION, SLICE).

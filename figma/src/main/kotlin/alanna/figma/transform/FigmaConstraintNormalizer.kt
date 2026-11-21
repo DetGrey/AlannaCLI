@@ -9,12 +9,8 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.knownOrUnknown
-import alanna.figma.model.FigmaBoundingBox
-import alanna.figma.model.FigmaFrameNode
-import alanna.figma.model.FigmaInstanceNode
 import alanna.figma.model.FigmaNode
-import alanna.figma.model.FigmaTextNode
-import alanna.figma.model.FigmaVectorNode
+import alanna.figma.model.FigmaSizedNode
 
 /**
  * Constraint Normalization Pass (FR-07).
@@ -37,42 +33,7 @@ object FigmaConstraintNormalizer {
         node: FigmaNode,
         parentLayoutMode: String? = null
     ): SizingConstraints = when (node) {
-        is FigmaFrameNode -> resolveConstraints(
-            layoutSizingHorizontal = node.layoutSizingHorizontal,
-            layoutSizingVertical = node.layoutSizingVertical,
-            layoutGrow = node.layoutGrow,
-            layoutAlign = node.layoutAlign,
-            boundingBox = node.absoluteBoundingBox,
-            parentLayoutMode = parentLayoutMode
-        )
-
-        is FigmaInstanceNode -> resolveConstraints(
-            layoutSizingHorizontal = node.layoutSizingHorizontal,
-            layoutSizingVertical = node.layoutSizingVertical,
-            layoutGrow = node.layoutGrow,
-            layoutAlign = node.layoutAlign,
-            boundingBox = node.absoluteBoundingBox,
-            parentLayoutMode = parentLayoutMode
-        )
-
-        is FigmaTextNode -> resolveConstraints(
-            layoutSizingHorizontal = node.layoutSizingHorizontal,
-            layoutSizingVertical = node.layoutSizingVertical,
-            layoutGrow = node.layoutGrow,
-            layoutAlign = node.layoutAlign,
-            boundingBox = node.absoluteBoundingBox,
-            parentLayoutMode = parentLayoutMode
-        )
-
-        is FigmaVectorNode -> resolveConstraints(
-            layoutSizingHorizontal = node.layoutSizingHorizontal,
-            layoutSizingVertical = node.layoutSizingVertical,
-            layoutGrow = node.layoutGrow,
-            layoutAlign = node.layoutAlign,
-            boundingBox = node.absoluteBoundingBox,
-            parentLayoutMode = parentLayoutMode
-        )
-
+        is FigmaSizedNode -> resolveConstraints(node, parentLayoutMode)
         else -> SizingConstraints(horizontal = IrValue.Unknown(), vertical = IrValue.Unknown())
     }
 
@@ -110,32 +71,33 @@ object FigmaConstraintNormalizer {
      * Reads horizontal and vertical sizing using explicit rules, available dimensions, and the parent layout direction.
      */
     private fun resolveConstraints(
-        layoutSizingHorizontal: String?,
-        layoutSizingVertical: String?,
-        layoutGrow: Float?,
-        layoutAlign: String?,
-        boundingBox: FigmaBoundingBox?,
+        node: FigmaSizedNode,
         parentLayoutMode: String?
     ): SizingConstraints {
         val horizontal = resolveAxisRule(
-            explicitSizing = layoutSizingHorizontal,
+            explicitSizing = node.layoutSizingHorizontal,
             axisLayoutMode = "HORIZONTAL",
             oppositeLayoutMode = "VERTICAL",
-            layoutGrow = layoutGrow,
-            layoutAlign = layoutAlign,
-            dimensionDp = boundingBox?.width,
+            layoutGrow = node.layoutGrow,
+            layoutAlign = node.layoutAlign,
+            dimensionDp = node.absoluteBoundingBox?.width,
             parentLayoutMode = parentLayoutMode
         )
         val vertical = resolveAxisRule(
-            explicitSizing = layoutSizingVertical,
+            explicitSizing = node.layoutSizingVertical,
             axisLayoutMode = "VERTICAL",
             oppositeLayoutMode = "HORIZONTAL",
-            layoutGrow = layoutGrow,
-            layoutAlign = layoutAlign,
-            dimensionDp = boundingBox?.height,
+            layoutGrow = node.layoutGrow,
+            layoutAlign = node.layoutAlign,
+            dimensionDp = node.absoluteBoundingBox?.height,
             parentLayoutMode = parentLayoutMode
         )
-        val weight = resolveLayoutWeight(layoutGrow, layoutSizingHorizontal, layoutSizingVertical, parentLayoutMode)
+        val weight = resolveLayoutWeight(
+            node.layoutGrow,
+            node.layoutSizingHorizontal,
+            node.layoutSizingVertical,
+            parentLayoutMode
+        )
         return SizingConstraints(horizontal = horizontal, vertical = vertical, weight = weight)
     }
 
