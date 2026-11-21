@@ -144,9 +144,12 @@ object ComposeModifierParser {
                 "aspectRatio" -> {
                     val ratioExpr = PsiExpressionUtils.findArgumentExpression(call, "ratio", 0)
                     val ratioSource = PsiExpressionUtils.readOneLocalValue(ratioExpr) ?: ratioExpr
-                    aspectRatio = ComposeValueParser.extractFloat(ratioSource, localDeclarations)
-                        ?.takeIf { it.isFinite() && it > 0f }
-                        .knownOrUnknown("Aspect ratio could not be read")
+                    val ratio = ComposeValueParser.extractFloat(ratioSource, localDeclarations)
+                    aspectRatio = if (ratio != null && ratio.isFinite() && ratio > 0f) {
+                        IrValue.Known(ratio)
+                    } else {
+                        IrValue.Unknown("Aspect ratio could not be read")
+                    }
 
                     val matchHeightExpr = PsiExpressionUtils.findArgumentExpression(call, "matchHeightConstraintsFirst", 1)
                     val matchHeightConstant = matchHeightExpr?.let { PsiExpressionUtils.readOneLocalValue(it) ?: it } as? KtConstantExpression
@@ -240,10 +243,21 @@ object ComposeModifierParser {
             }
         }
         // Standard containers put modifier first, even when its expression cannot be inspected.
-        return if (PsiExpressionUtils.unpackName(call) in setOf("Box", "Row", "Column", "FlowRow", "FlowColumn", "LazyRow", "LazyColumn")) {
+        return if (PsiExpressionUtils.unpackName(call) in STANDARD_CONTAINER_NAMES) {
             PsiExpressionUtils.findArgumentExpression(call, "modifier", 0)
         } else null
     }
+
+    /** Standard container composables whose first parameter is typically the modifier. */
+    private val STANDARD_CONTAINER_NAMES: Set<String> = setOf(
+        "Box",
+        "Row",
+        "Column",
+        "FlowRow",
+        "FlowColumn",
+        "LazyRow",
+        "LazyColumn"
+    )
 
     /**
      * Standard Jetpack Compose modifier extension methods used to identify modifier call chains.
@@ -631,17 +645,24 @@ object ComposeModifierParser {
         expr: KtExpression?,
         localDeclarations: Map<String, KtExpression> = emptyMap()
     ): SizingRule {
-        val measure = ComposeValueParser.extractDimension(expr, localDeclarations)
-            ?.takeUnless { it is DimensionValue.Literal && it.dp < 0f }
-            .knownOrUnknown("Fixed measure could not be read")
+        val dimension = ComposeValueParser.extractDimension(expr, localDeclarations)
+        val measure = if (dimension != null && (dimension !is DimensionValue.Literal || dimension.dp >= 0f)) {
+            IrValue.Known(dimension)
+        } else {
+            IrValue.Unknown("Fixed measure could not be read")
+        }
         return SizingRule.FIXED(measure)
     }
 
     private fun parseFraction(call: KtCallExpression): IrValue<Float> {
         val argument = PsiExpressionUtils.findArgument(call, "fraction", positionalIndex = 0)
             ?: return IrValue.Known(1f)
-        return ComposeValueParser.extractFloat(PsiExpressionUtils.readOneLocalValue(argument.getArgumentExpression()))
-            ?.takeIf { it in 0f..1f }.knownOrUnknown("Fill fraction could not be read")
+        val fraction = ComposeValueParser.extractFloat(PsiExpressionUtils.readOneLocalValue(argument.getArgumentExpression()))
+        return if (fraction != null && fraction in 0f..1f) {
+            IrValue.Known(fraction)
+        } else {
+            IrValue.Unknown("Fill fraction could not be read")
+        }
     }
 
     /**
@@ -649,8 +670,12 @@ object ComposeModifierParser {
      */
     private fun parseWeight(call: KtCallExpression): LayoutWeight {
         val valueExpr = PsiExpressionUtils.findArgumentExpression(call, "weight", positionalIndex = 0)
-        val value = ComposeValueParser.extractFloat(PsiExpressionUtils.readOneLocalValue(valueExpr))
-            ?.takeIf { it.isFinite() && it > 0f }
+        val rawWeight = ComposeValueParser.extractFloat(PsiExpressionUtils.readOneLocalValue(valueExpr))
+        val value = if (rawWeight != null && rawWeight.isFinite() && rawWeight > 0f) {
+            IrValue.Known(rawWeight)
+        } else {
+            IrValue.Unknown()
+        }
 
         // A missing fill argument means true. A supplied argument we cannot read stays unknown.
         val fillArg = PsiExpressionUtils.findArgument(call, "fill", positionalIndex = 1)
@@ -660,7 +685,7 @@ object ComposeModifierParser {
             val literal = PsiExpressionUtils.readOneLocalValue(fillArg.getArgumentExpression()) as? KtConstantExpression
             literal?.text?.toBooleanStrictOrNull()
         }
-        return LayoutWeight(value.knownOrUnknown(), fill.knownOrUnknown())
+        return LayoutWeight(value, fill.knownOrUnknown())
     }
 
     /**

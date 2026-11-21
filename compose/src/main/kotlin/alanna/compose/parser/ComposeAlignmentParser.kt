@@ -5,7 +5,6 @@ import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PrimaryAlignment
-import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
 
@@ -35,7 +34,9 @@ object ComposeAlignmentParser {
         } else {
             LayoutDirection.VERTICAL
         }
-        return readAxisAlignment(argument.getArgumentExpression(), axis).knownOrUnknown()
+        val alignment = readAxisAlignment(argument.getArgumentExpression(), axis)
+        return alignment?.let { IrValue.Known(it) }
+            ?: IrValue.Unknown("Unknown $argumentName counter alignment")
     }
 
     /**
@@ -60,7 +61,10 @@ object ComposeAlignmentParser {
             "BottomStart" -> PrimaryAlignment.END to CounterAlignment.START
             "BottomCenter" -> PrimaryAlignment.END to CounterAlignment.CENTER
             "BottomEnd" -> PrimaryAlignment.END to CounterAlignment.END
-            else -> return Alignment(primary = IrValue.Unknown(), counter = IrValue.Unknown())
+            else -> return Alignment(
+                primary = IrValue.Unknown("Unknown Box primary alignment"),
+                counter = IrValue.Unknown("Unknown Box counter alignment")
+            )
         }
         return Alignment(primary = IrValue.Known(axes.first), counter = IrValue.Known(axes.second))
     }

@@ -61,6 +61,12 @@ class ComposeIrTransformer(
     companion object {
         private val LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed", "repeat")
         private val LAZY_ITEM_CALLEE_NAMES: Set<String> = setOf("item", "items", "itemsIndexed")
+
+        /**
+         * Material Design components (buttons and chips) that are structurally rendered with two nested layers:
+         * an outer interactive container shell (providing shape, surface background, and elevation) and an inner
+         * layout content row. Used during tree normalization to align Compose AST with Figma master components.
+         */
         private val TWO_LAYER_COMPONENTS: Set<String> = setOf(
             "Button",
             "ElevatedButton",

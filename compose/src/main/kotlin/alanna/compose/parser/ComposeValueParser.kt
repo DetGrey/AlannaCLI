@@ -85,9 +85,32 @@ object ComposeValueParser {
         expr: KtExpression?,
         localDeclarations: Map<String, KtExpression> = emptyMap()
     ): DimensionValue? {
-        return extractDimension(expr, localDeclarations, emptySet())?.takeIf {
-            it !is DimensionValue.Literal || it.dp.isFinite()
+        val dimension = extractDimension(expr, localDeclarations, emptySet()) ?: return null
+        return if (dimension is DimensionValue.Literal && !dimension.dp.isFinite()) null else dimension
+    }
+
+    /**
+     * Typed operand representation for single-pass binary dimension arithmetic.
+     */
+    private sealed interface ArithmeticOperand {
+        data class Dim(val value: DimensionValue.Literal) : ArithmeticOperand
+        data class Scalar(val value: Float) : ArithmeticOperand
+    }
+
+    private fun parseArithmeticOperand(
+        expr: KtExpression?,
+        localDeclarations: Map<String, KtExpression>,
+        visited: Set<String>
+    ): ArithmeticOperand? {
+        val dim = extractDimension(expr, localDeclarations, visited)
+        if (dim is DimensionValue.Literal) {
+            return ArithmeticOperand.Dim(dim)
         }
+        val scalar = extractFloat(expr)
+        if (scalar != null) {
+            return ArithmeticOperand.Scalar(scalar)
+        }
+        return null
     }
 
     /**
@@ -107,35 +130,31 @@ object ComposeValueParser {
 
         // Case 0: Binary arithmetic expression (e.g. 16.dp + 8.dp, 8.dp * 2)
         if (expr is KtBinaryExpression) {
-            val left = extractDimension(expr.left, localDeclarations, visited)
-            val right = extractDimension(expr.right, localDeclarations, visited)
+            val left = parseArithmeticOperand(expr.left, localDeclarations, visited)
+            val right = parseArithmeticOperand(expr.right, localDeclarations, visited)
             val op = expr.operationReference.text
 
-            if (left is DimensionValue.Literal && right is DimensionValue.Literal) {
-                return when (op) {
-                    "+" -> DimensionValue.Literal(left.dp + right.dp)
-                    "-" -> DimensionValue.Literal(left.dp - right.dp)
-                    "*" -> DimensionValue.Literal(left.dp * right.dp)
-                    "/" -> if (right.dp != 0f) DimensionValue.Literal(left.dp / right.dp) else null
+            return when (left) {
+                is ArithmeticOperand.Dim if right is ArithmeticOperand.Dim -> when (op) {
+                    "+" -> DimensionValue.Literal(left.value.dp + right.value.dp)
+                    "-" -> DimensionValue.Literal(left.value.dp - right.value.dp)
+                    "*" -> DimensionValue.Literal(left.value.dp * right.value.dp)
+                    "/" -> if (right.value.dp != 0f) DimensionValue.Literal(left.value.dp / right.value.dp) else null
                     else -> null
                 }
-            }
 
-            val rightFloat = extractFloat(expr.right)
-            if (left is DimensionValue.Literal && rightFloat != null) {
-                return when (op) {
-                    "*" -> DimensionValue.Literal(left.dp * rightFloat)
-                    "/" -> if (rightFloat != 0f) DimensionValue.Literal(left.dp / rightFloat) else null
+                is ArithmeticOperand.Dim if right is ArithmeticOperand.Scalar -> when (op) {
+                    "*" -> DimensionValue.Literal(left.value.dp * right.value)
+                    "/" -> if (right.value != 0f) DimensionValue.Literal(left.value.dp / right.value) else null
                     else -> null
                 }
-            }
 
-            val leftFloat = extractFloat(expr.left)
-            if (leftFloat != null && right is DimensionValue.Literal) {
-                return when (op) {
-                    "*" -> DimensionValue.Literal(leftFloat * right.dp)
+                is ArithmeticOperand.Scalar if right is ArithmeticOperand.Dim -> when (op) {
+                    "*" -> DimensionValue.Literal(left.value * right.value.dp)
                     else -> null
                 }
+
+                else -> null
             }
         }
 
@@ -315,7 +334,10 @@ object ComposeValueParser {
             } else {
                 text.removeSuffix("L").removeSuffix("l").toLongOrNull()
             }
-            return packed?.takeIf { it in Int.MIN_VALUE.toLong()..0xFFFF_FFFFL }?.let(::argb)
+            if (packed != null && packed in Int.MIN_VALUE.toLong()..0xFFFF_FFFFL) {
+                return argb(packed)
+            }
+            return null
         }
 
         val channels = mutableMapOf<String, Int>()
@@ -334,9 +356,11 @@ object ComposeValueParser {
     private fun parseColorComponent(expr: KtExpression?): Int? {
         val text = expr?.text?.replace("_", "") ?: return null
         if (INTEGER_LITERAL.matches(text)) return text.toIntOrNull()?.coerceIn(0, 255)
-        return text.removeSuffix("f").removeSuffix("F").toFloatOrNull()
-            ?.takeIf { it.isFinite() }
-            ?.let { (it.coerceIn(0f, 1f) * 255f).roundToInt() }
+        val floatVal = text.removeSuffix("f").removeSuffix("F").toFloatOrNull()
+        if (floatVal != null && floatVal.isFinite()) {
+            return (floatVal.coerceIn(0f, 1f) * 255f).roundToInt()
+        }
+        return null
     }
 
     private fun argb(packed: Long): ColorValue.Literal =

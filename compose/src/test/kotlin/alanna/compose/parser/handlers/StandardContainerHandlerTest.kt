@@ -122,8 +122,12 @@ class StandardContainerHandlerTest {
         psi: PsiTestEnvironment
     ) {
         val flow = parseFlow(callCode, psi)
-
-        assertEquals(placement.knownOrUnknown(), requireNotNull(flow.flow).lineArrangement)
+        val actual = requireNotNull(flow.flow).lineArrangement
+        if (placement != null) {
+            assertEquals(IrValue.Known(placement), actual)
+        } else {
+            assertIs<IrValue.Unknown>(actual)
+        }
     }
 
     /**
@@ -209,7 +213,12 @@ class StandardContainerHandlerTest {
         placement: CounterAlignment?,
         psi: PsiTestEnvironment
     ) {
-        assertEquals(placement.knownOrUnknown(), parseFlow(callCode, psi).alignment.counter)
+        val actual = parseFlow(callCode, psi).alignment.counter
+        if (placement != null) {
+            assertEquals(IrValue.Known(placement), actual)
+        } else {
+            assertIs<IrValue.Unknown>(actual)
+        }
     }
 
     private fun expectedLimit(value: String): IrValue<Int> =

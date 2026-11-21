@@ -6,7 +6,6 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.PrimaryAlignment
-import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.transform.flattenRedundantBoxes
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -48,7 +47,9 @@ class ComposeAlignmentParserTest {
 
         val result = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment")
 
-        assertEquals(expectedAlignment.knownOrUnknown(), result)
+        val expected = expectedAlignment?.let { IrValue.Known(it) }
+            ?: IrValue.Unknown("Unknown horizontalAlignment counter alignment")
+        assertEquals(expected, result)
     }
 
     /**
@@ -79,8 +80,13 @@ class ComposeAlignmentParserTest {
 
         val alignment = ComposeAlignmentParser.parseBoxContentAlignment(call)
 
-        assertEquals(expectedPrimary.knownOrUnknown(), alignment.primary)
-        assertEquals(expectedCounter.knownOrUnknown(), alignment.counter)
+        val expPrimary = expectedPrimary?.let { IrValue.Known(it) }
+            ?: IrValue.Unknown("Unknown Box primary alignment")
+        val expCounter = expectedCounter?.let { IrValue.Known(it) }
+            ?: IrValue.Unknown("Unknown Box counter alignment")
+
+        assertEquals(expPrimary, alignment.primary)
+        assertEquals(expCounter, alignment.counter)
     }
 
     /**
@@ -126,6 +132,7 @@ class ComposeAlignmentParserTest {
         """)
 
         val box = assertIs<ContainerNode>(root.flattenRedundantBoxes())
-        assertEquals(vertical.knownOrUnknown(), box.alignment.primary)
+        val expected = vertical?.let { IrValue.Known(it) } ?: IrValue.Unknown("Unknown Box primary alignment")
+        assertEquals(expected, box.alignment.primary)
     }
 }

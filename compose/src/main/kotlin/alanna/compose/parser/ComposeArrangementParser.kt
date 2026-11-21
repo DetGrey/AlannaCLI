@@ -83,14 +83,14 @@ object ComposeArrangementParser {
         if (gapCall == null) {
             val position = arrangementPosition(expression, axis)
             // A known arrangement like Center declares no fixed gap. An unreadable arrangement could.
-            val spacing = if (position is IrValue.Known) IrValue.Absent else IrValue.Unknown()
+            val spacing = if (position is IrValue.Known) IrValue.Absent else IrValue.Unknown("Flow line spacing could not be read")
             return FlowLayout(lineSpacing = spacing, lineArrangement = position)
         }
 
         val (space, alignment) = readSpacedByArguments(gapCall)
         val gap = space?.let(KtPsiUtil::deparenthesize)?.takeIf { PsiExpressionUtils.unpackCall(it) == null }
         return FlowLayout(
-            lineSpacing = readSpacing(gap).knownOrUnknown(),
+            lineSpacing = readSpacing(gap).knownOrUnknown("Flow line spacing could not be read"),
             lineArrangement = spacedByPosition(alignment, axis)
         )
     }
@@ -114,7 +114,7 @@ object ComposeArrangementParser {
             if (horizontal) "End" else "Bottom" -> PrimaryAlignment.END
             else -> null
         }
-        return position.knownOrUnknown()
+        return position.knownOrUnknown("Arrangement position could not be read")
     }
 
     /**
@@ -129,7 +129,7 @@ object ComposeArrangementParser {
             CounterAlignment.END -> PrimaryAlignment.END
             null -> null
         }
-        return position.knownOrUnknown()
+        return position.knownOrUnknown("SpacedBy alignment could not be read")
     }
 
     private fun readSpacedByArguments(call: KtCallExpression): Pair<KtExpression?, KtExpression?> {

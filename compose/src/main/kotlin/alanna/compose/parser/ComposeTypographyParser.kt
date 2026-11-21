@@ -137,7 +137,8 @@ private fun extractFontSize(expression: KtExpression): Float? {
     // Read sizes written as numbers with .sp, such as 22.sp.
     val size = expression as? KtDotQualifiedExpression ?: return null
     if (size.selectorExpression?.text != "sp") return null
-    return ComposeValueParser.extractFloat(size.receiverExpression)?.takeIf { it.isFinite() && it >= 0 }
+    val floatVal = ComposeValueParser.extractFloat(size.receiverExpression)
+    return if (floatVal != null && floatVal.isFinite() && floatVal >= 0f) floatVal else null
 }
 
 // The weights in this list go up by 100, from Thin at 100 to Black at 900.
@@ -152,7 +153,8 @@ private fun extractFontWeight(expression: KtExpression): Int? {
     if (call != null) {
         if (PsiExpressionUtils.unpackName(call) != "FontWeight") return null
         val argument = PsiExpressionUtils.findArgumentExpression(call, "weight", positionalIndex = 0)
-        return ComposeValueParser.extractIntegerLiteral(argument)?.takeIf { it in 1..1000 }
+        val weightVal = ComposeValueParser.extractIntegerLiteral(argument)
+        return if (weightVal != null && weightVal in 1..1000) weightVal else null
     }
 
     val reference = expression as? KtDotQualifiedExpression ?: return null
@@ -162,7 +164,8 @@ private fun extractFontWeight(expression: KtExpression): Int? {
     if (weight > 0) return weight
     // FontWeight.W600 is another way to write weight 600.
     if (!name.startsWith("W")) return null
-    return name.drop(1).toIntOrNull()?.takeIf { it in 100..900 && it % 100 == 0 }
+    val numericWeight = name.drop(1).toIntOrNull()
+    return if (numericWeight != null && numericWeight in 100..900 && numericWeight % 100 == 0) numericWeight else null
 }
 
 /**
