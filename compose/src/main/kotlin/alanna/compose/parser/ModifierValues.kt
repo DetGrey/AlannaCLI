@@ -5,17 +5,17 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutWeight
-import alanna.core.ir.IrValue
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
-import alanna.core.ir.map
-import alanna.core.ir.PaddingEdge
 import alanna.core.ir.TextNode
+import alanna.core.ir.map
 
 /**
  * Structured values extracted from a Jetpack Compose modifier chain (`Modifier.*`).

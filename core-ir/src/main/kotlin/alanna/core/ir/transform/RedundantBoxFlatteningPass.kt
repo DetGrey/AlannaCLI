@@ -3,8 +3,8 @@ package alanna.core.ir.transform
 import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.LayoutDirection
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues

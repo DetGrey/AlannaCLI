@@ -2,8 +2,8 @@ package alanna.core.ir.transform
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.LayoutDirection
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
@@ -11,12 +11,12 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
-import alanna.core.ir.Spacing
 import alanna.core.ir.SpacerContribution
+import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.core.ir.map
-import alanna.core.ir.TextNode
 
 /**
  * Immutable Parr Pattern 15 Tree Rewriter that desugars declarative `Spacer` elements into

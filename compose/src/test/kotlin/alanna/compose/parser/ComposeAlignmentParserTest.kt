@@ -5,17 +5,17 @@ import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
-import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.transform.flattenRedundantBoxes
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 /**
  * Unit tests for [ComposeAlignmentParser], verifying counter and box alignment extraction.

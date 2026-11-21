@@ -1,6 +1,5 @@
 package alanna.compose.parser
 
-import alanna.core.ir.knownValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle
@@ -22,11 +21,7 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -35,6 +30,11 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /**
  * Unit and integration tests for [ComposeIrTransformer], verifying end-to-end transformation

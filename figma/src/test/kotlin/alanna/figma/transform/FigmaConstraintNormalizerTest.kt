@@ -1,12 +1,12 @@
 package alanna.figma.transform
 
-import alanna.core.ir.IrValue
 import alanna.core.ir.Alignment
-import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.IrValue
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.knownOrUnknown
 import alanna.figma.model.FigmaBoundingBox
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode

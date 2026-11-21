@@ -1,17 +1,17 @@
 package alanna.compose.parser.handlers
 
-import alanna.core.ir.knownValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.TextNode
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
+import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 /**
  * Unit tests for [ScaffoldHandler], verifying slot unpacking (topBar, content, bottomBar, floatingActionButton)

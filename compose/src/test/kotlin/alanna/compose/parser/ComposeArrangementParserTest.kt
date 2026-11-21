@@ -1,18 +1,16 @@
 package alanna.compose.parser
 
-import alanna.core.ir.knownValue
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.IrValue
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.Spacing
-import kotlin.test.assertEquals
+import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import java.nio.file.Path
+import kotlin.test.assertEquals
 
 /**
  * Unit tests for [ComposeArrangementParser], verifying spacing and primary alignment extraction.
@@ -25,11 +23,9 @@ class ComposeArrangementParserTest {
      */
     @Test
     fun `extracts spacedBy dp value into Uniform Spacing`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {}"
         )
 
@@ -52,11 +48,9 @@ class ComposeArrangementParserTest {
     fun `extracts arrangement constants into PrimaryAlignment`(
         arrangementConstant: String,
         expectedAlignment: PrimaryAlignment,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Column(verticalArrangement = $arrangementConstant) {}"
         )
 
@@ -70,11 +64,9 @@ class ComposeArrangementParserTest {
      */
     @Test
     fun `returns default values when arrangement argument is missing`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Column {}"
         )
 
@@ -89,11 +81,9 @@ class ComposeArrangementParserTest {
      */
     @Test
     fun `extracts spacedBy with positional alignment argument`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Column(verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {}"
         )
 
@@ -108,11 +98,9 @@ class ComposeArrangementParserTest {
      */
     @Test
     fun `extracts spacedBy with reversed named arguments`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall(
-            tempDir,
             "Column(verticalArrangement = Arrangement.spacedBy(alignment = Alignment.Bottom, space = 24.dp)) {}"
         )
 

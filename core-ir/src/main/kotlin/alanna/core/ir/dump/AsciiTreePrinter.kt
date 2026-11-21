@@ -1,18 +1,17 @@
 package alanna.core.ir.dump
 
 import alanna.core.ir.BackgroundStyle
-import alanna.core.ir.ColorValue
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.DimensionValue
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
-import alanna.core.ir.knownValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
-import alanna.core.ir.PaddingValues
 import alanna.core.ir.PaddingEdge
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
@@ -22,6 +21,7 @@ import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
+import alanna.core.ir.knownValue
 
 /**
  * Renders a canonical [LayoutNode] hierarchy as a human-readable ASCII tree (FR-19).

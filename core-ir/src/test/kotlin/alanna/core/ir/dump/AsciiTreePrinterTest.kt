@@ -1,6 +1,5 @@
 package alanna.core.ir.dump
 
-import alanna.core.ir.IrValue
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
@@ -8,6 +7,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.FlowLayout
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind

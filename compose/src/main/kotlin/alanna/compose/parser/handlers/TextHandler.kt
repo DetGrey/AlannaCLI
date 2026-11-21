@@ -4,11 +4,11 @@ import alanna.compose.parser.ComposeTextStyle
 import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
-import alanna.core.ir.LayoutNode
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
-import alanna.core.ir.TextNode
 import alanna.core.ir.TextAlign
+import alanna.core.ir.TextNode
 import alanna.core.ir.TextOverflow
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.knownOrUnknown
