@@ -18,7 +18,8 @@ sealed interface DimensionValue {
     @Serializable
     @SerialName("literal")
     data class Literal(val dp: Float) : DimensionValue {
-        override val valueDp: IrValue<Float> get() = IrValue.Known(dp)
+        @Transient
+        override val valueDp: IrValue<Float> = IrValue.Known(dp)
     }
 
     @Serializable
@@ -145,7 +146,12 @@ sealed interface Spacing {
                 total += gap.knownValue()
                     ?: return (gap as? IrValue.Unknown) ?: IrValue.Unknown("No fixed gap is available")
             }
-            return total.toFloat().takeIf { it.isFinite() }.knownOrUnknown()
+            val floatTotal = total.toFloat()
+            return if (floatTotal.isFinite()) {
+                IrValue.Known(floatTotal)
+            } else {
+                IrValue.Unknown("Calculated gap distance is non-finite: $floatTotal")
+            }
         }
     }
 }
@@ -209,7 +215,11 @@ data class PaddingValues(
                 }
             }
         }
-        return total.takeIf { it.isFinite() }.knownOrUnknown()
+        return if (total.isFinite()) {
+            IrValue.Known(total)
+        } else {
+            IrValue.Unknown("Calculated padding on edge $edge is non-finite: $total")
+        }
     }
 
     /**
@@ -267,7 +277,11 @@ data class PaddingValues(
 data class Alignment(
     val primary: IrValue<PrimaryAlignment> = IrValue.Known(PrimaryAlignment.START),
     val counter: IrValue<CounterAlignment> = IrValue.Known(CounterAlignment.START)
-)
+) {
+    companion object {
+        val ABSENT = Alignment(primary = IrValue.Absent, counter = IrValue.Absent)
+    }
+}
 
 @Serializable
 enum class PrimaryAlignment {

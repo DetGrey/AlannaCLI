@@ -6,6 +6,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonNull
@@ -83,13 +84,15 @@ internal class IrValueSerializer<T : Any>(private val valueSerializer: KSerializ
         // An omitted field is handled by its Kotlin default. An explicit null means confirmed absence.
         if (element == JsonNull) return IrValue.Absent
         val record = element as? JsonObject
-        val type = (record?.get("type") as? JsonPrimitive)?.content
+        val type = (record?.get("type") as? JsonPrimitive)?.contentOrNull
         return when (type) {
             "absent" -> IrValue.Absent
-            "unknown" -> IrValue.Unknown((record["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+            "unknown" -> IrValue.Unknown((record["reason"] as? JsonPrimitive)?.contentOrNull)
             "known" -> {
-                val payload = record["value"]?.takeUnless { it == JsonNull }
-                    ?: throw SerializationException("A known IR value must have a value")
+                val payload = record["value"]
+                if (payload == null || payload is JsonNull) {
+                    throw SerializationException("A known IR value must have a value")
+                }
                 IrValue.Known(input.json.decodeFromJsonElement(valueSerializer, payload))
             }
             else -> IrValue.Known(input.json.decodeFromJsonElement(valueSerializer, element))

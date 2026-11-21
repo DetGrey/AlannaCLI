@@ -56,82 +56,89 @@ private fun ContainerNode.desugarContainer(): ContainerNode {
         return copy(children = children.map { it.desugarSpacers() })
     }
 
-    // 1. Identify leading fixed spacers (at the start of children)
     val canMoveEdges = spacing == IrValue.Known(Spacing.Uniform()) && padding is IrValue.Known
-    val emptyEdge = EdgeSpacers(0f, emptyList(), 0)
-    val leading = if (canMoveEdges) extractEdgeSpacers(children, dir) else emptyEdge
 
-    // If all children are fixed spacers, accumulate all of them into leading edge padding
+    // 1. Extract leading fixed spacers
+    val leading = extractEdgeSpacers(children, dir)
+
+    // If all children are fixed spacers
     if (leading.count == children.size) {
-        val desugaredPadding = applyEdgePadding(
+        return if (canMoveEdges) {
+            val desugaredPadding = applyEdgePadding(
+                currentPadding = padding,
+                currentLocations = paddingLocations,
+                leadingDp = leading.totalDp,
+                leadingLocations = leading.locations,
+                trailingDp = 0f,
+                trailingLocations = emptyList(),
+                direction = dir
+            )
+            copy(
+                padding = desugaredPadding.values,
+                paddingLocations = desugaredPadding.locations,
+                children = emptyList()
+            )
+        } else {
+            copy(children = children.map { it.desugarSpacers() })
+        }
+    }
+
+    // 2. Extract trailing fixed spacers and isolate middle nodes
+    val remaining = children.subList(leading.count, children.size)
+    val trailing = extractEdgeSpacers(remaining.asReversed(), dir, reverseLocations = true)
+    val middleNodes = remaining.subList(0, remaining.size - trailing.count)
+
+    // 3. Process intermediate spacers between content items (middleNodes is guaranteed free of edge spacers)
+    val intermediate = foldIntermediateSpacers(middleNodes, dir)
+
+    // 4. Assemble final children and gaps depending on whether edge spacers can move to padding
+    val finalChildren: List<LayoutNode>
+    val allGaps: List<List<SpacerContribution>>
+    if (canMoveEdges) {
+        finalChildren = intermediate.children
+        allGaps = intermediate.gaps
+    } else {
+        val leadingChildren = children.take(leading.count).map { it.desugarSpacers() }
+        val trailingChildren = children.takeLast(trailing.count).map { it.desugarSpacers() }
+        finalChildren = leadingChildren + intermediate.children + trailingChildren
+        allGaps = List(leading.count) { emptyList<SpacerContribution>() } +
+            intermediate.gaps +
+            List(trailing.count) { emptyList() }
+    }
+
+    // 5. Update container spacing if any intermediate spacers were present
+    val updatedSpacing = if (allGaps.any { it.isNotEmpty() }) {
+        IrValue.Known(Spacing.WithSpacers(spacing, allGaps))
+    } else {
+        spacing
+    }
+    val updatedSpacingLocations = if (intermediate.spacerLocations.isNotEmpty()) {
+        spacingLocations + intermediate.spacerLocations
+    } else {
+        spacingLocations
+    }
+
+    // 6. Update container edge padding from leading and trailing spacers (skipped when canMoveEdges is false or no spacers)
+    val desugaredPadding = if (canMoveEdges && (leading.totalDp > 0f || trailing.totalDp > 0f)) {
+        applyEdgePadding(
             currentPadding = padding,
             currentLocations = paddingLocations,
             leadingDp = leading.totalDp,
             leadingLocations = leading.locations,
-            trailingDp = 0f,
-            trailingLocations = emptyList(),
+            trailingDp = trailing.totalDp,
+            trailingLocations = trailing.locations,
             direction = dir
         )
-        return copy(
-            padding = desugaredPadding.values,
-            paddingLocations = desugaredPadding.locations,
-            children = emptyList()
-        )
-    }
-
-    // 2. Identify trailing fixed spacers (at the end of children)
-    val remainingAfterLeading = children.drop(leading.count)
-    val trailing = if (canMoveEdges) extractEdgeSpacers(remainingAfterLeading.reversed(), dir) else emptyEdge
-    val middleNodes = remainingAfterLeading.dropLast(trailing.count)
-
-    // 3. Process intermediate spacers between content items using structured SpacerGap tracking
-    val newChildren = mutableListOf<LayoutNode>()
-    val gaps = mutableListOf<List<SpacerContribution>>()
-    var currentGap = mutableListOf<SpacerContribution>()
-    val measures = middleNodes.map { extractFixedSpacerDp(it, dir) }
-    val firstContent = measures.indexOfFirst { it == null }
-    val lastContent = measures.indexOfLast { it == null }
-
-    for ((index, node) in middleNodes.withIndex()) {
-        val spacerDp = measures[index]
-        if (spacerDp != null && index > firstContent && index < lastContent) {
-            currentGap.add(SpacerContribution(spacerDp, node.sourceLocation))
-        } else {
-            // When encountering a content node after an existing child, record the completed gap
-            if (newChildren.isNotEmpty()) {
-                gaps.add(currentGap)
-                currentGap = mutableListOf()
-            }
-            newChildren.add(node.desugarSpacers())
-        }
-    }
-
-    // 4. Update container spacing if any intermediate spacers were present
-    val updatedSpacing = if (gaps.any { it.isNotEmpty() }) {
-        calculateUpdatedSpacing(spacing, gaps)
     } else {
-        spacing
+        null
     }
-
-    val updatedSpacingLocations = spacingLocations + gaps.flatten().mapNotNull { it.sourceLocation }
-
-    // 5. Update container edge padding from leading and trailing spacers
-    val desugaredPadding = applyEdgePadding(
-        currentPadding = padding,
-        currentLocations = paddingLocations,
-        leadingDp = leading.totalDp,
-        leadingLocations = leading.locations,
-        trailingDp = trailing.totalDp,
-        trailingLocations = trailing.locations.reversed(), // Restore top-to-bottom document order
-        direction = dir
-    )
 
     return copy(
         spacing = updatedSpacing,
-        padding = desugaredPadding.values,
-        children = newChildren,
+        padding = desugaredPadding?.values ?: padding,
+        children = finalChildren,
         spacingLocations = updatedSpacingLocations,
-        paddingLocations = desugaredPadding.locations
+        paddingLocations = desugaredPadding?.locations ?: paddingLocations
     )
 }
 
@@ -155,9 +162,18 @@ private fun extractFixedSpacerDp(node: LayoutNode, direction: LayoutDirection): 
 }
 
 /**
- * Extracts consecutive fixed-size edge spacers from the beginning of [nodes].
+ * Extracts consecutive fixed-size edge spacers from [nodes].
+ *
+ * @param nodes nodes to scan (e.g. `children` or a reversed sublist)
+ * @param direction primary layout axis of the container
+ * @param reverseLocations whether to reverse collected locations to maintain document order
+ * @return accumulated edge spacer measurements and locations
  */
-private fun extractEdgeSpacers(nodes: List<LayoutNode>, direction: LayoutDirection): EdgeSpacers {
+private fun extractEdgeSpacers(
+    nodes: Iterable<LayoutNode>,
+    direction: LayoutDirection,
+    reverseLocations: Boolean = false
+): EdgeSpacers {
     var totalDp = 0f
     val locations = mutableListOf<SourceLocation>()
     var count = 0
@@ -167,7 +183,53 @@ private fun extractEdgeSpacers(nodes: List<LayoutNode>, direction: LayoutDirecti
         node.sourceLocation?.let { locations.add(it) }
         count++
     }
-    return EdgeSpacers(totalDp, locations, count)
+    val orderedLocations = if (reverseLocations) locations.reversed() else locations
+    return EdgeSpacers(totalDp, orderedLocations, count)
+}
+
+/**
+ * Result of folding intermediate fixed spacers into container gap contributions.
+ */
+private data class IntermediateSpacersResult(
+    val children: List<LayoutNode>,
+    val gaps: List<List<SpacerContribution>>,
+    val spacerLocations: List<SourceLocation>
+)
+
+/**
+ * Folds intermediate fixed spacers into gap contributions between content items.
+ *
+ * [nodes] is guaranteed to have content items at its boundaries, so every fixed spacer
+ * encountered is strictly intermediate.
+ *
+ * @param nodes child nodes to process
+ * @param direction primary layout axis of the container
+ * @return intermediate desugaring result containing remaining children, gaps, and spacer locations
+ */
+private fun foldIntermediateSpacers(
+    nodes: List<LayoutNode>,
+    direction: LayoutDirection
+): IntermediateSpacersResult {
+    val newChildren = mutableListOf<LayoutNode>()
+    val gaps = mutableListOf<List<SpacerContribution>>()
+    val spacerLocations = mutableListOf<SourceLocation>()
+    var currentGap = mutableListOf<SpacerContribution>()
+
+    for (node in nodes) {
+        val spacerDp = extractFixedSpacerDp(node, direction)
+        if (spacerDp != null) {
+            currentGap.add(SpacerContribution(spacerDp, node.sourceLocation))
+            node.sourceLocation?.let { spacerLocations.add(it) }
+        } else {
+            if (newChildren.isNotEmpty()) {
+                gaps.add(currentGap)
+                currentGap = mutableListOf()
+            }
+            newChildren.add(node.desugarSpacers())
+        }
+    }
+
+    return IntermediateSpacersResult(newChildren, gaps, spacerLocations)
 }
 
 private data class EdgeSpacers(
@@ -183,6 +245,15 @@ private data class DesugaredPadding(
 
 /**
  * Adds the dimensions of leading and trailing spacers to the existing padding on the layout axis.
+ *
+ * @param currentPadding base container padding
+ * @param currentLocations existing padding source locations mapped by edge name
+ * @param leadingDp accumulated leading spacer dimension in dp
+ * @param leadingLocations leading spacer source locations in document order
+ * @param trailingDp accumulated trailing spacer dimension in dp
+ * @param trailingLocations trailing spacer source locations in document order
+ * @param direction primary layout axis of the container
+ * @return desugared padding values and updated source locations
  */
 private fun applyEdgePadding(
     currentPadding: IrValue<PaddingValues>,
@@ -219,14 +290,4 @@ private fun MutableMap<String, List<SourceLocation>>.appendLocations(
     if (locations.isNotEmpty()) {
         this[edge] = (this[edge] ?: emptyList()) + locations
     }
-}
-
-/**
- * Combines the gaps from removed spacers with the container's existing spacing.
- */
-private fun calculateUpdatedSpacing(
-    currentSpacing: IrValue<Spacing>,
-    gaps: List<List<SpacerContribution>>
-): IrValue<Spacing> {
-    return IrValue.Known(Spacing.WithSpacers(currentSpacing, gaps))
 }

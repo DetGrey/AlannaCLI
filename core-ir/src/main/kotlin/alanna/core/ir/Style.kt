@@ -4,6 +4,7 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * Dual representation of colors (ADR-05 & FR-15).
@@ -16,7 +17,8 @@ sealed interface ColorValue {
     @Serializable
     @SerialName("literal")
     data class Literal(val hex: String) : ColorValue {
-        override val hexValue: IrValue<String> get() = IrValue.Known(hex)
+        @Transient
+        override val hexValue: IrValue<String> = IrValue.Known(hex)
     }
 
     @Serializable
@@ -57,10 +59,11 @@ data class CornerRadius(
     val bottomStartDp: IrValue<Float> = IrValue.Known(0f),
     val isCircular: Boolean = false
 ) {
-    val isZero: Boolean get() = !isCircular && topStartDp == IrValue.Known(0f) && topEndDp == IrValue.Known(0f) && bottomEndDp == IrValue.Known(0f) && bottomStartDp == IrValue.Known(0f)
+    val isZero: Boolean get() = !isCircular && topStartDp == ZERO_DP && topEndDp == ZERO_DP && bottomEndDp == ZERO_DP && bottomStartDp == ZERO_DP
     val isUniform: Boolean get() = !isCircular && topStartDp is IrValue.Known && topStartDp == topEndDp && topStartDp == bottomEndDp && topStartDp == bottomStartDp
 
     companion object {
+        val ZERO_DP = IrValue.Known(0f)
         val Circular = CornerRadius(isCircular = true)
 
         /**
