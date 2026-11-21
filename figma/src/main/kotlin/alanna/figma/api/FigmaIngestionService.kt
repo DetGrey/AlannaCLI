@@ -6,6 +6,7 @@ import alanna.figma.cache.InMemoryFigmaCache
 import alanna.figma.model.FigmaJsonParser
 import alanna.figma.model.FigmaNode
 import alanna.figma.target.FigmaTarget
+import alanna.figma.target.FigmaTargetParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.Closeable
@@ -47,7 +48,7 @@ class FigmaIngestionService(
         noCache: Boolean = false,
         token: String? = null
     ): String {
-        val normalizedId = nodeId.trim().replace('-', ':')
+        val normalizedId = FigmaTargetParser.normalizeNodeId(nodeId)
         val targetCache = if (noCache) inMemoryCache else diskCache
 
         if (!refresh) {

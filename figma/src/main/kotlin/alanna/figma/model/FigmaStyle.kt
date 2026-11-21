@@ -1,6 +1,7 @@
 package alanna.figma.model
 
 import kotlinx.serialization.Serializable
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -24,18 +25,18 @@ data class FigmaColor(
     fun toArgbHex(opacity: Float = 1f): String? {
         // A missing channel does not tell us whether its value was zero.
         if (opacity !in 0f..1f) return null
-        val alpha = a?.takeIf { it in 0f..1f } ?: return null
-        val red = r.toByteValue() ?: return null
-        val green = g.toByteValue() ?: return null
-        val blue = b.toByteValue() ?: return null
-        val effectiveAlpha = (alpha * opacity).toByteValue() ?: return null
-        return String.format("#%02X%02X%02X%02X", effectiveAlpha, red, green, blue)
-    }
+        val alpha = a ?: return null
+        val red = r ?: return null
+        val green = g ?: return null
+        val blue = b ?: return null
+        if (alpha !in 0f..1f || red !in 0f..1f || green !in 0f..1f || blue !in 0f..1f) return null
 
-    /**
-     * Converts a channel in the zero-to-one range to an eight-bit value.
-     */
-    private fun Float?.toByteValue(): Int? = this?.takeIf { it in 0f..1f }?.let { (it * 255f).roundToInt() }
+        val effectiveAlpha = (alpha * opacity * 255f).roundToInt()
+        val rByte = (red * 255f).roundToInt()
+        val gByte = (green * 255f).roundToInt()
+        val bByte = (blue * 255f).roundToInt()
+        return String.format(Locale.ROOT, "#%02X%02X%02X%02X", effectiveAlpha, rByte, gByte, bByte)
+    }
 }
 
 /**
@@ -76,13 +77,7 @@ data class FigmaTextStyle(
     val textAlignVertical: String? = null,
     val letterSpacing: Float? = null,
     val lineHeightPx: Float? = null
-) {
-    /**
-     * Convenient integer representation of font weight, defaulting to 400 (normal/regular).
-     */
-    val fontWeightInt: Int
-        get() = fontWeight?.roundToInt() ?: 400
-}
+)
 
 /**
  * 2D bounding rectangle in absolute canvas coordinates.

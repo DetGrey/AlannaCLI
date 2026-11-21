@@ -1,5 +1,6 @@
 package alanna.figma.model
 
+import alanna.figma.target.FigmaTargetParser
 import kotlinx.serialization.json.Json
 
 /**
@@ -63,7 +64,7 @@ object FigmaJsonParser {
             )
         }
 
-        val normalizedId = nodeId.replace('-', ':')
+        val normalizedId = FigmaTargetParser.normalizeNodeId(nodeId)
         val directMatch = response.nodes[nodeId] ?: response.nodes[normalizedId]
 
         if (directMatch != null) {

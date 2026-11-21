@@ -147,7 +147,7 @@ object FigmaConstraintNormalizer {
     ): IrValue<LayoutWeight> {
         if (parentLayoutMode == null || parentLayoutMode == "NONE") return IrValue.Absent
 
-        val growth = layoutGrow?.takeIf { it.isFinite() && it >= 0f }
+        val growth = getGrowth(layoutGrow)
         val isHorizontalParent = parentLayoutMode == "HORIZONTAL"
         val isVerticalParent = parentLayoutMode == "VERTICAL"
 
@@ -185,10 +185,14 @@ object FigmaConstraintNormalizer {
         val isPrimaryAxis = parentLayoutMode == axisLayoutMode
         val isCounterAxis = parentLayoutMode == oppositeLayoutMode
 
-        val growth = layoutGrow?.takeIf { it.isFinite() && it >= 0f }
+        val growth = getGrowth(layoutGrow)
         // Bounds provide a measurement only after the rule has established fixed sizing.
-        val fixedMeasure = dimensionDp?.takeIf { it.isFinite() && it >= 0f }
-            ?.let { DimensionValue.Literal(it) }.knownOrUnknown("Figma fixed dimension is missing or invalid")
+        val fixedMeasure = when {
+            dimensionDp == null -> IrValue.Unknown("Figma fixed dimension is missing")
+            !dimensionDp.isFinite() -> IrValue.Unknown("Figma fixed dimension is non-finite ($dimensionDp)")
+            dimensionDp < 0f -> IrValue.Unknown("Figma fixed dimension is negative ($dimensionDp)")
+            else -> IrValue.Known(DimensionValue.Literal(dimensionDp))
+        }
         val rule = when (explicitSizing) {
             "FILL" -> SizingRule.FILL()
             "HUG" -> SizingRule.HUG
@@ -204,3 +208,5 @@ object FigmaConstraintNormalizer {
         return rule.knownOrUnknown("Figma sizing rule could not be established")
     }
 }
+
+private fun getGrowth(layoutGrow: Float?) = if (layoutGrow != null && layoutGrow.isFinite() && layoutGrow >= 0f) layoutGrow else null

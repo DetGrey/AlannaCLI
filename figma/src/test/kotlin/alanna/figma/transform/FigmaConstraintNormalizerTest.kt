@@ -133,7 +133,10 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = null
                 ),
                 "VERTICAL",
-                SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(IrValue.Unknown("Figma fixed dimension is missing or invalid"))), vertical = IrValue.Known(SizingRule.FIXED(IrValue.Unknown("Figma fixed dimension is missing or invalid"))))
+                SizingConstraints(
+                    horizontal = IrValue.Known(SizingRule.FIXED(IrValue.Unknown("Figma fixed dimension is missing"))),
+                    vertical = IrValue.Known(SizingRule.FIXED(IrValue.Unknown("Figma fixed dimension is missing")))
+                )
             ),
             Arguments.of(
                 "FILL preserves layoutGrow weight on primary axis",

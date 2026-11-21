@@ -1,5 +1,6 @@
 package alanna.figma.api
 
+import alanna.figma.target.FigmaTargetParser
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
 import io.ktor.client.request.get
@@ -52,7 +53,7 @@ class FigmaRestClient(
         val trimmedToken = resolvedToken.trim()
         val isOAuthBearer = trimmedToken.startsWith("Bearer ", ignoreCase = true)
         val rawToken = if (isOAuthBearer) trimmedToken.substring(7).trim() else trimmedToken
-        val normalizedNodeId = nodeId.trim().replace('-', ':')
+        val normalizedNodeId = FigmaTargetParser.normalizeNodeId(nodeId)
         val url = "https://api.figma.com/v1/files/$fileKey/nodes?ids=$normalizedNodeId"
 
         val response = try {

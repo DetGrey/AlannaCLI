@@ -138,7 +138,6 @@ class FigmaSerializationTest {
         val style = checkNotNull(text.style) { "Expected text style to be present" }
         assertEquals("Inter", style.fontFamily)
         assertEquals(700f, style.fontWeight)
-        assertEquals(700, style.fontWeightInt)
         assertEquals(24f, style.fontSize)
         assertEquals("CENTER", style.textAlignHorizontal)
         assertEquals("TOP", style.textAlignVertical)

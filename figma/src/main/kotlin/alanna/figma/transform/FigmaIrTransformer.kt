@@ -182,7 +182,8 @@ object FigmaIrTransformer {
             is FigmaUnknownNode -> node.children
             else -> emptyList()
         }
-        for (child in children.filter { it.visible }) {
+        for (child in children) {
+            if (!child.visible) continue
             val childStyle = extractDirectNodeStyle(child)
             if (childStyle.background is IrValue.Known || childStyle.border is IrValue.Known) {
                 return childStyle
@@ -259,9 +260,8 @@ object FigmaIrTransformer {
 
         is FigmaTextNode -> TextNode(
             text = node.characters,
-            fontSizeSp = node.style?.fontSize?.takeIf { it.isFinite() && it >= 0f }.knownOrUnknown(),
-            fontWeight = node.style?.fontWeight?.takeIf { it.isFinite() && it in 1f..1000f }
-                ?.roundToInt().knownOrUnknown(),
+            fontSizeSp = readFontSize(node.style?.fontSize),
+            fontWeight = readFontWeight(node.style?.fontWeight),
             color = readFillColor(node.fills),
             textAlign = mapTextAlign(node.style?.textAlignHorizontal),
             id = node.id,
@@ -295,9 +295,9 @@ object FigmaIrTransformer {
         }
 
         is FigmaUnknownNode -> {
-            val mappedChildren = node.children
-                .filter { it.visible }
-                .mapNotNull { mapNode(it, parentLayoutMode) }
+            val mappedChildren = node.children.mapNotNull { child ->
+                if (child.visible) mapNode(child, parentLayoutMode) else null
+            }
             if (mappedChildren.isEmpty()) {
                 null
             } else {
@@ -345,8 +345,7 @@ object FigmaIrTransformer {
             layoutMode == null || layoutMode == "NONE" || direction is IrValue.Unknown -> IrValue.Absent
             direction == IrValue.Known(LayoutDirection.STACK) -> IrValue.Unknown("Figma layout mode is unsupported")
             primaryAxisAlignItems == "SPACE_BETWEEN" -> IrValue.Absent
-            else -> itemSpacing?.takeIf { it.isFinite() }?.let { Spacing.Uniform(it) }
-                .knownOrUnknown("Figma item spacing is missing or invalid")
+            else -> readItemSpacing(itemSpacing)
         }
 
         val padding = when {
@@ -366,9 +365,9 @@ object FigmaIrTransformer {
         )
 
         // Filter out hidden elements (visible = false) promptly during ingestion (A.21)
-        val mappedChildren = children
-            .filter { it.visible }
-            .mapNotNull { mapNode(it, parentLayoutMode = layoutMode) }
+        val mappedChildren = children.mapNotNull { child ->
+            if (child.visible) mapNode(child, parentLayoutMode = layoutMode) else null
+        }
 
         return ContainerNode(
             direction = direction,
@@ -398,9 +397,39 @@ object FigmaIrTransformer {
         else -> null
     }.knownOrUnknown("Figma text alignment is missing or unsupported")
 
-    private fun readPaddingMeasure(value: Float?): IrValue<DimensionValue> =
-        value?.takeIf { it.isFinite() && it >= 0f }?.let { DimensionValue.Literal(it) }
-            .knownOrUnknown("Figma padding is missing or invalid")
+    private fun readNonNegativeFloat(value: Float?, label: String): IrValue<Float> = when {
+        value == null -> IrValue.Unknown("Figma $label is missing")
+        !value.isFinite() -> IrValue.Unknown("Figma $label is non-finite ($value)")
+        value < 0f -> IrValue.Unknown("Figma $label is negative ($value)")
+        else -> IrValue.Known(value)
+    }
+
+    private fun readItemSpacing(spacing: Float?): IrValue<Spacing> = when {
+        spacing == null -> IrValue.Unknown("Figma item spacing is missing")
+        !spacing.isFinite() -> IrValue.Unknown("Figma item spacing is non-finite ($spacing)")
+        else -> IrValue.Known(Spacing.Uniform(spacing))
+    }
+
+    private fun readFontSize(fontSize: Float?): IrValue<Float> = when {
+        fontSize == null -> IrValue.Unknown("Figma font size is missing")
+        !fontSize.isFinite() -> IrValue.Unknown("Figma font size is non-finite ($fontSize)")
+        fontSize < 0f -> IrValue.Unknown("Figma font size is negative ($fontSize)")
+        else -> IrValue.Known(fontSize)
+    }
+
+    private fun readFontWeight(fontWeight: Float?): IrValue<Int> = when {
+        fontWeight == null -> IrValue.Unknown("Figma font weight is missing")
+        !fontWeight.isFinite() -> IrValue.Unknown("Figma font weight is non-finite ($fontWeight)")
+        fontWeight !in 1f..1000f -> IrValue.Unknown("Figma font weight out of range ($fontWeight)")
+        else -> IrValue.Known(fontWeight.roundToInt())
+    }
+
+    private fun readPaddingMeasure(value: Float?): IrValue<DimensionValue> = when {
+        value == null -> IrValue.Unknown("Figma padding is missing")
+        !value.isFinite() -> IrValue.Unknown("Figma padding is non-finite ($value)")
+        value < 0f -> IrValue.Unknown("Figma padding is negative ($value)")
+        else -> IrValue.Known(DimensionValue.Literal(value))
+    }
 
     /**
      * Reads the fill, border, and corner radii for a Figma node.
@@ -415,20 +444,23 @@ object FigmaIrTransformer {
         val background = readFillColor(fills).map { BackgroundStyle.Solid(it) }
         val effectiveCornerRadius = if (rectangleCornerRadii.isNotEmpty()) {
             val radii = (0..3).map { index ->
-                rectangleCornerRadii.getOrNull(index)?.takeIf { it.isFinite() && it >= 0f }
-                    .knownOrUnknown("Figma corner radius is missing or invalid")
+                readNonNegativeFloat(rectangleCornerRadii.getOrNull(index), "corner radius")
             }
             IrValue.Known(CornerRadius(radii[0], radii[1], radii[2], radii[3]))
         } else {
-            cornerRadius?.takeIf { it.isFinite() && it >= 0f }?.let(CornerRadius::all)
-                .knownOrUnknown("Figma corner radius is missing or invalid")
+            when {
+                cornerRadius == null -> IrValue.Unknown("Figma corner radius is missing")
+                !cornerRadius.isFinite() -> IrValue.Unknown("Figma corner radius is non-finite ($cornerRadius)")
+                cornerRadius < 0f -> IrValue.Unknown("Figma corner radius is negative ($cornerRadius)")
+                else -> IrValue.Known(CornerRadius.all(cornerRadius))
+            }
         }
 
         val border = when (val color = readFillColor(strokes, "stroke")) {
             IrValue.Absent -> IrValue.Absent
             else -> if (strokes == null) IrValue.Unknown("Figma did not provide strokes")
             else IrValue.Known(BorderStroke(
-                strokeWeight?.takeIf { it.isFinite() && it >= 0f }.knownOrUnknown("Figma stroke width is missing or invalid"),
+                readNonNegativeFloat(strokeWeight, "stroke width"),
                 color
             ))
         }

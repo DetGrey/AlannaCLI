@@ -262,8 +262,8 @@ class FigmaIrTransformerTest {
 
         val defaultText = assertIs<TextNode>(FigmaIrTransformer.transform(defaultNode))
 
-        assertEquals(IrValue.Unknown(), defaultText.fontSizeSp)
-        assertEquals(IrValue.Unknown(), defaultText.fontWeight)
+        assertEquals(IrValue.Unknown("Figma font size is missing"), defaultText.fontSizeSp)
+        assertEquals(IrValue.Unknown("Figma font weight is missing"), defaultText.fontWeight)
         assertTrue(defaultText.textAlign is IrValue.Unknown)
         assertEquals(IrValue.Unknown("Figma did not provide fills"), defaultText.color)
     }
