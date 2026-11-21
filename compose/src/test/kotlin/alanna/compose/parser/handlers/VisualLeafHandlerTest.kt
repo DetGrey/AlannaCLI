@@ -13,7 +13,6 @@ import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 /**
  * Unit tests for [VisualLeafHandler], verifying transformation of visual leaf composables
@@ -56,14 +55,6 @@ class VisualLeafHandlerTest {
 
         assertEquals(expectedKind, leaf.kind)
         assertEquals(calleeName, leaf.name)
-
-        when (expectedKind) {
-            LeafKind.ICON -> assertTrue(leaf.isIcon)
-            LeafKind.IMAGE -> assertTrue(leaf.isImage)
-            LeafKind.SPACER -> assertTrue(leaf.isSpacer)
-            LeafKind.DIVIDER -> assertTrue(leaf.isDivider)
-            else -> {}
-        }
     }
 
     @ParameterizedTest(name = "{0} has no declared sizing axes")

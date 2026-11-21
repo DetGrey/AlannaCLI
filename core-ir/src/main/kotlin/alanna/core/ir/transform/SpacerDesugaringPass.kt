@@ -7,6 +7,7 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
@@ -240,7 +241,7 @@ private data class EdgeSpacers(
 
 private data class DesugaredPadding(
     val values: IrValue<PaddingValues>,
-    val locations: Map<String, List<SourceLocation>>
+    val locations: Map<PaddingEdge, List<SourceLocation>>
 )
 
 /**
@@ -257,7 +258,7 @@ private data class DesugaredPadding(
  */
 private fun applyEdgePadding(
     currentPadding: IrValue<PaddingValues>,
-    currentLocations: Map<String, List<SourceLocation>>,
+    currentLocations: Map<PaddingEdge, List<SourceLocation>>,
     leadingDp: Float,
     leadingLocations: List<SourceLocation>,
     trailingDp: Float,
@@ -268,13 +269,13 @@ private fun applyEdgePadding(
 
     val newPadding = when (direction) {
         LayoutDirection.VERTICAL -> {
-            newLocations.appendLocations("top", leadingLocations)
-            newLocations.appendLocations("bottom", trailingLocations)
+            newLocations.appendLocations(PaddingEdge.TOP, leadingLocations)
+            newLocations.appendLocations(PaddingEdge.BOTTOM, trailingLocations)
             currentPadding.map { it + PaddingValues(topDp = leadingDp, bottomDp = trailingDp) }
         }
         LayoutDirection.HORIZONTAL -> {
-            newLocations.appendLocations("start", leadingLocations)
-            newLocations.appendLocations("end", trailingLocations)
+            newLocations.appendLocations(PaddingEdge.START, leadingLocations)
+            newLocations.appendLocations(PaddingEdge.END, trailingLocations)
             currentPadding.map { it + PaddingValues(startDp = leadingDp, endDp = trailingDp) }
         }
         LayoutDirection.STACK -> currentPadding
@@ -283,8 +284,8 @@ private fun applyEdgePadding(
     return DesugaredPadding(newPadding, newLocations)
 }
 
-private fun MutableMap<String, List<SourceLocation>>.appendLocations(
-    edge: String,
+private fun MutableMap<PaddingEdge, List<SourceLocation>>.appendLocations(
+    edge: PaddingEdge,
     locations: List<SourceLocation>
 ) {
     if (locations.isNotEmpty()) {

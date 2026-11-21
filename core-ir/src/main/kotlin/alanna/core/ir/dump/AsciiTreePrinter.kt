@@ -99,42 +99,7 @@ object AsciiTreePrinter {
         val parts = mutableListOf<String>()
 
         // 1. Node type & identification
-        when (node) {
-            is ContainerNode -> {
-                val dir = when (val d = node.direction) {
-                    is IrValue.Known -> d.value.name
-                    is IrValue.Unknown -> if (verbose && d.reason != null) "UNKNOWN: ${d.reason}" else "UNKNOWN"
-                    IrValue.Absent -> "ABSENT"
-                }
-                parts.add("CONTAINER [$dir]")
-            }
-            is TextNode -> {
-                val escapedText = node.text.replace("\n", "\\n")
-                val preview = if (escapedText.length > 30) escapedText.take(27) + "..." else escapedText
-                // Show labels such as Expression(book?.title) when we know where the text came from.
-                val source = when (node.textSourceKind) {
-                    TextSourceKind.LITERAL -> "Literal(\"$preview\")"
-                    TextSourceKind.RESOURCE_REFERENCE -> "ResourceReference($preview)"
-                    TextSourceKind.EXPRESSION -> "Expression($preview)"
-                    null -> "\"$preview\""
-                }
-                parts.add("TEXT $source")
-            }
-            is LeafNode -> {
-                parts.add("LEAF [${node.kind}]")
-            }
-            is ChoiceNode -> {
-                parts.add("CHOICE [${node.branches.size} branches]")
-            }
-            is RepeatNode -> {
-                val countStr = when (val c = node.count) {
-                    is IrValue.Known -> c.value.toString()
-                    is IrValue.Unknown, IrValue.Absent -> "unknown"
-                }
-                parts.add("REPEAT [count=$countStr]")
-            }
-        }
-
+        parts.add(formatNodeHeader(node, verbose))
         node.name?.let { parts.add("\"$it\"") }
         node.id?.let { parts.add("(id=$it)") }
 
@@ -146,38 +111,12 @@ object AsciiTreePrinter {
 
         // 3. Container specific metrics: spacing and padding
         if (node is ContainerNode) {
-            // The main axis runs left to right in a row and top to bottom in a column.
-            val row = node.direction.knownValue() == LayoutDirection.HORIZONTAL
-            val primary = formatAxis(node.alignment.primary, PrimaryAlignment.START, verbose)
-            val counter = formatAxis(node.alignment.counter, CounterAlignment.START, verbose)
-            (if (row) primary else counter)?.let { parts.add("horizontal=$it") }
-            (if (row) counter else primary)?.let { parts.add("vertical=$it") }
-            formatSpacing(node.spacing, verbose)?.let { parts.add(it) }
-            formatPadding(node.padding, verbose)?.let { parts.add("padding=$it") }
-            formatPadding(node.scrollContentInsets, verbose)?.let { parts.add("scrollContentInsets=$it") }
-            node.flow?.let { flow ->
-                // Show how the lines are placed and print only limits that the code declared.
-                parts.add("flow=wrap")
-                formatValue(flow.lineSpacing, verbose, ::formatSpacingValue)?.let { parts.add("lineSpacing=$it") }
-                formatValue(flow.lineArrangement, verbose)?.let { parts.add("lineArrangement=$it") }
-                formatValue(flow.maxItemsPerLine, verbose)?.let { parts.add("maxItemsPerLine=$it") }
-                formatValue(flow.maxLines, verbose)?.let { parts.add("maxLines=$it") }
-            }
+            formatContainerMetrics(node, verbose, parts)
         }
 
         // 4. TextNode specific typography
         if (node is TextNode) {
-            node.typographyRole?.let { parts.add("typography=$it") }
-            formatValue(node.fontSizeSp, verbose) { "${it.formatClean()}sp" }?.let { parts.add("fontSize=$it") }
-            // Show weight=400 for Compose previews too, so it is clear the weight is known.
-            if (verbose || node.fontWeight != IrValue.Known(400) || node.textSourceKind != null) {
-                formatValue(node.fontWeight, verbose)?.let { parts.add("weight=$it") }
-            }
-            // Show the color name even if the theme does not give us its hex value.
-            formatValue(node.color, verbose, ::formatColor)?.let { parts.add("color=$it") }
-            formatValue(node.maxLines, verbose)?.let { parts.add("maxLines=$it") }
-            formatValue(node.overflow, verbose)?.let { parts.add("overflow=$it") }
-            formatAxis(node.textAlign, TextAlign.START, verbose)?.let { parts.add("align=$it") }
+            formatTextTypography(node, verbose, parts)
         }
 
         // 5. Visual styling (background and corner radius)
@@ -187,6 +126,67 @@ object AsciiTreePrinter {
         node.sourceLocation?.toBracketedString()?.let { parts.add(it) }
 
         return parts.joinToString(" ")
+    }
+
+    private fun formatNodeHeader(node: LayoutNode, verbose: Boolean): String = when (node) {
+        is ContainerNode -> {
+            val dir = when (val d = node.direction) {
+                is IrValue.Known -> d.value.name
+                is IrValue.Unknown -> if (verbose && d.reason != null) "UNKNOWN: ${d.reason}" else "UNKNOWN"
+                IrValue.Absent -> "ABSENT"
+            }
+            "CONTAINER [$dir]"
+        }
+        is TextNode -> {
+            val escapedText = node.text.replace("\n", "\\n")
+            val preview = if (escapedText.length > 30) escapedText.take(27) + "..." else escapedText
+            val source = when (node.textSourceKind) {
+                TextSourceKind.LITERAL -> "Literal(\"$preview\")"
+                TextSourceKind.RESOURCE_REFERENCE -> "ResourceReference($preview)"
+                TextSourceKind.EXPRESSION -> "Expression($preview)"
+                null -> "\"$preview\""
+            }
+            "TEXT $source"
+        }
+        is LeafNode -> "LEAF [${node.kind}]"
+        is ChoiceNode -> "CHOICE [${node.branches.size} branches]"
+        is RepeatNode -> {
+            val countStr = when (val c = node.count) {
+                is IrValue.Known -> c.value.toString()
+                is IrValue.Unknown, IrValue.Absent -> "unknown"
+            }
+            "REPEAT [count=$countStr]"
+        }
+    }
+
+    private fun formatContainerMetrics(node: ContainerNode, verbose: Boolean, parts: MutableList<String>) {
+        val row = node.direction.knownValue() == LayoutDirection.HORIZONTAL
+        val primary = formatAxis(node.alignment.primary, PrimaryAlignment.START, verbose)
+        val counter = formatAxis(node.alignment.counter, CounterAlignment.START, verbose)
+        (if (row) primary else counter)?.let { parts.add("horizontal=$it") }
+        (if (row) counter else primary)?.let { parts.add("vertical=$it") }
+        formatSpacing(node.spacing, verbose)?.let { parts.add(it) }
+        formatPadding(node.padding, verbose)?.let { parts.add("padding=$it") }
+        formatPadding(node.scrollContentInsets, verbose)?.let { parts.add("scrollContentInsets=$it") }
+        node.flow?.let { flow ->
+            parts.add("flow=wrap")
+            formatValue(flow.lineSpacing, verbose, ::formatSpacingValue)?.let { parts.add("lineSpacing=$it") }
+            formatValue(flow.lineArrangement, verbose)?.let { parts.add("lineArrangement=$it") }
+            formatValue(flow.maxItemsPerLine, verbose)?.let { parts.add("maxItemsPerLine=$it") }
+            formatValue(flow.maxLines, verbose)?.let { parts.add("maxLines=$it") }
+        }
+    }
+
+    private fun formatTextTypography(node: TextNode, verbose: Boolean, parts: MutableList<String>) {
+        node.typographyRole?.let { parts.add("typography=$it") }
+        formatValue(node.fontSizeSp, verbose) { "${it.formatClean()}sp" }?.let { parts.add("fontSize=$it") }
+        if (verbose || node.fontWeight != IrValue.Known(400) || node.textSourceKind != null) {
+            formatValue(node.fontWeight, verbose)?.let { parts.add("weight=$it") }
+        }
+        formatValue(node.color, verbose, ::formatColor)?.let { parts.add("color=$it") }
+        formatValue(node.maxLines, verbose)?.let { parts.add("maxLines=$it") }
+        formatValue(node.overflow, verbose)?.let { parts.add("overflow=$it") }
+        formatAxis(node.textAlign, TextAlign.START, verbose)?.let { parts.add("align=$it") }
     }
 
     private fun formatConstraints(constraints: SizingConstraints): String {
@@ -199,12 +199,7 @@ object AsciiTreePrinter {
         is SizingRule.HUG -> "HUG"
         is SizingRule.FILL -> {
             val fraction = formatAxis(rule.fraction, 1f, false)
-            val growth = formatAxis(rule.growthWeight, 1f, false)
-            when {
-                fraction != null -> "FILL(fraction=$fraction)"
-                growth != null -> "FILL(growth=$growth)"
-                else -> "FILL"
-            }
+            if (fraction != null) "FILL(fraction=$fraction)" else "FILL"
         }
         is SizingRule.FIXED -> formatValue(rule.measure, true, ::formatDimension) ?: "unknown"
     }
@@ -229,7 +224,7 @@ object AsciiTreePrinter {
         is DimensionValue.Literal -> "${value.dp.formatClean()}dp"
         is DimensionValue.TokenRef -> {
             val dp = formatValue(value.valueDp, true) { "${it.formatClean()}dp" }
-            val suggestion = value.suggestedDp?.let { ", suggested=${it.formatClean()}dp" }.orEmpty()
+            val suggestion = if (value.suggestedDp != null) ", suggested=${value.suggestedDp.formatClean()}dp" else ""
             "${value.name} ($dp$suggestion)"
         }
     }

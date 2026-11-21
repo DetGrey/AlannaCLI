@@ -43,7 +43,7 @@ data class ContainerNode(
     val alignment: Alignment = Alignment(),
     val children: List<LayoutNode> = emptyList(),
     val spacingLocations: List<SourceLocation> = emptyList(),
-    val paddingLocations: Map<String, List<SourceLocation>> = emptyMap(),
+    val paddingLocations: Map<PaddingEdge, List<SourceLocation>> = emptyMap(),
     override val id: String? = null,
     override val name: String? = null,
     override val sourceLocation: SourceLocation? = null,
@@ -133,12 +133,7 @@ data class LeafNode(
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false
-) : LayoutNode {
-    val isIcon: Boolean get() = kind == LeafKind.ICON
-    val isDivider: Boolean get() = kind == LeafKind.DIVIDER
-    val isSpacer: Boolean get() = kind == LeafKind.SPACER
-    val isImage: Boolean get() = kind == LeafKind.IMAGE
-}
+) : LayoutNode
 
 /**
  * Choice node representing conditional branching in layout trees (e.g., if-else and when expressions in Compose).

@@ -71,8 +71,7 @@ sealed interface SizingRule {
     @Serializable
     @SerialName("fill")
     data class FILL(
-        val fraction: IrValue<Float> = IrValue.Absent,
-        val growthWeight: IrValue<Float> = IrValue.Absent
+        val fraction: IrValue<Float> = IrValue.Absent
     ) : SizingRule
 
     @Serializable
@@ -166,7 +165,12 @@ data class SpacerContribution(val dp: Float, val sourceLocation: SourceLocation?
  * Logical padding edge in the normalized layout.
  */
 @Serializable
-enum class PaddingEdge { TOP, START, BOTTOM, END }
+enum class PaddingEdge {
+    @SerialName("top") TOP,
+    @SerialName("start") START,
+    @SerialName("bottom") BOTTOM,
+    @SerialName("end") END
+}
 
 /**
  * Inset padding on all four edges measured in density-independent pixels (dp).

@@ -4,6 +4,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.ThemeTokensMap
 import org.junit.jupiter.api.Test
@@ -327,6 +328,27 @@ class ComposeThemeParserTest {
         val resolvedToken = assertIs<ColorValue.TokenRef>(resolved)
         assertEquals(IrValue.Known("#FF6650A4"), resolvedToken.resolvedHex)
         assertEquals(IrValue.Known("#FFD0BCFF"), resolvedToken.resolvedDarkHex)
+    }
+
+    /**
+     * Checks that ThemeTokensMap resolves dimension tokens when present and keeps unknown otherwise.
+     */
+    @Test
+    fun `ThemeTokensMap resolves dimension tokens when present and keeps unknown otherwise`() {
+        val map = ThemeTokensMap(
+            dimensions = mapOf("spacing.small" to 8f, "spacing.medium" to 16f)
+        )
+
+        assertEquals(8f, map.resolveDimension("spacing.small"))
+        assertEquals(null, map.resolveDimension("spacing.large"))
+
+        val knownToken = DimensionValue.TokenRef("spacing.small")
+        val resolvedKnown = map.resolveDimensionToken(knownToken)
+        assertEquals(IrValue.Known(8f), resolvedKnown.valueDp)
+
+        val unknownToken = DimensionValue.TokenRef("spacing.large")
+        val resolvedUnknown = map.resolveDimensionToken(unknownToken)
+        assertEquals(unknownToken.valueDp, resolvedUnknown.valueDp)
     }
 
     /**

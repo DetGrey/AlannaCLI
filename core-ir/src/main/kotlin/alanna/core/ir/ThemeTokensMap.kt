@@ -10,7 +10,8 @@ import kotlinx.serialization.Serializable
 data class ThemeTokensMap(
     val light: Map<String, String> = emptyMap(),
     val dark: Map<String, String> = emptyMap(),
-    val shapes: Map<String, CornerRadius> = emptyMap()
+    val shapes: Map<String, CornerRadius> = emptyMap(),
+    val dimensions: Map<String, Float> = emptyMap()
 ) {
     /**
      * Resolves a token name to its hex string, optionally prioritizing dark theme values.
@@ -22,6 +23,19 @@ data class ThemeTokensMap(
      * Resolves a shape token name (e.g. "large", "medium") to its resolved [CornerRadius].
      */
     fun resolveShape(tokenName: String): CornerRadius? = shapes[tokenName]
+
+    /**
+     * Resolves a dimension token name to its resolved dp value.
+     */
+    fun resolveDimension(tokenName: String): Float? = dimensions[tokenName]
+
+    /**
+     * Enriches an existing [DimensionValue.TokenRef] with the resolved dp value if present.
+     */
+    fun resolveDimensionToken(token: DimensionValue.TokenRef): DimensionValue.TokenRef {
+        val dp = dimensions[token.name] ?: return token
+        return token.copy(resolvedDp = IrValue.Known(dp))
+    }
 
     /**
      * Enriches an existing [ColorValue.TokenRef] with the resolved light and dark hex values.

@@ -1,6 +1,5 @@
 package alanna.core.ir.transform
 
-import alanna.core.ir.IrValue
 import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
@@ -10,11 +9,13 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
@@ -398,7 +399,7 @@ class RedundantBoxFlatteningPassTest {
                     "Synthetic padding locations",
                     ContainerNode(
                         direction = IrValue.Known(LayoutDirection.STACK),
-                        paddingLocations = mapOf("top" to listOf(SourceLocation("S.kt", 1, 1))),
+                        paddingLocations = mapOf(PaddingEdge.TOP to listOf(SourceLocation("S.kt", 1, 1))),
                         children = listOf(child)
                     )
                 ),

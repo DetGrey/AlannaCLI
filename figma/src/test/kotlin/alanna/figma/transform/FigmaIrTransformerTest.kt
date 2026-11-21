@@ -10,6 +10,7 @@ import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
@@ -296,18 +297,17 @@ class FigmaIrTransformerTest {
     }
 
     /**
-     * Checks that `transform` maps FigmaVectorNode types to icon or divider flags.
+     * Checks that `transform` maps FigmaVectorNode types to appropriate LeafKind.
      */
-    @ParameterizedTest(name = "vector node type={0} -> isIcon={1}, isDivider={2}")
+    @ParameterizedTest(name = "vector node type={0} -> expectedKind={1}")
     @CsvSource(
-        "VECTOR, true, false",
-        "LINE, false, true",
-        "ELLIPSE, false, false"
+        "VECTOR, ICON",
+        "LINE, DIVIDER",
+        "ELLIPSE, GENERIC"
     )
-    fun `transform maps FigmaVectorNode types to icon or divider flags`(
+    fun `transform maps FigmaVectorNode types to appropriate LeafKind`(
         nodeType: String,
-        expectedIsIcon: Boolean,
-        expectedIsDivider: Boolean
+        expectedKind: LeafKind
     ) {
         val vector = FigmaVectorNode(
             id = "1:41",
@@ -317,8 +317,7 @@ class FigmaIrTransformerTest {
         )
 
         val leaf = assertIs<LeafNode>(FigmaIrTransformer.transform(vector))
-        assertEquals(expectedIsIcon, leaf.isIcon)
-        assertEquals(expectedIsDivider, leaf.isDivider)
+        assertEquals(expectedKind, leaf.kind)
     }
 
     /**
@@ -337,8 +336,7 @@ class FigmaIrTransformerTest {
 
         val node = FigmaIrTransformer.transform(imageFrame)
         val leaf = assertIs<LeafNode>(node)
-        assertEquals(alanna.core.ir.LeafKind.IMAGE, leaf.kind)
-        assertTrue(leaf.isImage)
+        assertEquals(LeafKind.IMAGE, leaf.kind)
 
         val imageVector = FigmaVectorNode(
             id = "1:51",
@@ -348,8 +346,7 @@ class FigmaIrTransformerTest {
             absoluteBoundingBox = FigmaBoundingBox(width = 48f, height = 48f)
         )
         val vectorLeaf = assertIs<LeafNode>(FigmaIrTransformer.transform(imageVector))
-        assertEquals(alanna.core.ir.LeafKind.IMAGE, vectorLeaf.kind)
-        assertTrue(vectorLeaf.isImage)
+        assertEquals(LeafKind.IMAGE, vectorLeaf.kind)
     }
 
     /**
@@ -612,7 +609,7 @@ class FigmaIrTransformerTest {
         assertTrue(rawCap.constraints.horizontal is IrValue.Unknown)
 
         val roundedCap = assertIs<LeafNode>(findByNodeId(rounded, "I1:181;320:194"))
-        assertTrue(roundedCap.isIcon)
+        assertEquals(LeafKind.ICON, roundedCap.kind)
         assertTrue(roundedCap.constraints.horizontal is IrValue.Unknown)
         assertTrue(roundedCap.constraints.vertical is IrValue.Unknown)
     }
@@ -791,7 +788,7 @@ class FigmaIrTransformerTest {
         // Calendar icon (108:649) is a BOOLEAN_OPERATION in Figma JSON
         val calendarIcon = assertIs<LeafNode>(findByNodeId(chooseSeatsIr, "108:649"))
         assertEquals("Calendar", calendarIcon.name)
-        assertEquals(alanna.core.ir.LeafKind.ICON, calendarIcon.kind)
+        assertEquals(LeafKind.ICON, calendarIcon.kind)
 
         // Sizing constraints stay unknown when enclosed in non-AutoLayout parent without explicit sizing rule
         assertTrue(calendarIcon.constraints.horizontal is IrValue.Unknown)
@@ -841,7 +838,7 @@ class FigmaIrTransformerTest {
         val iconLeaf = assertIs<LeafNode>(rootContainer.children.single())
         assertEquals("bool:1", iconLeaf.id)
         assertEquals("SearchIconUnion", iconLeaf.name)
-        assertEquals(alanna.core.ir.LeafKind.ICON, iconLeaf.kind)
+        assertEquals(LeafKind.ICON, iconLeaf.kind)
         assertEquals(IrValue.Known(SizingRule.FIXED(24f)), iconLeaf.constraints.horizontal)
         assertEquals(IrValue.Known(SizingRule.FIXED(24f)), iconLeaf.constraints.vertical)
 

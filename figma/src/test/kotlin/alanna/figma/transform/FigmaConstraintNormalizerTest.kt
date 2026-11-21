@@ -3,6 +3,7 @@ package alanna.figma.transform
 import alanna.core.ir.Alignment
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
@@ -144,7 +145,11 @@ class FigmaConstraintNormalizerTest {
                     layoutGrow = 2.0f
                 ),
                 "HORIZONTAL",
-                SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL(growthWeight = IrValue.Known(2.0f))), vertical = IrValue.Known(SizingRule.HUG))
+                SizingConstraints(
+                    horizontal = IrValue.Known(SizingRule.FILL()),
+                    vertical = IrValue.Known(SizingRule.HUG),
+                    weight = IrValue.Known(LayoutWeight(IrValue.Known(2.0f), IrValue.Known(true)))
+                )
             ),
             Arguments.of(
                 "INSTANCE supports explicit HUG and FIXED rules",
@@ -175,7 +180,11 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 100f, height = 48f)
                 ),
                 "HORIZONTAL",
-                SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL(growthWeight = IrValue.Known(1f))), vertical = IrValue.Known(SizingRule.FILL()))
+                SizingConstraints(
+                    horizontal = IrValue.Known(SizingRule.FILL()),
+                    vertical = IrValue.Known(SizingRule.FILL()),
+                    weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
+                )
             ),
             Arguments.of(
                 "VERTICAL parent maps layoutGrow to FILL height and keeps width unknown",
@@ -187,7 +196,11 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 200f, height = 80f)
                 ),
                 "VERTICAL",
-                SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Known(SizingRule.FILL(growthWeight = IrValue.Known(1f))))
+                SizingConstraints(
+                    horizontal = IrValue.Unknown("Figma sizing rule could not be established"),
+                    vertical = IrValue.Known(SizingRule.FILL()),
+                    weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
+                )
             ),
             Arguments.of(
                 "VERTICAL parent maps STRETCH to FILL width and FIXED height",
@@ -210,7 +223,11 @@ class FigmaConstraintNormalizerTest {
                     absoluteBoundingBox = FigmaBoundingBox(width = 120f, height = 40f)
                 ),
                 "VERTICAL",
-                SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Known(SizingRule.FILL(growthWeight = IrValue.Known(2.5f))))
+                SizingConstraints(
+                    horizontal = IrValue.Unknown("Figma sizing rule could not be established"),
+                    vertical = IrValue.Known(SizingRule.FILL()),
+                    weight = IrValue.Known(LayoutWeight(IrValue.Known(2.5f), IrValue.Known(true)))
+                )
             ),
             Arguments.of(
                 "STACK parent ignores legacy layoutGrow and STRETCH",

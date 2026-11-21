@@ -4,6 +4,7 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
@@ -134,7 +135,39 @@ object FigmaConstraintNormalizer {
             dimensionDp = boundingBox?.height,
             parentLayoutMode = parentLayoutMode
         )
-        return SizingConstraints(horizontal = horizontal, vertical = vertical)
+        val weight = resolveLayoutWeight(layoutGrow, layoutSizingHorizontal, layoutSizingVertical, parentLayoutMode)
+        return SizingConstraints(horizontal = horizontal, vertical = vertical, weight = weight)
+    }
+
+    private fun resolveLayoutWeight(
+        layoutGrow: Float?,
+        layoutSizingHorizontal: String?,
+        layoutSizingVertical: String?,
+        parentLayoutMode: String?
+    ): IrValue<LayoutWeight> {
+        if (parentLayoutMode == null || parentLayoutMode == "NONE") return IrValue.Absent
+
+        val growth = layoutGrow?.takeIf { it.isFinite() && it >= 0f }
+        val isHorizontalParent = parentLayoutMode == "HORIZONTAL"
+        val isVerticalParent = parentLayoutMode == "VERTICAL"
+
+        if (growth != null && growth > 0f) {
+            return IrValue.Known(LayoutWeight(IrValue.Known(growth), IrValue.Known(true)))
+        }
+
+        val isPrimaryFill = (isHorizontalParent && layoutSizingHorizontal == "FILL") ||
+            (isVerticalParent && layoutSizingVertical == "FILL")
+
+        if (isPrimaryFill) {
+            val weightVal = if (layoutGrow == null) 1f else null
+            return if (weightVal != null) {
+                IrValue.Known(LayoutWeight(IrValue.Known(weightVal), IrValue.Known(true)))
+            } else {
+                IrValue.Unknown("Figma growth weight could not be read")
+            }
+        }
+
+        return IrValue.Absent
     }
 
     /**
@@ -157,17 +190,11 @@ object FigmaConstraintNormalizer {
         val fixedMeasure = dimensionDp?.takeIf { it.isFinite() && it >= 0f }
             ?.let { DimensionValue.Literal(it) }.knownOrUnknown("Figma fixed dimension is missing or invalid")
         val rule = when (explicitSizing) {
-            "FILL" -> SizingRule.FILL(
-                growthWeight = if (isPrimaryAxis) {
-                    (if (layoutGrow == null) 1f else growth?.takeIf { it > 0f })
-                        .knownOrUnknown("Figma growth weight could not be read")
-                } else IrValue.Absent
-            )
+            "FILL" -> SizingRule.FILL()
             "HUG" -> SizingRule.HUG
             "FIXED" -> SizingRule.FIXED(fixedMeasure)
             null -> when {
-                isPrimaryAxis && growth != null && growth > 0f ->
-                    SizingRule.FILL(growthWeight = IrValue.Known(growth))
+                isPrimaryAxis && growth != null && growth > 0f -> SizingRule.FILL()
                 isPrimaryAxis && growth == 0f -> SizingRule.FIXED(fixedMeasure)
                 isCounterAxis && layoutAlign == "STRETCH" -> SizingRule.FILL()
                 else -> null

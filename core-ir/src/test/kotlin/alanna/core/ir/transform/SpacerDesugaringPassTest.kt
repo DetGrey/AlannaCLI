@@ -1,23 +1,24 @@
 package alanna.core.ir.transform
 
-import alanna.core.ir.knownValue
-import alanna.core.ir.IrValue
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.FlowLayout
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
-import alanna.core.ir.Spacing
 import alanna.core.ir.SpacerContribution
+import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.Test
@@ -159,15 +160,15 @@ class SpacerDesugaringPassTest {
      */
     @ParameterizedTest(name = "direction={0}, isLeading={1}, expectedEdge={2}")
     @CsvSource(
-        "VERTICAL, true, top",
-        "VERTICAL, false, bottom",
-        "HORIZONTAL, true, start",
-        "HORIZONTAL, false, end"
+        "VERTICAL, true, TOP",
+        "VERTICAL, false, BOTTOM",
+        "HORIZONTAL, true, START",
+        "HORIZONTAL, false, END"
     )
     fun `desugarSpacers converts edge spacers to synthetic edge padding and preserves source locations`(
         direction: LayoutDirection,
         isLeading: Boolean,
-        expectedEdge: String
+        expectedEdge: PaddingEdge
     ) {
         // Arrange
         val spacerLocation = SourceLocation("EdgeScreen.kt", 25, 9)
@@ -188,11 +189,10 @@ class SpacerDesugaringPassTest {
         assertEquals("Content", (desugared.children.first() as TextNode).text)
 
         val expectedPadding = when (expectedEdge) {
-            "top" -> PaddingValues(topDp = spacerDp)
-            "bottom" -> PaddingValues(bottomDp = spacerDp)
-            "start" -> PaddingValues(startDp = spacerDp)
-            "end" -> PaddingValues(endDp = spacerDp)
-            else -> PaddingValues()
+            PaddingEdge.TOP -> PaddingValues(topDp = spacerDp)
+            PaddingEdge.BOTTOM -> PaddingValues(bottomDp = spacerDp)
+            PaddingEdge.START -> PaddingValues(startDp = spacerDp)
+            PaddingEdge.END -> PaddingValues(endDp = spacerDp)
         }
         assertEquals(expectedPadding, desugared.padding.knownValue())
 
@@ -209,15 +209,15 @@ class SpacerDesugaringPassTest {
      */
     @ParameterizedTest(name = "direction={0}, isLeading={1}, expectedEdge={2}")
     @CsvSource(
-        "VERTICAL, true, top",
-        "VERTICAL, false, bottom",
-        "HORIZONTAL, true, start",
-        "HORIZONTAL, false, end"
+        "VERTICAL, true, TOP",
+        "VERTICAL, false, BOTTOM",
+        "HORIZONTAL, true, START",
+        "HORIZONTAL, false, END"
     )
     fun `desugarSpacers accumulates multiple consecutive edge spacers and preserves document order`(
         direction: LayoutDirection,
         isLeading: Boolean,
-        expectedEdge: String
+        expectedEdge: PaddingEdge
     ) {
         // Arrange
         val loc1 = SourceLocation("Screen.kt", 40, 5)
@@ -236,11 +236,10 @@ class SpacerDesugaringPassTest {
 
         // Assert
         val expectedPadding = when (expectedEdge) {
-            "top" -> PaddingValues(topDp = 24f)
-            "bottom" -> PaddingValues(bottomDp = 24f)
-            "start" -> PaddingValues(startDp = 24f)
-            "end" -> PaddingValues(endDp = 24f)
-            else -> PaddingValues()
+            PaddingEdge.TOP -> PaddingValues(topDp = 24f)
+            PaddingEdge.BOTTOM -> PaddingValues(bottomDp = 24f)
+            PaddingEdge.START -> PaddingValues(startDp = 24f)
+            PaddingEdge.END -> PaddingValues(endDp = 24f)
         }
         assertEquals(expectedPadding, desugared.padding.knownValue())
         // Verify document order is preserved (loc1 then loc2) even for trailing edge
@@ -257,15 +256,15 @@ class SpacerDesugaringPassTest {
      */
     @ParameterizedTest(name = "direction={0}, isLeading={1}, expectedEdge={2}")
     @CsvSource(
-        "VERTICAL, true, top",
-        "VERTICAL, false, bottom",
-        "HORIZONTAL, true, start",
-        "HORIZONTAL, false, end"
+        "VERTICAL, true, TOP",
+        "VERTICAL, false, BOTTOM",
+        "HORIZONTAL, true, START",
+        "HORIZONTAL, false, END"
     )
     fun `desugarSpacers accumulates edge spacers on top of existing container padding`(
         direction: LayoutDirection,
         isLeading: Boolean,
-        expectedEdge: String
+        expectedEdge: PaddingEdge
     ) {
         // Arrange: Base container padding: 10, 12, 14, 16
         val loc = SourceLocation("Screen.kt", 30, 5)
@@ -283,11 +282,10 @@ class SpacerDesugaringPassTest {
 
         // Assert: 20dp added to the specific edge
         val expectedPadding = when (expectedEdge) {
-            "top" -> PaddingValues(topDp = 30f, startDp = 12f, bottomDp = 14f, endDp = 16f)
-            "bottom" -> PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 34f, endDp = 16f)
-            "start" -> PaddingValues(topDp = 10f, startDp = 32f, bottomDp = 14f, endDp = 16f)
-            "end" -> PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 14f, endDp = 36f)
-            else -> rawContainer.padding.knownValue()
+            PaddingEdge.TOP -> PaddingValues(topDp = 30f, startDp = 12f, bottomDp = 14f, endDp = 16f)
+            PaddingEdge.BOTTOM -> PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 34f, endDp = 16f)
+            PaddingEdge.START -> PaddingValues(topDp = 10f, startDp = 32f, bottomDp = 14f, endDp = 16f)
+            PaddingEdge.END -> PaddingValues(topDp = 10f, startDp = 12f, bottomDp = 14f, endDp = 36f)
         }
         assertEquals(expectedPadding, desugared.padding.knownValue())
         assertEquals(listOf(loc), desugared.paddingLocations[expectedEdge])
@@ -324,9 +322,9 @@ class SpacerDesugaringPassTest {
 
         // Assert
         val (leadingEdge, trailingEdge) = when (direction) {
-            LayoutDirection.VERTICAL -> "top" to "bottom"
-            LayoutDirection.HORIZONTAL -> "start" to "end"
-            LayoutDirection.STACK -> "" to ""
+            LayoutDirection.VERTICAL -> PaddingEdge.TOP to PaddingEdge.BOTTOM
+            LayoutDirection.HORIZONTAL -> PaddingEdge.START to PaddingEdge.END
+            LayoutDirection.STACK -> null to null
         }
         val expectedPadding = when (direction) {
             LayoutDirection.VERTICAL -> PaddingValues(topDp = 16f, bottomDp = 24f)
@@ -523,7 +521,7 @@ class SpacerDesugaringPassTest {
         assertEquals(Spacing.Uniform(0f), desugared.spacing.knownValue())
         assertEquals(3, desugared.children.size)
         val preservedSpacer = assertIs<LeafNode>(desugared.children[1])
-        assertTrue(preservedSpacer.isSpacer)
+        assertEquals(LeafKind.SPACER, preservedSpacer.kind)
         when (direction) {
             LayoutDirection.VERTICAL -> assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), preservedSpacer.constraints.vertical.knownValue())
             LayoutDirection.HORIZONTAL -> assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), preservedSpacer.constraints.horizontal.knownValue())
@@ -599,7 +597,7 @@ class SpacerDesugaringPassTest {
         // Assert
         assertEquals(2, desugared.children.size)
         val preserved = assertIs<LeafNode>(desugared.children[0])
-        assertTrue(preserved.isSpacer)
+        assertEquals(LeafKind.SPACER, preserved.kind)
         assertEquals(Spacing.Uniform(0f), desugared.spacing.knownValue())
     }
 
@@ -608,12 +606,12 @@ class SpacerDesugaringPassTest {
      */
     @ParameterizedTest(name = "direction={0}, expectedEdge={1}")
     @CsvSource(
-        "VERTICAL, top",
-        "HORIZONTAL, start"
+        "VERTICAL, TOP",
+        "HORIZONTAL, START"
     )
     fun `desugarSpacers converts container with only spacers entirely into leading padding`(
         direction: LayoutDirection,
-        expectedEdge: String
+        expectedEdge: PaddingEdge
     ) {
         // Arrange
         val loc1 = SourceLocation("EmptyScreen.kt", 2, 5)
@@ -632,8 +630,8 @@ class SpacerDesugaringPassTest {
 
         // Assert
         val expectedPadding = when (expectedEdge) {
-            "top" -> PaddingValues(topDp = 25f)
-            "start" -> PaddingValues(startDp = 25f)
+            PaddingEdge.TOP -> PaddingValues(topDp = 25f)
+            PaddingEdge.START -> PaddingValues(startDp = 25f)
             else -> PaddingValues()
         }
         assertEquals(expectedPadding, desugared.padding.knownValue())
