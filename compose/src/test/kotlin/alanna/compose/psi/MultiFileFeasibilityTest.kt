@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -27,7 +28,11 @@ import java.nio.file.Paths
  * Verifies that scanning project imports and intra-package neighbor files without full compiler
  * symbol resolution executes within the budgeted threshold (<= 100 ms) allocated from NFR-01
  * (< 300 ms cached total pipeline).
+ *
+ * Tagged with [Tag("feasibility")] to be excluded from standard fast unit test runs and
+ * executed specifically via `:compose:feasibilityTest` or `--tests "MultiFileFeasibilityTest"`.
  */
+@Tag("feasibility")
 @ExtendWith(PsiTestExtension::class)
 class MultiFileFeasibilityTest {
 
