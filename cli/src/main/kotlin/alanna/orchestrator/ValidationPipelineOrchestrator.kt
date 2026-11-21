@@ -53,7 +53,7 @@ open class ValidationPipelineOrchestrator(
         var figmaIr: LayoutNode? = null
 
         // Step 1-4: Compose extraction if requested
-        if (config.dumpTarget == DumpTarget.ALL || config.dumpTarget == DumpTarget.COMPOSE) {
+        if (config.dumpTarget.includesCompose) {
             val sourcePath = config.sourcePath ?: return PipelineResult.ConfigurationError(
                 "Missing Kotlin source file path for Compose validation."
             )
@@ -64,7 +64,7 @@ open class ValidationPipelineOrchestrator(
         }
 
         // Step 5-6: Figma extraction if requested (Fail-Fast: only runs after Kotlin code succeeds)
-        if (config.dumpTarget == DumpTarget.ALL || config.dumpTarget == DumpTarget.FIGMA) {
+        if (config.dumpTarget.includesFigma) {
             val target = config.target ?: return PipelineResult.ConfigurationError(
                 "Missing Figma design target for Figma validation."
             )

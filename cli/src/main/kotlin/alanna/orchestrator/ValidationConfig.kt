@@ -9,7 +9,31 @@ import java.nio.file.Path
 enum class DumpTarget {
     ALL,
     COMPOSE,
-    FIGMA
+    FIGMA;
+
+    /**
+     * Whether this target requires Compose AST parsing and IR extraction.
+     */
+    val includesCompose: Boolean
+        get() = this == ALL || this == COMPOSE
+
+    /**
+     * Whether this target requires Figma design ingestion and IR transformation.
+     */
+    val includesFigma: Boolean
+        get() = this == ALL || this == FIGMA
+
+    companion object {
+        /**
+         * Resolves a raw CLI string to a [DumpTarget], or returns null if unrecognized.
+         */
+        fun fromRawOrNull(raw: String): DumpTarget? = when (raw.trim().lowercase()) {
+            "compose" -> COMPOSE
+            "figma" -> FIGMA
+            "all", "" -> ALL
+            else -> null
+        }
+    }
 }
 
 /**

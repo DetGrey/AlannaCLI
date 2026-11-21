@@ -140,12 +140,8 @@ class AlannaCommand(
 
     private fun resolveDumpTarget(): DumpTarget? {
         val raw = dumpIrOption ?: return null
-        return when (raw.trim().lowercase()) {
-            "compose" -> DumpTarget.COMPOSE
-            "figma" -> DumpTarget.FIGMA
-            "all", "" -> DumpTarget.ALL
-            else -> throw UsageError("Invalid --dump-ir target '$raw'. Expected 'all', 'compose', or 'figma'.")
-        }
+        return DumpTarget.fromRawOrNull(raw)
+            ?: throw UsageError("Invalid --dump-ir target '$raw'. Expected 'all', 'compose', or 'figma'.")
     }
 
     private fun resolveSourcePathOrNull(): Path? {
@@ -159,17 +155,20 @@ class AlannaCommand(
     }
 
     private fun resolveFigmaTargetOrNull(): FigmaTarget? {
-        urlOption?.takeIf { it.isNotBlank() }?.let { url ->
+        val url = urlOption
+        if (!url.isNullOrBlank()) {
             return parseTargetOrThrow("Invalid Figma URL") { FigmaTargetParser.parseUrl(url) }
         }
 
-        fileOption?.takeIf { it.isNotBlank() }?.let { file ->
+        val file = fileOption
+        if (!file.isNullOrBlank()) {
             return parseTargetOrThrow("Invalid Figma target from --file") {
                 FigmaTargetParser.parse(file, nodeIdOption)
             }
         }
 
-        figmaArg?.takeIf { it.isNotBlank() }?.let { arg ->
+        val arg = figmaArg
+        if (!arg.isNullOrBlank()) {
             return parseTargetOrThrow("Invalid Figma target '$arg'") {
                 FigmaTargetParser.parse(arg, nodeIdOption)
             }
@@ -203,18 +202,8 @@ class AlannaCommand(
         val message: String
     )
 
-    private val jsonSerializer = Json {
-        prettyPrint = true
-        encodeDefaults = false
-    }
-
-    private val verboseJsonSerializer = Json {
-        prettyPrint = true
-        encodeDefaults = true
-    }
-
     private fun handlePipelineResult(result: PipelineResult, dumpTarget: DumpTarget?) {
-        val activeSerializer = if (verboseOption) verboseJsonSerializer else jsonSerializer
+        val activeSerializer = if (verboseOption) VERBOSE_JSON else JSON
         when (result) {
             is PipelineResult.Success -> {
                 if (dumpTarget != null) {
@@ -226,23 +215,7 @@ class AlannaCommand(
                         }
                         echo(activeSerializer.encodeToString(output))
                     } else {
-                        when (dumpTarget) {
-                            DumpTarget.COMPOSE -> {
-                                echo("=== Compose Canonical IR ===")
-                                echo(result.composeIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
-                            }
-                            DumpTarget.FIGMA -> {
-                                echo("=== Figma Canonical IR ===")
-                                echo(result.figmaIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
-                            }
-                            DumpTarget.ALL -> {
-                                echo("=== Compose Canonical IR ===")
-                                echo(result.composeIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
-                                echo("")
-                                echo("=== Figma Canonical IR ===")
-                                echo(result.figmaIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
-                            }
-                        }
+                        renderAsciiDump(result, dumpTarget)
                     }
                 } else if (jsonOption) {
                     echo(activeSerializer.encodeToString(JsonStatusOutput("ok", "Canonical IR generated successfully for both Compose and Figma.")))
@@ -278,6 +251,32 @@ class AlannaCommand(
                 }
                 throw ProgramResult(1)
             }
+        }
+    }
+
+    private fun renderAsciiDump(result: PipelineResult.Success, dumpTarget: DumpTarget) {
+        if (dumpTarget.includesCompose) {
+            echo("=== Compose Canonical IR ===")
+            echo(result.composeIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
+            if (dumpTarget == DumpTarget.ALL) {
+                echo("")
+            }
+        }
+        if (dumpTarget.includesFigma) {
+            echo("=== Figma Canonical IR ===")
+            echo(result.figmaIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
+        }
+    }
+
+    companion object {
+        private val JSON = Json {
+            prettyPrint = true
+            encodeDefaults = false
+        }
+
+        private val VERBOSE_JSON = Json {
+            prettyPrint = true
+            encodeDefaults = true
         }
     }
 }
