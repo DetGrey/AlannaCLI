@@ -20,6 +20,9 @@ import kotlin.test.assertIs
 @ExtendWith(PsiTestExtension::class)
 class ScaffoldHandlerTest {
 
+    /**
+     * Checks that the handler transforms Scaffold into a vertical container with topBar, content, and bottomBar.
+     */
     @Test
     fun `transforms Scaffold into vertical ContainerNode with sequential slot layout`(
         psi: PsiTestEnvironment,
@@ -60,6 +63,9 @@ class ScaffoldHandlerTest {
         assertEquals("Bottom Navigation", bottomBarNode.text)
     }
 
+    /**
+     * Checks that the handler extracts floatingActionButton slot sequentially after bottomBar.
+     */
     @Test
     fun `extracts floatingActionButton slot sequentially after bottomBar`(
         psi: PsiTestEnvironment,
@@ -93,5 +99,40 @@ class ScaffoldHandlerTest {
 
         assertEquals("Body", contentNode.text)
         assertEquals("FAB", fabNode.text)
+    }
+
+    /**
+     * Checks that the handler transforms Scaffold with only primary content when all optional slots are omitted.
+     */
+    @Test
+    fun `transforms Scaffold with only primary content when optional slots are omitted`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "MinimalScaffoldScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Scaffold
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun MinimalScaffoldScreen() {
+                Scaffold {
+                    Text("Only Content")
+                }
+            }
+            """
+        )
+
+        val scaffold = assertIs<ContainerNode>(root)
+        assertEquals("Scaffold", scaffold.name)
+        assertEquals(LayoutDirection.VERTICAL, scaffold.direction.knownValue())
+        assertEquals(1, scaffold.children.size)
+
+        val contentNode = assertIs<TextNode>(scaffold.children[0])
+        assertEquals("Only Content", contentNode.text)
     }
 }

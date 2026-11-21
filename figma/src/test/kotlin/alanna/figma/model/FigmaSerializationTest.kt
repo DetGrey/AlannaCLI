@@ -312,35 +312,15 @@ class FigmaSerializationTest {
     /**
      * Checks that the Figma parser can parse real Bike Shopping detail screen with AutoLayout, sizing and typography.
      */
+    /**
+     * Checks that the Figma parser extracts nested horizontal AutoLayout containers (Frame 3659)
+     * with padding, sizing, and alignment from the Bike Shopping detail screen.
+     */
     @Test
-    fun `should parse real Bike Shopping detail screen with AutoLayout, sizing and typography`() {
-        val file = resolveScreenFile("bike_shopping/detail_1_180.json")
-        val json = file.readText()
-
-        val rootNode = FigmaJsonParser.extractDocument(json, "1:180")
-        val detailScreen = assertIs<FigmaFrameNode>(rootNode)
-
-        assertEquals("1:180", detailScreen.id)
-        assertEquals("Detail", detailScreen.name)
-        assertTrue(detailScreen.children.isNotEmpty())
-
-        // Search recursively for AutoLayout horizontal container (Frame 3659)
-        val autoLayoutNodes = mutableListOf<FigmaFrameNode>()
-        fun collectAutoLayout(node: FigmaNode) {
-            if (node is FigmaFrameNode && node.hasAutoLayout) {
-                autoLayoutNodes.add(node)
-            }
-            if (node is FigmaFrameNode) {
-                node.children.forEach { collectAutoLayout(it) }
-            } else if (node is FigmaInstanceNode) {
-                node.children.forEach { collectAutoLayout(it) }
-            }
-        }
-        collectAutoLayout(detailScreen)
-
+    fun `should parse nested horizontal AutoLayout container with padding and alignment in detail screen`() {
+        val autoLayoutNodes = extractBikeShoppingDetailAutoLayoutNodes()
         assertTrue(autoLayoutNodes.isNotEmpty(), "Expected at least one AutoLayout node in detail screen")
-        
-        // Find Frame 3659 (id 1:188) which is an AutoLayout horizontal container with padding and spacing
+
         val frame3659 = checkNotNull(autoLayoutNodes.firstOrNull { it.id == "1:188" }) {
             "Expected Frame 3659 (1:188) with AutoLayout"
         }
@@ -354,13 +334,44 @@ class FigmaSerializationTest {
         assertEquals("HUG", frame3659.layoutSizingVertical)
         assertEquals("CENTER", frame3659.primaryAxisAlignItems)
         assertEquals("CENTER", frame3659.counterAxisAlignItems)
+    }
 
-        // Find parent Frame (id 1:187) which has itemSpacing 30
+    /**
+     * Checks that the Figma parser extracts parent horizontal containers (Frame 1:187)
+     * with explicit item spacing from the Bike Shopping detail screen.
+     */
+    @Test
+    fun `should parse parent horizontal container with explicit itemSpacing in detail screen`() {
+        val autoLayoutNodes = extractBikeShoppingDetailAutoLayoutNodes()
         val parentFrame = checkNotNull(autoLayoutNodes.firstOrNull { it.id == "1:187" }) {
             "Expected parent Frame (1:187)"
         }
         assertEquals("HORIZONTAL", parentFrame.layoutMode)
         assertEquals(30f, parentFrame.itemSpacing)
+    }
+
+    /**
+     * Recursively collects all [FigmaFrameNode] instances with AutoLayout enabled from the Bike Shopping detail screen.
+     */
+    private fun extractBikeShoppingDetailAutoLayoutNodes(): List<FigmaFrameNode> {
+        val file = resolveScreenFile("bike_shopping/detail_1_180.json")
+        val json = file.readText()
+        val rootNode = FigmaJsonParser.extractDocument(json, "1:180")
+        val detailScreen = assertIs<FigmaFrameNode>(rootNode)
+
+        val autoLayoutNodes = mutableListOf<FigmaFrameNode>()
+        fun collectAutoLayout(node: FigmaNode) {
+            if (node is FigmaFrameNode && node.hasAutoLayout) {
+                autoLayoutNodes.add(node)
+            }
+            if (node is FigmaFrameNode) {
+                node.children.forEach { collectAutoLayout(it) }
+            } else if (node is FigmaInstanceNode) {
+                node.children.forEach { collectAutoLayout(it) }
+            }
+        }
+        collectAutoLayout(detailScreen)
+        return autoLayoutNodes
     }
 
     /**

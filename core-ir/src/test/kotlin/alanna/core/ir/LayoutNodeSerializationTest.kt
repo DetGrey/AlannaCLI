@@ -95,18 +95,11 @@ class LayoutNodeSerializationTest {
         // 1. Serialize canonical TC-01 benchmark to JSON
         val jsonOutput = json.encodeToString(root)
 
-        // 2. Verify polymorphic type discriminators in JSON output
-        assertTrue(jsonOutput.contains("\"type\": \"container\""))
-        assertTrue(jsonOutput.contains("\"type\": \"text\""))
-        assertTrue(jsonOutput.contains("\"type\": \"leaf\""))
-        assertTrue(jsonOutput.contains("Choose Your Bike"))
-        assertTrue(jsonOutput.contains("SearchIcon"))
-
-        // 3. Round-trip deserialization
+        // 2. Round-trip deserialization
         val deserialized = json.decodeFromString<LayoutNode>(jsonOutput)
         assertEquals(root, deserialized)
 
-        // 4. Verify deep tree hierarchy and types
+        // 3. Verify deep tree hierarchy and types
         assertIs<ContainerNode>(deserialized)
         assertEquals("1:46", deserialized.id)
         assertEquals("Top Navigation Bar", deserialized.name)

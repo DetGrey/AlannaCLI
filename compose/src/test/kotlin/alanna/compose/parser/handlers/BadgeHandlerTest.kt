@@ -111,4 +111,39 @@ class BadgeHandlerTest {
         assertTrue(badge.children.isEmpty())
         assertEquals(CornerRadius.Circular, badge.style.cornerRadius.knownValue())
     }
+
+    /**
+     * Checks that the handler transforms BadgedBox with only primary content when badge slot is omitted.
+     */
+    @Test
+    fun `transforms BadgedBox with only primary content when badge slot is omitted`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ContentOnlyBadgedBoxScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.BadgedBox
+            import androidx.compose.material3.Icon
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ContentOnlyBadgedBoxScreen() {
+                BadgedBox {
+                    Icon()
+                }
+            }
+            """
+        )
+
+        val badgedBox = assertIs<ContainerNode>(root)
+        assertEquals("BadgedBox", badgedBox.name)
+        assertEquals(LayoutDirection.STACK, badgedBox.direction.knownValue())
+        assertEquals(1, badgedBox.children.size)
+
+        val content = assertIs<LeafNode>(badgedBox.children[0])
+        assertEquals("Icon", content.name)
+    }
 }
