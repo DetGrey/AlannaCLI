@@ -842,9 +842,35 @@ class FigmaIrTransformerTest {
         assertEquals(IrValue.Known(SizingRule.FIXED(24f)), iconLeaf.constraints.horizontal)
         assertEquals(IrValue.Known(SizingRule.FIXED(24f)), iconLeaf.constraints.vertical)
 
-        // Inherited solid fill from child path
-        val background = assertIs<BackgroundStyle.Solid>(iconLeaf.style.background.knownValue())
-        assertEquals("#FFCC3333", background.color.hexValue.knownValue())
+        // Inherited solid fill from child path maps to LeafNode.tint (aligned with Compose Icon.tint)
+        assertEquals(IrValue.Known(ColorValue.Literal("#FFCC3333")), iconLeaf.tint)
+        assertEquals(IrValue.Absent, iconLeaf.style.background)
+    }
+
+    /**
+     * Checks that a Figma VECTOR icon maps its solid fill (with opacity) to `LeafNode.tint`
+     * while leaving `style.background` Absent.
+     */
+    @Test
+    fun `transform maps VECTOR icon solid fill to LeafNode tint`() {
+        val vectorIcon = FigmaVectorNode(
+            id = "vec:1",
+            name = "DeleteIcon",
+            type = "VECTOR",
+            fills = listOf(
+                FigmaPaint(
+                    type = "SOLID",
+                    opacity = 0.5f,
+                    color = FigmaColor(r = 1f, g = 0f, b = 0f, a = 1f)
+                )
+            )
+        )
+
+        val leaf = assertIs<LeafNode>(FigmaIrTransformer.transform(vectorIcon, requireAutoLayout = false))
+
+        assertEquals(LeafKind.ICON, leaf.kind)
+        assertEquals(IrValue.Known(ColorValue.Literal("#80FF0000")), leaf.tint)
+        assertEquals(IrValue.Absent, leaf.style.background)
     }
 
     private fun loadScreen(relativePath: String, rootNodeId: String) =

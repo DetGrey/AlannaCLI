@@ -131,7 +131,7 @@ class ComposeAlignmentParserTest {
             }
         """)
 
-        val box = assertIs<ContainerNode>(root.flattenRedundantBoxes())
+        val box = assertIs<ContainerNode>(root.flattenRedundantBoxes().node)
         val expected = vertical?.let { IrValue.Known(it) } ?: IrValue.Unknown("Unknown Box primary alignment")
         assertEquals(expected, box.alignment.primary)
     }

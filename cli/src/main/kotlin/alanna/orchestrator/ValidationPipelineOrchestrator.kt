@@ -9,6 +9,8 @@ import alanna.compose.psi.KotlinSyntaxException
 import alanna.compose.psi.PsiEnvironmentManager
 import alanna.compose.psi.TargetComposableResolver
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.transform.PreDiffWarning
+import alanna.core.ir.transform.collectSuggestedTokenWarnings
 import alanna.core.ir.transform.desugarSpacers
 import alanna.core.ir.transform.flattenRedundantBoxes
 import alanna.figma.api.FigmaApiException
@@ -53,15 +55,19 @@ open class ValidationPipelineOrchestrator(
     override fun execute(config: ValidationConfig): PipelineResult {
         var composeIr: LayoutNode? = null
         var figmaIr: LayoutNode? = null
+        var warnings: List<PreDiffWarning> = emptyList()
 
         // Step 1-4: Compose extraction if requested
         if (config.dumpTarget.includesCompose) {
             val sourcePath = config.sourcePath ?: return PipelineResult.ConfigurationError(
                 "Missing Kotlin source file path for Compose validation."
             )
-            composeIr = when (val result = extractComposeIr(config, sourcePath)) {
+            when (val result = extractComposeIr(config, sourcePath)) {
                 is IrResult.Failure -> return result.error
-                is IrResult.Success -> result.ir
+                is IrResult.Success -> {
+                    composeIr = result.ir
+                    warnings = result.warnings
+                }
             }
         }
 
@@ -78,7 +84,8 @@ open class ValidationPipelineOrchestrator(
 
         return PipelineResult.Success(
             composeIr = composeIr,
-            figmaIr = figmaIr
+            figmaIr = figmaIr,
+            warnings = warnings
         )
     }
 
@@ -129,13 +136,15 @@ open class ValidationPipelineOrchestrator(
             )
         }
 
-        // Step 4: Transform Compose AST to Canonical IR with desugaring passes
+        // Step 4: Transform Compose AST to Canonical IR with desugaring passes and pre-diff warning collection
         return try {
             val rawIr = composeTransformer.transform(
                 parsedFile = parsedFile,
                 resolution = resolution
             )
-            IrResult.Success(rawIr.desugarSpacers().flattenRedundantBoxes())
+            val flattened = rawIr.desugarSpacers().flattenRedundantBoxes()
+            val warnings = flattened.warnings + flattened.node.collectSuggestedTokenWarnings()
+            IrResult.Success(ir = flattened.node, warnings = warnings)
         } catch (e: Exception) {
             IrResult.Failure(
                 PipelineResult.SourceError(
@@ -179,7 +188,7 @@ open class ValidationPipelineOrchestrator(
         // Step 6: Transform Figma AST to Canonical IR with box flattening pass
         return try {
             val rawIr = figmaTransformer.transform(figmaRoot)
-            IrResult.Success(rawIr.flattenRedundantBoxes())
+            IrResult.Success(rawIr.flattenRedundantBoxes().node)
         } catch (e: Exception) {
             IrResult.Failure(
                 PipelineResult.FigmaError(
@@ -190,7 +199,10 @@ open class ValidationPipelineOrchestrator(
     }
 
     private sealed interface IrResult {
-        data class Success(val ir: LayoutNode) : IrResult
+        data class Success(
+            val ir: LayoutNode,
+            val warnings: List<PreDiffWarning> = emptyList()
+        ) : IrResult
         data class Failure(val error: PipelineResult.Failure) : IrResult
     }
 

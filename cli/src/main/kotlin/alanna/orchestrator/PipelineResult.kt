@@ -2,6 +2,7 @@ package alanna.orchestrator
 
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.transform.PreDiffWarning
 
 /**
  * Strongly-typed outcome of a validation pipeline execution.
@@ -13,14 +14,17 @@ import alanna.core.ir.SourceLocation
 sealed interface PipelineResult {
 
     /**
-     * Successful execution generating both canonical IR trees.
+     * Successful execution generating both canonical IR trees and pre-diff warnings.
      *
      * @property composeIr The normalized, canonical Compose layout tree.
      * @property figmaIr The normalized, canonical Figma layout tree.
+     * @property warnings Non-fatal pre-diff warnings collected during Compose IR normalization
+     *                    (e.g. flattened redundant boxes and suggested dimension tokens).
      */
     data class Success(
         val composeIr: LayoutNode? = null,
-        val figmaIr: LayoutNode? = null
+        val figmaIr: LayoutNode? = null,
+        val warnings: List<PreDiffWarning> = emptyList()
     ) : PipelineResult
 
     /**

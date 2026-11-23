@@ -8,6 +8,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
@@ -1538,6 +1539,84 @@ class ComposeModifierParserTest {
             IrValue.Unknown("Modifier chain could not be fully read"),
             root.constraints.horizontal
         )
+    }
+
+    /**
+     * Checks that `Modifier.offset` and `Modifier.absoluteOffset` extract static coordinate values
+     * including named/positional arguments, default zero axes, negative values, and chained accumulation.
+     */
+    @ParameterizedTest(name = "{0} -> x={1}dp, y={2}dp")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Modifier.offset(x = 12.dp, y = (-4).dp) | 12.0 | -4.0",
+            "Modifier.offset(x = 12.dp, y = -4.dp) | 12.0 | -4.0",
+            "Modifier.offset(8.dp, 16.dp) | 8.0 | 16.0",
+            "Modifier.offset(x = 10.dp) | 10.0 | 0.0",
+            "Modifier.offset(y = 6.dp) | 0.0 | 6.0",
+            "Modifier.absoluteOffset(x = 4.dp, y = 2.dp) | 4.0 | 2.0",
+            "Modifier.offset(x = 4.dp).offset(x = 6.dp, y = (-2).dp) | 10.0 | -2.0"
+        ]
+    )
+    fun `extracts static coordinate offsets from offset and absoluteOffset modifiers`(
+        modifierCode: String,
+        expectedX: Float,
+        expectedY: Float,
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall("Box(modifier = $modifierCode)")
+        val values = ComposeModifierParser.parse(call)
+
+        assertEquals(
+            IrValue.Known(
+                LayoutOffset(
+                    x = IrValue.Known(DimensionValue.Literal(expectedX)),
+                    y = IrValue.Known(DimensionValue.Literal(expectedY))
+                )
+            ),
+            values.offset
+        )
+    }
+
+    /**
+     * Checks that dynamic lambda overloads of `Modifier.offset` are distinguished from hardcoded dp offsets
+     * via an explicit [IrValue.Unknown] reason.
+     */
+    @ParameterizedTest(name = "{0} produces Unknown dynamic lambda offset")
+    @ValueSource(
+        strings = [
+            "Modifier.offset { IntOffset(10, 20) }",
+            "Modifier.offset(offset = { IntOffset(x, y) })",
+            "Modifier.offset(offset = dynamicOffset)",
+            "Modifier.absoluteOffset { IntOffset(0, 8) }"
+        ]
+    )
+    fun `marks lambda offset overloads as Unknown dynamic lambda offset`(
+        modifierCode: String,
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall("Box(modifier = $modifierCode)")
+        val values = ComposeModifierParser.parse(call)
+
+        assertEquals(IrValue.Unknown("Dynamic lambda offset"), values.offset)
+    }
+
+    /**
+     * Checks that `Modifier.offset` preserves unresolved dimension tokens with their suggestedDp approximation
+     * and marks unreadable expressions as Unknown without dropping the sibling axis.
+     */
+    @Test
+    fun `preserves token and unknown axes independently on Modifier offset`(
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall("Box(modifier = Modifier.offset(x = Spacing.medium, y = computeY()))")
+        val values = ComposeModifierParser.parse(call)
+
+        val offset = assertIs<LayoutOffset>(values.offset?.knownValue())
+        val xToken = assertIs<DimensionValue.TokenRef>(offset.x.knownValue())
+        assertEquals("medium", xToken.name)
+        assertEquals(16f, xToken.suggestedDp)
+        assertEquals(IrValue.Unknown("Offset value could not be read"), offset.y)
     }
 
     private fun parseCallWithDeclarations(

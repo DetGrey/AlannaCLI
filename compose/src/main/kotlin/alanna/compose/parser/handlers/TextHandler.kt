@@ -44,7 +44,7 @@ class TextHandler : ComposableCallHandler {
         val (preview, sourceKind) = extractPreview(textExpr)
 
         // Step 2. In bodyMedium.copy(...), look before .copy() to find the style name bodyMedium.
-        val style = findUnwrappedArgument(call, "style") as? KtDotQualifiedExpression
+        val style = PsiExpressionUtils.findArgumentExpression(call, "style") as? KtDotQualifiedExpression
         val copyCall = (style?.selectorExpression as? KtCallExpression)
             ?.takeIf { PsiExpressionUtils.extractIdentifierName(it) == "copy" }
         val roleExpression = if (copyCall == null) style else KtPsiUtil.deparenthesize(style.receiverExpression)
@@ -55,26 +55,43 @@ class TextHandler : ComposableCallHandler {
         val copiedStyle = copyCall?.let { baseStyle.withArguments(it, context.themeTokens) } ?: baseStyle
         val finalStyle = copiedStyle.withArguments(call, context.themeTokens, directTextArguments = true)
 
-        val maxLines = findUnwrappedArgument(call, "maxLines")?.let {
+        val maxLines = PsiExpressionUtils.findArgumentExpression(call, "maxLines")?.let {
             ComposeValueParser.extractIntegerLiteral(it)?.takeIf { value -> value > 0 }.knownOrUnknown()
         } ?: IrValue.Absent
-        val overflow = findUnwrappedArgument(call, "overflow")?.let { extractOverflow(it).knownOrUnknown() } ?: IrValue.Absent
+        val overflow = PsiExpressionUtils.findArgumentExpression(call, "overflow")
+            ?.let { extractOverflow(it).knownOrUnknown() } ?: IrValue.Absent
 
         return listOf(
             TextNode(
                 text = preview,
-                fontSizeSp = finalStyle.fontSizeSp.knownOrUnknown(),
+                fontSizeSp = resolveFontSize(finalStyle),
                 fontWeight = finalStyle.fontWeight.knownOrUnknown(),
                 color = finalStyle.color.knownOrUnknown(),
-                textAlign = extractTextAlignment(findUnwrappedArgument(call, "textAlign") ?: copyCall?.let { findUnwrappedArgument(it, "textAlign") }),
+                textAlign = extractTextAlignment(
+                    PsiExpressionUtils.findArgumentExpression(call, "textAlign")
+                        ?: copyCall?.let { PsiExpressionUtils.findArgumentExpression(it, "textAlign") }
+                ),
                 sourceLocation = location,
                 name = "Text",
                 textSourceKind = sourceKind,
                 typographyRole = role,
                 maxLines = maxLines,
-                overflow = overflow
+                overflow = overflow,
+                hardcodedFontSizeDp = finalStyle.hardcodedFontSizeDp
             )
         )
+    }
+
+    /**
+     * Converts the resolved typography font size into an [IrValue], attaching an explicit
+     * FR-13 reason when the source used hardcoded `dp` instead of scalable `sp`.
+     */
+    private fun resolveFontSize(style: ComposeTextStyle): IrValue<Float> {
+        val sp = style.fontSizeSp
+        if (sp != null) return IrValue.Known(sp)
+        val hardcodedDp = style.hardcodedFontSizeDp ?: return IrValue.Unknown()
+        val formattedDp = if (hardcodedDp % 1f == 0f) hardcodedDp.toInt().toString() else hardcodedDp.toString()
+        return IrValue.Unknown("Font size uses hardcoded dp (${formattedDp}dp) instead of scalable sp")
     }
 
     /**
@@ -134,9 +151,6 @@ class TextHandler : ComposableCallHandler {
         if (reference.receiverExpression.text !in overflowReceivers) return null
         return TextOverflow.entries.firstOrNull { it.name == reference.selectorExpression?.text }
     }
-
-    private fun findUnwrappedArgument(call: KtCallExpression, name: String): KtExpression? =
-        PsiExpressionUtils.findArgumentExpression(call, name)?.let(KtPsiUtil::deparenthesize)
 
     private companion object {
         val resourceKey = Regex("(?:[\\w]+\\.)*R\\.string\\.[\\w]+")

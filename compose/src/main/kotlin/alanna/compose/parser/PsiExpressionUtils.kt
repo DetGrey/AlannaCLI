@@ -183,12 +183,17 @@ object PsiExpressionUtils {
      * Resolves the expression for a parameter, checking named arguments first ([paramName]),
      * and optionally falling back to a positional argument at [positionalIndex] ONLY if
      * that argument is unnamed.
+     *
+     * Unwraps outer parentheses automatically so callers receive the underlying expression directly.
      */
     fun findArgumentExpression(
         call: KtCallExpression,
         paramName: String,
         positionalIndex: Int? = null
-    ): KtExpression? = findArgument(call, paramName, positionalIndex)?.getArgumentExpression()
+    ): KtExpression? {
+        val expr = findArgument(call, paramName, positionalIndex)?.getArgumentExpression() ?: return null
+        return KtPsiUtil.deparenthesize(expr) ?: expr
+    }
 
     /**
      * Resolves an explicitly named lambda parameter on a call (e.g. `topBar = { ... }`, `placeholder = { ... }`).

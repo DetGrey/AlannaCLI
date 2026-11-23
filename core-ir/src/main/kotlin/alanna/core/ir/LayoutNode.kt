@@ -70,8 +70,8 @@ data class FlowLayout(
 )
 
 /**
- * Text and typography node (FR-09).
- */
+ * Text and typography node (FR-09, FR-13).
+*/
 @Serializable
 @SerialName("text")
 data class TextNode(
@@ -84,6 +84,7 @@ data class TextNode(
     val typographyRole: String? = null,
     val maxLines: IrValue<Int> = IrValue.Absent,
     val overflow: IrValue<TextOverflow> = IrValue.Absent,
+    val hardcodedFontSizeDp: Float? = null,
     override val id: String? = null,
     override val name: String? = null,
     override val sourceLocation: SourceLocation? = null,
@@ -127,6 +128,7 @@ enum class LeafKind {
 @SerialName("leaf")
 data class LeafNode(
     val kind: LeafKind = LeafKind.GENERIC,
+    val tint: IrValue<ColorValue> = IrValue.Absent,
     override val id: String? = null,
     override val name: String? = null,
     override val sourceLocation: SourceLocation? = null,

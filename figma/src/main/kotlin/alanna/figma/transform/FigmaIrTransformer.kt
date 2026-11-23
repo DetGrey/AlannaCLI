@@ -119,14 +119,39 @@ object FigmaIrTransformer {
             node.type == "LINE" -> LeafKind.DIVIDER
             else -> LeafKind.ICON
         }
+        val subtreeStyle = extractSubtreeStyle(node)
+        val (tint, effectiveStyle) = extractLeafTintAndStyle(kind, subtreeStyle)
         return LeafNode(
             kind = kind,
+            tint = tint,
             id = node.id,
             name = node.name,
             sourceLocation = null,
             constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-            style = extractSubtreeStyle(node)
+            style = effectiveStyle
         )
+    }
+
+    /**
+     * Promotes an icon leaf's solid vector fill from [StyleProperties.background] into [LeafNode.tint]
+     * so Figma icon colors align 1:1 with Compose `Icon(..., tint = ...)` (mirroring [TextNode.color]).
+     */
+    private fun extractLeafTintAndStyle(
+        kind: LeafKind,
+        style: StyleProperties
+    ): Pair<IrValue<ColorValue>, StyleProperties> {
+        if (kind != LeafKind.ICON) {
+            return IrValue.Absent to style
+        }
+        val tint: IrValue<ColorValue> = when (val bg = style.background) {
+            is IrValue.Known -> when (val paint = bg.value) {
+                is BackgroundStyle.Solid -> IrValue.Known(paint.color)
+                is BackgroundStyle.Gradient -> IrValue.Unknown("Figma icon fill is not a readable solid color")
+            }
+            is IrValue.Unknown -> bg
+            IrValue.Absent -> IrValue.Absent
+        }
+        return tint to style.copy(background = IrValue.Absent)
     }
 
     /**
@@ -213,18 +238,21 @@ object FigmaIrTransformer {
 
         is FigmaVectorNode -> {
             val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
+            val kind = when {
+                hasImageFill -> LeafKind.IMAGE
+                node.type == "VECTOR" -> LeafKind.ICON
+                node.type == "LINE" -> LeafKind.DIVIDER
+                else -> LeafKind.GENERIC
+            }
+            val (tint, effectiveStyle) = extractLeafTintAndStyle(kind, extractStyle(node))
             LeafNode(
-                kind = when {
-                    hasImageFill -> LeafKind.IMAGE
-                    node.type == "VECTOR" -> LeafKind.ICON
-                    node.type == "LINE" -> LeafKind.DIVIDER
-                    else -> LeafKind.GENERIC
-                },
+                kind = kind,
+                tint = tint,
                 id = node.id,
                 name = node.name,
                 sourceLocation = null,
                 constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-                style = extractStyle(node)
+                style = effectiveStyle
             )
         }
 

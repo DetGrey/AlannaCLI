@@ -197,4 +197,27 @@ class PsiExpressionUtilsTest {
         val expr = PsiExpressionUtils.findArgumentExpression(call, "text", positionalIndex = 0)
         assertEquals("", PsiExpressionUtils.extractStringLiteral(expr))
     }
+
+    /**
+     * Verifies that `findArgumentExpression` automatically unwraps single and nested outer parentheses
+     * on both named and positional arguments.
+     */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "example(value = (16.dp)) | 16.dp",
+            "example(value = ((Color.Red))) | Color.Red",
+            "example((24.sp)) | 24.sp"
+        ]
+    )
+    fun `findArgumentExpression unwraps outer parentheses automatically`(
+        callCode: String,
+        expectedText: String,
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall(callCode)
+        val expr = PsiExpressionUtils.findArgumentExpression(call, "value", positionalIndex = 0)
+        assertEquals(expectedText, expr?.text)
+    }
 }

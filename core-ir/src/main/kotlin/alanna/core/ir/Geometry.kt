@@ -48,13 +48,32 @@ enum class LayoutDirection {
 
 /**
  * Dimensional sizing constraints along the horizontal and vertical axes (FR-07).
+ *
+ * @property horizontal Horizontal sizing rule (FILL, HUG, or FIXED).
+ * @property vertical Vertical sizing rule (FILL, HUG, or FIXED).
+ * @property weight Proportional weight applied within a linear or flow parent container.
+ * @property aspectRatio Explicit width-to-height ratio constraint.
+ * @property offset Hardcoded coordinate offset applied via `Modifier.offset` or `Modifier.absoluteOffset` (FR-07).
  */
 @Serializable
 data class SizingConstraints(
     val horizontal: IrValue<SizingRule> = IrValue.Absent,
     val vertical: IrValue<SizingRule> = IrValue.Absent,
     val weight: IrValue<LayoutWeight> = IrValue.Absent,
-    val aspectRatio: IrValue<Float> = IrValue.Absent
+    val aspectRatio: IrValue<Float> = IrValue.Absent,
+    val offset: IrValue<LayoutOffset> = IrValue.Absent
+)
+
+/**
+ * Coordinate offset applied to a node along the horizontal and vertical axes (FR-07).
+ *
+ * @property x Horizontal offset distance, or [IrValue.Absent] if not applicable.
+ * @property y Vertical offset distance, or [IrValue.Absent] if not applicable.
+ */
+@Serializable
+data class LayoutOffset(
+    val x: IrValue<DimensionValue> = IrValue.Absent,
+    val y: IrValue<DimensionValue> = IrValue.Absent
 )
 
 /**

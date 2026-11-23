@@ -139,6 +139,58 @@ class TextHandlerTest {
     }
 
     /**
+     * Checks that hardcoded `.dp` font sizes (including `.dp.toSp()`, `.dp.value.sp`, and `with(LocalDensity.current)`)
+     * record `hardcodedFontSizeDp` and set an explicit Unknown reason on `fontSizeSp` (FR-13).
+     */
+    @ParameterizedTest(name = "{0} -> hardcodedFontSizeDp={1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Text(\"Price\", fontSize = 16.dp) | 16.0",
+            "Text(\"Price\", fontSize = 14.5.dp) | 14.5",
+            "Text(\"Price\", fontSize = 16.dp.toSp()) | 16.0",
+            "Text(\"Price\", fontSize = 16.dp.value.sp) | 16.0",
+            "Text(\"Price\", fontSize = with(LocalDensity.current) { 18.dp.toSp() }) | 18.0",
+            "Text(\"Price\", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 20.dp)) | 20.0"
+        ]
+    )
+    fun `records hardcodedFontSizeDp for hardcoded dp font size patterns`(
+        callCode: String,
+        expectedDp: Float,
+        psi: PsiTestEnvironment
+    ) {
+        val text = extractText(callCode, psi)
+
+        assertEquals(expectedDp, text.hardcodedFontSizeDp)
+        val unknown = assertIs<IrValue.Unknown>(text.fontSizeSp)
+        assertTrue(unknown.reason.orEmpty().contains("hardcoded dp"))
+    }
+
+    /**
+     * Checks that normal `.sp` font sizes and non-dp unknown expressions leave `hardcodedFontSizeDp` null,
+     * and that an explicit `.sp` override clears an inherited `.dp` code-smell.
+     */
+    @ParameterizedTest(name = "{0} leaves hardcodedFontSizeDp null")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Text(\"Title\", fontSize = 16.sp) | 16.0",
+            "Text(\"Title\", fontSize = getDynamicSize()) | ",
+            "Text(\"Title\", style = MaterialTheme.typography.bodyMedium.copy(fontSize = 16.dp), fontSize = 18.sp) | 18.0"
+        ]
+    )
+    fun `does not set hardcodedFontSizeDp for valid sp or non-dp unknown expressions`(
+        callCode: String,
+        expectedSp: Float?,
+        psi: PsiTestEnvironment
+    ) {
+        val text = extractText(callCode, psi)
+
+        assertEquals(null, text.hardcodedFontSizeDp)
+        assertEquals(expectedSp.knownOrUnknown(), text.fontSizeSp)
+    }
+
+    /**
      * Checks that the handler returns empty list when callee is not Text.
      */
     @Test

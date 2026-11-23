@@ -108,6 +108,11 @@ object AsciiTreePrinter {
         formatValue(node.constraints.weight, verbose) { weight ->
             "${formatValue(weight.value, true) { it.formatClean() }} (fill=${formatValue(weight.fill, true)})"
         }?.let { parts.add("layoutWeight=$it") }
+        formatValue(node.constraints.offset, verbose) { offset ->
+            val x = formatValue(offset.x, true, ::formatDimension)
+            val y = formatValue(offset.y, true, ::formatDimension)
+            "[x=$x, y=$y]"
+        }?.let { parts.add("offset=$it") }
 
         // 3. Container specific metrics: spacing and padding
         if (node is ContainerNode) {
@@ -119,10 +124,15 @@ object AsciiTreePrinter {
             formatTextTypography(node, verbose, parts)
         }
 
-        // 5. Visual styling (background and corner radius)
+        // 5. LeafNode specific icon tint
+        if (node is LeafNode) {
+            formatValue(node.tint, verbose, ::formatColor)?.let { parts.add("tint=$it") }
+        }
+
+        // 6. Visual styling (background and corner radius)
         formatStyle(node.style, verbose)?.let { parts.add(it) }
 
-        // 6. Source location (FR-10, NFR-03)
+        // 7. Source location (FR-10, NFR-03)
         node.sourceLocation?.toBracketedString()?.let { parts.add(it) }
 
         return parts.joinToString(" ")
@@ -180,6 +190,7 @@ object AsciiTreePrinter {
     private fun formatTextTypography(node: TextNode, verbose: Boolean, parts: MutableList<String>) {
         node.typographyRole?.let { parts.add("typography=$it") }
         formatValue(node.fontSizeSp, verbose) { "${it.formatClean()}sp" }?.let { parts.add("fontSize=$it") }
+        node.hardcodedFontSizeDp?.let { parts.add("hardcodedFontSize=${it.formatClean()}dp") }
         if (verbose || node.fontWeight != IrValue.Known(400) || node.textSourceKind != null) {
             formatValue(node.fontWeight, verbose)?.let { parts.add("weight=$it") }
         }

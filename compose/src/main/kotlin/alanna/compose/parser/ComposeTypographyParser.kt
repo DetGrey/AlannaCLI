@@ -12,11 +12,20 @@ import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
 
-/** Statically known properties of a Compose text style. */
+/**
+ * Statically known properties of a Compose text style.
+ *
+ * @property fontSizeSp Resolved scalable font size in sp, if known.
+ * @property fontWeight Resolved font weight (1..1000), if known.
+ * @property color Resolved foreground text color, if known.
+ * @property hardcodedFontSizeDp Non-null when an explicit font size used hardcoded `dp`
+ *           (e.g. `16.dp`, `16.dp.toSp()`, `16.dp.value.sp`) instead of scalable `sp` (FR-13).
+ */
 data class ComposeTextStyle(
     val fontSizeSp: Float? = null,
     val fontWeight: Int? = null,
-    val color: ColorValue? = null
+    val color: ColorValue? = null,
+    val hardcodedFontSizeDp: Float? = null
 ) {
     /**
      * Applies explicit typography values from a `Text` call or `TextStyle.copy` to this style.
@@ -27,18 +36,21 @@ data class ComposeTextStyle(
         themeTokens: ThemeTokensMap,
         directTextArguments: Boolean = false
     ): ComposeTextStyle {
-        val size = PsiExpressionUtils.findArgumentExpression(call, "fontSize")?.let(KtPsiUtil::deparenthesize)
-        val weight = PsiExpressionUtils.findArgumentExpression(call, "fontWeight")?.let(KtPsiUtil::deparenthesize)
-        val color = PsiExpressionUtils.findArgumentExpression(call, "color")?.let(KtPsiUtil::deparenthesize)
+        val size = PsiExpressionUtils.findArgumentExpression(call, "fontSize")
+        val weight = PsiExpressionUtils.findArgumentExpression(call, "fontWeight")
+        val color = PsiExpressionUtils.findArgumentExpression(call, "color")
+
+        val parsedSize = if (size == null || directTextArguments && size.text in unspecifiedSizes) {
+            ParsedFontSize(sp = fontSizeSp, hardcodedDp = hardcodedFontSizeDp)
+        } else {
+            parseFontSize(size)
+        }
 
         // Keep the style's value when an argument is missing. If we cannot read an argument, only its own value becomes unknown.
         // Text also keeps its style when a direct argument is set to a default like fontWeight = null.
         return copy(
-            fontSizeSp = if (size == null || directTextArguments && size.text in unspecifiedSizes) {
-                fontSizeSp
-            } else {
-                extractFontSize(size)
-            },
+            fontSizeSp = parsedSize.sp,
+            hardcodedFontSizeDp = parsedSize.hardcodedDp,
             fontWeight = if (weight == null || directTextArguments && weight.text == "null") {
                 fontWeight
             } else {
@@ -47,11 +59,16 @@ data class ComposeTextStyle(
             color = if (color == null || directTextArguments && color.text in unspecifiedColors) {
                 this.color
             } else {
-                extractTextColor(color, themeTokens)
+                extractSemanticColor(color, themeTokens)
             }
         )
     }
 }
+
+private data class ParsedFontSize(
+    val sp: Float? = null,
+    val hardcodedDp: Float? = null
+)
 
 private val unspecifiedSizes = setOf("TextUnit.Unspecified", "androidx.compose.ui.unit.TextUnit.Unspecified")
 private val unspecifiedColors = setOf("Color.Unspecified", "androidx.compose.ui.graphics.Color.Unspecified")
@@ -133,12 +150,72 @@ private fun findCallNamed(expression: KtExpression?, name: String): KtCallExpres
     return PsiExpressionUtils.extractCallExpression(unwrapped)?.takeIf { PsiExpressionUtils.extractIdentifierName(it) == name }
 }
 
-private fun extractFontSize(expression: KtExpression): Float? {
-    // Read sizes written as numbers with .sp, such as 22.sp.
-    val size = expression as? KtDotQualifiedExpression ?: return null
-    if (size.selectorExpression?.text != "sp") return null
-    val floatVal = ComposeValueParser.extractFloat(size.receiverExpression)
-    return if (floatVal != null && floatVal.isFinite() && floatVal >= 0f) floatVal else null
+/**
+ * Parses a Compose font-size expression, distinguishing valid scalable `.sp` values from
+ * hardcoded `.dp` code-smells (FR-13) such as `16.dp`, `16.dp.toSp()`, `16.dp.value.sp`,
+ * and `with(LocalDensity.current) { 16.dp.toSp() }`.
+ */
+private fun parseFontSize(expression: KtExpression): ParsedFontSize {
+    val qualified = unwrapDensityScope(expression) as? KtDotQualifiedExpression ?: return ParsedFontSize()
+    val receiver = KtPsiUtil.deparenthesize(qualified.receiverExpression) ?: return ParsedFontSize()
+    val selector = qualified.selectorExpression
+
+    return when (selector?.text) {
+        // Direct hardcoded dp literal: 16.dp
+        "dp" -> ParsedFontSize(hardcodedDp = extractNonNegativeFloat(receiver))
+
+        // Scalable sp (16.sp) or anti-pattern (16.dp.value.sp)
+        "sp" -> {
+            val dpFromValue = extractDpFromValue(receiver)
+            if (dpFromValue != null) {
+                ParsedFontSize(hardcodedDp = dpFromValue)
+            } else {
+                ParsedFontSize(sp = extractNonNegativeFloat(receiver))
+            }
+        }
+
+        // Density conversion call: 16.dp.toSp()
+        else -> if (isZeroArgToSpCall(selector)) {
+            ParsedFontSize(hardcodedDp = extractDpLiteral(receiver))
+        } else {
+            ParsedFontSize()
+        }
+    }
+}
+
+/**
+ * Unwraps `with(LocalDensity.current) { ... }` blocks and parentheses around a font-size expression.
+ */
+private fun unwrapDensityScope(expression: KtExpression): KtExpression? {
+    val unwrapped = KtPsiUtil.deparenthesize(expression) ?: return null
+    val call = PsiExpressionUtils.extractCallExpression(unwrapped)
+    if (call != null && PsiExpressionUtils.extractIdentifierName(call) == "with") {
+        val lastStatement = PsiExpressionUtils.findLambda(call)?.bodyExpression?.statements?.lastOrNull()
+        return if (lastStatement != null) unwrapDensityScope(lastStatement) else null
+    }
+    return unwrapped
+}
+
+private fun isZeroArgToSpCall(selector: KtExpression?): Boolean {
+    val call = PsiExpressionUtils.extractCallExpression(selector) ?: return false
+    return PsiExpressionUtils.extractIdentifierName(call) == "toSp" && call.valueArguments.isEmpty()
+}
+
+private fun extractDpFromValue(expression: KtExpression): Float? {
+    val qualified = expression as? KtDotQualifiedExpression ?: return null
+    if (qualified.selectorExpression?.text != "value") return null
+    return extractDpLiteral(qualified.receiverExpression)
+}
+
+private fun extractDpLiteral(expression: KtExpression): Float? {
+    val qualified = KtPsiUtil.deparenthesize(expression) as? KtDotQualifiedExpression ?: return null
+    if (qualified.selectorExpression?.text != "dp") return null
+    return extractNonNegativeFloat(qualified.receiverExpression)
+}
+
+private fun extractNonNegativeFloat(expression: KtExpression): Float? {
+    val value = ComposeValueParser.extractFloat(expression) ?: return null
+    return if (value.isFinite() && value >= 0f) value else null
 }
 
 // The weights in this list go up by 100, from Thin at 100 to Black at 900.
@@ -169,16 +246,18 @@ private fun extractFontWeight(expression: KtExpression): Int? {
 }
 
 /**
- * Reads a text color literal or a simple reference and resolves known theme tokens.
+ * Reads a foreground color literal or simple reference (e.g. `Color.Red`, `MaterialTheme.colorScheme.error`,
+ * or `Palette.accent`) and resolves known MaterialTheme tokens against [themeTokens].
  */
-private fun extractTextColor(expression: KtExpression, themeTokens: ThemeTokensMap): ColorValue? {
-    if (expression.text in unspecifiedColors) return null
-    ComposeValueParser.extractColorLiteral(expression)?.let { return it }
+internal fun extractSemanticColor(expression: KtExpression, themeTokens: ThemeTokensMap): ColorValue? {
+    val unwrapped = KtPsiUtil.deparenthesize(expression) ?: return null
+    if (unwrapped.text in unspecifiedColors) return null
+    ComposeValueParser.extractColorLiteralWithAlpha(unwrapped)?.let { return it }
     // Keep a name like Palette.accent. A call like resolveColor() leaves the color unknown.
-    if (!isSimpleReference(expression)) return null
-    val color = ComposeValueParser.extractColor(expression) ?: return null
+    if (!isSimpleReference(unwrapped)) return null
+    val color = ComposeValueParser.extractColor(unwrapped) ?: return null
     // Palette.primary can differ from MaterialTheme.colorScheme.primary, so only look up the second one in the theme.
-    return if ((expression as? KtDotQualifiedExpression)?.receiverExpression?.text in materialColorReceivers) {
+    return if ((unwrapped as? KtDotQualifiedExpression)?.receiverExpression?.text in materialColorReceivers) {
         themeTokens.resolveColor(color)
     } else {
         color

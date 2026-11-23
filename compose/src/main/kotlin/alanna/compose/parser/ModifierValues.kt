@@ -7,6 +7,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
@@ -30,6 +31,7 @@ data class ModifierValues(
     val elevationDp: IrValue<Float>? = null,
     val weight: LayoutWeight? = null,
     val aspectRatio: IrValue<Float>? = null,
+    val offset: IrValue<LayoutOffset>? = null,
     val unreadableChain: IrValue.Unknown? = null
 ) {
     val hasPadding: Boolean
@@ -39,7 +41,7 @@ data class ModifierValues(
         get() = padding.isZero &&
             horizontalSizing == null && verticalSizing == null &&
             background == null && cornerRadius == null && border == null &&
-            elevationDp == null && weight == null && aspectRatio == null
+            elevationDp == null && weight == null && aspectRatio == null && offset == null
 
     /**
      * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
@@ -52,7 +54,8 @@ data class ModifierValues(
             horizontal = horizontalSizing ?: node.constraints.horizontal,
             vertical = verticalSizing ?: node.constraints.vertical,
             weight = if (keepWeight) weight?.let { IrValue.Known(it) } ?: node.constraints.weight else IrValue.Absent,
-            aspectRatio = aspectRatio ?: node.constraints.aspectRatio
+            aspectRatio = aspectRatio ?: node.constraints.aspectRatio,
+            offset = offset ?: node.constraints.offset
         )
         val mergedStyle = node.style.copy(
             background = when {

@@ -6,6 +6,7 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
@@ -72,6 +73,7 @@ object ComposeModifierParser {
         var border: IrValue<BorderStroke>? = null
         var elevation: IrValue<Float>? = null
         var aspectRatio: IrValue<Float>? = null
+        var offset: IrValue<LayoutOffset>? = null
         var matchHeightConstraintsFirst = false
 
         for (call in calls) {
@@ -138,8 +140,8 @@ object ComposeModifierParser {
                     val value = PsiExpressionUtils.findArgumentExpression(call, "elevation", 0)
                     elevation = ComposeValueParser.extractDp(value, localDeclarations)
                 }
-                "offset" -> {
-                    // TODO later make a way to show code smells
+                "offset", "absoluteOffset" -> {
+                    offset = mergeOffset(offset, parseOffset(call, localDeclarations))
                 }
                 "aspectRatio" -> {
                     val ratioExpr = PsiExpressionUtils.findArgumentExpression(call, "ratio", 0)
@@ -203,6 +205,7 @@ object ComposeModifierParser {
             elevationDp = elevation,
             weight = weight,
             aspectRatio = aspectRatio,
+            offset = offset,
             unreadableChain = unreadable
         )
     }
@@ -285,6 +288,7 @@ object ComposeModifierParser {
         "border",
         "clip",
         "offset",
+        "absoluteOffset",
         "shadow",
         "alpha",
         "zIndex",
@@ -743,6 +747,88 @@ object ComposeModifierParser {
     ): IrValue<CornerRadius> {
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 0)
         return ComposeValueParser.extractCornerRadius(shapeExpr, themeTokens).knownOrUnknown("Clip shape could not be read")
+    }
+
+    /**
+     * Parses `Modifier.offset(x, y)`, `Modifier.absoluteOffset(x, y)`, and dynamic lambda overloads
+     * such as `Modifier.offset { IntOffset(x, y) }` (FR-07).
+     *
+     * @param call The offset modifier call expression.
+     * @param localDeclarations Map of in-scope local variable initializers.
+     * @return [IrValue.Known] containing a [LayoutOffset] for static coordinate offsets, or
+     *         [IrValue.Unknown] for dynamic lambda offsets.
+     */
+    private fun parseOffset(
+        call: KtCallExpression,
+        localDeclarations: Map<String, KtExpression>
+    ): IrValue<LayoutOffset> {
+        val xExpr = PsiExpressionUtils.findArgumentExpression(call, "x", positionalIndex = 0)
+        // Lambda overload: Modifier.offset { IntOffset(x, y) } or Modifier.offset(offset = { ... })
+        val isLambdaOffset = call.lambdaArguments.isNotEmpty() ||
+            PsiExpressionUtils.findArgumentExpression(call, "offset") != null ||
+            PsiExpressionUtils.unwrapLambda(xExpr) != null
+        if (isLambdaOffset) {
+            return IrValue.Unknown("Dynamic lambda offset")
+        }
+
+        // Static dp overload: Modifier.offset(x: Dp = 0.dp, y: Dp = 0.dp)
+        val yExpr = PsiExpressionUtils.findArgumentExpression(call, "y", positionalIndex = 1)
+        val x = parseOffsetDimension(xExpr, localDeclarations)
+        val y = parseOffsetDimension(yExpr, localDeclarations)
+        return IrValue.Known(LayoutOffset(x = x, y = y))
+    }
+
+    /**
+     * Parses a single axis argument of `Modifier.offset(x, y)`. Omitted axes default to `0.dp` in Compose.
+     */
+    private fun parseOffsetDimension(
+        expr: KtExpression?,
+        localDeclarations: Map<String, KtExpression>
+    ): IrValue<DimensionValue> {
+        if (expr == null) return IrValue.Known(DimensionValue.Literal(0f))
+        if (PsiExpressionUtils.resolveSameFileDeclaration(expr) is KtParameter) {
+            return IrValue.Unknown("Offset comes from a runtime parameter")
+        }
+        return ComposeValueParser.extractDimension(expr, localDeclarations)
+            .knownOrUnknown("Offset value could not be read")
+    }
+
+    /**
+     * Combines consecutive `.offset(...)` calls in the same modifier chain into a single [LayoutOffset].
+     */
+    private fun mergeOffset(
+        existing: IrValue<LayoutOffset>?,
+        next: IrValue<LayoutOffset>
+    ): IrValue<LayoutOffset> {
+        if (existing == null) return next
+        if (existing !is IrValue.Known || next !is IrValue.Known) {
+            return IrValue.Unknown("Multiple offsets include a dynamic or unreadable offset")
+        }
+        return IrValue.Known(
+            LayoutOffset(
+                x = combineOffsetAxis(existing.value.x, next.value.x),
+                y = combineOffsetAxis(existing.value.y, next.value.y)
+            )
+        )
+    }
+
+    private fun combineOffsetAxis(
+        first: IrValue<DimensionValue>,
+        second: IrValue<DimensionValue>
+    ): IrValue<DimensionValue> {
+        val firstVal = first.knownValue() ?: return first
+        val secondVal = second.knownValue() ?: return second
+        if (firstVal is DimensionValue.Literal && firstVal.dp == 0f) return second
+        if (secondVal is DimensionValue.Literal && secondVal.dp == 0f) return first
+        if (firstVal is DimensionValue.Literal && secondVal is DimensionValue.Literal) {
+            val sum = firstVal.dp + secondVal.dp
+            return if (sum.isFinite()) {
+                IrValue.Known(DimensionValue.Literal(sum))
+            } else {
+                IrValue.Unknown("Combined offset is non-finite")
+            }
+        }
+        return IrValue.Unknown("Combined offset could not be simplified")
     }
 
     private val IrValue<SizingRule>?.fixedLiteralDp: Float?

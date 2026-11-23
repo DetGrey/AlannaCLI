@@ -12,7 +12,9 @@ import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
@@ -47,7 +49,9 @@ class RedundantBoxFlatteningPassTest {
             constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))))
         )
 
-        assertEquals(box, box.flattenRedundantBoxes())
+        val result = box.flattenRedundantBoxes()
+        assertEquals(box, result.node)
+        assertTrue(result.warnings.isEmpty())
     }
 
     // =========================================================================
@@ -55,7 +59,7 @@ class RedundantBoxFlatteningPassTest {
     // =========================================================================
 
     /**
-     * Checks that `flattenRedundantBoxes` flattens redundant Box wrapping single child and reports location.
+     * Checks that `flattenRedundantBoxes` flattens redundant Box wrapping single child and reports warning.
      */
     @ParameterizedTest(name = "flattens redundant Box wrapping single {0}")
     @MethodSource("singleChildNodes")
@@ -70,14 +74,13 @@ class RedundantBoxFlatteningPassTest {
             sourceLocation = boxLocation,
             children = listOf(childNode)
         )
-        val reportedLocations = mutableListOf<SourceLocation>()
 
         // Act
-        val result = redundantBox.flattenRedundantBoxes { reportedLocations.add(it) }
+        val result = redundantBox.flattenRedundantBoxes()
 
         // Assert
-        assertEquals(childNode, result)
-        assertEquals(listOf(boxLocation), reportedLocations)
+        assertEquals(childNode, result.node)
+        assertEquals(listOf(PreDiffWarning.RedundantBoxWrapper(boxLocation)), result.warnings)
     }
 
     // =========================================================================
@@ -99,15 +102,20 @@ class RedundantBoxFlatteningPassTest {
         val box2 = ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), sourceLocation = loc2, children = listOf(box3))
         val box1 = ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), sourceLocation = loc1, children = listOf(box2))
 
-        val reportedLocations = mutableListOf<SourceLocation>()
-
         // Act
-        val result = box1.flattenRedundantBoxes { reportedLocations.add(it) }
+        val result = box1.flattenRedundantBoxes()
 
         // Assert: All 3 redundant wrappers are pruned, returning the inner leaf TextNode
-        assertEquals(leafText, result)
-        // Locations reported post-order (bottom-up: loc3, loc2, loc1)
-        assertEquals(listOf(loc3, loc2, loc1), reportedLocations)
+        assertEquals(leafText, result.node)
+        // Warnings reported post-order (bottom-up: loc3, loc2, loc1)
+        assertEquals(
+            listOf(
+                PreDiffWarning.RedundantBoxWrapper(loc3),
+                PreDiffWarning.RedundantBoxWrapper(loc2),
+                PreDiffWarning.RedundantBoxWrapper(loc1)
+            ),
+            result.warnings
+        )
     }
 
     // =========================================================================
@@ -136,15 +144,14 @@ class RedundantBoxFlatteningPassTest {
             children = listOf(textA, childBox, textC)
         )
 
-        val reportedLocations = mutableListOf<SourceLocation>()
-
         // Act
-        val result = assertIs<ContainerNode>(column.flattenRedundantBoxes { reportedLocations.add(it) })
+        val passResult = column.flattenRedundantBoxes()
+        val result = assertIs<ContainerNode>(passResult.node)
 
         // Assert: Column now directly has [Text("A"), Text("B"), Text("C")]
         assertEquals(3, result.children.size)
         assertEquals(listOf(textA, textB, textC), result.children)
-        assertEquals(listOf(boxLocation), reportedLocations)
+        assertEquals(listOf(PreDiffWarning.RedundantBoxWrapper(boxLocation)), passResult.warnings)
     }
 
     // =========================================================================
@@ -160,15 +167,12 @@ class RedundantBoxFlatteningPassTest {
         scenarioName: String,
         nonRedundantBox: ContainerNode
     ) {
-        // Arrange
-        val reportedLocations = mutableListOf<SourceLocation>()
-
         // Act
-        val result = nonRedundantBox.flattenRedundantBoxes { reportedLocations.add(it) }
+        val result = nonRedundantBox.flattenRedundantBoxes()
 
         // Assert: Box must be preserved intact and no warnings emitted
-        assertEquals(nonRedundantBox, result)
-        assertTrue(reportedLocations.isEmpty())
+        assertEquals(nonRedundantBox, result.node)
+        assertTrue(result.warnings.isEmpty())
     }
 
     // =========================================================================
@@ -191,14 +195,13 @@ class RedundantBoxFlatteningPassTest {
             direction = IrValue.Known(direction),
             children = listOf(TextNode(text = "Item", fontSizeSp = IrValue.Known(14f)))
         )
-        val reportedLocations = mutableListOf<SourceLocation>()
 
         // Act
-        val result = container.flattenRedundantBoxes { reportedLocations.add(it) }
+        val result = container.flattenRedundantBoxes()
 
         // Assert: Linear containers define an axis and are not redundant wrappers
-        assertEquals(container, result)
-        assertTrue(reportedLocations.isEmpty())
+        assertEquals(container, result.node)
+        assertTrue(result.warnings.isEmpty())
     }
 
     // =========================================================================
@@ -226,15 +229,14 @@ class RedundantBoxFlatteningPassTest {
             )
         )
 
-        val reportedLocations = mutableListOf<SourceLocation>()
-
         // Act
-        val result = assertIs<ChoiceNode>(choice.flattenRedundantBoxes { reportedLocations.add(it) })
+        val passResult = choice.flattenRedundantBoxes()
+        val result = assertIs<ChoiceNode>(passResult.node)
 
         // Assert
         assertNotSame(choice, result)
         assertEquals(branchChild, result.branches[0].nodes.single())
-        assertEquals(listOf(boxLocation), reportedLocations)
+        assertEquals(listOf(PreDiffWarning.RedundantBoxWrapper(boxLocation)), passResult.warnings)
         // Original choice remains unchanged
         assertIs<ContainerNode>(choice.branches[0].nodes.single())
     }
@@ -256,15 +258,15 @@ class RedundantBoxFlatteningPassTest {
             nodes = listOf(redundantBox),
             count = IrValue.Known(5)
         )
-        val reportedLocations = mutableListOf<SourceLocation>()
 
         // Act
-        val result = assertIs<RepeatNode>(repeatNode.flattenRedundantBoxes { reportedLocations.add(it) })
+        val passResult = repeatNode.flattenRedundantBoxes()
+        val result = assertIs<RepeatNode>(passResult.node)
 
         // Assert
         assertEquals(textInside, result.nodes.single())
         assertEquals(IrValue.Known(5), result.count)
-        assertEquals(listOf(boxLocation), reportedLocations)
+        assertEquals(listOf(PreDiffWarning.RedundantBoxWrapper(boxLocation)), passResult.warnings)
     }
 
     // =========================================================================
@@ -408,6 +410,21 @@ class RedundantBoxFlatteningPassTest {
                     ContainerNode(
                         direction = IrValue.Known(LayoutDirection.STACK),
                         spacingLocations = listOf(SourceLocation("S.kt", 1, 1)),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Coordinate offset (Modifier.offset)",
+                    ContainerNode(
+                        direction = IrValue.Known(LayoutDirection.STACK),
+                        constraints = SizingConstraints(
+                            offset = IrValue.Known(
+                                LayoutOffset(
+                                    x = IrValue.Known(DimensionValue.Literal(8f)),
+                                    y = IrValue.Known(DimensionValue.Literal(0f))
+                                )
+                            )
+                        ),
                         children = listOf(child)
                     )
                 )

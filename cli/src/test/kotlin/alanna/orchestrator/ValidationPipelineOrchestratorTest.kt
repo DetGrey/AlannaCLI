@@ -4,6 +4,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.TextNode
+import alanna.core.ir.transform.PreDiffWarning
 import alanna.figma.api.FigmaIngestionService
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.InMemoryFigmaCache
@@ -366,5 +367,52 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         val column = assertIs<ContainerNode>(success.composeIr)
         val inlinedText = assertIs<TextNode>(column.children.single())
         assertEquals("Inlined Banner", inlinedText.text)
+    }
+
+    /**
+     * Verifies that pre-diff warnings from redundant Box flattening and unresolved suggested
+     * spacing tokens are collected onto [PipelineResult.Success.warnings].
+     */
+    @Test
+    @DisplayName("execute collects redundant Box and suggested dimension token pre-diff warnings")
+    fun `execute collects redundant Box and suggested dimension token warnings`(@TempDir tempDir: Path) {
+        val composeFile = tempDir.resolve("WarningsScreen.kt")
+        Files.writeString(
+            composeFile,
+            """
+            package com.example.ui
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun WarningsScreen() {
+                Box {
+                    Column(verticalArrangement = Arrangement.spacedBy(AppTokens.spacing.medium)) {
+                        Text("Hello")
+                    }
+                }
+            }
+            """.trimIndent()
+        )
+
+        val config = ValidationConfig(
+            sourcePath = composeFile,
+            target = null,
+            dumpTarget = DumpTarget.COMPOSE
+        )
+
+        val result = orchestrator.execute(config)
+
+        val success = assertIs<PipelineResult.Success>(result)
+        assertEquals(2, success.warnings.size)
+        val boxWarning = assertIs<PreDiffWarning.RedundantBoxWrapper>(success.warnings[0])
+        assertEquals(10, boxWarning.sourceLocation.line)
+        val tokenWarning = assertIs<PreDiffWarning.SuggestedDimensionToken>(success.warnings[1])
+        assertEquals("medium", tokenWarning.tokenName)
+        assertEquals(16f, tokenWarning.suggestedDp)
+        assertEquals(11, tokenWarning.sourceLocation?.line)
     }
 }

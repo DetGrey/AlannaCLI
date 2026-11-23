@@ -6,6 +6,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
@@ -116,7 +117,13 @@ private fun PaddingValues.roundSubpixels(stepDp: Float): PaddingValues = copy(
 
 private fun SizingConstraints.roundSubpixels(stepDp: Float): SizingConstraints = copy(
     horizontal = horizontal.map { it.roundSubpixels(stepDp) },
-    vertical = vertical.map { it.roundSubpixels(stepDp) }
+    vertical = vertical.map { it.roundSubpixels(stepDp) },
+    offset = offset.map { it.roundSubpixels(stepDp) }
+)
+
+private fun LayoutOffset.roundSubpixels(stepDp: Float): LayoutOffset = copy(
+    x = x.map { it.roundSubpixels(stepDp) },
+    y = y.map { it.roundSubpixels(stepDp) }
 )
 
 private fun SizingRule.roundSubpixels(stepDp: Float): SizingRule = when (this) {

@@ -3,20 +3,25 @@ package alanna.compose.parser.handlers
 import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.ColorValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.ThemeTokensMap
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 /**
- * Unit tests for [VisualLeafHandler], verifying transformation of visual leaf composables
- * and selection controls into canonical [LeafNode] IR representations.
+ * Unit tests for [VisualLeafHandler], verifying transformation of visual leaf composables,
+ * selection controls, and `Icon` foreground `tint` extraction (A.23 Tier 2).
  */
 @ExtendWith(PsiTestExtension::class)
 class VisualLeafHandlerTest {
@@ -24,7 +29,12 @@ class VisualLeafHandlerTest {
     private val handler = VisualLeafHandler()
     private val dummyLocation = SourceLocation("Test.kt", 1, 1)
 
-    private fun testContext(): TransformContext =
+    private fun testContext(
+        themeTokens: ThemeTokensMap = ThemeTokensMap(
+            light = mapOf("error" to "#FFB00020"),
+            dark = mapOf("error" to "#FFCF6679")
+        )
+    ): TransformContext =
         TransformContext(
             filePath = Path.of("Test.kt"),
             document = null,
@@ -32,9 +42,13 @@ class VisualLeafHandlerTest {
             inliningStack = mutableSetOf(),
             extractNodesFromBlock = { _, _ -> emptyList() },
             parseExpression = { _, _ -> emptyList() },
-            extractSourceLocation = { _, _ -> dummyLocation }
+            extractSourceLocation = { _, _ -> dummyLocation },
+            themeTokens = themeTokens
         )
 
+    /**
+     * Verifies that visual leaf composables transform into a LeafNode with the expected LeafKind.
+     */
     @ParameterizedTest(name = "transforms {0} into LeafNode with LeafKind {1}")
     @CsvSource(
         "Icon, ICON",
@@ -57,6 +71,9 @@ class VisualLeafHandlerTest {
         assertEquals(calleeName, leaf.name)
     }
 
+    /**
+     * Verifies that selection controls transform into LeafKind.ICON without declared sizing axes or icon tint.
+     */
     @ParameterizedTest(name = "{0} has no declared sizing axes")
     @CsvSource(
         "Checkbox", "TriStateCheckbox", "RadioButton", "Switch"
@@ -73,5 +90,102 @@ class VisualLeafHandlerTest {
         assertEquals(calleeName, leaf.name)
         assertEquals(IrValue.Absent, leaf.constraints.horizontal)
         assertEquals(IrValue.Absent, leaf.constraints.vertical)
+        assertEquals(IrValue.Absent, leaf.tint)
+    }
+
+    /**
+     * Verifies that `Icon` extracts `tint` across literals, alpha copies, MaterialTheme tokens,
+     * custom color references, explicit `Color.Unspecified`, omitted defaults, and unreadable expressions.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("iconTintCases")
+    fun `extracts Icon tint into LeafNode tint`(
+        description: String,
+        callCode: String,
+        expectedTint: IrValue<ColorValue>,
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall(callCode)
+        val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, testContext()).single())
+
+        assertEquals(expectedTint, leaf.tint)
+    }
+
+    /**
+     * Verifies that non-Icon leaf composables keep `tint` as [IrValue.Absent].
+     */
+    @Test
+    fun `keeps tint Absent on non-Icon leaf composables`(
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall("Image(painter = iconPainter, contentDescription = null)")
+        val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, testContext()).single())
+
+        assertEquals(IrValue.Absent, leaf.tint)
+    }
+
+    companion object {
+        /**
+         * Provides `Icon` call variations and their expected [LeafNode.tint] values.
+         */
+        @JvmStatic
+        fun iconTintCases(): List<Arguments> = listOf(
+            Arguments.of(
+                "omitted tint defaults to inherited LocalContentColor",
+                "Icon(imageVector = Icons.Default.Delete, contentDescription = \"Delete\")",
+                IrValue.Unknown("Icon tint is inherited from LocalContentColor")
+            ),
+            Arguments.of(
+                "explicit LocalContentColor.current stays unknown",
+                "Icon(Icons.Default.Delete, null, tint = LocalContentColor.current)",
+                IrValue.Unknown("Icon tint is inherited from LocalContentColor")
+            ),
+            Arguments.of(
+                "Color.Unspecified disables tinting (Absent)",
+                "Icon(Icons.Default.Delete, null, tint = Color.Unspecified)",
+                IrValue.Absent
+            ),
+            Arguments.of(
+                "standard Color literal",
+                "Icon(Icons.Default.Delete, null, tint = Color.Red)",
+                IrValue.Known(ColorValue.Literal("#FFFF0000"))
+            ),
+            Arguments.of(
+                "hex Color literal",
+                "Icon(Icons.Default.Delete, null, tint = Color(0xFF1E88E5))",
+                IrValue.Known(ColorValue.Literal("#FF1E88E5"))
+            ),
+            Arguments.of(
+                "literal Color.copy(alpha) folds alpha into ARGB hex",
+                "Icon(Icons.Default.Delete, null, tint = Color.White.copy(alpha = 0.5f))",
+                IrValue.Known(ColorValue.Literal("#80FFFFFF"))
+            ),
+            Arguments.of(
+                "MaterialTheme.colorScheme token resolves light and dark hex",
+                "Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error)",
+                IrValue.Known(
+                    ColorValue.TokenRef(
+                        name = "error",
+                        resolvedHex = IrValue.Known("#FFB00020"),
+                        resolvedDarkHex = IrValue.Known("#FFCF6679")
+                    )
+                )
+            ),
+            Arguments.of(
+                "custom Palette token preserves name without guessing theme hex",
+                "Icon(Icons.Default.Delete, null, tint = Palette.error)",
+                IrValue.Known(ColorValue.TokenRef(name = "error"))
+            ),
+            Arguments.of(
+                "positional 4th tint argument",
+                "Icon(Icons.Default.Delete, null, Modifier, Color.Blue)",
+                IrValue.Known(ColorValue.Literal("#FF0000FF"))
+            ),
+            Arguments.of(
+                "unreadable function call expression",
+                "Icon(Icons.Default.Delete, null, tint = resolveTint())",
+                IrValue.Unknown("Icon tint could not be read")
+            )
+        )
     }
 }

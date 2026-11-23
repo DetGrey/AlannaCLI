@@ -8,7 +8,9 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
@@ -197,6 +199,33 @@ class SubpixelRoundingPassTest {
         assertEquals(SizingRule.FIXED(48.5f), rounded.constraints.horizontal.knownValue())
         assertEquals(CornerRadius.all(5.5f), rounded.style.cornerRadius.knownValue())
         assertEquals(2.5f, checkNotNull(rounded.style.border.knownValue()).widthDp.knownValue())
+    }
+
+    /**
+     * Checks that `roundSubpixels` rounds LayoutOffset coordinates immutably, including negative offsets.
+     */
+    @Test
+    fun `roundSubpixels rounds LayoutOffset coordinates immutably`() {
+        val leaf = LeafNode(
+            kind = LeafKind.ICON,
+            constraints = SizingConstraints(
+                offset = IrValue.Known(
+                    LayoutOffset(
+                        x = IrValue.Known(DimensionValue.Literal(11.6f)),
+                        y = IrValue.Known(DimensionValue.Literal(-3.7f))
+                    )
+                )
+            )
+        )
+
+        val rounded = assertIs<LeafNode>(leaf.roundSubpixels(RoundingGranularity.ONE_DP))
+        assertEquals(
+            LayoutOffset(
+                x = IrValue.Known(DimensionValue.Literal(12f)),
+                y = IrValue.Known(DimensionValue.Literal(-4f))
+            ),
+            rounded.constraints.offset.knownValue()
+        )
     }
 
     companion object {

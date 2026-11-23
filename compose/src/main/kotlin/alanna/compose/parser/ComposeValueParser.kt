@@ -16,6 +16,7 @@ import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtPrefixExpression
 import org.jetbrains.kotlin.psi.KtPsiUtil
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -158,12 +159,11 @@ object ComposeValueParser {
             }
         }
 
-        // Case 1: Dot-qualified extension: 16.dp or 16.5.dp
+        // Case 1: Dot-qualified extension: 16.dp, 16.5.dp, or (-4).dp
         if (expr is KtDotQualifiedExpression) {
             val selectorText = expr.selectorExpression?.text
             if (selectorText == "dp") {
-                val receiver = expr.receiverExpression
-                val value = receiver.text.toFloatOrNull()
+                val value = extractFloat(expr.receiverExpression, localDeclarations)
                 if (value != null) return DimensionValue.Literal(value)
             }
 
@@ -365,6 +365,36 @@ object ComposeValueParser {
 
     private fun argb(packed: Long): ColorValue.Literal =
         ColorValue.Literal("#${(packed and 0xFFFF_FFFFL).toString(16).uppercase().padStart(8, '0')}")
+
+    /**
+     * Extracts a [ColorValue.Literal] from a color literal or a `<colorLiteral>.copy(alpha = <float>)`
+     * expression by folding the replacement alpha channel directly into the ARGB hex string.
+     *
+     * @param expr The color expression to evaluate.
+     * @return The resolved [ColorValue.Literal], or null if unsupported or invalid.
+     */
+    internal fun extractColorLiteralWithAlpha(expr: KtExpression?): ColorValue.Literal? {
+        val unwrapped = expr?.let(KtPsiUtil::deparenthesize) ?: return null
+        extractColorLiteral(unwrapped)?.let { return it }
+
+        val qualified = unwrapped as? KtDotQualifiedExpression ?: return null
+        val copyCall = PsiExpressionUtils.extractCallExpression(qualified.selectorExpression) ?: return null
+        if (PsiExpressionUtils.extractIdentifierName(copyCall) != "copy") return null
+
+        val baseLiteral = extractColorLiteral(qualified.receiverExpression) ?: return null
+        val args = copyCall.valueArguments
+        if (args.isEmpty()) return baseLiteral
+
+        val alphaArg = args.singleOrNull() ?: return null
+        if (PsiExpressionUtils.extractArgumentName(alphaArg) !in setOf(null, "alpha")) return null
+        val alpha = extractFloat(alphaArg.getArgumentExpression()) ?: return null
+        if (alpha !in 0f..1f) return null
+
+        val alphaByte = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        val alphaHex = alphaByte.toString(16).uppercase(Locale.ROOT).padStart(2, '0')
+        val rgbHex = baseLiteral.hex.removePrefix("#").takeLast(6)
+        return ColorValue.Literal("#$alphaHex$rgbHex")
+    }
 
     private fun extractTokenName(expr: KtDotQualifiedExpression): String {
         val selector = expr.selectorExpression
