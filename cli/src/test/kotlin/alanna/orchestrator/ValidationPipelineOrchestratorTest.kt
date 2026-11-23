@@ -2,6 +2,8 @@ package alanna.orchestrator
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.TextNode
 import alanna.figma.api.FigmaIngestionService
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.InMemoryFigmaCache
@@ -306,5 +308,63 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
                 assertNotNull(result.figmaIr)
             }
         }
+    }
+
+    /**
+     * Verifies that the default orchestrator automatically inlines imported external composables
+     * into the extracted Compose IR tree (FR-12).
+     */
+    @Test
+    @DisplayName("execute automatically inlines imported external composables in Compose IR")
+    fun `execute inlines imported external composable in Compose pipeline`(@TempDir tempDir: Path) {
+        val componentsDir = tempDir.resolve("src/main/kotlin/com/example/ui/components")
+        val featureDir = tempDir.resolve("src/main/kotlin/com/example/ui/feature")
+        Files.createDirectories(componentsDir)
+        Files.createDirectories(featureDir)
+
+        Files.writeString(
+            componentsDir.resolve("HeaderBanner.kt"),
+            """
+            package com.example.ui.components
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun HeaderBanner() {
+                Text("Inlined Banner")
+            }
+            """.trimIndent()
+        )
+
+        val screenFile = featureDir.resolve("FeatureScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.ui.feature
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.runtime.Composable
+            import com.example.ui.components.HeaderBanner
+
+            @Composable
+            fun FeatureScreen() {
+                Column {
+                    HeaderBanner()
+                }
+            }
+            """.trimIndent()
+        )
+
+        val config = ValidationConfig(
+            sourcePath = screenFile,
+            target = null,
+            dumpTarget = DumpTarget.COMPOSE
+        )
+
+        val result = orchestrator.execute(config)
+
+        val success = assertIs<PipelineResult.Success>(result)
+        val column = assertIs<ContainerNode>(success.composeIr)
+        val inlinedText = assertIs<TextNode>(column.children.single())
+        assertEquals("Inlined Banner", inlinedText.text)
     }
 }

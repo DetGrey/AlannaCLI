@@ -1,6 +1,8 @@
 package alanna.compose.psi
 
+import alanna.compose.parser.ComposeIrTransformer
 import alanna.compose.parser.ComposeThemeParser
+import alanna.compose.parser.ExternalComposableResolver
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.ThemeFinder
 import alanna.compose.testutils.PsiTestEnvironment
@@ -464,6 +466,139 @@ class MultiFileFeasibilityTest {
             )
         }
         println("==========================================================================================\n")
+    }
+
+    /**
+     * Verifies that production end-to-end parsing, bounded multi-file AST inlining (d <= 2),
+     * theme discovery, and canonical IR transformation stay under the 100 ms latency budget (NFR-01).
+     */
+    @Test
+    @DisplayName("Benchmark 4: Production end-to-end Multi-File AST Inlining & IR Transformation (NFR-01 <= 100 ms)")
+    fun `benchmark production multi-file inlining and IR transformation stays under 100 ms budget`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val baseDir = tempDir.resolve("app/src/main/java/com/example/benchmark")
+        val featureDir = baseDir.resolve("feature")
+        Files.createDirectories(featureDir)
+
+        for (i in 1..5) {
+            Files.writeString(baseDir.resolve("BenchmarkComponent$i.kt"), generateSyntheticComposeFile(i))
+        }
+
+        val composedScreen = featureDir.resolve("ComposedBenchmarkScreen.kt")
+        Files.writeString(
+            composedScreen,
+            """
+            package com.example.benchmark.feature
+
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.runtime.Composable
+            import com.example.benchmark.BenchmarkComponent1
+            import com.example.benchmark.BenchmarkComponent2
+            import com.example.benchmark.BenchmarkComponent3
+            import com.example.benchmark.BenchmarkComponent4
+            import com.example.benchmark.BenchmarkComponent5
+
+            @Composable
+            fun ComposedBenchmarkScreen() {
+                Column {
+                    BenchmarkComponent1()
+                    BenchmarkComponent2()
+                    BenchmarkComponent3()
+                    BenchmarkComponent4()
+                    BenchmarkComponent5()
+                }
+            }
+            """.trimIndent()
+        )
+
+        val transformer = ComposeIrTransformer(
+            themeFinder = ThemeFinder(psi.parser),
+            externalComposableResolver = ExternalComposableResolver(psi.parser)
+        )
+
+        println("\n==========================================================================================")
+        println(" BENCHMARK 4: Production End-to-End Multi-File Parsing + Inlining + IR Transformation")
+        println(" Warmup: $WARMUP_ITERATIONS runs | Measurement: $MEASUREMENT_ITERATIONS runs | Budget: <= $MAX_LATENCY_BUDGET_MS ms")
+        println("==========================================================================================")
+        println(String.format("| %-30s | %-12s | %-12s | %-12s | %-10s | %-10s |", "Scenario", "Mean (ms)", "P50 (ms)", "P95 (ms)", "Min (ms)", "Max (ms)"))
+        println("|--------------------------------|--------------|--------------|--------------|------------|------------|")
+
+        benchmarkProductionPipeline("Synthetic 6-file screen", composedScreen, tempDir, psi, transformer)
+
+        val lifeTogetherRoot = resolveProjectRoot(
+            propertyName = "benchmark.lifetogether.path",
+            systemProperty = "alanna.benchmark.lifetogether",
+            envVar = "ALANNA_BENCHMARK_LIFETOGETHER"
+        )
+        if (lifeTogetherRoot != null && Files.isDirectory(lifeTogetherRoot)) {
+            benchmarkProductionPipeline(
+                scenarioName = "lifetogether (FamilyScreen)",
+                screenPath = lifeTogetherRoot.resolve("app/src/main/java/com/example/lifetogether/ui/feature/family/FamilyScreen.kt"),
+                projectRoot = lifeTogetherRoot,
+                psi = psi,
+                transformer = transformer
+            )
+        }
+
+        val aBookshelfRoot = resolveProjectRoot(
+            propertyName = "benchmark.abookshelf.path",
+            systemProperty = "alanna.benchmark.abookshelf",
+            envVar = "ALANNA_BENCHMARK_ABOOKSHELF"
+        )
+        if (aBookshelfRoot != null && Files.isDirectory(aBookshelfRoot)) {
+            benchmarkProductionPipeline(
+                scenarioName = "a-bookshelf (BookDetail)",
+                screenPath = aBookshelfRoot.resolve("app/src/main/java/com/detgrey/abookshelf/ui/feature/bookdetail/BookDetailScreen.kt"),
+                projectRoot = aBookshelfRoot,
+                psi = psi,
+                transformer = transformer
+            )
+        }
+        println("==========================================================================================\n")
+    }
+
+    private fun benchmarkProductionPipeline(
+        scenarioName: String,
+        screenPath: Path,
+        projectRoot: Path,
+        psi: PsiTestEnvironment,
+        transformer: ComposeIrTransformer
+    ) {
+        assertTrue(Files.isRegularFile(screenPath), "Screen file must exist: $screenPath")
+
+        repeat(WARMUP_ITERATIONS) {
+            val parsed = psi.parser.parseFile(screenPath)
+            val resolution = psi.resolver.resolve(parsed)
+            transformer.transform(parsed, resolution, projectRoot = projectRoot)
+        }
+
+        val measurements = ArrayList<Long>(MEASUREMENT_ITERATIONS)
+        repeat(MEASUREMENT_ITERATIONS) {
+            val start = System.nanoTime()
+            val parsed = psi.parser.parseFile(screenPath)
+            val resolution = psi.resolver.resolve(parsed)
+            val ir = transformer.transform(parsed, resolution, projectRoot = projectRoot)
+            val duration = System.nanoTime() - start
+            measurements.add(duration)
+            assertTrue(ir.sourceLocation != null || ir is alanna.core.ir.ContainerNode)
+        }
+
+        val stats = calculateStats(measurements)
+        println(String.format(
+            "| %-30s | %10.2f ms | %10.2f ms | %10.2f ms | %8.2f ms | %8.2f ms |",
+            scenarioName,
+            stats.meanMs,
+            stats.medianMs,
+            stats.p95Ms,
+            stats.minMs,
+            stats.maxMs
+        ))
+        assertTrue(
+            stats.p95Ms <= MAX_LATENCY_BUDGET_MS,
+            "Production multi-file inlining for $scenarioName (P95: ${stats.p95Ms} ms) exceeded budget of $MAX_LATENCY_BUDGET_MS ms"
+        )
     }
 
     private fun benchmarkRealProjectScreen(

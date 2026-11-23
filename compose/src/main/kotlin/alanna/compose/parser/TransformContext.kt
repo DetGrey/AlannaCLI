@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.compose.psi.ParsedKotlinFile
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.ThemeTokensMap
@@ -11,19 +12,61 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
 import java.nio.file.Path
 
 /**
+ * Uniquely identifies a composable declaration for cycle protection across both
+ * intra-file and multi-file inlining.
+ *
+ * @property filePath Normalized path of the declaring Kotlin source file.
+ * @property functionKey Simple function name, or `ObjectName.FunctionName` for object-scoped composables.
+ */
+data class InliningKey(
+    val filePath: Path,
+    val functionKey: String
+)
+
+/**
+ * Captures a composable lambda argument passed at a call site together with the caller's
+ * [TransformContext] so the lambda can be evaluated inside an inlined callee body while
+ * preserving the caller's source locations, imports, and local bindings.
+ *
+ * @property body The block expression of the passed lambda argument.
+ * @property callerContext The transformation context active at the call site.
+ */
+class LambdaSlot(
+    val body: KtBlockExpression,
+    val callerContext: TransformContext
+) {
+    /**
+     * Tracks whether this slot has been invoked during inlining of the receiving composable.
+     */
+    var isConsumed: Boolean = false
+        private set
+
+    /**
+     * Marks this slot as consumed when evaluated inside an inlined body.
+     */
+    fun markConsumed() {
+        isConsumed = true
+    }
+}
+
+/**
  * Carries contextual state, source file references, and dispatch callbacks
- * during Compose AST transformation into canonical IR (FR-01, NFR-03).
+ * during Compose AST transformation into canonical IR (FR-01, FR-12, NFR-03).
  */
 data class TransformContext(
     val filePath: Path,
     val document: Document?,
     val intraFileComposables: Map<String, KtNamedFunction>,
-    val inliningStack: MutableSet<String>,
+    val inliningStack: MutableSet<InliningKey>,
     val extractNodesFromBlock: (KtBlockExpression, TransformContext) -> List<LayoutNode>,
     val parseExpression: (KtExpression, TransformContext) -> List<LayoutNode>,
     val extractSourceLocation: (PsiElement, TransformContext) -> SourceLocation,
     val themeTokens: ThemeTokensMap = ThemeTokensMap(),
     val localDeclarations: Map<String, KtExpression> = emptyMap(),
     val typographyStyles: Map<String, ComposeTextStyle> = emptyMap(),
-    val inLazyListScope: Boolean = false
+    val inLazyListScope: Boolean = false,
+    val parsedFile: ParsedKotlinFile? = null,
+    val crossFileDepth: Int = 0,
+    val lambdaSlots: Map<String, LambdaSlot> = emptyMap(),
+    val externalLookupSession: ExternalComposableLookupSession? = null
 )

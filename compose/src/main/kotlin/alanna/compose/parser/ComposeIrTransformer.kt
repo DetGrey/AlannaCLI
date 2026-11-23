@@ -28,12 +28,14 @@ import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
@@ -55,10 +57,17 @@ import java.nio.file.Path
 class ComposeIrTransformer(
     private val handlerRegistry: ComposableHandlerRegistry = ComposableHandlerRegistry(),
     private val themeFinder: ThemeFinder? = null,
-    private val themeParser: ComposeThemeParser = ComposeThemeParser()
+    private val themeParser: ComposeThemeParser = ComposeThemeParser(),
+    private val externalComposableResolver: ExternalComposableResolver? = null
 ) {
 
     companion object {
+        /**
+         * Maximum cross-file hop depth allowed during Bounded Feature-Level AST inlining (FR-12, A.22).
+         * Depth 0 is the target screen file; up to 2 external file hops (d <= 2) are expanded.
+         */
+        internal const val MAX_CROSS_FILE_INLINING_DEPTH: Int = 2
+
         private val LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed", "repeat")
         private val LAZY_ITEM_CALLEE_NAMES: Set<String> = setOf("item", "items", "itemsIndexed")
 
@@ -108,17 +117,25 @@ class ComposeIrTransformer(
 
         // Retrieve the IntelliJ Document to enable character offset to line/column translation
         val document = parsedFile.ktFile.viewProvider.document
+        val externalLookupSession = externalComposableResolver?.openSession(projectRoot)
+        val rootInliningKey = InliningKey(
+            filePath = parsedFile.filePath.toAbsolutePath().normalize(),
+            functionKey = resolution.target.name.orEmpty()
+        )
         // Build transformation context containing file path, document, intra-file lookup table, recursion guard, and theme tokens
         val context = TransformContext(
             filePath = parsedFile.filePath,
             document = document,
             intraFileComposables = resolution.intraFileComposables,
-            inliningStack = mutableSetOf(resolution.target.name.orEmpty()),
+            inliningStack = mutableSetOf(rootInliningKey),
             extractNodesFromBlock = ::extractNodesFromBlock,
             parseExpression = ::parseExpression,
             extractSourceLocation = { elem, ctx -> extractSourceLocation(elem, ctx.filePath, ctx.document) },
             themeTokens = effectiveTokens,
-            typographyStyles = parseThemeTypography(themeFiles, effectiveTokens)
+            typographyStyles = parseThemeTypography(themeFiles, effectiveTokens),
+            parsedFile = parsedFile,
+            crossFileDepth = 0,
+            externalLookupSession = externalLookupSession
         )
 
         val targetFunction = resolution.target
@@ -290,11 +307,20 @@ class ComposeIrTransformer(
             return createChoice(expr, alternatives, context, isOptional = expr.elseExpression == null)
         }
 
-        // Case 4: The lambda of a safe-call let emits UI only if the receiver is non-null.
+        // Case 4: Safe-call `let` or nullable composable slot invocation (e.g. `subtitle?.invoke()`).
         if (expr is KtSafeQualifiedExpression) {
             val call = expr.selectorExpression as? KtCallExpression ?: return emptyList()
+            val selectorName = PsiExpressionUtils.extractIdentifierName(call)
+            if (selectorName == "invoke") {
+                val receiverName = (expr.receiverExpression as? KtNameReferenceExpression)?.getReferencedName()
+                val slot = if (receiverName != null) context.lambdaSlots[receiverName] else null
+                if (slot != null) {
+                    return wrapInConditionalNodes(expr, evaluateLambdaSlot(slot), slot.callerContext)
+                }
+                return emptyList()
+            }
             // Other safe-call selectors are outside the supported UI pattern.
-            if (PsiExpressionUtils.extractIdentifierName(call) != "let") return emptyList()
+            if (selectorName != "let") return emptyList()
             val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
             return wrapInConditionalNodes(expr, extractNodesFromBlock(body, context), context)
         }
@@ -317,6 +343,13 @@ class ComposeIrTransformer(
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
+        val receiverName = extractReceiverName(call)
+
+        // Evaluate bound composable lambda slots passed into an inlined wrapper (e.g. `content()` or `content.invoke()`)
+        val boundSlot = resolveInvokedLambdaSlot(calleeName, receiverName, context)
+        if (boundSlot != null) {
+            return evaluateLambdaSlot(boundSlot)
+        }
 
         // Single Template Extraction for LazyListScope DSL declarations (item, items, itemsIndexed)
         if (context.inLazyListScope && calleeName in LAZY_ITEM_CALLEE_NAMES) {
@@ -360,46 +393,165 @@ class ComposeIrTransformer(
             return applyModifierToNodes(nodes, modifierValues, location)
         }
 
-        return handleNonPrimitiveCall(calleeName, call, location, context)
+        return handleNonPrimitiveCall(calleeName, receiverName, call, location, context)
     }
 
     /**
-     * Expands a same-file composable with recursion protection.
-     * For external UI calls, reads the content block or creates a leaf placeholder when no content is available.
+     * Expands a same-file or bounded external composable (d <= 2) with cycle protection and lambda-slot substitution.
+     * Falls back to content unwrapping or a generic leaf placeholder when unresolved or beyond the depth limit.
      */
     private fun handleNonPrimitiveCall(
+        calleeName: String,
+        receiverName: String?,
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): List<LayoutNode> {
+        // 1. Direct call matching a local Composable function in the same source file (does not consume cross-file depth)
+        if (receiverName == null) {
+            val helperFunction = context.intraFileComposables[calleeName]
+            if (helperFunction != null) {
+                val target = InlineTarget(
+                    calleeName = calleeName,
+                    functionKey = calleeName,
+                    function = helperFunction,
+                    parsedFile = context.parsedFile,
+                    filePath = context.filePath,
+                    document = context.document,
+                    intraFileComposables = context.intraFileComposables,
+                    crossFileDepth = context.crossFileDepth
+                )
+                return inlineComposable(target, call, location, context)
+            }
+        }
+
+        // 2. External or object-scoped composable within Bounded Feature-Level Scope (d <= 2, FR-12)
+        val externalResolution = resolveExternalComposable(calleeName, receiverName, call, context)
+        if (externalResolution != null) {
+            val targetPath = externalResolution.parsedFile.filePath
+            val isSameFile = targetPath.toAbsolutePath().normalize() == context.filePath.toAbsolutePath().normalize()
+            val nextDepth = if (isSameFile) context.crossFileDepth else context.crossFileDepth + 1
+            val resolvedName = externalResolution.function.name ?: calleeName
+            val functionKey = if (receiverName != null) "$receiverName.$resolvedName" else resolvedName
+
+            if (nextDepth <= MAX_CROSS_FILE_INLINING_DEPTH) {
+                val target = InlineTarget(
+                    calleeName = calleeName,
+                    functionKey = functionKey,
+                    function = externalResolution.function,
+                    parsedFile = externalResolution.parsedFile,
+                    filePath = targetPath,
+                    document = externalResolution.parsedFile.ktFile.viewProvider.document,
+                    intraFileComposables = externalResolution.intraFileComposables,
+                    crossFileDepth = nextDepth
+                )
+                return inlineComposable(target, call, location, context)
+            }
+        }
+
+        // 3. Fallback for unresolved, 3rd-party, or depth-exceeded calls
+        return fallbackNonPrimitiveCall(calleeName, call, location, context)
+    }
+
+    /**
+     * Resolves an external or object-scoped composable through the active [ExternalComposableLookupSession].
+     * Skips disk lookups completely when a direct call has already reached [MAX_CROSS_FILE_INLINING_DEPTH].
+     */
+    private fun resolveExternalComposable(
+        calleeName: String,
+        receiverName: String?,
+        call: KtCallExpression,
+        context: TransformContext
+    ): ExternalComposableResolution? {
+        val lookupSession = context.externalLookupSession ?: return null
+        val callingFile = context.parsedFile ?: return null
+        if (receiverName == null && context.crossFileDepth >= MAX_CROSS_FILE_INLINING_DEPTH) return null
+
+        val namedArguments = call.valueArguments.mapNotNullTo(HashSet()) { PsiExpressionUtils.extractArgumentName(it) }
+        return lookupSession.resolve(
+            calleeName = calleeName,
+            callingFile = callingFile,
+            receiverName = receiverName,
+            namedArguments = namedArguments
+        )
+    }
+
+    /**
+     * Inlines [target] into the IR tree with cycle protection, lambda-slot substitution,
+     * and call-site modifier merging.
+     */
+    private fun inlineComposable(
+        target: InlineTarget,
+        call: KtCallExpression,
+        location: SourceLocation,
+        callerContext: TransformContext
+    ): List<LayoutNode> {
+        val key = InliningKey(
+            filePath = target.filePath.toAbsolutePath().normalize(),
+            functionKey = target.functionKey
+        )
+        // Guard against direct or cross-file mutual recursion cycles
+        if (callerContext.inliningStack.contains(key)) {
+            return listOf(
+                LeafNode(
+                    kind = LeafKind.GENERIC,
+                    name = "${target.calleeName} (recursive)",
+                    sourceLocation = location
+                )
+            )
+        }
+
+        val boundSlots = bindLambdaSlots(call, target.function, callerContext)
+        val isLazyExtension = target.function.receiverTypeReference?.text?.contains("LazyListScope") == true
+        val childContext = callerContext.copy(
+            filePath = target.filePath,
+            document = target.document,
+            intraFileComposables = target.intraFileComposables,
+            localDeclarations = emptyMap(),
+            inLazyListScope = callerContext.inLazyListScope && isLazyExtension,
+            parsedFile = target.parsedFile,
+            crossFileDepth = target.crossFileDepth,
+            lambdaSlots = boundSlots.slots
+        )
+
+        callerContext.inliningStack.add(key)
+        val inlinedNodes = try {
+            extractNodesFromFunctionBody(target.function, childContext)
+        } finally {
+            callerContext.inliningStack.remove(key)
+        }
+
+        // Safety net: preserve caller's trailing lambda children if the wrapper never invoked its slot
+        val trailingSlot = boundSlots.trailingSlot
+        if (trailingSlot != null && !trailingSlot.isConsumed) {
+            return fallbackNonPrimitiveCall(target.calleeName, call, location, callerContext)
+        }
+
+        val modifierValues = ComposeModifierParser.parse(call, callerContext.localDeclarations, callerContext.themeTokens)
+        return applyModifierToNodes(inlinedNodes, modifierValues, location)
+    }
+
+    private data class InlineTarget(
+        val calleeName: String,
+        val functionKey: String,
+        val function: KtNamedFunction,
+        val parsedFile: ParsedKotlinFile?,
+        val filePath: Path,
+        val document: Document?,
+        val intraFileComposables: Map<String, KtNamedFunction>,
+        val crossFileDepth: Int
+    )
+
+    /**
+     * Handles PascalCase UI calls that could not be inlined (3rd-party wrappers, unresolved external components,
+     * or calls beyond [MAX_CROSS_FILE_INLINING_DEPTH]) and ignores lowercase non-UI calls.
+     */
+    private fun fallbackNonPrimitiveCall(
         calleeName: String,
         call: KtCallExpression,
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        // 1. Check if the call matches a local Composable function in the same source file
-        val helperFunction = context.intraFileComposables[calleeName]
-        if (helperFunction != null) {
-            // Guard against infinite recursion when a Composable references itself
-            if (context.inliningStack.contains(calleeName)) {
-                return listOf(
-                    LeafNode(
-                        kind = LeafKind.GENERIC,
-                        name = "$calleeName (recursive)",
-                        sourceLocation = location
-                    )
-                )
-            }
-
-            // Push callee name onto the inlining stack, extract child nodes, then pop
-            context.inliningStack.add(calleeName)
-            val inlinedNodes = try {
-                extractNodesFromFunctionBody(helperFunction, context)
-            } finally {
-                context.inliningStack.remove(calleeName)
-            }
-
-            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations, context.themeTokens)
-            return applyModifierToNodes(inlinedNodes, modifierValues, location)
-        }
-
-        // 2. PascalCase call outside intra-file map
         if (calleeName.firstOrNull()?.isUpperCase() == true) {
             val lambda = PsiExpressionUtils.findLambda(call)
             if (lambda != null) {
@@ -440,9 +592,109 @@ class ComposeIrTransformer(
             return applyModifierToNodes(listOf(leaf), modifierValues, location)
         }
 
-        // 3. Lowercase non-UI function call (e.g. println, remember, Log.d) -> ignore
+        // Lowercase non-UI function call (e.g. println, remember, Log.d) -> ignore
         return emptyList()
     }
+
+    /**
+     * Extracts the simple identifier receiver name when [call] is the selector of a dot-qualified expression
+     * such as `Skeletons.SectionDetail(...)` or `content.invoke()`.
+     */
+    private fun extractReceiverName(call: KtCallExpression): String? {
+        val qualified = call.parent as? KtDotQualifiedExpression ?: return null
+        if (qualified.selectorExpression !== call) return null
+        return (qualified.receiverExpression as? KtNameReferenceExpression)?.getReferencedName()
+    }
+
+    /**
+     * Resolves a bound [LambdaSlot] invoked either directly (`content()`) or explicitly (`content.invoke()`).
+     */
+    private fun resolveInvokedLambdaSlot(
+        calleeName: String,
+        receiverName: String?,
+        context: TransformContext
+    ): LambdaSlot? {
+        if (context.lambdaSlots.isEmpty()) return null
+        if (receiverName == null) {
+            return context.lambdaSlots[calleeName]
+        }
+        if (calleeName == "invoke") {
+            return context.lambdaSlots[receiverName]
+        }
+        return null
+    }
+
+    /**
+     * Evaluates a bound [LambdaSlot] inside its original caller context and marks it as consumed.
+     */
+    private fun evaluateLambdaSlot(slot: LambdaSlot): List<LayoutNode> {
+        slot.markConsumed()
+        return extractNodesFromBlock(slot.body, slot.callerContext)
+    }
+
+    /**
+     * Maps named, positional, and trailing lambda arguments at [call] to parameter names of [calleeFunction].
+     * Also forwards already-bound slots from [callerContext] when passed by identifier (e.g. `content = content`).
+     */
+    private fun bindLambdaSlots(
+        call: KtCallExpression,
+        calleeFunction: KtNamedFunction,
+        callerContext: TransformContext
+    ): BoundLambdaSlots {
+        val slots = LinkedHashMap<String, LambdaSlot>()
+        val parameters = calleeFunction.valueParameters
+
+        // 1. Named lambda arguments (e.g. `loadingContent = { ... }`) and forwarded slots
+        for (arg in call.valueArguments) {
+            val paramName = PsiExpressionUtils.extractArgumentName(arg) ?: continue
+            val slot = resolveArgumentLambdaSlot(arg.getArgumentExpression(), callerContext) ?: continue
+            slots[paramName] = slot
+        }
+
+        // 2. Positional (unnamed) lambda arguments aligned with parameter declaration order
+        val argumentList = call.valueArgumentList?.arguments.orEmpty()
+        for ((index, arg) in argumentList.withIndex()) {
+            if (PsiExpressionUtils.extractArgumentName(arg) != null) continue
+            val paramName = parameters.getOrNull(index)?.name ?: continue
+            if (paramName in slots) continue
+            val slot = resolveArgumentLambdaSlot(arg.getArgumentExpression(), callerContext) ?: continue
+            slots[paramName] = slot
+        }
+
+        // 3. Trailing lambda argument binds to the final parameter of the callee function
+        var trailingSlot: LambdaSlot? = null
+        val trailingBody = call.lambdaArguments.firstOrNull()?.getLambdaExpression()?.bodyExpression
+        if (trailingBody != null) {
+            val slot = LambdaSlot(body = trailingBody, callerContext = callerContext)
+            trailingSlot = slot
+            val lastParamName = parameters.lastOrNull()?.name
+            if (lastParamName != null && lastParamName !in slots) {
+                slots[lastParamName] = slot
+            }
+        }
+
+        return BoundLambdaSlots(slots = slots, trailingSlot = trailingSlot)
+    }
+
+    /**
+     * Extracts a [LambdaSlot] from an argument expression, supporting inline lambdas and forwarded slot references.
+     */
+    private fun resolveArgumentLambdaSlot(
+        expression: KtExpression?,
+        callerContext: TransformContext
+    ): LambdaSlot? {
+        val lambdaBody = PsiExpressionUtils.unwrapLambda(expression)?.bodyExpression
+        if (lambdaBody != null) {
+            return LambdaSlot(body = lambdaBody, callerContext = callerContext)
+        }
+        val refName = (expression as? KtNameReferenceExpression)?.getReferencedName() ?: return null
+        return callerContext.lambdaSlots[refName]
+    }
+
+    private data class BoundLambdaSlots(
+        val slots: Map<String, LambdaSlot>,
+        val trailingSlot: LambdaSlot?
+    )
 
     /**
      * Applies the call's modifiers to the first emitted node.

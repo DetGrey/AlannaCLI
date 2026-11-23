@@ -34,7 +34,7 @@ class ThemeFinder(
         projectRoot: Path? = null
     ): List<KtFile> {
         // Resolve project root from argument or infer by walking up directory tree
-        val root = projectRoot ?: inferProjectRoot(targetFile.filePath)
+        val root = projectRoot ?: ProjectSourceLocator.inferProjectRoot(targetFile.filePath)
         // Store discovered file paths in insertion order while preventing duplicates
         val candidatePaths = linkedSetOf<Path>()
 
@@ -93,17 +93,10 @@ class ThemeFinder(
             val matchedPackage = segments.subList(0, themeIndex + 1).joinToString(".")
 
             // Convert package dot-notation to relative filesystem directory segments
-            val relativeDir = matchedPackage.split('.').joinToString(File.separator)
+            val relativeDir = ProjectSourceLocator.toRelativePath(matchedPackage)
 
             // Check standard source root directories first for direct O(1) resolution
-            val candidateSourceDirs = listOf(
-                root.resolve(relativeDir),
-                root.resolve("app").resolve("src").resolve("main").resolve("java").resolve(relativeDir),
-                root.resolve("app").resolve("src").resolve("main").resolve("kotlin").resolve(relativeDir),
-                root.resolve("src").resolve("main").resolve("java").resolve(relativeDir),
-                root.resolve("src").resolve("main").resolve("kotlin").resolve(relativeDir)
-            )
-            val matchedDir = candidateSourceDirs.firstOrNull { Files.isDirectory(it) }
+            val matchedDir = ProjectSourceLocator.findPackageDirectory(root, matchedPackage)
             if (matchedDir != null) {
                 collectAllKotlinFiles(matchedDir, candidatePaths)
             } else {
@@ -218,22 +211,5 @@ class ThemeFinder(
             pathStr.contains("${File.separator}.gradle${File.separator}") ||
             pathStr.contains("${File.separator}.git${File.separator}") ||
             pathStr.contains("${File.separator}.idea${File.separator}")
-    }
-
-    private fun inferProjectRoot(startPath: Path): Path? {
-        var current: Path? = startPath.parent
-        // Traverse upwards until project root indicators are found
-        while (current != null) {
-            if (Files.exists(current.resolve("build.gradle.kts")) ||
-                Files.exists(current.resolve("build.gradle")) ||
-                Files.exists(current.resolve("settings.gradle.kts")) ||
-                Files.exists(current.resolve(".git"))
-            ) {
-                return current
-            }
-            current = current.parent
-        }
-        // Fallback to immediate parent directory if no project markers are detected
-        return startPath.parent
     }
 }

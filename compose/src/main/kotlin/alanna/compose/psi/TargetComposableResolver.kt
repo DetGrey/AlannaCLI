@@ -1,5 +1,6 @@
 package alanna.compose.psi
 
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
 
 /**
@@ -88,16 +89,36 @@ class TargetComposableResolver {
         )
     }
 
-    private fun isComposable(function: KtNamedFunction): Boolean {
-        return function.annotationEntries.any { entry ->
-            entry.shortName?.asString() == "Composable"
+    companion object {
+        /**
+         * Returns true if [function] carries a `@Composable` annotation.
+         */
+        internal fun isComposable(function: KtNamedFunction): Boolean {
+            return function.annotationEntries.any { entry ->
+                entry.shortName?.asString() == "Composable"
+            }
         }
-    }
 
-    private fun isPreview(function: KtNamedFunction): Boolean {
-        return function.annotationEntries.any { entry ->
-            val shortName = entry.shortName?.asString() ?: return@any false
-            shortName.endsWith("Preview") || shortName.endsWith("Previews")
+        /**
+         * Returns true if [function] carries a preview annotation (`@Preview`, `@ThemePreviews`, etc.).
+         */
+        internal fun isPreview(function: KtNamedFunction): Boolean {
+            return function.annotationEntries.any { entry ->
+                val shortName = entry.shortName?.asString() ?: return@any false
+                shortName.endsWith("Preview") || shortName.endsWith("Previews")
+            }
         }
+
+        /**
+         * Extracts a lookup map of all top-level non-preview `@Composable` functions declared in [ktFile].
+         */
+        internal fun extractIntraFileComposables(ktFile: KtFile): Map<String, KtNamedFunction> =
+            ktFile.declarations
+                .filterIsInstance<KtNamedFunction>()
+                .mapNotNull { fn ->
+                    val name = fn.name ?: return@mapNotNull null
+                    if (isComposable(fn) && !isPreview(fn)) name to fn else null
+                }
+                .toMap()
     }
 }

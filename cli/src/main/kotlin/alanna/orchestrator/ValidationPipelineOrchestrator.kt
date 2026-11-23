@@ -1,6 +1,7 @@
 package alanna.orchestrator
 
 import alanna.compose.parser.ComposeIrTransformer
+import alanna.compose.parser.ExternalComposableResolver
 import alanna.compose.parser.ThemeFinder
 import alanna.compose.psi.ComposableResolutionException
 import alanna.compose.psi.KotlinFileParser
@@ -36,7 +37,8 @@ open class ValidationPipelineOrchestrator(
     private val kotlinFileParser: KotlinFileParser = KotlinFileParser(environmentManager),
     private val composableResolver: TargetComposableResolver = TargetComposableResolver(),
     private val composeTransformer: ComposeIrTransformer = ComposeIrTransformer(
-        themeFinder = ThemeFinder(kotlinFileParser)
+        themeFinder = ThemeFinder(kotlinFileParser),
+        externalComposableResolver = ExternalComposableResolver(kotlinFileParser)
     ),
     private val figmaIngestionService: FigmaIngestionService = FigmaIngestionService(FigmaRestClient.create()),
     private val figmaTransformer: FigmaIrTransformer = FigmaIrTransformer
