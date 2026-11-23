@@ -19,4 +19,5 @@ rootProject.name = "alanna"
 include(":core-ir")
 include(":compose")
 include(":figma")
+include(":diff")
 include(":cli")
