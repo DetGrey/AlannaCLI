@@ -7,10 +7,11 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
 import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.IrValueComparison
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.compareIrValue
+import alanna.diff.engine.compareKnown
+import alanna.diff.rules.TopologyRule.Companion.CHILD_COUNT_MISMATCH
+import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
 
 /**
  * Rule 1: Topology, Alignment, and Flow Layout validation rule (A.19 §4.4.6, FR-08, NFR-07).
@@ -73,17 +74,17 @@ class TopologyRule : LayoutValidationRule {
         figma: ContainerNode,
         compose: ContainerNode
     ): LayoutDiagnostic? {
-        val comparison = compareIrValue(figma.direction, compose.direction)
-        if (comparison !is IrValueComparison.BothKnown || comparison.figma == comparison.compose) {
+        val (expectedDir, actualDir) = compareKnown(figma.direction, compose.direction) ?: return null
+        if (expectedDir == actualDir) {
             return null
         }
 
         return LayoutDiagnostic(
             ruleId = TOPOLOGY_DIRECTION_MISMATCH,
             severity = DiagnosticSeverity.ERROR,
-            message = "Expected ${comparison.figma.name} container direction, found ${comparison.compose.name}.",
-            expected = comparison.figma.name,
-            actual = comparison.compose.name
+            message = "Expected ${expectedDir.name} container direction, found ${actualDir.name}.",
+            expected = expectedDir.name,
+            actual = actualDir.name
         ).withNodes(figma, compose)
     }
 
@@ -96,8 +97,8 @@ class TopologyRule : LayoutValidationRule {
         compose: ContainerNode,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val primary = compareIrValue(figma.alignment.primary, compose.alignment.primary)
-        if (primary is IrValueComparison.BothKnown && primary.figma != primary.compose) {
+        val primary = compareKnown(figma.alignment.primary, compose.alignment.primary)
+        if (primary != null && primary.figma != primary.compose) {
             diagnostics.add(
                 LayoutDiagnostic(
                     ruleId = ALIGNMENT_PRIMARY_MISMATCH,
@@ -109,8 +110,8 @@ class TopologyRule : LayoutValidationRule {
             )
         }
 
-        val counter = compareIrValue(figma.alignment.counter, compose.alignment.counter)
-        if (counter is IrValueComparison.BothKnown && counter.figma != counter.compose) {
+        val counter = compareKnown(figma.alignment.counter, compose.alignment.counter)
+        if (counter != null && counter.figma != counter.compose) {
             diagnostics.add(
                 LayoutDiagnostic(
                     ruleId = ALIGNMENT_COUNTER_MISMATCH,
@@ -175,32 +176,26 @@ class TopologyRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val spacingComparison = compareIrValue(figmaFlow.lineSpacing, composeFlow.lineSpacing)
-        if (spacingComparison !is IrValueComparison.BothKnown) {
-            return
-        }
+        val (expectedLineSpacing, actualLineSpacing) =
+            compareKnown(figmaFlow.lineSpacing, composeFlow.lineSpacing) ?: return
 
-        val dpComparison = compareIrValue(
-            spacingComparison.figma.gapDp(0),
-            spacingComparison.compose.gapDp(0)
+        val mismatch = findDpMismatch(
+            expected = expectedLineSpacing.gapDp(0),
+            actual = actualLineSpacing.gapDp(0),
+            context = context
+        ) ?: return
+
+        val expectedDp = formatDp(mismatch.expectedDp)
+        val actualDp = formatDp(mismatch.actualDp)
+        diagnostics.add(
+            LayoutDiagnostic(
+                ruleId = FLOW_LINE_SPACING_MISMATCH,
+                severity = DiagnosticSeverity.ERROR,
+                message = "Expected $expectedDp flow line spacing, found $actualDp.",
+                expected = expectedDp,
+                actual = actualDp
+            ).withNodes(figma, compose)
         )
-        if (dpComparison !is IrValueComparison.BothKnown) {
-            return
-        }
-
-        if (!context.isWithinTolerance(dpComparison.figma, dpComparison.compose)) {
-            val expectedDp = formatDp(dpComparison.figma)
-            val actualDp = formatDp(dpComparison.compose)
-            diagnostics.add(
-                LayoutDiagnostic(
-                    ruleId = FLOW_LINE_SPACING_MISMATCH,
-                    severity = DiagnosticSeverity.ERROR,
-                    message = "Expected $expectedDp flow line spacing, found $actualDp.",
-                    expected = expectedDp,
-                    actual = actualDp
-                ).withNodes(figma, compose)
-            )
-        }
     }
 
     /**

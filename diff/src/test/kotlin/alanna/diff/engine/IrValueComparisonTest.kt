@@ -7,6 +7,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 /**
  * Unit tests for [compareIrValue], verifying all 3-state [IrValue] combinations (NFR-07).
@@ -62,6 +63,22 @@ class IrValueComparisonTest {
         val mismatch = assertIs<IrValueComparison.PresenceMismatch<Float>>(result)
         assertEquals(figma, mismatch.figma)
         assertEquals(compose, mismatch.compose)
+    }
+
+    /**
+     * Verifies that compareKnown returns BothKnown when both values are Known and null for
+     * Unknown, Absent, or PresenceMismatch combinations.
+     */
+    @Test
+    fun `compareKnown returns BothKnown only when both sides are Known`() {
+        val known = compareKnown(IrValue.Known(16f), IrValue.Known(12f))
+        val bothKnown = assertIs<IrValueComparison.BothKnown<Float>>(known)
+        assertEquals(16f, bothKnown.figma)
+        assertEquals(12f, bothKnown.compose)
+
+        assertNull(compareKnown(IrValue.Unknown("x"), IrValue.Known(12f)))
+        assertNull(compareKnown(IrValue.Known(16f), IrValue.Absent))
+        assertNull(compareKnown<Float>(IrValue.Absent, IrValue.Absent))
     }
 
     companion object {

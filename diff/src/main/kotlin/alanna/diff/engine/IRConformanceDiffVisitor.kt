@@ -116,7 +116,11 @@ class IRConformanceDiffVisitor(
         ) {
             if (figma is ContainerNode) {
                 val match = repeatNodeMatcher.match(repeat, figma.children, emptyList())
-                val childContext = context.withParent(figma.direction, figma.name ?: repeat.name)
+                val childContext = context.withParent(
+                    direction = figma.direction,
+                    containerLabel = figma.name ?: repeat.name,
+                    siblingCount = figma.children.size
+                )
                 scheduleMatchedRepeat(figma, repeat, match.matchedGroups, childContext, collector)
             } else {
                 val head = repeat.nodes.firstOrNull() ?: return
@@ -153,7 +157,11 @@ class IRConformanceDiffVisitor(
             context: ValidationContext,
             collector: DiagnosticCollector
         ) {
-            val childContext = context.withParent(parentFigma.direction, parentFigma.name ?: parentCompose.name)
+            val childContext = context.withParent(
+                direction = parentFigma.direction,
+                containerLabel = parentFigma.name ?: parentCompose.name,
+                siblingCount = parentFigma.children.size
+            )
             val steps = childAlignmentStrategy.align(parentFigma.children, composeChildren)
             val iterator = steps.listIterator(steps.size)
             while (iterator.hasPrevious()) {

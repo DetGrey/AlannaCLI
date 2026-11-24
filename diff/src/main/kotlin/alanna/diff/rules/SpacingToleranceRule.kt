@@ -8,10 +8,9 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.IrValueComparison
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.compareIrValue
+import alanna.diff.engine.compareKnown
 import java.util.Locale
 
 /**
@@ -66,13 +65,7 @@ class SpacingToleranceRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val spacingComparison = compareIrValue(figma.spacing, compose.spacing)
-        if (spacingComparison !is IrValueComparison.BothKnown) {
-            return
-        }
-
-        val figmaSpacing = spacingComparison.figma
-        val composeSpacing = spacingComparison.compose
+        val (figmaSpacing, composeSpacing) = compareKnown(figma.spacing, compose.spacing) ?: return
         if (isUniformSpacing(figmaSpacing) && isUniformSpacing(composeSpacing)) {
             if (!hasVisibleGaps(figma, compose)) {
                 return
@@ -119,19 +112,14 @@ class SpacingToleranceRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val dpComparison = compareIrValue(
-            figmaSpacing.gapDp(gapIndex),
-            composeSpacing.gapDp(gapIndex)
-        )
-        if (dpComparison !is IrValueComparison.BothKnown) {
-            return
-        }
-        if (context.isWithinTolerance(dpComparison.figma, dpComparison.compose)) {
-            return
-        }
+        val mismatch = findDpMismatch(
+            expected = figmaSpacing.gapDp(gapIndex),
+            actual = composeSpacing.gapDp(gapIndex),
+            context = context
+        ) ?: return
 
-        val expectedDp = formatDp(dpComparison.figma)
-        val actualDp = formatDp(dpComparison.compose)
+        val expectedDp = formatDp(mismatch.expectedDp)
+        val actualDp = formatDp(mismatch.actualDp)
         val message = if (includeGapIndexInMessage) {
             "Expected $expectedDp spacing at gap $gapIndex, found $actualDp."
         } else {
@@ -160,8 +148,7 @@ class SpacingToleranceRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val scrollComparison = compareIrValue(figma.scrollContentInsets, compose.scrollContentInsets)
-        if (scrollComparison is IrValueComparison.BothKnown) {
+        if (compareKnown(figma.scrollContentInsets, compose.scrollContentInsets) != null) {
             validatePaddingEdges(
                 figma = figma,
                 compose = compose,
@@ -237,26 +224,18 @@ class SpacingToleranceRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val paddingComparison = compareIrValue(figmaPadding, composePadding)
-        if (paddingComparison !is IrValueComparison.BothKnown) {
-            return
-        }
+        val (figmaKnownPadding, composeKnownPadding) = compareKnown(figmaPadding, composePadding) ?: return
 
         val kindLabel = if (isScrollInset) "scroll content inset" else "padding"
         for (edge in PaddingEdge.entries) {
-            val edgeComparison = compareIrValue(
-                paddingComparison.figma.effectiveDp(edge),
-                paddingComparison.compose.effectiveDp(edge)
-            )
-            if (edgeComparison !is IrValueComparison.BothKnown) {
-                continue
-            }
-            if (context.isWithinTolerance(edgeComparison.figma, edgeComparison.compose)) {
-                continue
-            }
+            val mismatch = findDpMismatch(
+                expected = figmaKnownPadding.effectiveDp(edge),
+                actual = composeKnownPadding.effectiveDp(edge),
+                context = context
+            ) ?: continue
 
-            val expectedDp = formatDp(edgeComparison.figma)
-            val actualDp = formatDp(edgeComparison.compose)
+            val expectedDp = formatDp(mismatch.expectedDp)
+            val actualDp = formatDp(mismatch.actualDp)
             val edgeLabel = edge.name.lowercase(Locale.ROOT)
             val location = resolvePaddingLocation(compose, edge, isScrollInset)
 

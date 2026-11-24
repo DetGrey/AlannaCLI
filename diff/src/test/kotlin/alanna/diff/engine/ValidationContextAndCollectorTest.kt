@@ -45,20 +45,34 @@ class ValidationContextAndCollectorTest {
     }
 
     /**
-     * Verifies that withParent returns a new immutable context with updated parentDirection and nodePath.
+     * Verifies that withParent returns a new immutable context with updated parentDirection,
+     * nodePath, and parentSiblingCount.
      */
     @Test
     fun `withParent updates parentDirection and appends non-blank container labels`() {
         val root = ValidationContext(toleranceDp = 0.5f)
-        val child = root.withParent(IrValue.Known(LayoutDirection.VERTICAL), "HeaderColumn")
+        val child = root.withParent(IrValue.Known(LayoutDirection.VERTICAL), "HeaderColumn", siblingCount = 3)
         val nested = child.withParent(IrValue.Unknown("No Auto Layout"), null)
 
         assertEquals(IrValue.Absent, root.parentDirection)
+        assertEquals(null, root.parentSiblingCount)
         assertEquals(IrValue.Known(LayoutDirection.VERTICAL), child.parentDirection)
         assertEquals(listOf("HeaderColumn"), child.nodePath)
+        assertEquals(3, child.parentSiblingCount)
         assertEquals(IrValue.Unknown("No Auto Layout"), nested.parentDirection)
         assertEquals(listOf("HeaderColumn"), nested.nodePath)
+        assertEquals(null, nested.parentSiblingCount)
         assertEquals(0.5f, nested.toleranceDp)
+    }
+
+    /**
+     * Verifies that ValidationContext rejects negative parentSiblingCount values (Fail-Fast).
+     */
+    @Test
+    fun `ValidationContext rejects negative parentSiblingCount`() {
+        assertFailsWith<IllegalArgumentException> {
+            ValidationContext(parentSiblingCount = -1)
+        }
     }
 
     /**

@@ -75,3 +75,17 @@ fun <T : Any> compareIrValue(
         else -> IrValueComparison.PresenceMismatch(figma = figma, compose = compose)
     }
 }
+
+/**
+ * Compares [figma] and [compose], returning [IrValueComparison.BothKnown] only when both sides
+ * carry known values and `null` otherwise (silently skipping `Unknown` and `Absent` states per NFR-07).
+ *
+ * @param figma Value extracted from the Figma IR node.
+ * @param compose Value extracted from the Compose IR node.
+ * @return [IrValueComparison.BothKnown] pair if both values are known, or `null` otherwise.
+ */
+fun <T : Any> compareKnown(
+    figma: IrValue<T>,
+    compose: IrValue<T>
+): IrValueComparison.BothKnown<T>? =
+    compareIrValue(figma, compose) as? IrValueComparison.BothKnown

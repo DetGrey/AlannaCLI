@@ -17,16 +17,21 @@ import kotlin.math.abs
  * @property preDiffWarnings Non-fatal warnings collected during pre-diff IR normalization passes.
  * @property parentDirection Layout direction of the enclosing parent container, or [IrValue.Absent] at the tree root.
  * @property nodePath Ordered ancestor path labels from the tree root to the current node for diagnostic context.
+ * @property parentSiblingCount Visible child count of the enclosing parent container, or `null` at the tree root.
  */
 data class ValidationContext(
     val toleranceDp: Float = DEFAULT_TOLERANCE_DP,
     val preDiffWarnings: List<PreDiffWarning> = emptyList(),
     val parentDirection: IrValue<LayoutDirection> = IrValue.Absent,
-    val nodePath: List<String> = emptyList()
+    val nodePath: List<String> = emptyList(),
+    val parentSiblingCount: Int? = null
 ) {
     init {
         require(toleranceDp.isFinite() && toleranceDp >= 0f) {
             "Tolerance must be a finite non-negative dp value, but was $toleranceDp."
+        }
+        require(parentSiblingCount == null || parentSiblingCount >= 0) {
+            "Parent sibling count must be non-negative, but was $parentSiblingCount."
         }
     }
 
@@ -39,11 +44,13 @@ data class ValidationContext(
      * @param direction Layout direction of the container being entered.
      * @param containerLabel Optional container label (for example the Figma layer name or Compose node name)
      *                       appended to [nodePath] when non-blank.
+     * @param siblingCount Visible child count of the container being entered, or `null` when unavailable.
      * @return A new [ValidationContext] reflecting the child container scope.
      */
     fun withParent(
         direction: IrValue<LayoutDirection>,
-        containerLabel: String? = null
+        containerLabel: String? = null,
+        siblingCount: Int? = null
     ): ValidationContext {
         val nextPath = if (!containerLabel.isNullOrBlank()) {
             val parent = nodePath as? AncestorPath ?: nodePath.toList()
@@ -53,7 +60,8 @@ data class ValidationContext(
         }
         return copy(
             parentDirection = direction,
-            nodePath = nextPath
+            nodePath = nextPath,
+            parentSiblingCount = siblingCount
         )
     }
 
