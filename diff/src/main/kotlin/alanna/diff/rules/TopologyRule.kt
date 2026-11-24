@@ -11,7 +11,6 @@ import alanna.diff.engine.IrValueComparison
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareIrValue
-import java.util.Locale
 
 /**
  * Rule 1: Topology, Alignment, and Flow Layout validation rule (A.19 §4.4.6, FR-08, NFR-07).
@@ -307,13 +306,6 @@ class TopologyRule : LayoutValidationRule {
         if (factor == 0L || value == 0L) return 0L
         if (value > MAX_TRACKED_COUNT / factor) return MAX_TRACKED_COUNT
         return (factor * value).coerceAtMost(MAX_TRACKED_COUNT)
-    }
-
-    private fun formatDp(value: Float): String {
-        val formatted = String.format(Locale.ROOT, "%.2f", value)
-            .trimEnd('0')
-            .trimEnd('.')
-        return "${formatted}dp"
     }
 
     /**
