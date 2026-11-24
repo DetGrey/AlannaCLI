@@ -1,5 +1,6 @@
 package alanna.diff.engine
 
+import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 
 /**
@@ -36,4 +37,30 @@ data class LayoutDiagnostic(
     val sourceLocation: SourceLocation? = null,
     val figmaNodeId: String? = null,
     val figmaNodeName: String? = null
-)
+) {
+    init {
+        require(ruleId.isNotBlank()) { "LayoutDiagnostic ruleId must not be blank." }
+        require(message.isNotBlank()) { "LayoutDiagnostic message must not be blank." }
+    }
+
+    /**
+     * Returns an immutable copy enriched with Figma design traceability metadata ([figmaNodeId],
+     * [figmaNodeName]) from [figma] and defaulting [sourceLocation] to [compose]'s source location
+     * when not already set (NFR-03).
+     *
+     * Preserves an existing non-null [sourceLocation] so rules can attach finer-grained modifier
+     * locations (such as specific padding or spacing lines) before enriching node metadata.
+     *
+     * @param figma Matched Figma IR node providing `id` and `name`.
+     * @param compose Matched Compose IR node providing the fallback source location.
+     * @return A copy of this diagnostic linked to both Figma and Compose references.
+     */
+    fun withNodes(
+        figma: LayoutNode,
+        compose: LayoutNode
+    ): LayoutDiagnostic = copy(
+        sourceLocation = sourceLocation ?: compose.sourceLocation,
+        figmaNodeId = figma.id,
+        figmaNodeName = figma.name
+    )
+}

@@ -16,6 +16,16 @@ class ConformanceDiffEngine(
 ) {
 
     /**
+     * Convenience constructor creating a [ConformanceDiffEngine] backed by a default
+     * [IRConformanceDiffVisitor] configured with [nodePairEvaluator] (such as a `CompositeRuleEngine`).
+     *
+     * @param nodePairEvaluator Evaluator invoked for each matched `(figma, compose)` node pair.
+     */
+    constructor(
+        nodePairEvaluator: NodePairEvaluator
+    ) : this(IRConformanceDiffVisitor(nodePairEvaluator = nodePairEvaluator))
+
+    /**
      * Compares [figmaTree] against [composeTree] under [context] and returns an immutable,
      * deterministic list of [LayoutDiagnostic] findings.
      *
