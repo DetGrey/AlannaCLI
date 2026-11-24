@@ -45,7 +45,12 @@ data class ValidationContext(
         direction: IrValue<LayoutDirection>,
         containerLabel: String? = null
     ): ValidationContext {
-        val nextPath = if (!containerLabel.isNullOrBlank()) nodePath + containerLabel else nodePath
+        val nextPath = if (!containerLabel.isNullOrBlank()) {
+            val parent = nodePath as? AncestorPath ?: nodePath.toList()
+            AncestorPath(parent, containerLabel)
+        } else {
+            nodePath
+        }
         return copy(
             parentDirection = direction,
             nodePath = nextPath
@@ -69,6 +74,42 @@ data class ValidationContext(
             return false
         }
         return abs(actualDp - expectedDp) <= toleranceDp
+    }
+
+    /**
+     * Shares ancestor labels between contexts so extending the path does not copy every label.
+     * The root-to-leaf list is materialized only if a consumer reads it.
+     */
+    private class AncestorPath(
+        private val parent: List<String>,
+        private val label: String
+    ) : AbstractList<String>() {
+        override val size: Int = parent.size + 1
+
+        private val orderedPath: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+            val labels = ArrayDeque<String>()
+            var path: List<String> = this
+            while (path is AncestorPath) {
+                labels.addFirst(path.label)
+                path = path.parent
+            }
+            buildList(size) {
+                addAll(path)
+                addAll(labels)
+            }
+        }
+
+        /** Returns the label at [index], with constant-time access to the closest ancestor. */
+        override fun get(index: Int): String = if (index == lastIndex) label else orderedPath[index]
+
+        /** Iterates labels from the root to the closest ancestor. */
+        override fun iterator(): Iterator<String> = orderedPath.iterator()
+
+        /** Iterates labels in either direction from the root. */
+        override fun listIterator(): ListIterator<String> = orderedPath.listIterator()
+
+        /** Iterates labels in either direction from [index]. */
+        override fun listIterator(index: Int): ListIterator<String> = orderedPath.listIterator(index)
     }
 
     companion object {

@@ -4,19 +4,22 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.TextNode
 
 /**
- * External Visitor implementing Terence Parr's Pattern 13 (*External Visitor*, A.21 §3)
- * for synchronous lock-step traversal of canonical Figma IR and Compose IR trees.
+ * Walks the Figma and Compose layout trees together (Terence Parr's External Visitor,
+ * Pattern 13, A.21 §3).
  *
- * Responsibilities:
- * - Unwraps root and nested [ChoiceNode]s deterministically via [ChoiceBranchSelector].
- * - Matches [RepeatNode] templates against consecutive Figma children with repeat-scoped
- *   diagnostic deduplication and known-count verification.
- * - Traverses container hierarchies recursively, including Figma containers with `direction = Unknown`
- *   (lacking Auto Layout) so child AutoLayout subtrees remain validated without false positives (NFR-07).
- * - Delegates node-pair validation cleanly to [nodePairEvaluator] and records results in [DiagnosticCollector].
+ * Uses [ChoiceBranchSelector] to pick the same branch for the same inputs, whether the choice
+ * is at the root or inside the tree. Matches [RepeatNode] templates to consecutive Figma
+ * children, checks the repeat count when it is known, and reports each finding once per repeat.
+ *
+ * Uses a stack of pending work to handle deep trees. It also checks children inside Figma
+ * frames without Auto Layout, where the direction is unknown (NFR-07).
+ *
+ * Calls [nodePairEvaluator] to check node pairs and adds the findings to [DiagnosticCollector].
  */
 class IRConformanceDiffVisitor(
     private val nodePairEvaluator: NodePairEvaluator = NodePairEvaluator.NO_OP,
@@ -26,13 +29,12 @@ class IRConformanceDiffVisitor(
 ) {
 
     /**
-     * Synchronously traverses [figma] and [compose] under [context], collecting all emitted
-     * [LayoutDiagnostic] findings into [collector].
+     * Synchronously traverses [figma] and [compose] using [context], collecting all emitted [LayoutDiagnostic] findings into [collector].
      *
      * @param figma Root or subtree node from canonical Figma IR.
      * @param compose Root or subtree node from canonical Compose IR.
-     * @param context Active validation context.
-     * @param collector Mutable diagnostic accumulator for the current run.
+     * @param context Settings and parent information for the layout checks.
+     * @param collector Records the findings for this run.
      */
     fun visit(
         figma: LayoutNode,
@@ -40,148 +42,241 @@ class IRConformanceDiffVisitor(
         context: ValidationContext,
         collector: DiagnosticCollector
     ) {
-        when (compose) {
-            is ChoiceNode -> visitSingleChoice(figma, compose, context, collector)
-            is RepeatNode -> visitSingleRepeat(figma, compose, context, collector)
-            else -> visitConcretePair(figma, compose, context, collector)
-        }
+        Traversal().run(figma, compose, context, collector)
     }
 
     /**
-     * Resolves a [ChoiceNode] at the current visit target and descends into the selected branch.
+     * Holds the work for one visit. Checking a node adds its children to the stack, so the
+     * visitor can reach them without making a new method call for every level of the tree.
      */
-    private fun visitSingleChoice(
-        figma: LayoutNode,
-        choice: ChoiceNode,
-        context: ValidationContext,
-        collector: DiagnosticCollector
-    ) {
-        val selectedBranch = choiceBranchSelector.selectForSingleNode(figma, choice)
-        when (selectedBranch.nodes.size) {
-            0 -> Unit
-            1 -> visit(figma, selectedBranch.nodes.single(), context, collector)
-            else -> {
-                if (figma is ContainerNode) {
-                    val childContext = context.withParent(figma.direction, figma.name ?: choice.name)
-                    visitAlignedChildren(figma, figma.children, selectedBranch.nodes, childContext, collector)
-                } else {
-                    visit(figma, selectedBranch.nodes.first(), context, collector)
+    private inner class Traversal {
+        private val pending = ArrayDeque<() -> Unit>()
+
+        /**
+         * Schedules the root pair to the stack and runs the most recently added task until the stack is empty.
+         */
+        fun run(
+            figma: LayoutNode,
+            compose: LayoutNode,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
+            schedulePair(figma, compose, context, collector)
+            while (pending.isNotEmpty()) {
+                pending.removeLast().invoke()
+            }
+        }
+
+        /**
+         * Schedules a pair to the stack. When its turn comes, pick a branch, match a repeat, or check
+         * the nodes directly, depending on the Compose node.
+         */
+        private fun schedulePair(
+            figma: LayoutNode,
+            compose: LayoutNode,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
+            pending.addLast {
+                when (compose) {
+                    is ChoiceNode -> visitSingleChoice(figma, compose, context, collector)
+                    is RepeatNode -> visitSingleRepeat(figma, compose, context, collector)
+                    else -> visitConcretePair(figma, compose, context, collector)
+                }
+            }
+        }
+
+        /**
+         * Picks the [ChoiceNode] branch that best matches the Figma node and adds its work to the stack.
+         */
+        private fun visitSingleChoice(
+            figma: LayoutNode,
+            choice: ChoiceNode,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
+            val branch = choiceBranchSelector.selectForSingleNode(figma, choice).nodes
+            if (branch.isEmpty()) return
+            if (branch.size == 1 || figma !is ContainerNode) {
+                schedulePair(figma, branch.first(), context, collector)
+                return
+            }
+            scheduleAlignedChildren(figma, choice, branch, context, collector)
+        }
+
+        /**
+         * Resolves a [RepeatNode] when it appears directly as the target (e.g. a top-level loop).
+         * Match the template against the container's children or use its first node for a single Figma node.
+         */
+        private fun visitSingleRepeat(
+            figma: LayoutNode,
+            repeat: RepeatNode,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
+            if (figma is ContainerNode) {
+                val match = repeatNodeMatcher.match(repeat, figma.children, emptyList())
+                val childContext = context.withParent(figma.direction, figma.name ?: repeat.name)
+                scheduleMatchedRepeat(figma, repeat, match.matchedGroups, childContext, collector)
+            } else {
+                val head = repeat.nodes.firstOrNull() ?: return
+                schedulePair(figma, head, context, collector)
+            }
+        }
+
+        /**
+         * Checks the Figma node against a Compose layout node such as text, an icon, or a container.
+         * Pairs with a Compose choice or repeat are handled before reaching this method.
+         * If both nodes are containers, add their children to the stack for checking.
+         */
+        private fun visitConcretePair(
+            figma: LayoutNode,
+            compose: LayoutNode,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
+            collector.addAll(nodePairEvaluator.evaluate(figma, compose, context))
+            if (figma is ContainerNode && compose is ContainerNode) {
+                // Check the children even when the Figma frame has no Auto Layout.
+                scheduleAlignedChildren(figma, compose, compose.children, context, collector)
+            }
+        }
+
+        /**
+         * Matches the children and adds the results to the stack in reverse order.
+         * The last task added runs first. Add B before A so A and its children run before B.
+         */
+        private fun scheduleAlignedChildren(
+            parentFigma: ContainerNode,
+            parentCompose: LayoutNode,
+            composeChildren: List<LayoutNode>,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
+            val childContext = context.withParent(parentFigma.direction, parentFigma.name ?: parentCompose.name)
+            val steps = childAlignmentStrategy.align(parentFigma.children, composeChildren)
+            val iterator = steps.listIterator(steps.size)
+            while (iterator.hasPrevious()) {
+                when (val step = iterator.previous()) {
+                    is ChildAlignmentStep.MatchedPair ->
+                        schedulePair(step.figma, step.compose, childContext, collector)
+                    is ChildAlignmentStep.MatchedRepeat -> pending.addLast {
+                        scheduleMatchedRepeat(parentFigma, step.repeat, step.figmaGroups, childContext, collector)
+                    }
+                    is ChildAlignmentStep.TypeMismatch -> pending.addLast {
+                        collector.add(buildTypeMismatch(step.figma, step.compose))
+                    }
+                    is ChildAlignmentStep.UnmatchedFigma -> pending.addLast {
+                        collector.add(buildMissingNode(step.figma, parentCompose))
+                    }
+                    is ChildAlignmentStep.UnmatchedCompose -> pending.addLast {
+                        collector.add(buildExtraNode(parentFigma, step.compose))
+                    }
+                    is ChildAlignmentStep.SkippedOptionalCompose -> Unit
+                }
+            }
+        }
+
+        /**
+         * Checks the repeat count when it is known, then adds each group to the stack for checking.
+         * The groups share a set of findings already reported for this repeat.
+         */
+        private fun scheduleMatchedRepeat(
+            parentFigma: ContainerNode,
+            repeat: RepeatNode,
+            matchedGroups: List<List<LayoutNode>>,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
+            val knownCount = (repeat.count as? IrValue.Known)?.value
+            if (knownCount != null && matchedGroups.size != knownCount) {
+                collector.add(
+                    LayoutDiagnostic(
+                        ruleId = RULE_REPEAT_COUNT_MISMATCH,
+                        severity = DiagnosticSeverity.ERROR,
+                        message = "Expected $knownCount repeated item(s) from Compose loop, but found ${matchedGroups.size} matching item(s) in Figma.",
+                        expected = knownCount.toString(),
+                        actual = matchedGroups.size.toString()
+                    ).withNodes(parentFigma, repeat)
+                )
+            }
+
+            val seenKeys = LinkedHashSet<DiagnosticCollector.DiagnosticKey>()
+            for (groupIndex in matchedGroups.indices.reversed()) {
+                val group = matchedGroups[groupIndex]
+                pending.addLast {
+                    val iterationCollector = DiagnosticCollector()
+                    // Add the merge first so all node checks in this group run before it.
+                    pending.addLast {
+                        collector.addAllDeduplicated(iterationCollector.diagnostics(), seenKeys)
+                    }
+                    val template = repeat.nodes.listIterator(repeat.nodes.size)
+                    while (template.hasPrevious()) {
+                        val node = template.previous()
+                        schedulePair(group[template.nextIndex()], node, context, iterationCollector)
+                    }
                 }
             }
         }
     }
 
-    /**
-     * Resolves a [RepeatNode] when it appears directly as the visit target (e.g. a top-level loop).
-     */
-    private fun visitSingleRepeat(
-        figma: LayoutNode,
-        repeat: RepeatNode,
-        context: ValidationContext,
-        collector: DiagnosticCollector
-    ) {
-        if (figma is ContainerNode) {
-            val match = repeatNodeMatcher.match(
-                repeat = repeat,
-                remainingFigma = figma.children,
-                followingCompose = emptyList()
-            )
-            val childContext = context.withParent(figma.direction, figma.name ?: repeat.name)
-            visitMatchedRepeat(figma, repeat, match.matchedGroups, childContext, collector)
-        } else {
-            val head = repeat.nodes.firstOrNull() ?: return
-            visit(figma, head, context, collector)
-        }
+    private fun buildTypeMismatch(figma: LayoutNode, compose: LayoutNode): LayoutDiagnostic {
+        val expected = describeType(figma)
+        val actual = describeType(compose)
+        return LayoutDiagnostic(
+            ruleId = RULE_NODE_TYPE_MISMATCH,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Expected a Figma $expected node, but found a Compose $actual node at this position.",
+            expected = expected,
+            actual = actual
+        ).withNodes(figma, compose)
     }
 
-    /**
-     * Evaluates a matched pair of concrete IR nodes and recursively aligns children when both
-     * sides are [ContainerNode]s.
-     */
-    private fun visitConcretePair(
-        figma: LayoutNode,
-        compose: LayoutNode,
-        context: ValidationContext,
-        collector: DiagnosticCollector
-    ) {
-        collector.addAll(nodePairEvaluator.evaluate(figma, compose, context))
-
-        if (figma is ContainerNode && compose is ContainerNode) {
-            // Continue into children even when figma.direction is Unknown (non-AutoLayout frame)
-            // so nested AutoLayout subtrees are still validated while axis rules skip Unknown fields.
-            val containerLabel = figma.name ?: compose.name
-            val childContext = context.withParent(figma.direction, containerLabel)
-            visitAlignedChildren(figma, figma.children, compose.children, childContext, collector)
-        }
+    private fun buildMissingNode(figma: LayoutNode, parentCompose: LayoutNode): LayoutDiagnostic {
+        val expected = describeNode(figma)
+        return LayoutDiagnostic(
+            ruleId = RULE_MISSING_NODE_ERROR,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Figma child $expected has no matching Compose node.",
+            expected = expected
+        ).withNodes(figma, parentCompose)
     }
 
-    /**
-     * Aligns children of a container pair using [childAlignmentStrategy] and visits each matched
-     * pair or repeat group in deterministic order.
-     */
-    private fun visitAlignedChildren(
-        parentFigma: ContainerNode,
-        figmaChildren: List<LayoutNode>,
-        composeChildren: List<LayoutNode>,
-        childContext: ValidationContext,
-        collector: DiagnosticCollector
-    ) {
-        val steps = childAlignmentStrategy.align(figmaChildren, composeChildren)
-        for (step in steps) {
-            when (step) {
-                is ChildAlignmentStep.MatchedPair ->
-                    visit(step.figma, step.compose, childContext, collector)
-                is ChildAlignmentStep.MatchedRepeat ->
-                    visitMatchedRepeat(parentFigma, step.repeat, step.figmaGroups, childContext, collector)
-                is ChildAlignmentStep.SkippedOptionalCompose,
-                is ChildAlignmentStep.UnmatchedFigma,
-                is ChildAlignmentStep.UnmatchedCompose -> Unit
-            }
-        }
+    private fun buildExtraNode(parentFigma: ContainerNode, compose: LayoutNode): LayoutDiagnostic {
+        val actual = describeNode(compose)
+        return LayoutDiagnostic(
+            ruleId = RULE_EXTRA_NODE_WARNING,
+            severity = DiagnosticSeverity.WARNING,
+            message = "Compose child $actual has no matching Figma node.",
+            actual = actual
+        ).withNodes(parentFigma, compose)
     }
 
-    /**
-     * Validates all matched Figma iteration groups against [repeat]'s template nodes,
-     * deduplicating identical diagnostics within this repeat scope and checking known counts.
-     */
-    private fun visitMatchedRepeat(
-        parentFigma: ContainerNode,
-        repeat: RepeatNode,
-        matchedGroups: List<List<LayoutNode>>,
-        context: ValidationContext,
-        collector: DiagnosticCollector
-    ) {
-        // Verify exact repetition count only when Compose statically knows the count (skip Unknown per NFR-07)
-        val knownCount = (repeat.count as? IrValue.Known)?.value
-        if (knownCount != null && matchedGroups.size != knownCount) {
-            collector.add(
-                LayoutDiagnostic(
-                    ruleId = RULE_REPEAT_COUNT_MISMATCH,
-                    severity = DiagnosticSeverity.ERROR,
-                    message = "Expected $knownCount repeated item(s) from Compose loop, but found ${matchedGroups.size} matching item(s) in Figma.",
-                    expected = knownCount.toString(),
-                    actual = matchedGroups.size.toString(),
-                    sourceLocation = repeat.sourceLocation,
-                    figmaNodeId = parentFigma.id,
-                    figmaNodeName = parentFigma.name
-                )
-            )
-        }
+    private fun describeNode(node: LayoutNode): String {
+        val label = (node as? TextNode)?.text?.ifBlank { null } ?: node.name
+        val type = describeType(node)
+        return if (label.isNullOrBlank()) type else "'$label' ($type)"
+    }
 
-        val seenKeys = LinkedHashSet<DiagnosticCollector.DiagnosticKey>()
-        val template = repeat.nodes
-
-        for (group in matchedGroups) {
-            val iterationCollector = DiagnosticCollector()
-            for (i in template.indices) {
-                visit(group[i], template[i], context, iterationCollector)
-            }
-            collector.addAllDeduplicated(iterationCollector.diagnostics(), seenKeys)
-        }
+    private fun describeType(node: LayoutNode): String = when (node) {
+        is ContainerNode -> "container"
+        is TextNode -> "text"
+        is LeafNode -> "leaf (${node.kind.name})"
+        is ChoiceNode -> "choice"
+        is RepeatNode -> "repeat"
     }
 
     companion object {
-        /** Diagnostic rule ID emitted when a statically known repeat count disagrees with matched Figma items. */
+        /** Finding recorded when the known Compose repeat count differs from the number of Figma groups. */
         const val RULE_REPEAT_COUNT_MISMATCH: String = "REPEAT_COUNT_MISMATCH"
+
+        /** Finding recorded when a Compose child has no matching Figma child. */
+        const val RULE_EXTRA_NODE_WARNING: String = "EXTRA_NODE_WARNING"
+
+        /** Finding recorded when a Figma child has no matching Compose child. */
+        const val RULE_MISSING_NODE_ERROR: String = "MISSING_NODE_ERROR"
+
+        /** Finding recorded when children at the same matched position have incompatible types. */
+        const val RULE_NODE_TYPE_MISMATCH: String = "NODE_TYPE_MISMATCH"
     }
 }

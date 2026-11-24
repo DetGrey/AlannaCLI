@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed regression where `Modifier.aspectRatio` triggered fail-safe checks in `hasUnreadableModifier`, invalidating valid sizing constraints (e.g. `width(100.dp)`) across modifier chains.
 
 ### Changed
+- Breaking internal `:diff` API change. `ChildAlignmentStep` includes `TypeMismatch`. The default diff engine aligns concrete children with one-element lookahead and reports `MISSING_NODE_ERROR`, `EXTRA_NODE_WARNING`, and `NODE_TYPE_MISMATCH`.
 - Breaking IR output change. Figma `LeafKind.ICON` nodes (`VECTOR` and collapsed `BOOLEAN_OPERATION`) now map their solid vector fill to `LeafNode.tint` instead of `StyleProperties.background` (leaving `style.background` `Absent`), aligning 1:1 with Compose `Icon(..., tint = ...)` and mirroring `TextNode.color`.
 - Breaking internal `:core-ir` API change. `LayoutNode.flattenRedundantBoxes()` now returns `IrPassResult(node, warnings)` instead of accepting an `onRedundantBox: (SourceLocation) -> Unit` callback, unifying pre-diff warning collection as pure return values.
 - Breaking IR output change. Container direction in `ContainerNode.direction` is now represented as `IrValue<LayoutDirection>`. Explicit directions (`VERTICAL`, `HORIZONTAL`, `STACK`) are wrapped in `IrValue.Known`. Figma frames and groups lacking Auto Layout are mapped to `IrValue.Unknown("Figma container lacks Auto Layout direction")` with `Absent` spacing and padding, preventing un-autolayouted containers from falsely defaulting to `STACK`.

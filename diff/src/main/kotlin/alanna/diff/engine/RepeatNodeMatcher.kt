@@ -4,6 +4,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
+import java.util.RandomAccess
 
 /**
  * Result of matching a Compose [RepeatNode] template against consecutive Figma sibling nodes.
@@ -41,6 +42,27 @@ class RepeatNodeMatcher(
         repeat: RepeatNode,
         remainingFigma: List<LayoutNode>,
         followingCompose: List<LayoutNode>
+    ): RepeatMatchResult = match(
+        repeat = repeat,
+        remainingFigma = if (remainingFigma is RandomAccess) remainingFigma else remainingFigma.toList(),
+        requiredTrailingSlots = followingCompose.sumOf(::minimumRequiredSlots),
+        nextRequiredSibling = followingCompose.firstOrNull { !it.isOptional }
+    )
+
+    /**
+     * Matches groups using the caller's incrementally maintained summary of the Compose suffix.
+     *
+     * @param repeat Compose template to match.
+     * @param remainingFigma Unconsumed Figma siblings in a random-access list.
+     * @param requiredTrailingSlots Minimum Figma slots reserved for subsequent Compose siblings.
+     * @param nextRequiredSibling First required Compose sibling after the repeat, if any.
+     * @return Matched iteration groups and the number of Figma nodes they consume.
+     */
+    internal fun match(
+        repeat: RepeatNode,
+        remainingFigma: List<LayoutNode>,
+        requiredTrailingSlots: Long,
+        nextRequiredSibling: LayoutNode?
     ): RepeatMatchResult {
         val template = repeat.nodes
         if (template.isEmpty() || remainingFigma.isEmpty()) {
@@ -52,8 +74,6 @@ class RepeatNodeMatcher(
             return RepeatMatchResult(matchedGroups = emptyList(), consumedFigmaCount = 0)
         }
 
-        val requiredTrailingSlots = countRequiredTrailingSlots(followingCompose)
-        val nextFollowing = followingCompose.firstOrNull { !it.isOptional }
         val templateSize = template.size
 
         val matchedGroups = mutableListOf<List<LayoutNode>>()
@@ -68,10 +88,10 @@ class RepeatNodeMatcher(
             if (!isCompatibleGroup(candidateGroup, template)) break
 
             // Stop when the next trailing sibling matches this position strictly better than the loop template
-            if (nextFollowing != null
+            if (nextRequiredSibling != null
                 && matchesFollowingSiblingBetter(
                     candidateGroup.first(),
-                    template.first(), nextFollowing
+                    template.first(), nextRequiredSibling
                 )
             ) {
                 break
@@ -92,32 +112,12 @@ class RepeatNodeMatcher(
         is IrValue.Unknown, IrValue.Absent -> Int.MAX_VALUE
     }
 
-    /**
-     * Counts the minimum number of concrete Figma sibling slots required by [followingCompose].
-     * Optional nodes, choices with empty branches, and dynamic repeats require 0 guaranteed slots.
-     */
-    private fun countRequiredTrailingSlots(followingCompose: List<LayoutNode>): Int {
-        var required = 0
-        for (node in followingCompose) {
-            if (node.isOptional) continue
-            required += when (node) {
-                is ChoiceNode -> node.branches.minOfOrNull { it.nodes.size } ?: 0
-                is RepeatNode -> {
-                    val knownCount = (node.count as? IrValue.Known)?.value?.coerceAtLeast(0) ?: 0
-                    knownCount * node.nodes.size
-                }
-                else -> 1
-            }
-        }
-        return required
-    }
-
     private fun isCompatibleGroup(
         figmaGroup: List<LayoutNode>,
         template: List<LayoutNode>
     ): Boolean {
-        for (i in template.indices) {
-            if (!scorer.isStructurallyCompatible(figmaGroup[i], template[i])) {
+        for ((i, templateNode) in template.withIndex()) {
+            if (!scorer.isStructurallyCompatible(figmaGroup[i], templateNode)) {
                 return false
             }
         }
@@ -133,5 +133,23 @@ class RepeatNodeMatcher(
         if (followingScore <= 0) return false
         val templateScore = scorer.scoreNodePair(figmaNode, templateHead)
         return followingScore > templateScore
+    }
+
+    companion object {
+        /**
+         * Counts the minimum sibling slots reserved for [node]. Counts above the maximum list
+         * size are equivalent for matching and capped so a sum over siblings fits in a Long.
+         */
+        internal fun minimumRequiredSlots(node: LayoutNode): Long {
+            if (node.isOptional) return 0
+            return when (node) {
+                is ChoiceNode -> node.branches.minOfOrNull { it.nodes.size }?.toLong() ?: 0L
+                is RepeatNode -> {
+                    val knownCount = (node.count as? IrValue.Known)?.value?.coerceAtLeast(0) ?: 0
+                    (knownCount.toLong() * node.nodes.size).coerceAtMost(Int.MAX_VALUE.toLong() + 1)
+                }
+                else -> 1L
+            }
+        }
     }
 }

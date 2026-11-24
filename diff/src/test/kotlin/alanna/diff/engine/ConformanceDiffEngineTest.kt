@@ -5,6 +5,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
@@ -12,6 +13,8 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -283,5 +286,134 @@ class ConformanceDiffEngineTest {
         repeat(20) {
             assertEquals(firstRun, engine.diff(figmaRoot, composeRoot))
         }
+    }
+
+    /**
+     * Verifies the diagnostic and traceability for a missing or extra child in the middle of a list.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `reports a middle child without a counterpart`(extraCompose: Boolean) {
+        val title = text("Title")
+        val help = text("Help", line = 12).copy(id = "2:12", name = "Help label")
+        val save = text("Save", line = 14)
+        val parentLocation = SourceLocation("Screen.kt", 8, 1)
+        val parent = ContainerNode(
+            IrValue.Known(LayoutDirection.VERTICAL),
+            id = "2:1",
+            name = "Screen",
+            sourceLocation = parentLocation
+        )
+        val shorter = listOf(title, save)
+        val longer = listOf(title, help, save)
+        val figma = parent.copy(children = if (extraCompose) shorter else longer, sourceLocation = null)
+        val compose = parent.copy(children = if (extraCompose) longer else shorter)
+
+        val findings = ConformanceDiffEngine().diff(figma, compose)
+
+        val expected = if (extraCompose) {
+            LayoutDiagnostic(
+                "EXTRA_NODE_WARNING",
+                DiagnosticSeverity.WARNING,
+                "Compose child 'Help' (text) has no matching Figma node.",
+                actual = "'Help' (text)",
+                sourceLocation = help.sourceLocation,
+                figmaNodeId = figma.id,
+                figmaNodeName = figma.name
+            )
+        } else {
+            LayoutDiagnostic(
+                "MISSING_NODE_ERROR",
+                DiagnosticSeverity.ERROR,
+                "Figma child 'Help' (text) has no matching Compose node.",
+                expected = "'Help' (text)",
+                sourceLocation = parentLocation,
+                figmaNodeId = help.id,
+                figmaNodeName = help.name
+            )
+        }
+        assertEquals(listOf(expected), findings)
+    }
+
+    /**
+     * Verifies that a supported type mismatch produces one error at the Compose node's source.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `reports one type mismatch with Figma as expected and Compose as actual`(hasNext: Boolean) {
+        val title = text("Title").copy(id = "2:3", name = "Title layer", sourceLocation = null)
+        val icon = LeafNode(LeafKind.ICON, sourceLocation = SourceLocation("Screen.kt", 6, 5))
+        val tail = if (hasNext) listOf(text("Save")) else emptyList()
+        val parent = ContainerNode(IrValue.Known(LayoutDirection.VERTICAL))
+        val figma = parent.copy(children = listOf(title) + tail)
+        val compose = parent.copy(children = listOf(icon) + tail)
+
+        val findings = ConformanceDiffEngine().diff(figma, compose)
+
+        assertEquals(
+            listOf(
+                LayoutDiagnostic(
+                    "NODE_TYPE_MISMATCH",
+                    DiagnosticSeverity.ERROR,
+                    "Expected a Figma text node, but found a Compose leaf (ICON) node at this position.",
+                    expected = "text",
+                    actual = "leaf (ICON)",
+                    sourceLocation = icon.sourceLocation,
+                    figmaNodeId = title.id,
+                    figmaNodeName = title.name
+                )
+            ),
+            findings
+        )
+    }
+
+    /**
+     * Verifies that a deep tree reaches its leaf with an intact ancestry path.
+     */
+    @Test
+    fun `traverses deep named containers without exhausting the call stack`() {
+        val depth = 12_000
+        var tree: LayoutNode = text("Title")
+        repeat(depth) { index ->
+            tree = ContainerNode(
+                IrValue.Known(LayoutDirection.VERTICAL),
+                children = listOf(tree),
+                name = "Container $index"
+            )
+        }
+        var leafPath: List<String> = emptyList()
+        val engine = ConformanceDiffEngine { figma, _, context ->
+            if (figma is TextNode) leafPath = context.nodePath
+            emptyList()
+        }
+
+        engine.diff(tree, tree)
+
+        assertEquals(List(depth) { index -> "Container ${depth - 1 - index}" }, leafPath)
+    }
+
+    /**
+     * Verifies that nested choices reach their concrete node through child alignment or a repeat template.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `traverses deeply nested choices`(insideRepeat: Boolean) {
+        val title = text("Title")
+        var template: LayoutNode = title
+        repeat(12_000) {
+            template = ChoiceNode(listOf(ChoiceBranch(listOf(template))))
+        }
+        val figma = ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), children = listOf(title))
+        val child = if (insideRepeat) RepeatNode(listOf(template), count = IrValue.Known(1)) else template
+        val compose = figma.copy(children = listOf(child))
+        val visited = mutableListOf<String>()
+        val engine = ConformanceDiffEngine { _, node, _ ->
+            if (node is TextNode) visited.add(node.text)
+            emptyList()
+        }
+
+        engine.diff(figma, compose)
+
+        assertEquals(listOf("Title"), visited)
     }
 }

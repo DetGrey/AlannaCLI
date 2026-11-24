@@ -7,6 +7,7 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
+import alanna.core.ir.TextSourceKind
 import alanna.diff.engine.NodeSimilarityScorer.MAX_SCORING_DEPTH
 import kotlin.math.min
 
@@ -18,6 +19,22 @@ import kotlin.math.min
  * the best structural match in bounded time without mutating IR nodes.
  */
 object NodeSimilarityScorer {
+
+    /**
+     * Ordered evidence for matching concrete siblings, from incompatible to matching labels and kinds.
+     */
+    internal enum class SiblingMatchEvidence(val hasSemanticMatch: Boolean = false) {
+        INCOMPATIBLE_TYPES,
+        SEMANTIC_CONFLICT,
+        TYPE_ONLY,
+        NAME_MATCH(hasSemanticMatch = true),
+        TEXT_OR_KIND_MATCH(hasSemanticMatch = true),
+        TEXT_OR_KIND_MATCH_WITH_NAME(hasSemanticMatch = true);
+
+        /** True when the types are compatible and the comparison found no semantic conflict. */
+        val isCompatibleWithoutConflict: Boolean
+            get() = this == TYPE_ONLY || hasSemanticMatch
+    }
 
     private const val MAX_SCORING_DEPTH: Int = 2
     private const val MAX_SAMPLED_CHILDREN: Int = 4
@@ -32,6 +49,58 @@ object NodeSimilarityScorer {
     private const val UNMATCHED_NODE_PENALTY: Int = -2
 
     /**
+     * Compares concrete siblings by kind and labels without inspecting layout properties or descendants.
+     * Unresolved Compose text previews are not treated as displayed text.
+     */
+    internal fun compareSiblings(figma: LayoutNode, compose: LayoutNode): SiblingMatchEvidence {
+        return when (figma) {
+            is TextNode if compose is TextNode -> compareTextSiblings(figma, compose)
+            is ContainerNode if compose is ContainerNode -> compareNames(figma.name, compose.name)
+            is LeafNode if compose is LeafNode -> compareLeaves(figma, compose)
+            else -> SiblingMatchEvidence.INCOMPATIBLE_TYPES
+        }
+    }
+
+    /**
+     * Compares displayed text first and uses layer names as evidence when text is unavailable.
+     */
+    private fun compareTextSiblings(figma: TextNode, compose: TextNode): SiblingMatchEvidence {
+        val sameName = hasMatchingLabel(figma.name, compose.name)
+        if (!hasKnownText(figma) || !hasKnownText(compose)) {
+            return if (sameName) SiblingMatchEvidence.NAME_MATCH else SiblingMatchEvidence.TYPE_ONLY
+        }
+
+        return when {
+            !hasMatchingLabel(figma.text, compose.text) -> SiblingMatchEvidence.SEMANTIC_CONFLICT
+            sameName -> SiblingMatchEvidence.TEXT_OR_KIND_MATCH_WITH_NAME
+            else -> SiblingMatchEvidence.TEXT_OR_KIND_MATCH
+        }
+    }
+
+    private fun hasKnownText(node: TextNode): Boolean =
+        node.text.isNotBlank() &&
+            node.textSourceKind != TextSourceKind.EXPRESSION &&
+            node.textSourceKind != TextSourceKind.RESOURCE_REFERENCE
+
+    private fun compareNames(figma: String?, compose: String?): SiblingMatchEvidence = when {
+        hasMatchingLabel(figma, compose) -> SiblingMatchEvidence.NAME_MATCH
+        !figma.isNullOrBlank() && !compose.isNullOrBlank() -> SiblingMatchEvidence.SEMANTIC_CONFLICT
+        else -> SiblingMatchEvidence.TYPE_ONLY
+    }
+
+    private fun compareLeaves(figma: LeafNode, compose: LeafNode): SiblingMatchEvidence {
+        if (!isCompatibleLeafKind(figma.kind, compose.kind)) return SiblingMatchEvidence.INCOMPATIBLE_TYPES
+        val nameMatch = compareNames(figma.name, compose.name)
+        if (nameMatch == SiblingMatchEvidence.SEMANTIC_CONFLICT) return nameMatch
+        if (figma.kind == LeafKind.GENERIC || compose.kind == LeafKind.GENERIC) return nameMatch
+        return if (nameMatch == SiblingMatchEvidence.NAME_MATCH) {
+            SiblingMatchEvidence.TEXT_OR_KIND_MATCH_WITH_NAME
+        } else {
+            SiblingMatchEvidence.TEXT_OR_KIND_MATCH
+        }
+    }
+
+    /**
      * Returns true when [figma] and [compose] represent structurally compatible node categories
      * (e.g. Container↔Container, Text↔Text, Leaf↔Leaf, or a matching Choice/Repeat representative).
      *
@@ -43,14 +112,29 @@ object NodeSimilarityScorer {
         is ContainerNode -> figma is ContainerNode
         is TextNode -> figma is TextNode
         is LeafNode -> figma is LeafNode && isCompatibleLeafKind(figma.kind, compose.kind)
-        is ChoiceNode -> compose.branches.any { branch ->
-            val head = branch.nodes.firstOrNull()
-            head != null && isStructurallyCompatible(figma, head)
+        is ChoiceNode, is RepeatNode -> hasCompatibleRepresentative(figma, compose)
+    }
+
+    /**
+     * Checks leading nodes of alternative branches and repeat templates without recursive calls.
+     */
+    private fun hasCompatibleRepresentative(figma: LayoutNode, compose: LayoutNode): Boolean {
+        val pending = ArrayDeque<LayoutNode>()
+        pending.addLast(compose)
+        while (pending.isNotEmpty()) {
+            when (val node = pending.removeLast()) {
+                is ChoiceNode -> {
+                    val branches = node.branches.listIterator(node.branches.size)
+                    while (branches.hasPrevious()) {
+                        val head = branches.previous().nodes.firstOrNull() ?: continue
+                        pending.addLast(head)
+                    }
+                }
+                is RepeatNode -> node.nodes.firstOrNull()?.let(pending::addLast)
+                else -> if (isStructurallyCompatible(figma, node)) return true
+            }
         }
-        is RepeatNode -> {
-            val head = compose.nodes.firstOrNull()
-            head != null && isStructurallyCompatible(figma, head)
-        }
+        return false
     }
 
     /**
@@ -127,7 +211,7 @@ object NodeSimilarityScorer {
             is IrValueComparison.PresenceMismatch -> Unit
         }
 
-        if (hasMatchingName(figma.name, compose.name)) {
+        if (hasMatchingLabel(figma.name, compose.name)) {
             score += SCORE_SAME_NAME
         }
 
@@ -152,7 +236,7 @@ object NodeSimilarityScorer {
                 score += SCORE_CASE_INSENSITIVE_TEXT
             }
         }
-        if (hasMatchingName(figma.name, compose.name)) {
+        if (hasMatchingLabel(figma.name, compose.name)) {
             score += SCORE_SAME_NAME
         }
         return score
@@ -163,7 +247,7 @@ object NodeSimilarityScorer {
         if (figma.kind == compose.kind) {
             score += SCORE_SAME_LEAF_KIND
         }
-        if (hasMatchingName(figma.name, compose.name)) {
+        if (hasMatchingLabel(figma.name, compose.name)) {
             score += SCORE_SAME_NAME
         }
         return score
@@ -189,8 +273,8 @@ object NodeSimilarityScorer {
     private fun isCompatibleLeafKind(figmaKind: LeafKind, composeKind: LeafKind): Boolean =
         figmaKind == composeKind || figmaKind == LeafKind.GENERIC || composeKind == LeafKind.GENERIC
 
-    private fun hasMatchingName(figmaName: String?, composeName: String?): Boolean {
-        if (figmaName.isNullOrBlank() || composeName.isNullOrBlank()) return false
-        return figmaName.trim().equals(composeName.trim(), ignoreCase = true)
+    private fun hasMatchingLabel(figmaLabel: String?, composeLabel: String?): Boolean {
+        if (figmaLabel.isNullOrBlank() || composeLabel.isNullOrBlank()) return false
+        return figmaLabel.trim().equals(composeLabel.trim(), ignoreCase = true)
     }
 }

@@ -112,14 +112,14 @@ class ChoiceBranchSelector(
         lookaheadSiblings: List<LayoutNode>,
         remainingFigma: List<LayoutNode>
     ): Int {
-        val spliced = branch.nodes + lookaheadSiblings
+        val spliced = branch.nodes.take(MAX_COMPARISON_WINDOW) + lookaheadSiblings
         val windowSize = maxOf(spliced.size, remainingFigma.size)
             .coerceAtMost(MAX_COMPARISON_WINDOW)
         return scorer.scoreSequence(remainingFigma, spliced, maxWindow = windowSize)
     }
 
     companion object {
-        private const val LOOKAHEAD_SIBLING_WINDOW: Int = 3
+        internal const val LOOKAHEAD_SIBLING_WINDOW: Int = 3
         private const val MAX_COMPARISON_WINDOW: Int = 8
         private const val EMPTY_SINGLE_NODE_BRANCH_SCORE: Int = -1
     }
