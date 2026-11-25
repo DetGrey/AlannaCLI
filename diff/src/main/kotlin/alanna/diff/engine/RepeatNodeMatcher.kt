@@ -4,6 +4,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.knownValue
 import java.util.RandomAccess
 
 /**
@@ -145,7 +146,7 @@ class RepeatNodeMatcher(
             return when (node) {
                 is ChoiceNode -> node.branches.minOfOrNull { it.nodes.size }?.toLong() ?: 0L
                 is RepeatNode -> {
-                    val knownCount = (node.count as? IrValue.Known)?.value?.coerceAtLeast(0) ?: 0
+                    val knownCount = node.count.knownValue()?.coerceAtLeast(0) ?: 0
                     (knownCount.toLong() * node.nodes.size).coerceAtMost(Int.MAX_VALUE.toLong() + 1)
                 }
                 else -> 1L

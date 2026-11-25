@@ -5,10 +5,13 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SizingRule
+import alanna.core.ir.knownValue
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
+import alanna.diff.engine.formatDecimal
+import alanna.diff.engine.formatDp
 import alanna.diff.rules.SizingConstraintRule.Companion.HARDCODED_OFFSET_WARNING
 import kotlin.math.abs
 
@@ -213,8 +216,8 @@ class SizingConstraintRule(
         }
 
         val primaryAxis = primaryAxisFor(context.parentDirection) ?: return
-        val explicitPrimarySizing = (primaryAxis.select(compose) as? IrValue.Known)?.value as? SizingRule.FILL ?: return
-        val fraction = (explicitPrimarySizing.fraction as? IrValue.Known)?.value
+        val explicitPrimarySizing = primaryAxis.select(compose).knownValue() as? SizingRule.FILL ?: return
+        val fraction = explicitPrimarySizing.fraction.knownValue()
         if (fraction == null || fraction >= 1f) {
             diagnostics.add(
                 LayoutDiagnostic(
@@ -264,7 +267,7 @@ class SizingConstraintRule(
         compose: LayoutNode,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val offset = (compose.constraints.offset as? IrValue.Known)?.value ?: return
+        val offset = compose.constraints.offset.knownValue() ?: return
         if (isKnownZero(offset.x) && isKnownZero(offset.y)) {
             return
         }
@@ -284,20 +287,20 @@ class SizingConstraintRule(
         expected.isFinite() && actual.isFinite() && abs(actual - expected) <= WEIGHT_TOLERANCE
 
     private fun primaryAxisFor(parentDirection: IrValue<LayoutDirection>): SizingAxis? =
-        when ((parentDirection as? IrValue.Known)?.value) {
+        when (parentDirection.knownValue()) {
             LayoutDirection.HORIZONTAL -> SizingAxis.HORIZONTAL
             LayoutDirection.VERTICAL -> SizingAxis.VERTICAL
             else -> null
         }
 
     private fun isKnownZero(axisOffset: IrValue<DimensionValue>): Boolean =
-        ((axisOffset as? IrValue.Known)?.value?.valueDp as? IrValue.Known)?.value == 0f
+        axisOffset.knownValue()?.valueDp?.knownValue() == 0f
 
     private fun formatOffsetAxis(axisOffset: IrValue<DimensionValue>): String = when (axisOffset) {
         is IrValue.Known -> when (val dim = axisOffset.value) {
             is DimensionValue.Literal -> formatDp(dim.dp)
             is DimensionValue.TokenRef -> {
-                val resolved = (dim.resolvedDp as? IrValue.Known)?.value
+                val resolved = dim.resolvedDp.knownValue()
                 if (resolved != null) formatDp(resolved) else dim.name
             }
         }
@@ -307,12 +310,12 @@ class SizingConstraintRule(
 
     private fun formatSizingRule(rule: SizingRule): String = when (rule) {
         is SizingRule.FILL -> {
-            val fraction = (rule.fraction as? IrValue.Known)?.value
+            val fraction = rule.fraction.knownValue()
             if (fraction != null) "FILL(${formatDecimal(fraction)})" else "FILL"
         }
         SizingRule.HUG -> "HUG"
         is SizingRule.FIXED -> {
-            val dp = ((rule.measure as? IrValue.Known)?.value?.valueDp as? IrValue.Known)?.value
+            val dp = rule.measure.knownValue()?.valueDp?.knownValue()
             if (dp != null) "FIXED(${formatDp(dp)})" else "FIXED"
         }
     }
@@ -331,7 +334,7 @@ class SizingConstraintRule(
         }
 
         fun isPrimaryIn(parentDirection: IrValue<LayoutDirection>): Boolean =
-            (parentDirection as? IrValue.Known)?.value == primaryDirection
+            parentDirection.knownValue() == primaryDirection
     }
 
     companion object {

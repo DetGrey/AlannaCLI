@@ -2,11 +2,11 @@ package alanna.diff.engine
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
 
 /**
  * Walks the Figma and Compose layout trees together (Terence Parr's External Visitor,
@@ -196,7 +196,7 @@ class IRConformanceDiffVisitor(
             context: ValidationContext,
             collector: DiagnosticCollector
         ) {
-            val knownCount = (repeat.count as? IrValue.Known)?.value
+            val knownCount = repeat.count.knownValue()
             if (knownCount != null && matchedGroups.size != knownCount) {
                 collector.add(
                     LayoutDiagnostic(

@@ -12,6 +12,7 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
+import alanna.core.ir.transform.PreDiffWarning
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -415,5 +416,40 @@ class ConformanceDiffEngineTest {
         engine.diff(figma, compose)
 
         assertEquals(listOf("Title"), visited)
+    }
+
+    /**
+     * Verifies that pre-diff warnings in ValidationContext are emitted once per diff run
+     * through PreDiffDiagnosticMapper with exact severity and source locations.
+     */
+    @Test
+    fun `emits pre-diff warnings once per diff run with source locations`() {
+        val figmaRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("Title"), text("Subtitle"))
+        )
+        val composeRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("Title", line = 10), text("Subtitle", line = 12))
+        )
+        val boxLoc = SourceLocation("Screen.kt", 7, 5)
+        val tokenLoc = SourceLocation("Screen.kt", 12, 17)
+        val context = ValidationContext(
+            preDiffWarnings = listOf(
+                PreDiffWarning.RedundantBoxWrapper(boxLoc),
+                PreDiffWarning.SuggestedDimensionToken("Spacing.medium", 16f, tokenLoc)
+            )
+        )
+
+        val diagnostics = ConformanceDiffEngine().diff(figmaRoot, composeRoot, context)
+
+        assertEquals(2, diagnostics.size)
+        assertEquals(PreDiffDiagnosticMapper.REDUNDANT_BOX_WARNING, diagnostics[0].ruleId)
+        assertEquals(DiagnosticSeverity.WARNING, diagnostics[0].severity)
+        assertEquals(boxLoc, diagnostics[0].sourceLocation)
+        assertEquals(PreDiffDiagnosticMapper.SUGGESTED_DIMENSION_TOKEN_WARNING, diagnostics[1].ruleId)
+        assertEquals(DiagnosticSeverity.WARNING, diagnostics[1].severity)
+        assertEquals("Spacing.medium", diagnostics[1].actual)
+        assertEquals(tokenLoc, diagnostics[1].sourceLocation)
     }
 }

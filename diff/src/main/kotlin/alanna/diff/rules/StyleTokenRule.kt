@@ -1,0 +1,519 @@
+package alanna.diff.rules
+
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.SizingRule
+import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
+import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.ValidationContext
+import alanna.diff.engine.compareKnown
+import alanna.diff.engine.formatDecimal
+import alanna.diff.engine.formatDp
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Rule 4: Styling, Color/Theme Tokens, Typography, CornerRadius, BorderStroke, and Static Text-Unit
+ * Smell Evaluator (FR-09, FR-13, FR-15, NFR-07).
+ *
+ * Evaluates matched `(figma, compose)` [LayoutNode] pairs using purely canonical IR semantics:
+ * 1. **Colors & theme tokens:** Compares solid background fills (with optional `alphaOverride`),
+ *    text colors, icon tints, and border colors across [ColorValue.Literal] and
+ *    [ColorValue.TokenRef] (`resolvedHex` / `resolvedDarkHex`), normalizing hex strings to uppercase
+ *    8-digit `#AARRGGBB` under [Locale.ROOT].
+ * 2. **Typography & static text code-smells:** Validates `fontSizeSp` (within 0.1sp epsilon) and
+ *    `fontWeight`, and flags hardcoded `.dp` text sizes (`TextNode.hardcodedFontSizeDp`) as
+ *    [HARDCODED_TEXT_DP_WARNING] (`WARNING`).
+ * 3. **Corner radii & circular shapes:** Compares uniform and per-corner radii within
+ *    [ValidationContext.toleranceDp], and recognizes circle/pill equivalence when only one side
+ *    uses [CornerRadius.isCircular] and the other specifies a pill-sized uniform dp radius.
+ * 4. **Border strokes:** Compares `BorderStroke.widthDp` within [ValidationContext.toleranceDp] and
+ *    `BorderStroke.color` when both sides provide `IrValue.Known` values.
+ */
+class StyleTokenRule : LayoutValidationRule {
+
+    override val ruleId: String = RULE_ID
+
+    /**
+     * Evaluates styling, color tokens, typography, corner radii, borders, and static text-unit
+     * smells for a matched node pair.
+     *
+     * @param figma Concrete Figma IR node.
+     * @param compose Matched Compose IR node.
+     * @param context Active validation context providing dp tolerance and parent metadata.
+     * @return Deterministic list of styling diagnostics for this node pair.
+     */
+    override fun evaluate(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        context: ValidationContext
+    ): List<LayoutDiagnostic> = buildList {
+        validateBackground(figma, compose, this)
+        validateTypography(figma, compose, this)
+        validateIconTint(figma, compose, this)
+        validateCornerRadius(figma, compose, context, this)
+        validateBorder(figma, compose, context, this)
+        // TODO: Diff StyleProperties.elevationDp once Figma shadow effects are mapped to Compose elevation.
+    }
+
+    /**
+     * Compares solid container or shape backgrounds when both nodes specify `IrValue.Known`.
+     */
+    private fun validateBackground(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        val (figmaBg, composeBg) = compareKnown(figma.style.background, compose.style.background) ?: return
+        if (figmaBg is BackgroundStyle.Gradient || composeBg is BackgroundStyle.Gradient) {
+            // TODO: Diff BackgroundStyle.Gradient once gradient extraction is active in Figma and Compose transformers.
+            return
+        }
+        if (figmaBg is BackgroundStyle.Solid && composeBg is BackgroundStyle.Solid) {
+            validateColor(
+                figmaColor = figmaBg.color,
+                composeColor = composeBg.color,
+                figmaAlpha = figmaBg.alphaOverride,
+                composeAlpha = composeBg.alphaOverride,
+                diagnosticRuleId = BACKGROUND_COLOR_MISMATCH,
+                propertyLabel = "background color",
+                figma = figma,
+                compose = compose,
+                diagnostics = diagnostics
+            )
+        }
+    }
+
+    /**
+     * Emits [HARDCODED_TEXT_DP_WARNING] when Compose text uses hardcoded `.dp`, and compares
+     * `fontSizeSp`, `fontWeight`, and `color` when both nodes are [TextNode]s.
+     */
+    private fun validateTypography(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        if (figma !is TextNode || compose !is TextNode) {
+            return
+        }
+
+        compose.hardcodedFontSizeDp?.let { hardcodedDp ->
+            val actualDp = formatDp(hardcodedDp)
+            diagnostics.add(
+                LayoutDiagnostic(
+                    ruleId = HARDCODED_TEXT_DP_WARNING,
+                    severity = DiagnosticSeverity.WARNING,
+                    message = "Text uses hardcoded dp size ($actualDp) instead of scalable sp units; this breaks user font-scaling accessibility.",
+                    expected = figma.fontSizeSp.knownValue()?.let(::formatSp),
+                    actual = actualDp
+                ).withNodes(figma, compose)
+            )
+        }
+
+        compareKnown(figma.fontSizeSp, compose.fontSizeSp)?.let { (expectedSp, actualSp) ->
+            if (abs(expectedSp - actualSp) > FONT_SIZE_SP_TOLERANCE) {
+                diagnostics.add(
+                    LayoutDiagnostic(
+                        ruleId = FONT_SIZE_MISMATCH,
+                        severity = DiagnosticSeverity.ERROR,
+                        message = "Expected font size ${formatSp(expectedSp)}, found ${formatSp(actualSp)}.",
+                        expected = formatSp(expectedSp),
+                        actual = formatSp(actualSp)
+                    ).withNodes(figma, compose)
+                )
+            }
+        }
+
+        compareKnown(figma.fontWeight, compose.fontWeight)?.let { (expectedWeight, actualWeight) ->
+            if (expectedWeight != actualWeight) {
+                diagnostics.add(
+                    LayoutDiagnostic(
+                        ruleId = FONT_WEIGHT_MISMATCH,
+                        severity = DiagnosticSeverity.ERROR,
+                        message = "Expected font weight $expectedWeight, found $actualWeight.",
+                        expected = expectedWeight.toString(),
+                        actual = actualWeight.toString()
+                    ).withNodes(figma, compose)
+                )
+            }
+        }
+
+        compareKnown(figma.color, compose.color)?.let { (expectedColor, actualColor) ->
+            validateColor(
+                figmaColor = expectedColor,
+                composeColor = actualColor,
+                figmaAlpha = IrValue.Absent,
+                composeAlpha = IrValue.Absent,
+                diagnosticRuleId = TEXT_COLOR_MISMATCH,
+                propertyLabel = "text color",
+                figma = figma,
+                compose = compose,
+                diagnostics = diagnostics
+            )
+        }
+
+        // TODO: Diff TextNode.textAlign, TextNode.maxLines, TextNode.overflow, and TextNode.typographyRole once aligned across Figma and Compose transformers.
+    }
+
+    /**
+     * Compares `LeafNode.tint` colors when both nodes represent [LeafKind.ICON] elements.
+     */
+    private fun validateIconTint(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        if (figma !is LeafNode || compose !is LeafNode) {
+            return
+        }
+        if (figma.kind != LeafKind.ICON || compose.kind != LeafKind.ICON) {
+            return
+        }
+        val (expectedTint, actualTint) = compareKnown(figma.tint, compose.tint) ?: return
+        validateColor(
+            figmaColor = expectedTint,
+            composeColor = actualTint,
+            figmaAlpha = IrValue.Absent,
+            composeAlpha = IrValue.Absent,
+            diagnosticRuleId = ICON_TINT_MISMATCH,
+            propertyLabel = "icon tint",
+            figma = figma,
+            compose = compose,
+            diagnostics = diagnostics
+        )
+    }
+
+    /**
+     * Compares [CornerRadius] specifications, supporting uniform radii, per-corner radii, and
+     * pill/circle equivalence when only one side uses [CornerRadius.isCircular].
+     */
+    private fun validateCornerRadius(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        val (figmaRadius, composeRadius) = compareKnown(figma.style.cornerRadius, compose.style.cornerRadius) ?: return
+
+        if (figmaRadius.isCircular && composeRadius.isCircular) {
+            return
+        }
+
+        if (figmaRadius.isCircular != composeRadius.isCircular) {
+            validateCircularVsNumericCornerRadius(figmaRadius, composeRadius, figma, compose, context, diagnostics)
+            return
+        }
+
+        if (figmaRadius.isUniform && composeRadius.isUniform) {
+            val mismatch = findDpMismatch(figmaRadius.topStartDp, composeRadius.topStartDp, context) ?: return
+            diagnostics.add(
+                LayoutDiagnostic(
+                    ruleId = CORNER_RADIUS_MISMATCH,
+                    severity = DiagnosticSeverity.ERROR,
+                    message = "Expected corner radius ${formatDp(mismatch.expectedDp)}, found ${formatDp(mismatch.actualDp)}.",
+                    expected = formatDp(mismatch.expectedDp),
+                    actual = formatDp(mismatch.actualDp)
+                ).withNodes(figma, compose)
+            )
+            return
+        }
+
+        for (corner in CornerSlot.entries) {
+            val mismatch = findDpMismatch(corner.select(figmaRadius), corner.select(composeRadius), context) ?: continue
+            diagnostics.add(
+                LayoutDiagnostic(
+                    ruleId = corner.ruleId,
+                    severity = DiagnosticSeverity.ERROR,
+                    message = "Expected ${corner.label} corner radius ${formatDp(mismatch.expectedDp)}, found ${formatDp(mismatch.actualDp)}.",
+                    expected = formatDp(mismatch.expectedDp),
+                    actual = formatDp(mismatch.actualDp)
+                ).withNodes(figma, compose)
+            )
+        }
+    }
+
+    /**
+     * Evaluates pill/circle equivalence when one side is circular (`isCircular = true`) and the other
+     * specifies explicit numeric corner radii (for example Figma's numeric 24dp or 999dp pill corners).
+     */
+    private fun validateCircularVsNumericCornerRadius(
+        figmaRadius: CornerRadius,
+        composeRadius: CornerRadius,
+        figma: LayoutNode,
+        compose: LayoutNode,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        val numeric = if (figmaRadius.isCircular) composeRadius else figmaRadius
+        val corners = listOf(numeric.topStartDp, numeric.topEndDp, numeric.bottomEndDp, numeric.bottomStartDp)
+        if (corners.any { it is IrValue.Unknown }) {
+            return
+        }
+
+        if (numeric.isUniform) {
+            val radiusDp = (numeric.topStartDp as IrValue.Known).value
+            val minSideDp = resolveMinFixedDimensionDp(figma, compose)
+            val requiredRadiusDp = if (minSideDp != null) minSideDp / 2f else FALLBACK_PILL_RADIUS_DP
+            if (radiusDp + context.toleranceDp >= requiredRadiusDp) {
+                return
+            }
+        }
+
+        val expectedLabel = formatCornerRadius(figmaRadius)
+        val actualLabel = formatCornerRadius(composeRadius)
+        diagnostics.add(
+            LayoutDiagnostic(
+                ruleId = CORNER_RADIUS_MISMATCH,
+                severity = DiagnosticSeverity.ERROR,
+                message = "Expected corner radius $expectedLabel, found $actualLabel.",
+                expected = expectedLabel,
+                actual = actualLabel
+            ).withNodes(figma, compose)
+        )
+    }
+
+    /**
+     * Compares `BorderStroke.widthDp` and `BorderStroke.color` when both nodes define a known border.
+     */
+    private fun validateBorder(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        val (figmaBorder, composeBorder) = compareKnown(figma.style.border, compose.style.border) ?: return
+
+        findDpMismatch(figmaBorder.widthDp, composeBorder.widthDp, context)?.let { mismatch ->
+            diagnostics.add(
+                LayoutDiagnostic(
+                    ruleId = BORDER_WIDTH_MISMATCH,
+                    severity = DiagnosticSeverity.ERROR,
+                    message = "Expected border width ${formatDp(mismatch.expectedDp)}, found ${formatDp(mismatch.actualDp)}.",
+                    expected = formatDp(mismatch.expectedDp),
+                    actual = formatDp(mismatch.actualDp)
+                ).withNodes(figma, compose)
+            )
+        }
+
+        compareKnown(figmaBorder.color, composeBorder.color)?.let { (expectedColor, actualColor) ->
+            validateColor(
+                figmaColor = expectedColor,
+                composeColor = actualColor,
+                figmaAlpha = IrValue.Absent,
+                composeAlpha = IrValue.Absent,
+                diagnosticRuleId = BORDER_COLOR_MISMATCH,
+                propertyLabel = "border color",
+                figma = figma,
+                compose = compose,
+                diagnostics = diagnostics
+            )
+        }
+    }
+
+    /**
+     * Resolves normalized `#AARRGGBB` candidate hexes for both sides (folding `alphaOverride` when
+     * present) and emits [diagnosticRuleId] if no candidate hex matches across sides.
+     *
+     * Silently skips comparison when either `alphaOverride` is [IrValue.Unknown] or either color
+     * yields zero statically resolved hex values (NFR-07).
+     */
+    private fun validateColor(
+        figmaColor: ColorValue,
+        composeColor: ColorValue,
+        figmaAlpha: IrValue<Float>,
+        composeAlpha: IrValue<Float>,
+        diagnosticRuleId: String,
+        propertyLabel: String,
+        figma: LayoutNode,
+        compose: LayoutNode,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        if (figmaAlpha is IrValue.Unknown || composeAlpha is IrValue.Unknown) {
+            return
+        }
+
+        val figmaHexes = resolveCandidateHexes(figmaColor, figmaAlpha)
+        val composeHexes = resolveCandidateHexes(composeColor, composeAlpha)
+        if (figmaHexes.isEmpty() || composeHexes.isEmpty()) {
+            return
+        }
+
+        if (composeHexes.any { it in figmaHexes }) {
+            return
+        }
+
+        val expectedLabel = formatColorForDiagnostic(figmaColor, figmaHexes)
+        val actualLabel = formatColorForDiagnostic(composeColor, composeHexes)
+        diagnostics.add(
+            LayoutDiagnostic(
+                ruleId = diagnosticRuleId,
+                severity = DiagnosticSeverity.ERROR,
+                message = "Expected $propertyLabel $expectedLabel, found $actualLabel.",
+                expected = expectedLabel,
+                actual = actualLabel
+            ).withNodes(figma, compose)
+        )
+    }
+
+    /**
+     * Collects distinct normalized `#AARRGGBB` hex candidates for [color], applying [alphaOverride]
+     * when statically known.
+     */
+    private fun resolveCandidateHexes(
+        color: ColorValue,
+        alphaOverride: IrValue<Float>
+    ): List<String> {
+        val baseHexes = when (color) {
+            is ColorValue.Literal -> listOfNotNull(normalizeArgbHex(color.hex))
+            is ColorValue.TokenRef -> listOf(color.resolvedHex, color.resolvedDarkHex)
+                .mapNotNull { it.knownValue()?.let(::normalizeArgbHex) }
+                .distinct()
+        }
+        if (baseHexes.isEmpty()) {
+            return emptyList()
+        }
+
+        val alpha = alphaOverride.knownValue() ?: return baseHexes
+        return baseHexes.map { applyAlphaOverride(it, alpha) }.distinct()
+    }
+
+    /**
+     * Replaces the `#AA` channel of an already-normalized `#AARRGGBB` hex string with [alpha].
+     */
+    private fun applyAlphaOverride(argbHex: String, alpha: Float): String {
+        val alphaByte = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
+        return String.format(Locale.ROOT, "#%02X%s", alphaByte, argbHex.substring(3))
+    }
+
+    /**
+     * Normalizes a 6-digit (`#RRGGBB`) or 8-digit (`#AARRGGBB`) hex string to uppercase 8-digit
+     * `#AARRGGBB` using [Locale.ROOT], returning `null` if malformed.
+     */
+    private fun normalizeArgbHex(raw: String): String? {
+        val cleaned = raw.trim().removePrefix("#").uppercase(Locale.ROOT)
+        if (!cleaned.all { it in '0'..'9' || it in 'A'..'F' }) {
+            return null
+        }
+        return when (cleaned.length) {
+            8 -> "#$cleaned"
+            6 -> "#FF$cleaned"
+            else -> null
+        }
+    }
+
+    private fun formatColorForDiagnostic(color: ColorValue, resolvedHexes: List<String>): String =
+        when (color) {
+            is ColorValue.Literal -> resolvedHexes.first()
+            is ColorValue.TokenRef -> "${color.name} (${resolvedHexes.joinToString(" / ")})"
+        }
+
+    /**
+     * Resolves the smallest positive `FIXED` width or height in dp from [figma] first, falling back
+     * to [compose] if Figma uses non-fixed constraints on both axes.
+     */
+    private fun resolveMinFixedDimensionDp(figma: LayoutNode, compose: LayoutNode): Float? {
+        val figmaFixed = extractPositiveFixedDps(figma)
+        if (figmaFixed.isNotEmpty()) {
+            return figmaFixed.min()
+        }
+        return extractPositiveFixedDps(compose).minOrNull()
+    }
+
+    private fun extractPositiveFixedDps(node: LayoutNode): List<Float> =
+        listOf(node.constraints.horizontal, node.constraints.vertical).mapNotNull { axis ->
+            val fixed = axis.knownValue() as? SizingRule.FIXED ?: return@mapNotNull null
+            val dp = fixed.measure.resolveDp().knownValue() ?: return@mapNotNull null
+            dp.takeIf { it.isFinite() && it > 0f }
+        }
+
+    private fun formatCornerRadius(radius: CornerRadius): String {
+        if (radius.isCircular) {
+            return "circular"
+        }
+        if (radius.isUniform) {
+            return formatDp((radius.topStartDp as IrValue.Known).value)
+        }
+        val formattedCorners = CornerSlot.entries.map { slot ->
+            when (val corner = slot.select(radius)) {
+                is IrValue.Known -> formatDp(corner.value)
+                is IrValue.Unknown -> "unknown"
+                IrValue.Absent -> "0dp"
+            }
+        }
+        return "(${formattedCorners.joinToString(", ")})"
+    }
+
+    private fun formatSp(value: Float): String = "${formatDecimal(value)}sp"
+
+    private enum class CornerSlot(
+        val label: String,
+        val ruleId: String
+    ) {
+        TOP_START("top-start", CORNER_RADIUS_TOP_START_MISMATCH),
+        TOP_END("top-end", CORNER_RADIUS_TOP_END_MISMATCH),
+        BOTTOM_END("bottom-end", CORNER_RADIUS_BOTTOM_END_MISMATCH),
+        BOTTOM_START("bottom-start", CORNER_RADIUS_BOTTOM_START_MISMATCH);
+
+        fun select(radius: CornerRadius): IrValue<Float> = when (this) {
+            TOP_START -> radius.topStartDp
+            TOP_END -> radius.topEndDp
+            BOTTOM_END -> radius.bottomEndDp
+            BOTTOM_START -> radius.bottomStartDp
+        }
+    }
+
+    companion object {
+        /** Unique identifier registering this rule in [CompositeRuleEngine]. */
+        const val RULE_ID: String = "STYLE_TOKEN"
+
+        /** Diagnostic ID emitted when solid background colors disagree. */
+        const val BACKGROUND_COLOR_MISMATCH: String = "BACKGROUND_COLOR_MISMATCH"
+
+        /** Diagnostic ID emitted when text colors disagree. */
+        const val TEXT_COLOR_MISMATCH: String = "TEXT_COLOR_MISMATCH"
+
+        /** Diagnostic ID emitted when icon tint colors disagree. */
+        const val ICON_TINT_MISMATCH: String = "ICON_TINT_MISMATCH"
+
+        /** Diagnostic ID emitted when border stroke colors disagree. */
+        const val BORDER_COLOR_MISMATCH: String = "BORDER_COLOR_MISMATCH"
+
+        /** Diagnostic ID emitted when border stroke widths disagree beyond tolerance. */
+        const val BORDER_WIDTH_MISMATCH: String = "BORDER_WIDTH_MISMATCH"
+
+        /** Diagnostic ID emitted when text font sizes disagree beyond 0.1sp. */
+        const val FONT_SIZE_MISMATCH: String = "FONT_SIZE_MISMATCH"
+
+        /** Diagnostic ID emitted when text font weights disagree. */
+        const val FONT_WEIGHT_MISMATCH: String = "FONT_WEIGHT_MISMATCH"
+
+        /** Diagnostic ID emitted when uniform corner radii or circularity expectations disagree. */
+        const val CORNER_RADIUS_MISMATCH: String = "CORNER_RADIUS_MISMATCH"
+
+        /** Diagnostic ID emitted when asymmetric top-start corner radii disagree beyond tolerance. */
+        const val CORNER_RADIUS_TOP_START_MISMATCH: String = "CORNER_RADIUS_TOP_START_MISMATCH"
+
+        /** Diagnostic ID emitted when asymmetric top-end corner radii disagree beyond tolerance. */
+        const val CORNER_RADIUS_TOP_END_MISMATCH: String = "CORNER_RADIUS_TOP_END_MISMATCH"
+
+        /** Diagnostic ID emitted when asymmetric bottom-end corner radii disagree beyond tolerance. */
+        const val CORNER_RADIUS_BOTTOM_END_MISMATCH: String = "CORNER_RADIUS_BOTTOM_END_MISMATCH"
+
+        /** Diagnostic ID emitted when asymmetric bottom-start corner radii disagree beyond tolerance. */
+        const val CORNER_RADIUS_BOTTOM_START_MISMATCH: String = "CORNER_RADIUS_BOTTOM_START_MISMATCH"
+
+        /** Diagnostic warning ID emitted when Compose text specifies a hardcoded `.dp` font size. */
+        const val HARDCODED_TEXT_DP_WARNING: String = "HARDCODED_TEXT_DP_WARNING"
+
+        private const val FONT_SIZE_SP_TOLERANCE: Float = 0.1f
+        private const val FALLBACK_PILL_RADIUS_DP: Float = 24f
+    }
+}

@@ -10,6 +10,7 @@ import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
+import alanna.diff.engine.formatDp
 import alanna.diff.rules.TopologyRule.Companion.CHILD_COUNT_MISMATCH
 import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
 

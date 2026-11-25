@@ -11,6 +11,7 @@ import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
+import alanna.diff.engine.formatDp
 import java.util.Locale
 
 /**

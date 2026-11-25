@@ -1,4 +1,4 @@
-package alanna.diff.rules
+package alanna.diff.engine
 
 import java.util.Locale
 
@@ -17,7 +17,7 @@ internal fun formatDecimal(value: Float): String {
 }
 
 /**
- * Formats a dp measurement for rule diagnostics using invariant [Locale.ROOT] decimal formatting,
+ * Formats a dp measurement for diagnostics using invariant [Locale.ROOT] decimal formatting,
  * stripping redundant trailing zeros while normalizing `-0.0` to `0dp`.
  *
  * @param value Measurement in density-independent pixels (dp).

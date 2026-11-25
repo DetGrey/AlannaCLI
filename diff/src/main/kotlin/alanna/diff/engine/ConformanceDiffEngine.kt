@@ -29,6 +29,9 @@ class ConformanceDiffEngine(
      * Compares [figmaTree] against [composeTree] under [context] and returns an immutable,
      * deterministic list of [LayoutDiagnostic] findings.
      *
+     * Any pre-diff warnings in [ValidationContext.preDiffWarnings] are mapped once per diff run
+     * via [PreDiffDiagnosticMapper] after tree traversal completes.
+     *
      * @param figmaTree Root node of the normalized canonical Figma IR tree.
      * @param composeTree Root node of the normalized canonical Compose IR tree.
      * @param context Validation parameters including numerical tolerance and pre-diff warnings.
@@ -46,6 +49,7 @@ class ConformanceDiffEngine(
             context = context,
             collector = collector
         )
+        collector.addAll(PreDiffDiagnosticMapper.mapAll(context.preDiffWarnings))
         return collector.diagnostics()
     }
 }
