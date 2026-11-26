@@ -452,4 +452,62 @@ class ConformanceDiffEngineTest {
         assertEquals("Spacing.medium", diagnostics[1].actual)
         assertEquals(tokenLoc, diagnostics[1].sourceLocation)
     }
+
+    /**
+     * Verifies that ConformanceDiffEngine interleaves PreDiffWarning diagnostics between
+     * rule diagnostics at their matching same-file line numbers.
+     */
+    @Test
+    fun `interleaves pre-diff warnings between rule diagnostics by source line`() {
+        val headerLoc = SourceLocation("Screen.kt", 10, 5)
+        val middleBoxLoc = SourceLocation("Screen.kt", 18, 5)
+        val footerLoc = SourceLocation("Screen.kt", 30, 5)
+        val tokenLoc = SourceLocation("Screen.kt", 24, 9)
+
+        val figmaRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("Header"), text("Footer"))
+        )
+        val composeRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(
+                text("Header").copy(sourceLocation = headerLoc),
+                text("Footer").copy(sourceLocation = footerLoc)
+            )
+        )
+        val evaluator = NodePairEvaluator { _, compose, _ ->
+            if (compose is TextNode) {
+                listOf(
+                    LayoutDiagnostic(
+                        ruleId = "TEXT_RULE",
+                        severity = DiagnosticSeverity.ERROR,
+                        message = "Mismatch on ${compose.text}",
+                        sourceLocation = compose.sourceLocation
+                    )
+                )
+            } else {
+                emptyList()
+            }
+        }
+        val context = ValidationContext(
+            preDiffWarnings = listOf(
+                PreDiffWarning.RedundantBoxWrapper(middleBoxLoc),
+                PreDiffWarning.SuggestedDimensionToken("Spacing.medium", 16f, tokenLoc)
+            )
+        )
+
+        val diagnostics = ConformanceDiffEngine(evaluator).diff(figmaRoot, composeRoot, context)
+
+        assertEquals(4, diagnostics.size)
+        assertEquals(listOf(headerLoc, middleBoxLoc, tokenLoc, footerLoc), diagnostics.map { it.sourceLocation })
+        assertEquals(
+            listOf(
+                "TEXT_RULE",
+                PreDiffDiagnosticMapper.REDUNDANT_BOX_WARNING,
+                PreDiffDiagnosticMapper.SUGGESTED_DIMENSION_TOKEN_WARNING,
+                "TEXT_RULE"
+            ),
+            diagnostics.map { it.ruleId }
+        )
+    }
 }
