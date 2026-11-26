@@ -13,6 +13,13 @@ import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectSuggestedTokenWarnings
 import alanna.core.ir.transform.desugarSpacers
 import alanna.core.ir.transform.flattenRedundantBoxes
+import alanna.diff.engine.ConformanceDiffEngine
+import alanna.diff.engine.ValidationContext
+import alanna.diff.rules.CompositeRuleEngine
+import alanna.diff.rules.SizingConstraintRule
+import alanna.diff.rules.SpacingToleranceRule
+import alanna.diff.rules.StyleTokenRule
+import alanna.diff.rules.TopologyRule
 import alanna.figma.api.FigmaApiException
 import alanna.figma.api.FigmaIngestionService
 import alanna.figma.api.FigmaRestClient
@@ -23,16 +30,17 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Coordinates the sequential, Fail-Fast UI validation pipeline (A.19 Component 3).
+ * Coordinates the sequential, Fail-Fast UI validation and IR-inspection pipelines (A.19 §4.3).
  *
  * Execution order:
  * 1. Verifies that the Kotlin source file exists.
  * 2. Parses Kotlin AST syntactically via [KotlinFileParser] (fails fast on syntax errors).
  * 3. Resolves the target Composable via [TargetComposableResolver].
- * 4. Transforms Compose AST to canonical IR ([ComposeIrTransformer]) and executes [desugarSpacers] & [flattenRedundantBoxes].
+ * 4. Transforms Compose AST to canonical IR ([ComposeIrTransformer]) and executes [desugarSpacers]
+ *    and [flattenRedundantBoxes] while collecting [PreDiffWarning]s.
  * 5. Ingests Figma design specification via [FigmaIngestionService] (only if source is valid).
  * 6. Transforms Figma AST to canonical IR ([FigmaIrTransformer]) and executes [flattenRedundantBoxes].
- * 7. Returns [PipelineResult.Success] containing both normalized IR trees.
+ * 7. For [validate], executes [ConformanceDiffEngine] with [ValidationContext] (`toleranceDp` and `warnings`).
  */
 open class ValidationPipelineOrchestrator(
     private val environmentManager: PsiEnvironmentManager = PsiEnvironmentManager(),
@@ -43,26 +51,61 @@ open class ValidationPipelineOrchestrator(
         externalComposableResolver = ExternalComposableResolver(kotlinFileParser)
     ),
     private val figmaIngestionService: FigmaIngestionService = FigmaIngestionService(FigmaRestClient.create()),
-    private val figmaTransformer: FigmaIrTransformer = FigmaIrTransformer
+    private val figmaTransformer: FigmaIrTransformer = FigmaIrTransformer,
+    private val diffEngine: ConformanceDiffEngine = createDefaultDiffEngine()
 ) : PipelineOrchestrator {
 
     /**
-     * Executes the validation pipeline with the specified [config].
+     * Executes Compose extraction, Figma ingestion, and `:diff` conformance checking for [request].
      *
-     * @param config The validation configuration.
-     * @return [PipelineResult] representing success or Fail-Fast errors.
+     * @param request Validation parameters including required source, Figma target, and dp tolerance.
+     * @return [ValidationResult.Success] containing diff diagnostics and IR trees, or [PipelineFailure].
      */
-    override fun execute(config: ValidationConfig): PipelineResult {
+    override fun validate(request: ValidateRequest): ValidationResult {
+        val composeResult = when (val result = extractComposeIr(request.sourcePath, request.options)) {
+            is IrResult.Failure -> return result.error
+            is IrResult.Success -> result
+        }
+
+        val figmaResult = when (val result = extractFigmaIr(request.target, request.options)) {
+            is IrResult.Failure -> return result.error
+            is IrResult.Success -> result
+        }
+
+        val context = ValidationContext(
+            toleranceDp = request.toleranceDp,
+            preDiffWarnings = composeResult.warnings
+        )
+        val diagnostics = diffEngine.diff(
+            figmaTree = figmaResult.ir,
+            composeTree = composeResult.ir,
+            context = context
+        )
+
+        return ValidationResult.Success(
+            diagnostics = diagnostics,
+            composeIr = composeResult.ir,
+            figmaIr = figmaResult.ir,
+            warnings = composeResult.warnings
+        )
+    }
+
+    /**
+     * Extracts and normalizes the requested IR tree(s) for [request] without invoking `:diff` (FR-19).
+     *
+     * @param request Selective IR dump request.
+     * @return [DumpIrResult.Success] containing the requested IR trees, or [PipelineFailure].
+     */
+    override fun dumpIr(request: DumpIrRequest): DumpIrResult {
         var composeIr: LayoutNode? = null
         var figmaIr: LayoutNode? = null
         var warnings: List<PreDiffWarning> = emptyList()
 
-        // Step 1-4: Compose extraction if requested
-        if (config.dumpTarget.includesCompose) {
-            val sourcePath = config.sourcePath ?: return PipelineResult.ConfigurationError(
-                "Missing Kotlin source file path for Compose validation."
+        if (request.dumpTarget.includesCompose) {
+            val sourcePath = request.sourcePath ?: return PipelineFailure.ConfigurationError(
+                "Missing Kotlin source file path for Compose IR dump."
             )
-            when (val result = extractComposeIr(config, sourcePath)) {
+            when (val result = extractComposeIr(sourcePath, request.options)) {
                 is IrResult.Failure -> return result.error
                 is IrResult.Success -> {
                     composeIr = result.ir
@@ -71,29 +114,32 @@ open class ValidationPipelineOrchestrator(
             }
         }
 
-        // Step 5-6: Figma extraction if requested (Fail-Fast: only runs after Kotlin code succeeds)
-        if (config.dumpTarget.includesFigma) {
-            val target = config.target ?: return PipelineResult.ConfigurationError(
-                "Missing Figma design target for Figma validation."
+        if (request.dumpTarget.includesFigma) {
+            val target = request.target ?: return PipelineFailure.ConfigurationError(
+                "Missing Figma design target for Figma IR dump."
             )
-            figmaIr = when (val result = extractFigmaIr(config, target)) {
+            figmaIr = when (val result = extractFigmaIr(target, request.options)) {
                 is IrResult.Failure -> return result.error
                 is IrResult.Success -> result.ir
             }
         }
 
-        return PipelineResult.Success(
+        return DumpIrResult.Success(
+            target = request.dumpTarget,
             composeIr = composeIr,
             figmaIr = figmaIr,
             warnings = warnings
         )
     }
 
-    private fun extractComposeIr(config: ValidationConfig, sourcePath: Path): IrResult {
+    /**
+     * Parses, resolves, transforms, and normalizes Compose source code into canonical IR and pre-diff warnings.
+     */
+    private fun extractComposeIr(sourcePath: Path, options: IngestionOptions): IrResult {
         // Step 1: Verify source file existence
         if (!Files.exists(sourcePath) || !Files.isRegularFile(sourcePath)) {
             return IrResult.Failure(
-                PipelineResult.ConfigurationError(
+                PipelineFailure.ConfigurationError(
                     "Kotlin source file not found at '$sourcePath'."
                 )
             )
@@ -104,16 +150,15 @@ open class ValidationPipelineOrchestrator(
             kotlinFileParser.parseFile(sourcePath)
         } catch (e: KotlinSyntaxException) {
             val firstError = e.errors.firstOrNull()
-            val location = firstError?.location
             return IrResult.Failure(
-                PipelineResult.SourceError(
+                PipelineFailure.SourceError(
                     message = "Kotlin syntax error in '${sourcePath.fileName}':\n${e.formatCompilerErrors()}",
-                    location = location
+                    location = firstError?.location
                 )
             )
         } catch (e: Exception) {
             return IrResult.Failure(
-                PipelineResult.SourceError(
+                PipelineFailure.SourceError(
                     message = "Failed to parse Kotlin source file '$sourcePath': ${e.message}"
                 )
             )
@@ -121,16 +166,16 @@ open class ValidationPipelineOrchestrator(
 
         // Step 3: Resolve target Composable function
         val resolution = try {
-            composableResolver.resolve(parsedFile, config.composableName)
+            composableResolver.resolve(parsedFile, options.composableName)
         } catch (e: ComposableResolutionException) {
             return IrResult.Failure(
-                PipelineResult.SourceError(
+                PipelineFailure.SourceError(
                     message = "Failed to resolve target Composable in '${sourcePath.fileName}': ${e.message}"
                 )
             )
         } catch (e: Exception) {
             return IrResult.Failure(
-                PipelineResult.SourceError(
+                PipelineFailure.SourceError(
                     message = "Unexpected error resolving Composable: ${e.message}"
                 )
             )
@@ -147,51 +192,52 @@ open class ValidationPipelineOrchestrator(
             IrResult.Success(ir = flattened.node, warnings = warnings)
         } catch (e: Exception) {
             IrResult.Failure(
-                PipelineResult.SourceError(
+                PipelineFailure.SourceError(
                     message = "Failed to transform Compose AST to IR: ${e.message}"
                 )
             )
         }
     }
 
-    private fun extractFigmaIr(config: ValidationConfig, target: FigmaTarget): IrResult {
-        // Step 5: Ingest Figma document (Fail-Fast: only triggered if Kotlin code is syntactically valid)
+    /**
+     * Ingests a Figma design node and transforms it into canonical IR.
+     */
+    private fun extractFigmaIr(target: FigmaTarget, options: IngestionOptions): IrResult {
         val figmaRoot = try {
             runBlocking {
                 figmaIngestionService.fetchParsedDocument(
                     target = target,
-                    refresh = config.refresh,
-                    noCache = config.noCache,
-                    token = config.token
+                    refresh = options.refresh,
+                    noCache = options.noCache,
+                    token = options.token
                 )
             }
         } catch (e: FigmaApiException) {
             return IrResult.Failure(
-                PipelineResult.FigmaError(
+                PipelineFailure.FigmaError(
                     message = "Figma API error: ${e.message}"
                 )
             )
         } catch (e: IllegalArgumentException) {
             return IrResult.Failure(
-                PipelineResult.FigmaError(
+                PipelineFailure.FigmaError(
                     message = "Figma ingestion error: ${e.message}"
                 )
             )
         } catch (e: Exception) {
             return IrResult.Failure(
-                PipelineResult.FigmaError(
+                PipelineFailure.FigmaError(
                     message = "Failed to ingest Figma design '$target': ${e.message}"
                 )
             )
         }
 
-        // Step 6: Transform Figma AST to Canonical IR with box flattening pass
         return try {
             val rawIr = figmaTransformer.transform(figmaRoot)
             IrResult.Success(rawIr.flattenRedundantBoxes().node)
         } catch (e: Exception) {
             IrResult.Failure(
-                PipelineResult.FigmaError(
+                PipelineFailure.FigmaError(
                     message = "Failed to transform Figma AST to canonical IR: ${e.message}"
                 )
             )
@@ -203,11 +249,30 @@ open class ValidationPipelineOrchestrator(
             val ir: LayoutNode,
             val warnings: List<PreDiffWarning> = emptyList()
         ) : IrResult
-        data class Failure(val error: PipelineResult.Failure) : IrResult
+
+        data class Failure(val error: PipelineFailure) : IrResult
     }
 
     override fun close() {
         figmaIngestionService.close()
         environmentManager.close()
+    }
+
+    companion object {
+        /**
+         * Creates the default [ConformanceDiffEngine] configured with all four canonical validation
+         * rules (`TopologyRule`, `SpacingToleranceRule`, `SizingConstraintRule`, `StyleTokenRule`).
+         *
+         * @return Ready-to-use [ConformanceDiffEngine] instance.
+         */
+        fun createDefaultDiffEngine(): ConformanceDiffEngine {
+            val ruleEngine = CompositeRuleEngine(
+                TopologyRule(),
+                SpacingToleranceRule(),
+                SizingConstraintRule(),
+                StyleTokenRule()
+            )
+            return ConformanceDiffEngine(nodePairEvaluator = ruleEngine)
+        }
     }
 }

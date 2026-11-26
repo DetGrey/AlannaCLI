@@ -1,15 +1,28 @@
 package alanna.cli
 
+import alanna.cli.AlannaCommand.Companion.EXIT_CODE_FATAL_ERROR
+import alanna.cli.AlannaCommand.Companion.EXIT_CODE_OK
+import alanna.cli.AlannaCommand.Companion.EXIT_CODE_VALIDATION_ERROR
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
 import alanna.core.ir.dump.toCompilerPrefix
+import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.ValidationContext
+import alanna.diff.report.ReportFormat
+import alanna.diff.report.ReporterConfig
+import alanna.diff.report.ReporterFactory
 import alanna.figma.target.FigmaTarget
 import alanna.figma.target.FigmaTargetParser
+import alanna.orchestrator.DumpIrRequest
+import alanna.orchestrator.DumpIrResult
 import alanna.orchestrator.DumpTarget
+import alanna.orchestrator.IngestionOptions
+import alanna.orchestrator.PipelineFailure
 import alanna.orchestrator.PipelineOrchestrator
-import alanna.orchestrator.PipelineResult
-import alanna.orchestrator.ValidationConfig
+import alanna.orchestrator.ValidateRequest
 import alanna.orchestrator.ValidationPipelineOrchestrator
+import alanna.orchestrator.ValidationResult
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.UsageError
@@ -24,15 +37,24 @@ import kotlinx.serialization.json.Json
 import java.nio.file.Path
 
 /**
- * Alanna CLI entrypoint and argument parser (FR-05, FR-11, FR-19, ADR-02, ADR-04).
+ * Alanna CLI entrypoint and argument parser (FR-05, FR-08, FR-10, FR-11, FR-19, ADR-02, ADR-04).
  *
- * Implements a flexible hybrid parameter interface accepting both positional arguments
- * and explicit named flags for Compose source files and Figma targets.
+ * Implements a hybrid parameter interface accepting both positional arguments and explicit named
+ * flags for Compose source files, Figma targets, diff tolerances, and dual-mode reporting.
  *
- * Exits with status code 0 on successful canonical IR generation, or status code 1 on Fail-Fast errors.
+ * Uses standard compiler exit codes:
+ * - [EXIT_CODE_OK] (`0`): Conforming layout, warnings-only without `--fail-on-warning`, or IR dump success.
+ * - [EXIT_CODE_VALIDATION_ERROR] (`1`): One or more layout validation errors (or warnings when `--fail-on-warning` is set).
+ * - [EXIT_CODE_FATAL_ERROR] (`2`): Fatal system, syntax, Figma ingestion, configuration, or CLI usage error.
+ *
+ * @property orchestratorFactory Factory creating a fresh [PipelineOrchestrator] per invocation.
+ * @property baseDir Base directory used by reporters to relativize clickable source paths.
+ * @property ansiEnabled Default ANSI color preference (respects `NO_COLOR` when not overridden).
  */
 class AlannaCommand(
-    private val orchestratorFactory: () -> PipelineOrchestrator = { ValidationPipelineOrchestrator() }
+    private val orchestratorFactory: () -> PipelineOrchestrator = { ValidationPipelineOrchestrator() },
+    private val baseDir: Path = Path.of("").toAbsolutePath(),
+    private val ansiEnabled: Boolean = System.getenv("NO_COLOR").isNullOrEmpty()
 ) : CliktCommand(
     name = "alanna"
 ) {
@@ -93,6 +115,26 @@ class AlannaCommand(
         help = "Figma API access token (overrides FIGMA_TOKEN environment variable)"
     )
 
+    val toleranceOption by option(
+        "--tolerance",
+        help = "Maximum allowed dp delta for spacing, padding, sizing, and corner radius checks (default 1.0) (FR-08)"
+    )
+
+    val formatOption by option(
+        "--format",
+        help = "Output format [terminal|json] (FR-10, FR-11)"
+    )
+
+    val failOnWarningOption by option(
+        "--fail-on-warning",
+        help = "Exit with status code 1 when warnings are reported"
+    ).flag(default = false)
+
+    val noColorOption by option(
+        "--no-color",
+        help = "Disable ANSI color codes in terminal output"
+    ).flag(default = false)
+
     val dumpIrOption by option(
         "--dump-ir",
         help = "Dump normalized canonical IR trees [all|compose|figma] (FR-19)"
@@ -100,48 +142,110 @@ class AlannaCommand(
 
     val jsonOption by option(
         "--json",
-        help = "Output in machine-readable JSON format for AI agents (FR-11, FR-19)"
+        help = "Output in machine-readable JSON format for AI agents (shorthand for --format json) (FR-11, FR-19)"
     ).flag(default = false)
 
     val verboseOption by option(
         "-v", "--verbose",
-        help = "Include default zero metrics in ASCII and JSON dumps"
+        help = "Include default zero metrics in IR dumps and pretty-print JSON diagnostics"
     ).flag(default = false)
 
+    /**
+     * Parses CLI options, dispatches either IR inspection (`--dump-ir`) or conformance validation,
+     * and maps outcomes to standard compiler exit codes (`0`, `1`, `2`).
+     */
     override fun run() {
+        when (val action = resolveCommandAction()) {
+            is CommandAction.DumpIr -> executeDumpIr(action)
+            is CommandAction.Validate -> executeValidation(action)
+        }
+    }
+
+    /**
+     * Resolves CLI flags and positional arguments into an explicit, mutually exclusive [CommandAction].
+     */
+    private fun resolveCommandAction(): CommandAction {
         val dumpTarget = resolveDumpTarget()
-
-        val resolvedSource = when (dumpTarget) {
-            DumpTarget.FIGMA -> resolveSourcePathOrNull()
-            DumpTarget.COMPOSE, DumpTarget.ALL, null -> resolveSourcePath()
-        }
-
-        val resolvedTarget = when (dumpTarget) {
-            DumpTarget.COMPOSE -> resolveFigmaTargetOrNull()
-            DumpTarget.FIGMA, DumpTarget.ALL, null -> resolveFigmaTarget()
-        }
-
-        val config = ValidationConfig(
-            sourcePath = resolvedSource,
-            target = resolvedTarget,
+        val reportFormat = resolveReportFormat()
+        val options = IngestionOptions(
             composableName = composableOption,
             refresh = refresh,
             noCache = noCache,
-            token = tokenOption,
-            dumpTarget = dumpTarget ?: DumpTarget.ALL
+            token = tokenOption
         )
 
-        val result = orchestratorFactory().use { orchestrator ->
-            orchestrator.execute(config)
+        if (dumpTarget != null) {
+            if (toleranceOption != null || failOnWarningOption) {
+                usageError("Cannot combine --dump-ir with --tolerance or --fail-on-warning.")
+            }
+            val request = DumpIrRequest(
+                dumpTarget = dumpTarget,
+                sourcePath = if (dumpTarget.includesCompose) resolveSourcePath() else resolveSourcePathOrNull(),
+                target = if (dumpTarget.includesFigma) resolveFigmaTarget() else resolveFigmaTargetOrNull(),
+                options = options
+            )
+            return CommandAction.DumpIr(request = request, format = reportFormat)
         }
 
-        handlePipelineResult(result, dumpTarget)
+        val request = ValidateRequest(
+            sourcePath = resolveSourcePath(),
+            target = resolveFigmaTarget(),
+            toleranceDp = resolveTolerance(),
+            options = options
+        )
+        return CommandAction.Validate(request = request, format = reportFormat)
+    }
+
+    /**
+     * Executes the selective IR-inspection action and renders the extracted trees.
+     */
+    private fun executeDumpIr(action: CommandAction.DumpIr) {
+        val result = orchestratorFactory().use { orchestrator ->
+            orchestrator.dumpIr(action.request)
+        }
+        handleDumpResult(result, action.format)
+    }
+
+    /**
+     * Executes full conformance validation and formats the resulting diagnostics.
+     */
+    private fun executeValidation(action: CommandAction.Validate) {
+        val result = orchestratorFactory().use { orchestrator ->
+            orchestrator.validate(action.request)
+        }
+        handleValidationResult(result, action.format)
     }
 
     private fun resolveDumpTarget(): DumpTarget? {
         val raw = dumpIrOption ?: return null
         return DumpTarget.fromRawOrNull(raw)
-            ?: throw UsageError("Invalid --dump-ir target '$raw'. Expected 'all', 'compose', or 'figma'.")
+            ?: usageError("Invalid --dump-ir target '$raw'. Expected 'all', 'compose', or 'figma'.")
+    }
+
+    private fun resolveReportFormat(): ReportFormat {
+        val rawFormat = formatOption
+        if (rawFormat != null) {
+            val parsed = try {
+                ReportFormat.fromCliName(rawFormat)
+            } catch (e: IllegalArgumentException) {
+                usageError(e.message ?: "Invalid --format value '$rawFormat'.")
+            }
+
+            if (jsonOption && parsed != ReportFormat.JSON) {
+                usageError("Cannot combine --json with --format ${parsed.cliName}.")
+            }
+            return parsed
+        }
+        return if (jsonOption) ReportFormat.JSON else ReportFormat.TERMINAL
+    }
+
+    private fun resolveTolerance(): Float {
+        val raw = toleranceOption ?: return ValidationContext.DEFAULT_TOLERANCE_DP
+        val parsed = raw.trim().toFloatOrNull()
+        if (parsed == null || !parsed.isFinite() || parsed < 0f) {
+            usageError("Invalid --tolerance '$raw'. Expected a finite non-negative number in dp.")
+        }
+        return parsed
     }
 
     private fun resolveSourcePathOrNull(): Path? {
@@ -151,7 +255,7 @@ class AlannaCommand(
 
     private fun resolveSourcePath(): Path {
         return resolveSourcePathOrNull()
-            ?: throw UsageError("Missing Kotlin source file. Provide SOURCE argument or --source flag.")
+            ?: usageError("Missing Kotlin source file. Provide SOURCE argument or --source flag.")
     }
 
     private fun resolveFigmaTargetOrNull(): FigmaTarget? {
@@ -179,15 +283,23 @@ class AlannaCommand(
 
     private fun resolveFigmaTarget(): FigmaTarget {
         return resolveFigmaTargetOrNull()
-            ?: throw UsageError("Missing Figma design target. Provide FIGMA_TARGET argument, --url, or --file and --node-id.")
+            ?: usageError("Missing Figma design target. Provide FIGMA_TARGET argument, --url, or --file and --node-id.")
     }
 
     private inline fun parseTargetOrThrow(contextMessage: String, parseAction: () -> FigmaTarget): FigmaTarget {
         return try {
             parseAction()
         } catch (e: Exception) {
-            throw UsageError("$contextMessage: ${e.message}")
+            usageError("$contextMessage: ${e.message}")
         }
+    }
+
+    private fun usageError(message: String): Nothing =
+        throw UsageError(message = message, statusCode = EXIT_CODE_FATAL_ERROR)
+
+    private sealed interface CommandAction {
+        data class DumpIr(val request: DumpIrRequest, val format: ReportFormat) : CommandAction
+        data class Validate(val request: ValidateRequest, val format: ReportFormat) : CommandAction
     }
 
     @Serializable
@@ -202,59 +314,107 @@ class AlannaCommand(
         val message: String
     )
 
-    private fun handlePipelineResult(result: PipelineResult, dumpTarget: DumpTarget?) {
-        val activeSerializer = if (verboseOption) VERBOSE_JSON else JSON
+    private fun handleValidationResult(result: ValidationResult, reportFormat: ReportFormat) {
         when (result) {
-            is PipelineResult.Success -> {
-                if (dumpTarget != null) {
-                    if (jsonOption) {
-                        val output = when (dumpTarget) {
-                            DumpTarget.COMPOSE -> IrDumpOutput(compose = result.composeIr)
-                            DumpTarget.FIGMA -> IrDumpOutput(figma = result.figmaIr)
-                            DumpTarget.ALL -> IrDumpOutput(compose = result.composeIr, figma = result.figmaIr)
-                        }
-                        echo(activeSerializer.encodeToString(output))
-                    } else {
-                        renderAsciiDump(result, dumpTarget)
-                    }
-                } else if (jsonOption) {
-                    echo(activeSerializer.encodeToString(JsonStatusOutput("ok", "Canonical IR generated successfully for both Compose and Figma.")))
-                } else {
-                    echo("Alanna: Canonical IR generated successfully for both Compose and Figma.") //TODO Will show diff when that gets added
+            is ValidationResult.Success -> {
+                val reporterConfig = when (reportFormat) {
+                    ReportFormat.TERMINAL -> ReporterConfig.Terminal(
+                        baseDir = baseDir,
+                        ansiEnabled = ansiEnabled && !noColorOption
+                    )
+                    ReportFormat.JSON -> ReporterConfig.Json(
+                        baseDir = baseDir,
+                        prettyPrint = verboseOption
+                    )
+                }
+                val formatted = ReporterFactory.create(reporterConfig).format(result.diagnostics)
+                echo(formatted)
+
+                val exitCode = resolveValidationExitCode(result.diagnostics, failOnWarningOption)
+                if (exitCode != EXIT_CODE_OK) {
+                    throw ProgramResult(exitCode)
                 }
             }
 
-            is PipelineResult.Failure -> {
-                if (jsonOption) {
-                    echo(activeSerializer.encodeToString(JsonStatusOutput("error", result.message)), err = true)
-                } else {
-                    val formatted = when (result) {
-                        is PipelineResult.SourceError -> "${result.location?.toCompilerPrefix().orEmpty()}error: ${result.message}"
-                        is PipelineResult.FigmaError -> "error: [Figma Ingestion] ${result.message}"
-                        is PipelineResult.ConfigurationError -> "error: [Configuration] ${result.message}"
-                    }
-                    echo(formatted, err = true)
-                }
-                throw ProgramResult(1)
-            }
+            is PipelineFailure -> handleFailure(result, reportFormat)
         }
     }
 
-    private fun renderAsciiDump(result: PipelineResult.Success, dumpTarget: DumpTarget) {
-        if (dumpTarget.includesCompose) {
+    private fun handleDumpResult(result: DumpIrResult, reportFormat: ReportFormat) {
+        when (result) {
+            is DumpIrResult.Success -> when (reportFormat) {
+                ReportFormat.JSON -> {
+                    val activeSerializer = if (verboseOption) VERBOSE_JSON else JSON
+                    val output = when (result.target) {
+                        DumpTarget.COMPOSE -> IrDumpOutput(compose = result.composeIr)
+                        DumpTarget.FIGMA -> IrDumpOutput(figma = result.figmaIr)
+                        DumpTarget.ALL -> IrDumpOutput(compose = result.composeIr, figma = result.figmaIr)
+                    }
+                    echo(activeSerializer.encodeToString(output))
+                }
+                ReportFormat.TERMINAL -> renderAsciiDump(result)
+            }
+
+            is PipelineFailure -> handleFailure(result, reportFormat)
+        }
+    }
+
+    private fun handleFailure(failure: PipelineFailure, reportFormat: ReportFormat): Nothing {
+        when (reportFormat) {
+            ReportFormat.JSON -> {
+                val activeSerializer = if (verboseOption) VERBOSE_JSON else JSON
+                echo(activeSerializer.encodeToString(JsonStatusOutput("error", failure.message)), err = true)
+            }
+            ReportFormat.TERMINAL -> {
+                val formatted = when (failure) {
+                    is PipelineFailure.SourceError -> "${failure.location?.toCompilerPrefix(baseDir).orEmpty()}error: ${failure.message}"
+                    is PipelineFailure.FigmaError -> "error: [Figma Ingestion] ${failure.message}"
+                    is PipelineFailure.ConfigurationError -> "error: [Configuration] ${failure.message}"
+                }
+                echo(formatted, err = true)
+            }
+        }
+        throw ProgramResult(EXIT_CODE_FATAL_ERROR)
+    }
+
+    private fun resolveValidationExitCode(
+        diagnostics: List<LayoutDiagnostic>,
+        failOnWarning: Boolean
+    ): Int {
+        val hasError = diagnostics.any { it.severity == DiagnosticSeverity.ERROR }
+        if (hasError) {
+            return EXIT_CODE_VALIDATION_ERROR
+        }
+        if (failOnWarning && diagnostics.any { it.severity == DiagnosticSeverity.WARNING }) {
+            return EXIT_CODE_VALIDATION_ERROR
+        }
+        return EXIT_CODE_OK
+    }
+
+    private fun renderAsciiDump(result: DumpIrResult.Success) {
+        if (result.target.includesCompose) {
             echo("=== Compose Canonical IR ===")
             echo(result.composeIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
-            if (dumpTarget == DumpTarget.ALL) {
+            if (result.target == DumpTarget.ALL) {
                 echo("")
             }
         }
-        if (dumpTarget.includesFigma) {
+        if (result.target.includesFigma) {
             echo("=== Figma Canonical IR ===")
             echo(result.figmaIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
         }
     }
 
     companion object {
+        /** Exit code indicating conforming validation, non-blocking warnings only, or a successful IR dump. */
+        const val EXIT_CODE_OK: Int = 0
+
+        /** Exit code indicating one or more layout validation errors (or warnings with `--fail-on-warning`). */
+        const val EXIT_CODE_VALIDATION_ERROR: Int = 1
+
+        /** Exit code indicating a fatal system, syntax, Figma ingestion, configuration, or CLI usage error. */
+        const val EXIT_CODE_FATAL_ERROR: Int = 2
+
         private val JSON = Json {
             prettyPrint = true
             encodeDefaults = false

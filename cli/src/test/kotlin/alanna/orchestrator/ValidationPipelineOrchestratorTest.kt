@@ -5,29 +5,34 @@ import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.transform.PreDiffWarning
+import alanna.diff.engine.ConformanceDiffEngine
+import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.PreDiffDiagnosticMapper
+import alanna.diff.rules.SpacingToleranceRule
 import alanna.figma.api.FigmaIngestionService
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.InMemoryFigmaCache
 import alanna.figma.target.FigmaTarget
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Verifies end-to-end orchestration of Compose and Figma ingestion pipelines,
- * error handling, and target filtering.
+ * Verifies end-to-end orchestration of Compose extraction, Figma ingestion, `:diff` conformance
+ * evaluation, selective `--dump-ir` execution, and Fail-Fast error handling.
  */
 @ExtendWith(PsiTestExtension::class)
 class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
@@ -56,12 +61,11 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
     }
 
     /**
-     * Verifies that valid Compose source and local Figma JSON targets produce
-     * both canonical Compose and Figma IR representations.
+     * Verifies that valid conforming Compose source and local Figma JSON targets produce
+     * canonical IR trees and zero diff diagnostics.
      */
     @Test
-    @DisplayName("execute successfully generates canonical IR for valid Compose source and local Figma JSON")
-    fun `execute returns Success for valid Compose and Figma targets`(@TempDir tempDir: Path) {
+    fun `validate returns Success with empty diagnostics for conforming Compose and Figma targets`(@TempDir tempDir: Path) {
         val composeFile = tempDir.resolve("ValidScreen.kt")
         Files.writeString(
             composeFile,
@@ -110,44 +114,202 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
             """.trimIndent()
         )
 
-        val config = ValidationConfig(
+        val request = ValidateRequest(
             sourcePath = composeFile,
             target = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2")
         )
 
-        val result = orchestrator.execute(config)
+        val result = orchestrator.validate(request)
 
-        assertIs<PipelineResult.Success>(result)
-        assertNotNull(result.composeIr)
-        assertNotNull(result.figmaIr)
+        val success = assertIs<ValidationResult.Success>(result)
+        assertNotNull(success.composeIr)
+        assertNotNull(success.figmaIr)
+        assertTrue(success.diagnostics.isEmpty())
+    }
+
+    /**
+     * Verifies that validate executes the diff engine and reports SPACING_MISMATCH when
+     * Compose inter-child spacing deviates from Figma beyond the configured tolerance.
+     */
+    @Test
+    fun `validate runs diff engine and reports spacing mismatch beyond default tolerance`(@TempDir tempDir: Path) {
+        val (composeFile, figmaJsonFile) = createTwoChildSpacingMismatchFixture(tempDir)
+        val request = ValidateRequest(
+            sourcePath = composeFile,
+            target = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2")
+        )
+
+        val result = orchestrator.validate(request)
+
+        val success = assertIs<ValidationResult.Success>(result)
+        val mismatch = success.diagnostics.single()
+        assertEquals(SpacingToleranceRule.SPACING_MISMATCH, mismatch.ruleId)
+        assertEquals(DiagnosticSeverity.ERROR, mismatch.severity)
+        assertEquals("16dp", mismatch.expected)
+        assertEquals("8dp", mismatch.actual)
+    }
+
+    /**
+     * Verifies that ValidateRequest toleranceDp suppresses spacing differences within the
+     * user-specified dp tolerance threshold (FR-08).
+     */
+    @Test
+    fun `validate honors custom toleranceDp from ValidateRequest`(@TempDir tempDir: Path) {
+        val (composeFile, figmaJsonFile) = createTwoChildSpacingMismatchFixture(tempDir)
+        val request = ValidateRequest(
+            sourcePath = composeFile,
+            target = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2"),
+            toleranceDp = 8.0f
+        )
+
+        val result = orchestrator.validate(request)
+
+        val success = assertIs<ValidationResult.Success>(result)
+        assertTrue(success.diagnostics.isEmpty())
+    }
+
+    /**
+     * Verifies that validate forwards pre-diff redundant Box and suggested dimension token
+     * warnings into the diff diagnostics as WARNING severity findings (FR-13).
+     */
+    @Test
+    fun `validate forwards pre-diff warnings into diff diagnostics`(@TempDir tempDir: Path) {
+        val composeFile = tempDir.resolve("PreDiffScreen.kt")
+        Files.writeString(
+            composeFile,
+            """
+            package com.example.ui
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun PreDiffScreen() {
+                Box {
+                    Column(verticalArrangement = Arrangement.spacedBy(AppTokens.spacing.medium)) {
+                        Text("Hello")
+                    }
+                }
+            }
+            """.trimIndent()
+        )
+        val figmaJsonFile = tempDir.resolve("figma_single_text.json")
+        Files.writeString(
+            figmaJsonFile,
+            """
+            {
+              "name": "Doc",
+              "nodes": {
+                "1:2": {
+                  "document": {
+                    "id": "1:2",
+                    "name": "Screen",
+                    "type": "FRAME",
+                    "layoutMode": "VERTICAL",
+                    "children": [
+                      {
+                        "id": "1:3",
+                        "name": "Title",
+                        "type": "TEXT",
+                        "characters": "Hello"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        )
+
+        val result = orchestrator.validate(
+            ValidateRequest(
+                sourcePath = composeFile,
+                target = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2")
+            )
+        )
+
+        val success = assertIs<ValidationResult.Success>(result)
+        assertEquals(
+            listOf(
+                PreDiffDiagnosticMapper.REDUNDANT_BOX_WARNING,
+                PreDiffDiagnosticMapper.SUGGESTED_DIMENSION_TOKEN_WARNING
+            ),
+            success.diagnostics.map { it.ruleId }
+        )
+        assertTrue(success.diagnostics.all { it.severity == DiagnosticSeverity.WARNING })
+    }
+
+    /**
+     * Verifies that dumpIr extracts canonical IR without invoking the diff engine (FR-19).
+     */
+    @Test
+    fun `dumpIr skips diff engine execution`(@TempDir tempDir: Path) {
+        val (composeFile, figmaJsonFile) = createTwoChildSpacingMismatchFixture(tempDir)
+        val guardOrchestrator = ValidationPipelineOrchestrator(
+            environmentManager = psi.envManager,
+            figmaIngestionService = ingestionService,
+            diffEngine = ConformanceDiffEngine { _, _, _ ->
+                error("Diff engine must not run during dumpIr.")
+            }
+        )
+
+        val result = guardOrchestrator.dumpIr(
+            DumpIrRequest(
+                dumpTarget = DumpTarget.ALL,
+                sourcePath = composeFile,
+                target = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2")
+            )
+        )
+
+        val success = assertIs<DumpIrResult.Success>(result)
+        assertNotNull(success.composeIr)
+        assertNotNull(success.figmaIr)
+    }
+
+    /**
+     * Verifies that ValidateRequest rejects negative and non-finite toleranceDp values (Fail-Fast).
+     */
+    @ParameterizedTest(name = "ValidateRequest rejects invalid tolerance {0}")
+    @ValueSource(floats = [-0.1f, -5.0f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY])
+    fun `ValidateRequest rejects invalid toleranceDp values`(
+        invalidTolerance: Float,
+        @TempDir tempDir: Path
+    ) {
+        assertFailsWith<IllegalArgumentException> {
+            ValidateRequest(
+                sourcePath = tempDir.resolve("Screen.kt"),
+                target = FigmaTarget.Remote(fileKey = "key", nodeId = "1:1"),
+                toleranceDp = invalidTolerance
+            )
+        }
     }
 
     /**
      * Verifies that a missing Kotlin source file aborts execution early
-     * with a [PipelineResult.ConfigurationError].
+     * with a [PipelineFailure.ConfigurationError].
      */
     @Test
-    @DisplayName("execute returns ConfigurationError when source file does not exist")
-    fun `execute returns ConfigurationError for missing source file`(@TempDir tempDir: Path) {
+    fun `validate returns ConfigurationError for missing source file`(@TempDir tempDir: Path) {
         val nonExistent = tempDir.resolve("NonExistent.kt")
-        val config = ValidationConfig(
+        val request = ValidateRequest(
             sourcePath = nonExistent,
             target = FigmaTarget.Remote(fileKey = "key", nodeId = "1:1")
         )
 
-        val result = orchestrator.execute(config)
+        val result = orchestrator.validate(request)
 
-        assertIs<PipelineResult.ConfigurationError>(result)
-        assertTrue(result.message.contains("Kotlin source file not found"))
+        val failure = assertIs<PipelineFailure.ConfigurationError>(result)
+        assertTrue(failure.message.contains("Kotlin source file not found"))
     }
 
     /**
-     * Verifies that Kotlin syntax errors fail fast and return a [PipelineResult.SourceError]
+     * Verifies that Kotlin syntax errors fail fast and return a [PipelineFailure.SourceError]
      * with precise source location without invoking Figma ingestion.
      */
     @Test
-    @DisplayName("execute fails fast on Kotlin syntax error and does not invoke Figma ingestion")
-    fun `execute returns SourceError on syntax error`(@TempDir tempDir: Path) {
+    fun `validate returns SourceError on syntax error`(@TempDir tempDir: Path) {
         val brokenFile = tempDir.resolve("BrokenSyntax.kt")
         Files.writeString(
             brokenFile,
@@ -161,26 +323,25 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
             """.trimIndent()
         )
 
-        val config = ValidationConfig(
+        val request = ValidateRequest(
             sourcePath = brokenFile,
             target = FigmaTarget.Remote(fileKey = "nonExistentKey", nodeId = "1:1")
         )
 
-        val result = orchestrator.execute(config)
+        val result = orchestrator.validate(request)
 
-        assertIs<PipelineResult.SourceError>(result)
-        assertNotNull(result.location)
-        assertEquals(brokenFile.toString(), result.location.file)
-        assertTrue(result.message.contains("Kotlin syntax error"))
+        val failure = assertIs<PipelineFailure.SourceError>(result)
+        assertNotNull(failure.location)
+        assertEquals(brokenFile.toString(), failure.location.file)
+        assertTrue(failure.message.contains("Kotlin syntax error"))
     }
 
     /**
      * Verifies that Kotlin source files containing no Composable functions
-     * return a [PipelineResult.SourceError].
+     * return a [PipelineFailure.SourceError].
      */
     @Test
-    @DisplayName("execute returns SourceError when no Composable function is found")
-    fun `execute returns SourceError when no Composable is present`(@TempDir tempDir: Path) {
+    fun `validate returns SourceError when no Composable is present`(@TempDir tempDir: Path) {
         val noComposableFile = tempDir.resolve("NoComposable.kt")
         Files.writeString(
             noComposableFile,
@@ -193,23 +354,22 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
             """.trimIndent()
         )
 
-        val config = ValidationConfig(
+        val request = ValidateRequest(
             sourcePath = noComposableFile,
             target = FigmaTarget.Remote(fileKey = "key", nodeId = "1:1")
         )
 
-        val result = orchestrator.execute(config)
+        val result = orchestrator.validate(request)
 
-        assertIs<PipelineResult.SourceError>(result)
-        assertTrue(result.message.contains("Failed to resolve target Composable"))
+        val failure = assertIs<PipelineFailure.SourceError>(result)
+        assertTrue(failure.message.contains("Failed to resolve target Composable"))
     }
 
     /**
-     * Verifies that missing node IDs in local Figma JSON files return a [PipelineResult.FigmaError].
+     * Verifies that missing node IDs in local Figma JSON files return a [PipelineFailure.FigmaError].
      */
     @Test
-    @DisplayName("execute returns FigmaError when target node is missing in local JSON")
-    fun `execute returns FigmaError on missing node in JSON`(@TempDir tempDir: Path) {
+    fun `validate returns FigmaError on missing node in JSON`(@TempDir tempDir: Path) {
         val composeFile = tempDir.resolve("Screen.kt")
         Files.writeString(
             composeFile,
@@ -228,24 +388,23 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         val emptyJson = tempDir.resolve("empty.json")
         Files.writeString(emptyJson, """{ "name": "Doc", "nodes": {} }""")
 
-        val config = ValidationConfig(
+        val request = ValidateRequest(
             sourcePath = composeFile,
             target = FigmaTarget.LocalFile(emptyJson, nodeId = "99:99")
         )
 
-        val result = orchestrator.execute(config)
+        val result = orchestrator.validate(request)
 
-        assertIs<PipelineResult.FigmaError>(result)
-        assertTrue(result.message.contains("Node ID '99:99'"))
+        val failure = assertIs<PipelineFailure.FigmaError>(result)
+        assertTrue(failure.message.contains("Node ID '99:99'"))
     }
 
     /**
      * Verifies that [DumpTarget] options restrict IR extraction exclusively to the requested targets.
      */
-    @ParameterizedTest
+    @ParameterizedTest(name = "dumpIr respects DumpTarget.{0}")
     @EnumSource(DumpTarget::class)
-    @DisplayName("execute respects DumpTarget by extracting only requested canonical IR trees")
-    fun `execute extracts requested IR trees according to DumpTarget`(
+    fun `dumpIr extracts requested IR trees according to DumpTarget`(
         dumpTarget: DumpTarget,
         @TempDir tempDir: Path
     ) {
@@ -285,28 +444,27 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         )
 
         val figmaTarget = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2")
-
-        val config = ValidationConfig(
+        val request = DumpIrRequest(
+            dumpTarget = dumpTarget,
             sourcePath = if (dumpTarget == DumpTarget.FIGMA) null else composeFile,
-            target = if (dumpTarget == DumpTarget.COMPOSE) null else figmaTarget,
-            dumpTarget = dumpTarget
+            target = if (dumpTarget == DumpTarget.COMPOSE) null else figmaTarget
         )
 
-        val result = orchestrator.execute(config)
+        val result = orchestrator.dumpIr(request)
 
-        assertIs<PipelineResult.Success>(result)
+        val success = assertIs<DumpIrResult.Success>(result)
         when (dumpTarget) {
             DumpTarget.ALL -> {
-                assertNotNull(result.composeIr)
-                assertNotNull(result.figmaIr)
+                assertNotNull(success.composeIr)
+                assertNotNull(success.figmaIr)
             }
             DumpTarget.COMPOSE -> {
-                assertNotNull(result.composeIr)
-                assertNull(result.figmaIr)
+                assertNotNull(success.composeIr)
+                assertNull(success.figmaIr)
             }
             DumpTarget.FIGMA -> {
-                assertNull(result.composeIr)
-                assertNotNull(result.figmaIr)
+                assertNull(success.composeIr)
+                assertNotNull(success.figmaIr)
             }
         }
     }
@@ -316,8 +474,7 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
      * into the extracted Compose IR tree (FR-12).
      */
     @Test
-    @DisplayName("execute automatically inlines imported external composables in Compose IR")
-    fun `execute inlines imported external composable in Compose pipeline`(@TempDir tempDir: Path) {
+    fun `dumpIr inlines imported external composable in Compose pipeline`(@TempDir tempDir: Path) {
         val componentsDir = tempDir.resolve("src/main/kotlin/com/example/ui/components")
         val featureDir = tempDir.resolve("src/main/kotlin/com/example/ui/feature")
         Files.createDirectories(componentsDir)
@@ -355,15 +512,15 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
             """.trimIndent()
         )
 
-        val config = ValidationConfig(
-            sourcePath = screenFile,
-            target = null,
-            dumpTarget = DumpTarget.COMPOSE
+        val result = orchestrator.dumpIr(
+            DumpIrRequest(
+                dumpTarget = DumpTarget.COMPOSE,
+                sourcePath = screenFile,
+                target = null
+            )
         )
 
-        val result = orchestrator.execute(config)
-
-        val success = assertIs<PipelineResult.Success>(result)
+        val success = assertIs<DumpIrResult.Success>(result)
         val column = assertIs<ContainerNode>(success.composeIr)
         val inlinedText = assertIs<TextNode>(column.children.single())
         assertEquals("Inlined Banner", inlinedText.text)
@@ -371,11 +528,10 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
 
     /**
      * Verifies that pre-diff warnings from redundant Box flattening and unresolved suggested
-     * spacing tokens are collected onto [PipelineResult.Success.warnings].
+     * spacing tokens are collected onto [DumpIrResult.Success.warnings].
      */
     @Test
-    @DisplayName("execute collects redundant Box and suggested dimension token pre-diff warnings")
-    fun `execute collects redundant Box and suggested dimension token warnings`(@TempDir tempDir: Path) {
+    fun `dumpIr collects redundant Box and suggested dimension token warnings`(@TempDir tempDir: Path) {
         val composeFile = tempDir.resolve("WarningsScreen.kt")
         Files.writeString(
             composeFile,
@@ -398,15 +554,15 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
             """.trimIndent()
         )
 
-        val config = ValidationConfig(
-            sourcePath = composeFile,
-            target = null,
-            dumpTarget = DumpTarget.COMPOSE
+        val result = orchestrator.dumpIr(
+            DumpIrRequest(
+                dumpTarget = DumpTarget.COMPOSE,
+                sourcePath = composeFile,
+                target = null
+            )
         )
 
-        val result = orchestrator.execute(config)
-
-        val success = assertIs<PipelineResult.Success>(result)
+        val success = assertIs<DumpIrResult.Success>(result)
         assertEquals(2, success.warnings.size)
         val boxWarning = assertIs<PreDiffWarning.RedundantBoxWrapper>(success.warnings[0])
         assertEquals(10, boxWarning.sourceLocation.line)
@@ -414,5 +570,64 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         assertEquals("medium", tokenWarning.tokenName)
         assertEquals(16f, tokenWarning.suggestedDp)
         assertEquals(11, tokenWarning.sourceLocation?.line)
+    }
+
+    private fun createTwoChildSpacingMismatchFixture(tempDir: Path): Pair<Path, Path> {
+        val composeFile = tempDir.resolve("SpacingScreen.kt")
+        Files.writeString(
+            composeFile,
+            """
+            package com.example.ui
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun SpacingScreen() {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("One")
+                    Text("Two")
+                }
+            }
+            """.trimIndent()
+        )
+
+        val figmaJsonFile = tempDir.resolve("figma_spacing.json")
+        Files.writeString(
+            figmaJsonFile,
+            """
+            {
+              "name": "Doc",
+              "nodes": {
+                "1:2": {
+                  "document": {
+                    "id": "1:2",
+                    "name": "ScreenColumn",
+                    "type": "FRAME",
+                    "layoutMode": "VERTICAL",
+                    "itemSpacing": 16.0,
+                    "children": [
+                      {
+                        "id": "1:3",
+                        "name": "One",
+                        "type": "TEXT",
+                        "characters": "One"
+                      },
+                      {
+                        "id": "1:4",
+                        "name": "Two",
+                        "type": "TEXT",
+                        "characters": "Two"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        )
+        return composeFile to figmaJsonFile
     }
 }

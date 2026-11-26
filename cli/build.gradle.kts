@@ -36,6 +36,7 @@ dependencies {
     implementation(project(":core-ir"))
     implementation(project(":compose"))
     implementation(project(":figma"))
+    implementation(project(":diff"))
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.clikt)
     implementation(libs.ktor.client.core)

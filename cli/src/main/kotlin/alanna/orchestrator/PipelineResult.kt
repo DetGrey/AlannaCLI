@@ -3,39 +3,59 @@ package alanna.orchestrator
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.transform.PreDiffWarning
+import alanna.diff.engine.LayoutDiagnostic
 
 /**
- * Strongly-typed outcome of a validation pipeline execution.
- *
- * Implements strict Fail-Fast short-circuiting:
- * - [Success]: Both Compose and Figma canonical IRs were successfully extracted and normalized.
- * - [Failure]: Pipeline execution failed fast due to a source, Figma, or configuration error.
+ * Outcome of a full conformance validation run via [PipelineOrchestrator.validate].
  */
-sealed interface PipelineResult {
+sealed interface ValidationResult {
 
     /**
-     * Successful execution generating both canonical IR trees and pre-diff warnings.
+     * Completed conformance validation containing the emitted diagnostics, both canonical IR trees,
+     * and any pre-diff warnings collected during Compose IR normalization.
      *
-     * @property composeIr The normalized, canonical Compose layout tree.
-     * @property figmaIr The normalized, canonical Figma layout tree.
-     * @property warnings Non-fatal pre-diff warnings collected during Compose IR normalization
-     *                    (e.g. flattened redundant boxes and suggested dimension tokens).
+     * @property diagnostics Ordered conformance diagnostics and interleaved pre-diff warnings.
+     * @property composeIr Normalized canonical Compose layout tree.
+     * @property figmaIr Normalized canonical Figma layout tree.
+     * @property warnings Non-fatal pre-diff warnings collected during Compose IR normalization.
      */
     data class Success(
+        val diagnostics: List<LayoutDiagnostic>,
+        val composeIr: LayoutNode,
+        val figmaIr: LayoutNode,
+        val warnings: List<PreDiffWarning> = emptyList()
+    ) : ValidationResult
+}
+
+/**
+ * Outcome of an IR inspection run via [PipelineOrchestrator.dumpIr] (FR-19).
+ */
+sealed interface DumpIrResult {
+
+    /**
+     * Completed IR dump containing the requested canonical layout tree(s) without running diffing.
+     *
+     * @property target Selective target that was extracted.
+     * @property composeIr Normalized canonical Compose layout tree, or `null` when excluded.
+     * @property figmaIr Normalized canonical Figma layout tree, or `null` when excluded.
+     * @property warnings Non-fatal pre-diff warnings collected during Compose IR normalization.
+     */
+    data class Success(
+        val target: DumpTarget,
         val composeIr: LayoutNode? = null,
         val figmaIr: LayoutNode? = null,
         val warnings: List<PreDiffWarning> = emptyList()
-    ) : PipelineResult
+    ) : DumpIrResult
+}
+
+/**
+ * Fatal Fail-Fast pipeline failure shared by both validation and IR-dump runs (exit code 2).
+ */
+sealed interface PipelineFailure : ValidationResult, DumpIrResult {
+    val message: String
 
     /**
-     * Common interface for all pipeline failure modes.
-     */
-    sealed interface Failure : PipelineResult {
-        val message: String
-    }
-
-    /**
-     * Source code error preventing AST parsing or IR transformation.
+     * Source code error preventing Kotlin AST parsing, target resolution, or Compose IR transformation.
      *
      * @property message Actionable description of the source error.
      * @property location Optional source code location of the syntax error.
@@ -43,23 +63,23 @@ sealed interface PipelineResult {
     data class SourceError(
         override val message: String,
         val location: SourceLocation? = null
-    ) : Failure
+    ) : PipelineFailure
 
     /**
-     * Error during Figma ingestion, caching, or transformation.
+     * Error during Figma ingestion, caching, or Figma IR transformation.
      *
      * @property message Actionable description of the Figma error.
      */
     data class FigmaError(
         override val message: String
-    ) : Failure
+    ) : PipelineFailure
 
     /**
-     * User or environment configuration error (e.g. file not found).
+     * User or environment configuration error (for example a missing source file).
      *
      * @property message Description of the configuration issue.
      */
     data class ConfigurationError(
         override val message: String
-    ) : Failure
+    ) : PipelineFailure
 }
