@@ -1,6 +1,7 @@
 package alanna.diff.engine
 
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.dump.SourceLocationFormatter
 
 /**
  * Deterministic accumulator for [LayoutDiagnostic] findings emitted during a single diff run
@@ -48,6 +49,91 @@ class DiagnosticCollector {
             collected.addAll(diagnostics)
         }
     }
+
+    /**
+     * Merges [diagnostics] into the collected list in a single pass, inserting each located finding
+     * immediately before the earliest already-collected finding in the same normalized file at a
+     * strictly later `(line, column)` position while preserving multi-file traversal order and
+     * relative order for identical positions.
+     *
+     * Normalized display paths are cached once per unique file string, and diagnostics without a
+     * `sourceLocation` are appended at the end.
+     *
+     * @param diagnostics Out-of-order findings (such as pre-diff warnings) to interleave.
+     */
+    fun addAllInterleaved(diagnostics: Collection<LayoutDiagnostic>) {
+        if (diagnostics.isEmpty()) {
+            return
+        }
+
+        val pathCache = HashMap<String, String>()
+        val unlocated = ArrayList<LayoutDiagnostic>()
+        val pendingByPath = groupPendingByPath(diagnostics, pathCache, unlocated)
+
+        val merged = ArrayList<LayoutDiagnostic>(collected.size + diagnostics.size)
+        for (existing in collected) {
+            val existingLocation = existing.sourceLocation
+            if (existingLocation != null) {
+                val queue = pendingByPath[normalizePath(existingLocation.file, pathCache)]
+                while (!queue.isNullOrEmpty() && isAfter(existingLocation, queue.first().location)) {
+                    merged.add(queue.removeFirst().diagnostic)
+                }
+            }
+            merged.add(existing)
+        }
+
+        for (remaining in pendingByPath.values) {
+            while (remaining.isNotEmpty()) {
+                merged.add(remaining.removeFirst().diagnostic)
+            }
+        }
+        merged.addAll(unlocated)
+
+        collected.clear()
+        collected.addAll(merged)
+    }
+
+    /**
+     * Groups located [diagnostics] by normalized display path into queues stably sorted by
+     * `(line, column)`, routing findings without a `sourceLocation` into [unlocated].
+     */
+    private fun groupPendingByPath(
+        diagnostics: Collection<LayoutDiagnostic>,
+        pathCache: MutableMap<String, String>,
+        unlocated: MutableList<LayoutDiagnostic>
+    ): LinkedHashMap<String, ArrayDeque<PendingDiagnostic>> {
+        val grouped = LinkedHashMap<String, MutableList<PendingDiagnostic>>()
+        for (diagnostic in diagnostics) {
+            val location = diagnostic.sourceLocation
+            if (location == null) {
+                unlocated.add(diagnostic)
+                continue
+            }
+            val path = normalizePath(location.file, pathCache)
+            grouped.getOrPut(path) { ArrayList() }.add(PendingDiagnostic(diagnostic, location))
+        }
+
+        val sortedQueues = LinkedHashMap<String, ArrayDeque<PendingDiagnostic>>(grouped.size)
+        for ((path, entries) in grouped) {
+            if (entries.size > 1) {
+                entries.sortWith(compareBy({ it.location.line }, { it.location.column }))
+            }
+            sortedQueues[path] = ArrayDeque(entries)
+        }
+        return sortedQueues
+    }
+
+    private fun normalizePath(file: String, pathCache: MutableMap<String, String>): String =
+        pathCache.getOrPut(file) { SourceLocationFormatter.formatDisplayPath(file) }
+
+    private fun isAfter(candidate: SourceLocation, target: SourceLocation): Boolean =
+        candidate.line > target.line ||
+            (candidate.line == target.line && candidate.column > target.column)
+
+    private data class PendingDiagnostic(
+        val diagnostic: LayoutDiagnostic,
+        val location: SourceLocation
+    )
 
     /**
      * Appends [diagnostics] while skipping entries whose deduplication key has already been seen

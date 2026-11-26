@@ -30,7 +30,8 @@ class ConformanceDiffEngine(
      * deterministic list of [LayoutDiagnostic] findings.
      *
      * Any pre-diff warnings in [ValidationContext.preDiffWarnings] are mapped once per diff run
-     * via [PreDiffDiagnosticMapper] after tree traversal completes.
+     * via [PreDiffDiagnosticMapper] and interleaved into matching same-file source positions
+     * without disrupting tree-traversal order.
      *
      * @param figmaTree Root node of the normalized canonical Figma IR tree.
      * @param composeTree Root node of the normalized canonical Compose IR tree.
@@ -49,7 +50,7 @@ class ConformanceDiffEngine(
             context = context,
             collector = collector
         )
-        collector.addAll(PreDiffDiagnosticMapper.mapAll(context.preDiffWarnings))
+        collector.addAllInterleaved(PreDiffDiagnosticMapper.mapAll(context.preDiffWarnings))
         return collector.diagnostics()
     }
 }

@@ -153,4 +153,81 @@ class ValidationContextAndCollectorTest {
         assertEquals("16dp", result[0].expected)
         assertEquals("20dp", result[1].expected)
     }
+
+    /**
+     * Verifies that addAllInterleaved inserts out-of-order diagnostics at matching (line, column)
+     * positions within a single file, preserves relative order for identical coordinates, and
+     * appends diagnostics without a sourceLocation at the end.
+     */
+    @Test
+    fun `DiagnosticCollector addAllInterleaved inserts same-file diagnostics by line and column`() {
+        val collector = DiagnosticCollector()
+        val first = LayoutDiagnostic("PADDING", DiagnosticSeverity.ERROR, "Line 18", sourceLocation = SourceLocation("Screen.kt", 18, 5))
+        val samePosFirst = LayoutDiagnostic("SPACING", DiagnosticSeverity.ERROR, "Line 42 col 10 first", sourceLocation = SourceLocation("Screen.kt", 42, 10))
+        collector.addAll(listOf(first, samePosFirst))
+
+        val middle = LayoutDiagnostic("REDUNDANT_BOX", DiagnosticSeverity.WARNING, "Line 24", sourceLocation = SourceLocation("Screen.kt", 24, 5))
+        val earlierCol = LayoutDiagnostic("TOKEN", DiagnosticSeverity.WARNING, "Line 42 col 4", sourceLocation = SourceLocation("Screen.kt", 42, 4))
+        val samePosSecond = LayoutDiagnostic("OFFSET", DiagnosticSeverity.WARNING, "Line 42 col 10 second", sourceLocation = SourceLocation("Screen.kt", 42, 10))
+        val unlocated = LayoutDiagnostic("UNLOCATED", DiagnosticSeverity.WARNING, "No source location", sourceLocation = null)
+
+        collector.addAllInterleaved(listOf(middle, earlierCol, samePosSecond, unlocated))
+
+        assertEquals(
+            listOf(first, middle, earlierCol, samePosFirst, samePosSecond, unlocated),
+            collector.diagnostics()
+        )
+    }
+
+    /**
+     * Verifies that addAllInterleaved preserves multi-file tree-traversal order across inlined
+     * components while interleaving same-file diagnostics (including Windows backslash vs. forward
+     * slash path variants) into their matching line positions.
+     */
+    @Test
+    fun `DiagnosticCollector addAllInterleaved preserves multi-file tree order while interleaving per file`() {
+        val collector = DiagnosticCollector()
+        val screenHeader = LayoutDiagnostic("PADDING", DiagnosticSeverity.ERROR, "Screen header", sourceLocation = SourceLocation("app/src/Screen.kt", 18, 5))
+        val inlinedCard = LayoutDiagnostic("SPACING", DiagnosticSeverity.ERROR, "Card spacing", sourceLocation = SourceLocation("app/src/components/HeaderCard.kt", 14, 9))
+        val screenFooter = LayoutDiagnostic("OFFSET", DiagnosticSeverity.WARNING, "Screen footer", sourceLocation = SourceLocation("app/src/Screen.kt", 42, 5))
+        collector.addAll(listOf(screenHeader, inlinedCard, screenFooter))
+
+        val earlyScreen = LayoutDiagnostic("REDUNDANT_BOX", DiagnosticSeverity.WARNING, "Early screen box", sourceLocation = SourceLocation("app\\src\\Screen.kt", 10, 5))
+        val earlyCard = LayoutDiagnostic("REDUNDANT_BOX", DiagnosticSeverity.WARNING, "Early card box", sourceLocation = SourceLocation("app/src/components/HeaderCard.kt", 8, 5))
+
+        collector.addAllInterleaved(listOf(earlyScreen, earlyCard))
+
+        assertEquals(
+            listOf(earlyScreen, screenHeader, earlyCard, inlinedCard, screenFooter),
+            collector.diagnostics()
+        )
+    }
+
+    /**
+     * Verifies that addAllInterleaved merges reverse-ordered incoming diagnostics across multiple
+     * positions (placing exact-match coordinates after the existing line and before later lines)
+     * and treats an empty collection as a no-op.
+     */
+    @Test
+    fun `DiagnosticCollector addAllInterleaved merges reverse-ordered warnings and ignores empty input`() {
+        val collector = DiagnosticCollector()
+        val line10 = LayoutDiagnostic("RULE_A", DiagnosticSeverity.ERROR, "Line 10", sourceLocation = SourceLocation("Screen.kt", 10, 5))
+        val line30 = LayoutDiagnostic("RULE_B", DiagnosticSeverity.ERROR, "Line 30", sourceLocation = SourceLocation("Screen.kt", 30, 5))
+        collector.addAll(listOf(line10, line30))
+
+        collector.addAllInterleaved(emptyList())
+        assertEquals(listOf(line10, line30), collector.diagnostics())
+
+        val line40 = LayoutDiagnostic("WARN_D", DiagnosticSeverity.WARNING, "Line 40", sourceLocation = SourceLocation("Screen.kt", 40, 5))
+        val line20 = LayoutDiagnostic("WARN_C", DiagnosticSeverity.WARNING, "Line 20", sourceLocation = SourceLocation("Screen.kt", 20, 5))
+        val sameAsLine10 = LayoutDiagnostic("WARN_B", DiagnosticSeverity.WARNING, "Line 10 match", sourceLocation = SourceLocation("Screen.kt", 10, 5))
+        val line5 = LayoutDiagnostic("WARN_A", DiagnosticSeverity.WARNING, "Line 5", sourceLocation = SourceLocation("Screen.kt", 5, 1))
+
+        collector.addAllInterleaved(listOf(line40, line20, sameAsLine10, line5))
+
+        assertEquals(
+            listOf(line5, line10, sameAsLine10, line20, line30, line40),
+            collector.diagnostics()
+        )
+    }
 }
