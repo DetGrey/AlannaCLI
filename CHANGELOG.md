@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Pipeline profiler and `--profile` benchmark flag (`FR-18`, `NFR-01`, `NFR-02`) across `:figma` and `:cli`:
+  - Updated `FigmaIngestionService.fetchParsedDocument(target, ...)` to return `FigmaIngestionResult` (`FigmaIngestionSource`, `FigmaIngestionMetrics`), isolating local cache/file/JSON-parsing overhead from external Figma REST API network latency.
+  - Added `alanna.profiler` (`PipelineProfiler`, `PipelinePhase`, `PhaseTiming`, `PipelineProfile`, `ProfileTableFormatter`) and instrumented `ValidationPipelineOrchestrator` (`PSI parse`, `Compose IR`, `Figma ingestion`, `Figma IR`, `Conformance diffing`) plus `AlannaCommand` (`Diagnostic reporting`), emitting the formatted ASCII benchmark table to `stderr` when `--profile` is enabled without altering `stdout`.
+  - Added deterministic profiler unit tests (`PipelineProfilerTest`, `FigmaIngestionServiceTest`) and a dedicated `@Tag("benchmark")` suite (`PipelineLatencyBenchmarkTest` via `./gradlew :cli:benchmarkTest`) verifying `< 300 ms` cached execution (`NFR-01`) and `< 400 ms` cold local overhead excluding external network time (`NFR-02`).
 - CLI integration of `:diff`, standard compiler exit codes (`0`/`1`/`2`), and validation flags in `:cli` (`AlannaCommand`, `ValidationPipelineOrchestrator`, `PipelineOrchestrator`):
   - Separated `PipelineOrchestrator` contracts into `validate(ValidateRequest): ValidationResult` and `dumpIr(DumpIrRequest): DumpIrResult` sharing `IngestionOptions` and `PipelineFailure`, keeping `--dump-ir` cleanly decoupled from `:diff`.
   - Wired `ConformanceDiffEngine` with all four canonical rules (`TopologyRule`, `SpacingToleranceRule`, `SizingConstraintRule`, `StyleTokenRule`) via `CompositeRuleEngine` into `ValidationPipelineOrchestrator.validate(...)`, forwarding `toleranceDp` and pre-diff warnings (`RedundantBoxWrapper`, `SuggestedDimensionToken`) through `ValidationContext`.

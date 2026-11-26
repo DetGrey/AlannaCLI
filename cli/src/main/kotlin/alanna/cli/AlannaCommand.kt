@@ -23,6 +23,10 @@ import alanna.orchestrator.PipelineOrchestrator
 import alanna.orchestrator.ValidateRequest
 import alanna.orchestrator.ValidationPipelineOrchestrator
 import alanna.orchestrator.ValidationResult
+import alanna.profiler.PhaseTiming
+import alanna.profiler.PipelinePhase
+import alanna.profiler.PipelineProfile
+import alanna.profiler.ProfileTableFormatter
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.UsageError
@@ -50,11 +54,13 @@ import java.nio.file.Path
  * @property orchestratorFactory Factory creating a fresh [PipelineOrchestrator] per invocation.
  * @property baseDir Base directory used by reporters to relativize clickable source paths.
  * @property ansiEnabled Default ANSI color preference (respects `NO_COLOR` when not overridden).
+ * @property nanoTimeProvider Monotonic clock source used to measure diagnostic reporting when `--profile` is enabled.
  */
 class AlannaCommand(
     private val orchestratorFactory: () -> PipelineOrchestrator = { ValidationPipelineOrchestrator() },
     private val baseDir: Path = Path.of("").toAbsolutePath(),
-    private val ansiEnabled: Boolean = System.getenv("NO_COLOR").isNullOrEmpty()
+    private val ansiEnabled: Boolean = System.getenv("NO_COLOR").isNullOrEmpty(),
+    private val nanoTimeProvider: () -> Long = System::nanoTime
 ) : CliktCommand(
     name = "alanna"
 ) {
@@ -150,6 +156,11 @@ class AlannaCommand(
         help = "Include default zero metrics in IR dumps and pretty-print JSON diagnostics"
     ).flag(default = false)
 
+    val profileOption by option(
+        "--profile",
+        help = "Measure and print a per-phase millisecond benchmark table to stderr (FR-18)"
+    ).flag(default = false)
+
     /**
      * Parses CLI options, dispatches either IR inspection (`--dump-ir`) or conformance validation,
      * and maps outcomes to standard compiler exit codes (`0`, `1`, `2`).
@@ -171,7 +182,8 @@ class AlannaCommand(
             composableName = composableOption,
             refresh = refresh,
             noCache = noCache,
-            token = tokenOption
+            token = tokenOption,
+            profile = profileOption
         )
 
         if (dumpTarget != null) {
@@ -317,6 +329,7 @@ class AlannaCommand(
     private fun handleValidationResult(result: ValidationResult, reportFormat: ReportFormat) {
         when (result) {
             is ValidationResult.Success -> {
+                val reportStart = nanoTimeProvider()
                 val reporterConfig = when (reportFormat) {
                     ReportFormat.TERMINAL -> ReporterConfig.Terminal(
                         baseDir = baseDir,
@@ -328,7 +341,9 @@ class AlannaCommand(
                     )
                 }
                 val formatted = ReporterFactory.create(reporterConfig).format(result.diagnostics)
+                val reportingNanos = (nanoTimeProvider() - reportStart).coerceAtLeast(0L)
                 echo(formatted)
+                emitProfileIfEnabled(result.profile, reportingNanos)
 
                 val exitCode = resolveValidationExitCode(result.diagnostics, failOnWarningOption)
                 if (exitCode != EXIT_CODE_OK) {
@@ -342,21 +357,38 @@ class AlannaCommand(
 
     private fun handleDumpResult(result: DumpIrResult, reportFormat: ReportFormat) {
         when (result) {
-            is DumpIrResult.Success -> when (reportFormat) {
-                ReportFormat.JSON -> {
-                    val activeSerializer = if (verboseOption) VERBOSE_JSON else JSON
-                    val output = when (result.target) {
-                        DumpTarget.COMPOSE -> IrDumpOutput(compose = result.composeIr)
-                        DumpTarget.FIGMA -> IrDumpOutput(figma = result.figmaIr)
-                        DumpTarget.ALL -> IrDumpOutput(compose = result.composeIr, figma = result.figmaIr)
+            is DumpIrResult.Success -> {
+                val reportStart = nanoTimeProvider()
+                val rendered = when (reportFormat) {
+                    ReportFormat.JSON -> {
+                        val activeSerializer = if (verboseOption) VERBOSE_JSON else JSON
+                        val output = when (result.target) {
+                            DumpTarget.COMPOSE -> IrDumpOutput(compose = result.composeIr)
+                            DumpTarget.FIGMA -> IrDumpOutput(figma = result.figmaIr)
+                            DumpTarget.ALL -> IrDumpOutput(compose = result.composeIr, figma = result.figmaIr)
+                        }
+                        activeSerializer.encodeToString(output)
                     }
-                    echo(activeSerializer.encodeToString(output))
+                    ReportFormat.TERMINAL -> formatAsciiDump(result)
                 }
-                ReportFormat.TERMINAL -> renderAsciiDump(result)
+                val reportingNanos = (nanoTimeProvider() - reportStart).coerceAtLeast(0L)
+                echo(rendered)
+                emitProfileIfEnabled(result.profile, reportingNanos)
             }
 
             is PipelineFailure -> handleFailure(result, reportFormat)
         }
+    }
+
+    private fun emitProfileIfEnabled(profile: PipelineProfile?, reportingNanos: Long) {
+        if (profile == null) {
+            return
+        }
+        val completeProfile = profile.withPhase(
+            PhaseTiming(phase = PipelinePhase.REPORTING, durationNanos = reportingNanos)
+        )
+        echo("", err = true)
+        echo(ProfileTableFormatter.format(completeProfile), err = true)
     }
 
     private fun handleFailure(failure: PipelineFailure, reportFormat: ReportFormat): Nothing {
@@ -391,17 +423,17 @@ class AlannaCommand(
         return EXIT_CODE_OK
     }
 
-    private fun renderAsciiDump(result: DumpIrResult.Success) {
+    private fun formatAsciiDump(result: DumpIrResult.Success): String = buildString {
         if (result.target.includesCompose) {
-            echo("=== Compose Canonical IR ===")
-            echo(result.composeIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
+            appendLine("=== Compose Canonical IR ===")
+            append(result.composeIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
             if (result.target == DumpTarget.ALL) {
-                echo("")
+                append("\n\n")
             }
         }
         if (result.target.includesFigma) {
-            echo("=== Figma Canonical IR ===")
-            echo(result.figmaIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
+            appendLine("=== Figma Canonical IR ===")
+            append(result.figmaIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
         }
     }
 

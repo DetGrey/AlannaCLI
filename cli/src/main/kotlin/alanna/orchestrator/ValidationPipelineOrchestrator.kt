@@ -25,6 +25,8 @@ import alanna.figma.api.FigmaIngestionService
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.target.FigmaTarget
 import alanna.figma.transform.FigmaIrTransformer
+import alanna.profiler.PipelinePhase
+import alanna.profiler.PipelineProfiler
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.nio.file.Path
@@ -52,22 +54,25 @@ open class ValidationPipelineOrchestrator(
     ),
     private val figmaIngestionService: FigmaIngestionService = FigmaIngestionService(FigmaRestClient.create()),
     private val figmaTransformer: FigmaIrTransformer = FigmaIrTransformer,
-    private val diffEngine: ConformanceDiffEngine = createDefaultDiffEngine()
+    private val diffEngine: ConformanceDiffEngine = createDefaultDiffEngine(),
+    private val nanoTimeProvider: () -> Long = System::nanoTime
 ) : PipelineOrchestrator {
 
     /**
      * Executes Compose extraction, Figma ingestion, and `:diff` conformance checking for [request].
      *
      * @param request Validation parameters including required source, Figma target, and dp tolerance.
-     * @return [ValidationResult.Success] containing diff diagnostics and IR trees, or [PipelineFailure].
+     * @return [ValidationResult.Success] containing diff diagnostics, IR trees, and optional profile, or [PipelineFailure].
      */
     override fun validate(request: ValidateRequest): ValidationResult {
-        val composeResult = when (val result = extractComposeIr(request.sourcePath, request.options)) {
+        val profiler = if (request.options.profile) PipelineProfiler(nanoTimeProvider) else null
+
+        val composeResult = when (val result = extractComposeIr(request.sourcePath, request.options, profiler)) {
             is IrResult.Failure -> return result.error
             is IrResult.Success -> result
         }
 
-        val figmaResult = when (val result = extractFigmaIr(request.target, request.options)) {
+        val figmaResult = when (val result = extractFigmaIr(request.target, request.options, profiler)) {
             is IrResult.Failure -> return result.error
             is IrResult.Success -> result
         }
@@ -76,17 +81,20 @@ open class ValidationPipelineOrchestrator(
             toleranceDp = request.toleranceDp,
             preDiffWarnings = composeResult.warnings
         )
-        val diagnostics = diffEngine.diff(
-            figmaTree = figmaResult.ir,
-            composeTree = composeResult.ir,
-            context = context
-        )
+        val diagnostics = measurePhase(profiler, PipelinePhase.DIFFING) {
+            diffEngine.diff(
+                figmaTree = figmaResult.ir,
+                composeTree = composeResult.ir,
+                context = context
+            )
+        }
 
         return ValidationResult.Success(
             diagnostics = diagnostics,
             composeIr = composeResult.ir,
             figmaIr = figmaResult.ir,
-            warnings = composeResult.warnings
+            warnings = composeResult.warnings,
+            profile = profiler?.build()
         )
     }
 
@@ -94,9 +102,10 @@ open class ValidationPipelineOrchestrator(
      * Extracts and normalizes the requested IR tree(s) for [request] without invoking `:diff` (FR-19).
      *
      * @param request Selective IR dump request.
-     * @return [DumpIrResult.Success] containing the requested IR trees, or [PipelineFailure].
+     * @return [DumpIrResult.Success] containing the requested IR trees and optional profile, or [PipelineFailure].
      */
     override fun dumpIr(request: DumpIrRequest): DumpIrResult {
+        val profiler = if (request.options.profile) PipelineProfiler(nanoTimeProvider) else null
         var composeIr: LayoutNode? = null
         var figmaIr: LayoutNode? = null
         var warnings: List<PreDiffWarning> = emptyList()
@@ -105,7 +114,7 @@ open class ValidationPipelineOrchestrator(
             val sourcePath = request.sourcePath ?: return PipelineFailure.ConfigurationError(
                 "Missing Kotlin source file path for Compose IR dump."
             )
-            when (val result = extractComposeIr(sourcePath, request.options)) {
+            when (val result = extractComposeIr(sourcePath, request.options, profiler)) {
                 is IrResult.Failure -> return result.error
                 is IrResult.Success -> {
                     composeIr = result.ir
@@ -118,7 +127,7 @@ open class ValidationPipelineOrchestrator(
             val target = request.target ?: return PipelineFailure.ConfigurationError(
                 "Missing Figma design target for Figma IR dump."
             )
-            figmaIr = when (val result = extractFigmaIr(target, request.options)) {
+            figmaIr = when (val result = extractFigmaIr(target, request.options, profiler)) {
                 is IrResult.Failure -> return result.error
                 is IrResult.Success -> result.ir
             }
@@ -128,15 +137,19 @@ open class ValidationPipelineOrchestrator(
             target = request.dumpTarget,
             composeIr = composeIr,
             figmaIr = figmaIr,
-            warnings = warnings
+            warnings = warnings,
+            profile = profiler?.build()
         )
     }
 
     /**
      * Parses, resolves, transforms, and normalizes Compose source code into canonical IR and pre-diff warnings.
      */
-    private fun extractComposeIr(sourcePath: Path, options: IngestionOptions): IrResult {
-        // Step 1: Verify source file existence
+    private fun extractComposeIr(
+        sourcePath: Path,
+        options: IngestionOptions,
+        profiler: PipelineProfiler?
+    ): IrResult {
         if (!Files.exists(sourcePath) || !Files.isRegularFile(sourcePath)) {
             return IrResult.Failure(
                 PipelineFailure.ConfigurationError(
@@ -145,7 +158,7 @@ open class ValidationPipelineOrchestrator(
             )
         }
 
-        // Step 2: Parse Kotlin source file (Fail-Fast on syntax errors)
+        val psiStart = if (profiler != null) nanoTimeProvider() else 0L
         val parsedFile = try {
             kotlinFileParser.parseFile(sourcePath)
         } catch (e: KotlinSyntaxException) {
@@ -164,7 +177,6 @@ open class ValidationPipelineOrchestrator(
             )
         }
 
-        // Step 3: Resolve target Composable function
         val resolution = try {
             composableResolver.resolve(parsedFile, options.composableName)
         } catch (e: ComposableResolutionException) {
@@ -180,16 +192,19 @@ open class ValidationPipelineOrchestrator(
                 )
             )
         }
+        profiler?.record(PipelinePhase.PSI_PARSE, nanoTimeProvider() - psiStart)
 
-        // Step 4: Transform Compose AST to Canonical IR with desugaring passes and pre-diff warning collection
         return try {
-            val rawIr = composeTransformer.transform(
-                parsedFile = parsedFile,
-                resolution = resolution
-            )
-            val flattened = rawIr.desugarSpacers().flattenRedundantBoxes()
-            val warnings = flattened.warnings + flattened.node.collectSuggestedTokenWarnings()
-            IrResult.Success(ir = flattened.node, warnings = warnings)
+            val (ir, warnings) = measurePhase(profiler, PipelinePhase.COMPOSE_IR) {
+                val rawIr = composeTransformer.transform(
+                    parsedFile = parsedFile,
+                    resolution = resolution
+                )
+                val flattened = rawIr.desugarSpacers().flattenRedundantBoxes()
+                val collectedWarnings = flattened.warnings + flattened.node.collectSuggestedTokenWarnings()
+                flattened.node to collectedWarnings
+            }
+            IrResult.Success(ir = ir, warnings = warnings)
         } catch (e: Exception) {
             IrResult.Failure(
                 PipelineFailure.SourceError(
@@ -202,8 +217,12 @@ open class ValidationPipelineOrchestrator(
     /**
      * Ingests a Figma design node and transforms it into canonical IR.
      */
-    private fun extractFigmaIr(target: FigmaTarget, options: IngestionOptions): IrResult {
-        val figmaRoot = try {
+    private fun extractFigmaIr(
+        target: FigmaTarget,
+        options: IngestionOptions,
+        profiler: PipelineProfiler?
+    ): IrResult {
+        val ingestion = try {
             runBlocking {
                 figmaIngestionService.fetchParsedDocument(
                     target = target,
@@ -231,10 +250,14 @@ open class ValidationPipelineOrchestrator(
                 )
             )
         }
+        profiler?.recordFigmaIngestion(ingestion.metrics)
 
         return try {
-            val rawIr = figmaTransformer.transform(figmaRoot)
-            IrResult.Success(rawIr.flattenRedundantBoxes().node)
+            val ir = measurePhase(profiler, PipelinePhase.FIGMA_IR) {
+                val rawIr = figmaTransformer.transform(ingestion.document)
+                rawIr.flattenRedundantBoxes().node
+            }
+            IrResult.Success(ir)
         } catch (e: Exception) {
             IrResult.Failure(
                 PipelineFailure.FigmaError(
@@ -242,6 +265,17 @@ open class ValidationPipelineOrchestrator(
                 )
             )
         }
+    }
+
+    private inline fun <T> measurePhase(
+        profiler: PipelineProfiler?,
+        phase: PipelinePhase,
+        block: () -> T
+    ): T {
+        if (profiler == null) {
+            return block()
+        }
+        return profiler.measure(phase, block = block)
     }
 
     private sealed interface IrResult {

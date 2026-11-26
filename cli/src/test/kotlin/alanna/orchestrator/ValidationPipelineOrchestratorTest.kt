@@ -10,9 +10,11 @@ import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.PreDiffDiagnosticMapper
 import alanna.diff.rules.SpacingToleranceRule
 import alanna.figma.api.FigmaIngestionService
+import alanna.figma.api.FigmaIngestionSource
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.InMemoryFigmaCache
 import alanna.figma.target.FigmaTarget
+import alanna.profiler.PipelinePhase
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -125,6 +127,60 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         assertNotNull(success.composeIr)
         assertNotNull(success.figmaIr)
         assertTrue(success.diagnostics.isEmpty())
+        assertNull(success.profile)
+    }
+
+    /**
+     * Verifies that validate collects per-phase profiling metrics when profile = true
+     * and omits them when profile = false (FR-18).
+     */
+    @Test
+    fun `validate populates per-phase PipelineProfile when profile option is enabled`(@TempDir tempDir: Path) {
+        val (composeFile, figmaJsonFile) = createTwoChildSpacingMismatchFixture(tempDir)
+        val result = orchestrator.validate(
+            ValidateRequest(
+                sourcePath = composeFile,
+                target = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2"),
+                options = IngestionOptions(profile = true)
+            )
+        )
+
+        val success = assertIs<ValidationResult.Success>(result)
+        val profile = assertNotNull(success.profile)
+        assertEquals(FigmaIngestionSource.LOCAL_FILE, profile.ingestionSource)
+        assertEquals(0L, profile.externalNetworkNanos)
+        assertEquals(
+            listOf(
+                PipelinePhase.PSI_PARSE,
+                PipelinePhase.COMPOSE_IR,
+                PipelinePhase.FIGMA_INGESTION,
+                PipelinePhase.FIGMA_IR,
+                PipelinePhase.DIFFING
+            ),
+            profile.phases.map { it.phase }
+        )
+    }
+
+    /**
+     * Verifies that dumpIr records only executed phases when profile = true and omits DIFFING (FR-18, FR-19).
+     */
+    @Test
+    fun `dumpIr populates only executed phases when profile option is enabled`(@TempDir tempDir: Path) {
+        val (composeFile, _) = createTwoChildSpacingMismatchFixture(tempDir)
+        val result = orchestrator.dumpIr(
+            DumpIrRequest(
+                dumpTarget = DumpTarget.COMPOSE,
+                sourcePath = composeFile,
+                options = IngestionOptions(profile = true)
+            )
+        )
+
+        val success = assertIs<DumpIrResult.Success>(result)
+        val profile = assertNotNull(success.profile)
+        assertEquals(
+            listOf(PipelinePhase.PSI_PARSE, PipelinePhase.COMPOSE_IR),
+            profile.phases.map { it.phase }
+        )
     }
 
     /**

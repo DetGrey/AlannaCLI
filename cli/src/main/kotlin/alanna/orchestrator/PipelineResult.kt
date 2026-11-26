@@ -4,6 +4,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.engine.LayoutDiagnostic
+import alanna.profiler.PipelineProfile
 
 /**
  * Outcome of a full conformance validation run via [PipelineOrchestrator.validate].
@@ -12,18 +13,20 @@ sealed interface ValidationResult {
 
     /**
      * Completed conformance validation containing the emitted diagnostics, both canonical IR trees,
-     * and any pre-diff warnings collected during Compose IR normalization.
+     * any pre-diff warnings collected during Compose IR normalization, and optional timing profile.
      *
      * @property diagnostics Ordered conformance diagnostics and interleaved pre-diff warnings.
      * @property composeIr Normalized canonical Compose layout tree.
      * @property figmaIr Normalized canonical Figma layout tree.
      * @property warnings Non-fatal pre-diff warnings collected during Compose IR normalization.
+     * @property profile Optional per-phase timing snapshot collected when `--profile` is enabled.
      */
     data class Success(
         val diagnostics: List<LayoutDiagnostic>,
         val composeIr: LayoutNode,
         val figmaIr: LayoutNode,
-        val warnings: List<PreDiffWarning> = emptyList()
+        val warnings: List<PreDiffWarning> = emptyList(),
+        val profile: PipelineProfile? = null
     ) : ValidationResult
 }
 
@@ -39,12 +42,14 @@ sealed interface DumpIrResult {
      * @property composeIr Normalized canonical Compose layout tree, or `null` when excluded.
      * @property figmaIr Normalized canonical Figma layout tree, or `null` when excluded.
      * @property warnings Non-fatal pre-diff warnings collected during Compose IR normalization.
+     * @property profile Optional per-phase timing snapshot collected when `--profile` is enabled.
      */
     data class Success(
         val target: DumpTarget,
         val composeIr: LayoutNode? = null,
         val figmaIr: LayoutNode? = null,
-        val warnings: List<PreDiffWarning> = emptyList()
+        val warnings: List<PreDiffWarning> = emptyList(),
+        val profile: PipelineProfile? = null
     ) : DumpIrResult
 }
 

@@ -42,18 +42,20 @@ enum class DumpTarget {
 }
 
 /**
- * Shared ingestion parameters used by both validation and IR-dump pipeline runs (FR-04, FR-05).
+ * Shared ingestion parameters used by both validation and IR-dump pipeline runs (FR-04, FR-05, FR-18).
  *
  * @property composableName Optional explicit target `@Composable` function name override.
  * @property refresh Whether to force a live remote fetch from the Figma API and update disk cache.
  * @property noCache Whether to enforce ephemeral zero-disk caching (RAM-only mode).
  * @property token Optional per-call Figma API access token override.
+ * @property profile Whether to collect per-phase execution timing metrics (`--profile`).
  */
 data class IngestionOptions(
     val composableName: String? = null,
     val refresh: Boolean = false,
     val noCache: Boolean = false,
-    val token: String? = null
+    val token: String? = null,
+    val profile: Boolean = false
 )
 
 /**

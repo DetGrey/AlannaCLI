@@ -16,6 +16,9 @@ import alanna.orchestrator.PipelineFailure
 import alanna.orchestrator.PipelineOrchestrator
 import alanna.orchestrator.ValidateRequest
 import alanna.orchestrator.ValidationResult
+import alanna.profiler.PhaseTiming
+import alanna.profiler.PipelinePhase
+import alanna.profiler.PipelineProfile
 import com.github.ajalt.clikt.core.PrintHelpMessage
 import com.github.ajalt.clikt.core.PrintMessage
 import com.github.ajalt.clikt.core.UsageError
@@ -498,6 +501,66 @@ class AlannaCommandTest {
     }
 
     /**
+     * Checks that `--profile` forwards `options.profile = true`, appends Diagnostic reporting,
+     * and writes the benchmark table to stderr while leaving stdout clean in terminal, JSON, and error runs.
+     */
+    @ParameterizedTest(name = "profile output on stderr with args={0}, expectedExit={2}")
+    @MethodSource("profileCommandCases")
+    fun `writes Pipeline Profile table to stderr while keeping stdout clean across modes`(
+        extraArgs: List<String>,
+        diagnostics: List<LayoutDiagnostic>,
+        expectedExitCode: Int,
+        expectJsonStdout: Boolean
+    ) {
+        var capturedOrchestrator: RecordingOrchestrator? = null
+        val stubProfile = PipelineProfile(
+            phases = listOf(
+                PhaseTiming(PipelinePhase.PSI_PARSE, 12_000_000L),
+                PhaseTiming(PipelinePhase.COMPOSE_IR, 18_000_000L),
+                PhaseTiming(PipelinePhase.FIGMA_INGESTION, 4_000_000L, detail = "cache hit"),
+                PhaseTiming(PipelinePhase.FIGMA_IR, 3_000_000L),
+                PhaseTiming(PipelinePhase.DIFFING, 5_000_000L)
+            )
+        )
+        val command = AlannaCommand(
+            orchestratorFactory = {
+                RecordingOrchestrator(
+                    validateStub = ValidationResult.Success(
+                        diagnostics = diagnostics,
+                        composeIr = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL)),
+                        figmaIr = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL)),
+                        profile = stubProfile
+                    ),
+                    dumpStub = DumpIrResult.Success(
+                        target = DumpTarget.ALL,
+                        composeIr = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL)),
+                        figmaIr = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL)),
+                        profile = stubProfile.copy(phases = stubProfile.phases.dropLast(1))
+                    )
+                ).also { capturedOrchestrator = it }
+            },
+            baseDir = baseDir,
+            ansiEnabled = false
+        )
+
+        val result = command.test(listOf("Screen.kt", "figma.json", "--profile") + extraArgs)
+
+        assertEquals(expectedExitCode, result.statusCode)
+        val orchestrator = assertNotNull(capturedOrchestrator)
+        val profileForwarded = orchestrator.recordedValidateRequest?.options?.profile
+            ?: orchestrator.recordedDumpIrRequest?.options?.profile
+        assertEquals(true, profileForwarded)
+
+        assertTrue(result.stderr.contains("Pipeline Profile"))
+        assertTrue(result.stderr.contains(PipelinePhase.REPORTING.label))
+        assertTrue(result.stderr.contains("Total (local)"))
+        assertFalse(result.stdout.contains("Pipeline Profile"))
+        if (expectJsonStdout) {
+            Json.parseToJsonElement(result.stdout.trim()).jsonObject
+        }
+    }
+
+    /**
      * Checks that selective `--dump-ir` flag throws UsageError when required target argument is missing.
      */
     @ParameterizedTest
@@ -622,6 +685,25 @@ class AlannaCommandTest {
             Arguments.of(listOf("--json", "-v"), true),
             Arguments.of(listOf("--json", "--format", "json"), false)
         )
+
+        @JvmStatic
+        fun profileCommandCases(): Stream<Arguments> {
+            val errorDiag = LayoutDiagnostic(
+                ruleId = "SPACING_MISMATCH",
+                severity = DiagnosticSeverity.ERROR,
+                message = "Expected 16dp spacing, found 8dp.",
+                expected = "16dp",
+                actual = "8dp",
+                sourceLocation = SourceLocation("Screen.kt", 10, 5)
+            )
+            return Stream.of(
+                Arguments.of(emptyList<String>(), emptyList<LayoutDiagnostic>(), AlannaCommand.EXIT_CODE_OK, false),
+                Arguments.of(emptyList<String>(), listOf(errorDiag), AlannaCommand.EXIT_CODE_VALIDATION_ERROR, false),
+                Arguments.of(listOf("--json"), listOf(errorDiag), AlannaCommand.EXIT_CODE_VALIDATION_ERROR, true),
+                Arguments.of(listOf("--dump-ir"), emptyList<LayoutDiagnostic>(), AlannaCommand.EXIT_CODE_OK, false),
+                Arguments.of(listOf("--dump-ir", "--json"), emptyList<LayoutDiagnostic>(), AlannaCommand.EXIT_CODE_OK, true)
+            )
+        }
 
         @JvmStatic
         fun dumpIrArgumentCases(): Stream<Arguments> = Stream.of(

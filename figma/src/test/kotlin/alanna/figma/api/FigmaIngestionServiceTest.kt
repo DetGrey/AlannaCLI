@@ -11,8 +11,12 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.reflect.KClass
+import org.junit.jupiter.api.io.TempDir
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -217,5 +221,90 @@ class FigmaIngestionServiceTest {
 
         val preservedEntry = diskCache.get("file123", "1:65")
         assertEquals(oldJson, preservedEntry?.json, "Existing cache entry must be preserved on network failure")
+    }
+
+    /**
+     * Checks that fetchParsedDocument records CACHE_HIT with zero network duration
+     * and positive local lookup/parse time on a cache hit.
+     */
+    @Test
+    fun `fetchParsedDocument reports CACHE_HIT and zero network time on cache hit`(): Unit = runBlocking {
+        val clockNanos = AtomicLong(1_000_000L)
+        val mockEngine = MockEngine { error("Network must not be called on cache hit") }
+        val restClient = FigmaRestClient(HttpClient(mockEngine), defaultToken = "token")
+        val diskCache = InMemoryFigmaCache()
+        diskCache.put("file123", "1:65", sampleJson)
+
+        val service = FigmaIngestionService(
+            restClient = restClient,
+            diskCache = diskCache,
+            nanoTimeProvider = { clockNanos.addAndGet(500_000L) }
+        )
+
+        val result = service.fetchParsedDocument(
+            alanna.figma.target.FigmaTarget.Remote(fileKey = "file123", nodeId = "1:65")
+        )
+
+        assertEquals(FigmaIngestionSource.CACHE_HIT, result.metrics.source)
+        assertEquals(0L, result.metrics.networkDurationNanos)
+        assertEquals(1_000_000L, result.metrics.localDurationNanos)
+        assertIs<FigmaFrameNode>(result.document)
+    }
+
+    /**
+     * Checks that fetchParsedDocument separates external network duration from local
+     * cache-write and JSON-parsing time on a cold remote API call.
+     */
+    @Test
+    fun `fetchParsedDocument isolates network time from local overhead on remote fetch`(): Unit = runBlocking {
+        val clockNanos = AtomicLong(0L)
+        val mockEngine = MockEngine {
+            clockNanos.addAndGet(50_000_000L) // Simulate 50 ms external HTTPS roundtrip
+            respond(content = sampleJson, status = HttpStatusCode.OK)
+        }
+        val restClient = FigmaRestClient(HttpClient(mockEngine), defaultToken = "token")
+        val diskCache = InMemoryFigmaCache()
+
+        val service = FigmaIngestionService(
+            restClient = restClient,
+            diskCache = diskCache,
+            nanoTimeProvider = { clockNanos.addAndGet(1_000_000L) } // 1 ms per local step boundary
+        )
+
+        val result = service.fetchParsedDocument(
+            alanna.figma.target.FigmaTarget.Remote(fileKey = "file123", nodeId = "1:65")
+        )
+
+        assertEquals(FigmaIngestionSource.REMOTE_API, result.metrics.source)
+        assertEquals(51_000_000L, result.metrics.networkDurationNanos)
+        assertEquals(2_000_000L, result.metrics.localDurationNanos)
+        assertIs<FigmaFrameNode>(result.document)
+    }
+
+    /**
+     * Checks that fetchParsedDocument records LOCAL_FILE source and zero network time
+     * when reading from a local JSON file target.
+     */
+    @Test
+    fun `fetchParsedDocument reports LOCAL_FILE for local JSON targets`(@TempDir tempDir: Path): Unit = runBlocking {
+        val jsonFile = tempDir.resolve("screen.json")
+        Files.writeString(jsonFile, sampleJson)
+        val clockNanos = AtomicLong(0L)
+        val restClient = FigmaRestClient(HttpClient(MockEngine { error("No network for local file") }), defaultToken = "token")
+
+        val service = FigmaIngestionService(
+            restClient = restClient,
+            diskCache = InMemoryFigmaCache(),
+            nanoTimeProvider = { clockNanos.addAndGet(2_000_000L) }
+        )
+
+        val result = service.fetchParsedDocument(
+            alanna.figma.target.FigmaTarget.LocalFile(jsonPath = jsonFile, nodeId = "1:65")
+        )
+
+        assertEquals(FigmaIngestionSource.LOCAL_FILE, result.metrics.source)
+        assertEquals(0L, result.metrics.networkDurationNanos)
+        assertEquals(2_000_000L, result.metrics.localDurationNanos)
+        assertIs<FigmaFrameNode>(result.document)
     }
 }

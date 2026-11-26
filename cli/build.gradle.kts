@@ -44,5 +44,28 @@ dependencies {
 
     testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.ktor.client.mock)
     testImplementation(testFixtures(project(":compose")))
+}
+
+tasks.named<Test>("test") {
+    useJUnitPlatform {
+        if (!providers.gradleProperty("runBenchmark").isPresent) {
+            excludeTags("benchmark")
+        }
+    }
+}
+
+tasks.register<Test>("benchmarkTest") {
+    description = "Runs NFR-01 and NFR-02 pipeline latency benchmark tests"
+    group = "verification"
+    val testTask = tasks.named<Test>("test")
+    testClassesDirs = testTask.get().testClassesDirs
+    classpath = testTask.get().classpath
+    useJUnitPlatform {
+        includeTags("benchmark")
+    }
+    testLogging {
+        showStandardStreams = true
+    }
 }
