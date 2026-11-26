@@ -19,7 +19,7 @@ import java.nio.file.Path
 class TerminalConsoleReporter(
     private val baseDir: Path = Path.of("").toAbsolutePath(),
     private val ansiEnabled: Boolean = true
-) {
+) : DiagnosticReporter {
 
     /**
      * Writes formatted diagnostic lines in their incoming order and a summary footer
@@ -28,7 +28,7 @@ class TerminalConsoleReporter(
      * @param diagnostics Diagnostics emitted by the conformance diff engine and pre-diff mappers.
      * @param sink Target character sink receiving the rendered terminal output.
      */
-    fun report(diagnostics: List<LayoutDiagnostic>, sink: Appendable) {
+    override fun report(diagnostics: List<LayoutDiagnostic>, sink: Appendable) {
         if (diagnostics.isEmpty()) {
             sink.append(colorize(CONFORMING_MESSAGE, ANSI_GREEN))
             return
@@ -50,18 +50,6 @@ class TerminalConsoleReporter(
 
         sink.append("\n\n")
         sink.append(formatSummaryLine(errorCount, warningCount))
-    }
-
-    /**
-     * Formats [diagnostics] into a complete terminal report string using [report].
-     *
-     * @param diagnostics Diagnostics emitted by the conformance diff engine and pre-diff mappers.
-     * @return Rendered terminal report string without a trailing newline.
-     */
-    fun format(diagnostics: List<LayoutDiagnostic>): String {
-        val builder = StringBuilder()
-        report(diagnostics, builder)
-        return builder.toString()
     }
 
     /**
