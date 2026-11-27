@@ -6,6 +6,7 @@ import alanna.compose.parser.ThemeFinder
 import alanna.compose.psi.ComposableResolutionException
 import alanna.compose.psi.KotlinFileParser
 import alanna.compose.psi.KotlinSyntaxException
+import alanna.compose.psi.PsiAstCache
 import alanna.compose.psi.PsiEnvironmentManager
 import alanna.compose.psi.TargetComposableResolver
 import alanna.core.ir.LayoutNode
@@ -21,7 +22,9 @@ import alanna.diff.rules.SpacingToleranceRule
 import alanna.diff.rules.StyleTokenRule
 import alanna.diff.rules.TopologyRule
 import alanna.figma.api.FigmaApiException
+import alanna.figma.api.FigmaIngestionMetrics
 import alanna.figma.api.FigmaIngestionService
+import alanna.figma.api.FigmaIngestionSource
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.target.FigmaTarget
 import alanna.figma.transform.FigmaIrTransformer
@@ -30,6 +33,8 @@ import alanna.profiler.PipelineProfiler
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 
 /**
  * Coordinates the sequential, Fail-Fast UI validation and IR-inspection pipelines (A.19 §4.3).
@@ -46,17 +51,31 @@ import java.nio.file.Path
  */
 open class ValidationPipelineOrchestrator(
     private val environmentManager: PsiEnvironmentManager = PsiEnvironmentManager(),
-    private val kotlinFileParser: KotlinFileParser = KotlinFileParser(environmentManager),
+    private val enableInMemoryCache: Boolean = false,
+    private val kotlinFileParser: KotlinFileParser = KotlinFileParser(
+        environmentManager = environmentManager,
+        astCache = if (enableInMemoryCache) PsiAstCache() else null
+    ),
     private val composableResolver: TargetComposableResolver = TargetComposableResolver(),
     private val composeTransformer: ComposeIrTransformer = ComposeIrTransformer(
-        themeFinder = ThemeFinder(kotlinFileParser),
-        externalComposableResolver = ExternalComposableResolver(kotlinFileParser)
+        themeFinder = ThemeFinder(kotlinFileParser, enableCache = enableInMemoryCache),
+        externalComposableResolver = ExternalComposableResolver(kotlinFileParser, enableCache = enableInMemoryCache)
     ),
     private val figmaIngestionService: FigmaIngestionService = FigmaIngestionService(FigmaRestClient.create()),
     private val figmaTransformer: FigmaIrTransformer = FigmaIrTransformer,
     private val diffEngine: ConformanceDiffEngine = createDefaultDiffEngine(),
     private val nanoTimeProvider: () -> Long = System::nanoTime
 ) : PipelineOrchestrator {
+
+    private data class CachedFigmaIr(
+        val target: FigmaTarget,
+        val ir: LayoutNode,
+        val localFileModifiedTime: FileTime? = null,
+        val localFileSize: Long? = null
+    )
+
+    private val figmaCacheLock = Any()
+    private var cachedFigmaIr: CachedFigmaIr? = null
 
     /**
      * Executes Compose extraction, Figma ingestion, and `:diff` conformance checking for [request].
@@ -66,11 +85,13 @@ open class ValidationPipelineOrchestrator(
      */
     override fun validate(request: ValidateRequest): ValidationResult {
         val profiler = if (request.options.profile) PipelineProfiler(nanoTimeProvider) else null
+        kotlinFileParser.clearAccessedFiles()
 
         val composeResult = when (val result = extractComposeIr(request.sourcePath, request.options, profiler)) {
             is IrResult.Failure -> return result.error
             is IrResult.Success -> result
         }
+        val watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles()
 
         val figmaResult = when (val result = extractFigmaIr(request.target, request.options, profiler)) {
             is IrResult.Failure -> return result.error
@@ -94,8 +115,13 @@ open class ValidationPipelineOrchestrator(
             composeIr = composeResult.ir,
             figmaIr = figmaResult.ir,
             warnings = composeResult.warnings,
-            profile = profiler?.build()
+            profile = profiler?.build(),
+            watchedSourceFiles = watchedSourceFiles
         )
+    }
+
+    override fun invalidateSourceCache(path: Path) {
+        kotlinFileParser.invalidateCache(path)
     }
 
     /**
@@ -222,6 +248,13 @@ open class ValidationPipelineOrchestrator(
         options: IngestionOptions,
         profiler: PipelineProfiler?
     ): IrResult {
+        if (enableInMemoryCache && !options.refresh) {
+            val cachedHit = lookupFreshFigmaIr(target, profiler)
+            if (cachedHit != null) {
+                return IrResult.Success(cachedHit)
+            }
+        }
+
         val ingestion = try {
             runBlocking {
                 figmaIngestionService.fetchParsedDocument(
@@ -257,6 +290,9 @@ open class ValidationPipelineOrchestrator(
                 val rawIr = figmaTransformer.transform(ingestion.document)
                 rawIr.flattenRedundantBoxes().node
             }
+            if (enableInMemoryCache) {
+                storeFigmaIrInCache(target, ir)
+            }
             IrResult.Success(ir)
         } catch (e: Exception) {
             IrResult.Failure(
@@ -264,6 +300,61 @@ open class ValidationPipelineOrchestrator(
                     message = "Failed to transform Figma AST to canonical IR: ${e.message}"
                 )
             )
+        }
+    }
+
+    private fun lookupFreshFigmaIr(target: FigmaTarget, profiler: PipelineProfiler?): LayoutNode? {
+        val lookupStart = if (profiler != null) nanoTimeProvider() else 0L
+        val cached = synchronized(figmaCacheLock) { cachedFigmaIr } ?: return null
+        if (cached.target != target) {
+            return null
+        }
+
+        if (target is FigmaTarget.LocalFile) {
+            if (!Files.isRegularFile(target.jsonPath)) {
+                synchronized(figmaCacheLock) { cachedFigmaIr = null }
+                return null
+            }
+            val attrs = Files.readAttributes(target.jsonPath, BasicFileAttributes::class.java)
+            if (cached.localFileModifiedTime != attrs.lastModifiedTime() || cached.localFileSize != attrs.size()) {
+                synchronized(figmaCacheLock) { cachedFigmaIr = null }
+                return null
+            }
+        }
+
+        if (profiler != null) {
+            val lookupNanos = (nanoTimeProvider() - lookupStart).coerceAtLeast(0L)
+            profiler.recordFigmaIngestion(
+                FigmaIngestionMetrics(
+                    source = FigmaIngestionSource.CACHE_HIT,
+                    localDurationNanos = lookupNanos,
+                    networkDurationNanos = 0L
+                )
+            )
+            profiler.record(PipelinePhase.FIGMA_IR, 0L)
+        }
+        return cached.ir
+    }
+
+    private fun storeFigmaIrInCache(target: FigmaTarget, ir: LayoutNode) {
+        val entry = when (target) {
+            is FigmaTarget.LocalFile -> {
+                if (!Files.isRegularFile(target.jsonPath)) {
+                    CachedFigmaIr(target = target, ir = ir)
+                } else {
+                    val attrs = Files.readAttributes(target.jsonPath, BasicFileAttributes::class.java)
+                    CachedFigmaIr(
+                        target = target,
+                        ir = ir,
+                        localFileModifiedTime = attrs.lastModifiedTime(),
+                        localFileSize = attrs.size()
+                    )
+                }
+            }
+            is FigmaTarget.Remote -> CachedFigmaIr(target = target, ir = ir)
+        }
+        synchronized(figmaCacheLock) {
+            cachedFigmaIr = entry
         }
     }
 

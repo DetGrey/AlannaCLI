@@ -3,10 +3,10 @@ package alanna.compose.parser
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.ThemeTokensMap
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
 
 /**
  * Syntactically extracts semantic design tokens from Jetpack Compose theme, color, shape,
@@ -29,12 +29,33 @@ class ComposeThemeParser {
     fun parse(files: Collection<KtFile>): ThemeTokensMap {
         if (files.isEmpty()) return ThemeTokensMap()
 
-        val properties = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtProperty::class.java) }
-        val calls = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtCallExpression::class.java) }
+        val properties = ArrayList<KtProperty>()
+        val themeCalls = ArrayList<KtCallExpression>()
+        // Single-pass AST walk avoids building large intermediate lists of unrelated UI calls.
+        val visitor = object : KtTreeVisitorVoid() {
+            override fun visitProperty(property: KtProperty) {
+                properties.add(property)
+                super.visitProperty(property)
+            }
+
+            override fun visitCallExpression(expression: KtCallExpression) {
+                val calleeName = PsiExpressionUtils.extractIdentifierName(expression)
+                if (calleeName != null &&
+                    (isLightSchemeCall(calleeName) || isDarkSchemeCall(calleeName) || calleeName == "Shapes")
+                ) {
+                    themeCalls.add(expression)
+                }
+                super.visitCallExpression(expression)
+            }
+        }
+        for (file in files) {
+            if (!shouldInspectThemeFile(file.viewProvider.contents)) continue
+            file.accept(visitor)
+        }
 
         val palette = extractPalette(properties)
-        val colorSchemes = parseColorSchemes(calls, palette)
-        val shapes = extractShapes(properties, calls)
+        val colorSchemes = parseColorSchemes(themeCalls, palette)
+        val shapes = extractShapes(properties, themeCalls)
         val dimensions = extractDimensions(properties)
 
         return colorSchemes.copy(shapes = shapes, dimensions = dimensions)
@@ -232,6 +253,19 @@ class ComposeThemeParser {
     }
 
     companion object {
+        /**
+         * Fast content predicate filtering out UI-only files containing neither declarations nor
+         * Material color/shape scheme calls before full PSI traversal.
+         */
+        internal fun shouldInspectThemeFile(contents: CharSequence): Boolean =
+            contents.contains("val ") ||
+                contents.contains("var ") ||
+                contents.contains("ColorScheme") ||
+                contents.contains("Colors") ||
+                contents.contains("Shapes") ||
+                contents.contains("lighttheme", ignoreCase = true) ||
+                contents.contains("darktheme", ignoreCase = true)
+
         /**
          * Standard Material 3 Shapes constructor parameter order used for positional fallback.
          */

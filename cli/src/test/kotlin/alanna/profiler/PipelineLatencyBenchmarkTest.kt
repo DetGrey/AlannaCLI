@@ -249,6 +249,82 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         }
     }
 
+    /**
+     * Verifies FR-14 / A.22 §6 watch-mode latency: when re-validating after editing the primary
+     * screen file with `enableInMemoryCache = true`, unmodified feature components, theme files,
+     * and the 404 KB Figma IR stay cached in memory so revalidation finishes under 50 ms.
+     */
+    @Test
+    fun `in-memory watch revalidation of 500-line multi-file screen stays under 50 ms (FR-14)`(
+        @TempDir tempDir: Path
+    ) {
+        val projectDir = tempDir.resolve("feature-watch")
+        val composeFile = writeRealisticFeatureProject(projectDir)
+        val figmaJson = loadRealFigmaScreen(PRIMARY_FIGMA_SCREEN_PATH)
+        val figmaSizeKb = figmaJson.toByteArray(StandardCharsets.UTF_8).size / 1024.0
+        val lineCount = Files.readAllLines(composeFile).size
+
+        val cache = DiskFigmaCache(tempDir.resolve("watch-disk-cache"))
+        cache.put(FILE_KEY, PRIMARY_NODE_ID, figmaJson)
+
+        val mockEngine = MockEngine { error("Network must not be invoked during cached FR-14 watch run") }
+        val ingestionService = FigmaIngestionService(
+            restClient = FigmaRestClient(HttpClient(mockEngine), defaultToken = "test-token"),
+            diskCache = cache
+        )
+        val orchestrator = ValidationPipelineOrchestrator(
+            environmentManager = psi.envManager,
+            enableInMemoryCache = true,
+            figmaIngestionService = ingestionService
+        )
+        val reporter = TerminalConsoleReporter(baseDir = projectDir, ansiEnabled = false)
+        val request = ValidateRequest(
+            sourcePath = composeFile,
+            target = FigmaTarget.Remote(fileKey = FILE_KEY, nodeId = PRIMARY_NODE_ID),
+            options = IngestionOptions(profile = true)
+        )
+
+        try {
+            val baseContent = Files.readString(composeFile)
+            // Warm up PsiAstCache, in-memory Figma IR, and HotSpot C2 JIT across steady-state saves.
+            for (warmupIteration in 1..WATCH_WARMUP_ITERATIONS) {
+                val warmedContent = baseContent.replace(
+                    "My Shopping Cart",
+                    "My Shopping Cart warmup #$warmupIteration"
+                )
+                Files.writeString(composeFile, warmedContent)
+                runProfiledValidation(orchestrator, request, reporter)
+            }
+
+            val measuredRuns = (1..MEASURED_ITERATIONS).map { iteration ->
+                // Simulate an on-save edit exclusively in the entry screen file.
+                val updatedContent = baseContent.replace(
+                    "My Shopping Cart",
+                    "My Shopping Cart #$iteration"
+                )
+                Files.writeString(composeFile, updatedContent)
+                runProfiledValidation(orchestrator, request, reporter)
+            }.sortedBy { it.profile.localTotalNanos }
+
+            val medianRun = measuredRuns[measuredRuns.size / 2]
+            val medianProfile = medianRun.profile
+            println(
+                "=== FR-14 Watch Revalidation (Median of $MEASURED_ITERATIONS saves, $lineCount lines + 5 cached feature files, " +
+                    String.format(java.util.Locale.ROOT, "%.1f KB", figmaSizeKb) +
+                    " in-memory Figma IR, ${medianRun.diagnosticCount} diagnostics) ==="
+            )
+            println(ProfileTableFormatter.format(medianProfile))
+
+            assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics in watch revalidation.")
+            assertTrue(
+                medianProfile.localTotalMillis < 50.0,
+                "Expected in-memory watch revalidation < 50.0 ms (FR-14), but was ${medianProfile.localTotalMillis} ms."
+            )
+        } finally {
+            ingestionService.close()
+        }
+    }
+
     private fun runProfiledValidation(
         orchestrator: ValidationPipelineOrchestrator,
         request: ValidateRequest,
@@ -706,6 +782,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         const val STRESS_NODE_ID: String = "108:619"
         const val DETAIL_SECTION_COUNT: Int = 11
         const val MEASURED_ITERATIONS: Int = 5
+        const val WATCH_WARMUP_ITERATIONS: Int = 8
         const val SIMULATED_NETWORK_DELAY_MS: Long = 50L
     }
 }

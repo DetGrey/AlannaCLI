@@ -14,6 +14,7 @@ import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 
@@ -48,8 +49,14 @@ data class ExternalComposableResolution(
  * @property fileParser Reusable syntactic PSI parser.
  */
 class ExternalComposableResolver(
-    private val fileParser: KotlinFileParser
+    private val fileParser: KotlinFileParser,
+    private val enableCache: Boolean = false
 ) {
+
+    private val sharedSourceRootsCache: ConcurrentHashMap<Pair<Path, String>, List<Path>>? =
+        if (enableCache) ConcurrentHashMap() else null
+    private val sharedPackageDirsCache: ConcurrentHashMap<Pair<List<Path>, String>, List<Path>>? =
+        if (enableCache) ConcurrentHashMap() else null
 
     /**
      * Opens a stateful lookup session scoped to a single AST transformation run.
@@ -61,7 +68,12 @@ class ExternalComposableResolver(
      * @return A fresh [ExternalComposableLookupSession] instance.
      */
     fun openSession(projectRoot: Path? = null): ExternalComposableLookupSession =
-        ExternalComposableLookupSession(fileParser, projectRoot)
+        ExternalComposableLookupSession(
+            fileParser = fileParser,
+            projectRoot = projectRoot,
+            sharedSourceRootsCache = if (projectRoot == null) sharedSourceRootsCache else null,
+            sharedPackageDirsCache = sharedPackageDirsCache
+        )
 
     companion object {
         internal val IGNORED_IMPORT_PREFIXES: List<String> = listOf(
@@ -91,13 +103,19 @@ class ExternalComposableResolver(
  */
 class ExternalComposableLookupSession(
     private val fileParser: KotlinFileParser,
-    private val projectRoot: Path? = null
+    private val projectRoot: Path? = null,
+    private val sharedSourceRootsCache: ConcurrentHashMap<Pair<Path, String>, List<Path>>? = null,
+    private val sharedPackageDirsCache: ConcurrentHashMap<Pair<List<Path>, String>, List<Path>>? = null
 ) {
 
     private val parsedFileCache: MutableMap<Path, ParsedKotlinFile?> = HashMap()
     private val composableDirFilesCache: MutableMap<Path, List<ComposableFileEntry>> = HashMap()
-    private val sourceRootsCache: MutableMap<Path, List<Path>> = HashMap()
     private val resolutionCache: MutableMap<ResolutionCacheKey, ExternalComposableResolution?> = HashMap()
+
+    private val packageDirsCache: MutableMap<Pair<List<Path>, String>, List<Path>> =
+        sharedPackageDirsCache ?: HashMap()
+    private val sourceRootsCache: MutableMap<Pair<Path, String>, List<Path>> =
+        sharedSourceRootsCache ?: HashMap()
 
     /**
      * Resolves an external `@Composable` called as [calleeName] (or `[receiverName].[calleeName]`
@@ -390,10 +408,11 @@ class ExternalComposableLookupSession(
      */
     private fun resolveSourceRoots(callingFile: ParsedKotlinFile): List<Path> {
         val normalizedPath = callingFile.filePath.toAbsolutePath().normalize()
-        return sourceRootsCache.getOrPut(normalizedPath) {
+        val packageName = callingFile.ktFile.packageFqName.asString()
+        return sourceRootsCache.getOrPut(normalizedPath to packageName) {
             ProjectSourceLocator.collectCandidateSourceRoots(
                 filePath = normalizedPath,
-                packageName = callingFile.ktFile.packageFqName.asString(),
+                packageName = packageName,
                 projectRoot = projectRoot
             )
         }
@@ -470,11 +489,20 @@ class ExternalComposableLookupSession(
         }
 
     private fun findExistingPackageDirs(sourceRoots: List<Path>, packageName: String): List<Path> {
+        val key = sourceRoots to packageName
+        packageDirsCache[key]?.let { return it }
+
         val relativeDir = if (packageName.isBlank()) "" else ProjectSourceLocator.toRelativePath(packageName)
-        return sourceRoots.mapNotNull { root ->
+        val dirs = sourceRoots.mapNotNull { root ->
             val dir = if (relativeDir.isEmpty()) root else root.resolve(relativeDir)
             if (Files.isDirectory(dir)) dir.toAbsolutePath().normalize() else null
         }.distinct()
+
+        // Avoid caching empty results across watch cycles in case the package directory is created later.
+        if (dirs.isNotEmpty() || sharedPackageDirsCache == null) {
+            packageDirsCache[key] = dirs
+        }
+        return dirs
     }
 
     private fun matchesPackage(ktFile: KtFile, expectedPackage: String): Boolean {

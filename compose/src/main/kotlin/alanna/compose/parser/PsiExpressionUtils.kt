@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -99,35 +100,105 @@ object PsiExpressionUtils {
      */
     private fun findVisibleDeclaration(reference: KtNameReferenceExpression): KtNamedDeclaration? {
         val name = reference.getReferencedName()
-        val offset = reference.textRange.startOffset
-        // Look in the nearest block first, then move outward.
-        for (scope in generateSequence(reference.parent) { it.parent }) {
-            val declarations: List<KtDeclaration> = when (scope) {
-                // A local name only counts once its declaration has ended.
-                is KtBlockExpression -> scope.statements.filterIsInstance<KtDeclaration>()
-                    .filter { it.textRange.endOffset <= offset }
-                is KtFunction -> scope.valueParameters
-                is KtForExpression -> listOfNotNull(scope.loopParameter, scope.destructuringDeclaration)
-                is KtCatchClause -> listOfNotNull(scope.catchParameter)
-                is KtClassBody -> scope.declarations + (scope.parent as? KtClass)?.primaryConstructorParameters.orEmpty()
-                is KtFile -> scope.declarations
-                else -> continue
-            }
-            val matches = declarations.flatMap { declaration ->
-                when (declaration) {
-                    // A declaration like val (first, second) adds both names.
-                    is KtDestructuringDeclaration -> declaration.entries
-                    is KtParameter -> declaration.destructuringDeclaration?.entries ?: listOf(declaration)
-                    is KtNamedDeclaration -> listOf(declaration)
-                    else -> emptyList()
+        // Walk upward without allocating intermediate sequences, statement arrays, or declaration lists.
+        var scope: PsiElement? = reference.parent
+        while (scope != null) {
+            if (scope is KtBlockExpression) {
+                val match = findLatestInBlock(scope, name, reference)
+                if (match != null) return match
+            } else {
+                var matchCount = 0
+                var singleMatch: KtNamedDeclaration? = null
+                forEachScopeDeclaration(scope) { declaration ->
+                    forEachDeclaredName(declaration) { named ->
+                        if (named.name == name) {
+                            matchCount++
+                            singleMatch = named
+                        }
+                    }
                 }
-            }.filter { it.name == name }
-            if (matches.isNotEmpty()) {
-                // Inside a block, take the closest earlier match. Elsewhere, require one match.
-                return if (scope is KtBlockExpression) matches.last() else matches.singleOrNull()
+                if (matchCount > 0) {
+                    return if (matchCount == 1) singleMatch else null
+                }
+                if (scope is KtFile) return null
             }
+            scope = scope.parent
         }
         return null
+    }
+
+    /**
+     * Walks direct children of [block] via sibling pointers and returns the closest matching
+     * declaration ending at or before [reference]'s start offset.
+     */
+    private fun findLatestInBlock(
+        block: KtBlockExpression,
+        name: String,
+        reference: KtNameReferenceExpression
+    ): KtNamedDeclaration? {
+        var refOffset = -1
+        var latestMatch: KtNamedDeclaration? = null
+        var child: PsiElement? = block.firstChild
+        while (child != null) {
+            if (child is KtDeclaration) {
+                forEachDeclaredName(child) { named ->
+                    if (named.name == name) {
+                        if (refOffset < 0) refOffset = reference.textRange.startOffset
+                        if (child.textRange.endOffset <= refOffset) {
+                            latestMatch = named
+                        }
+                    }
+                }
+            }
+            child = child.nextSibling
+        }
+        return latestMatch
+    }
+
+    /**
+     * Visits every declaration directly introduced by a non-block Kotlin [scope].
+     */
+    private inline fun forEachScopeDeclaration(
+        scope: PsiElement,
+        action: (KtDeclaration) -> Unit
+    ) {
+        when (scope) {
+            is KtFunction -> for (param in scope.valueParameters) action(param)
+            is KtForExpression -> {
+                scope.loopParameter?.let { action(it) }
+                scope.destructuringDeclaration?.let { action(it) }
+            }
+            is KtCatchClause -> scope.catchParameter?.let { action(it) }
+            is KtClassBody -> {
+                for (declaration in scope.declarations) action(declaration)
+                val primaryParams = (scope.parent as? KtClass)?.primaryConstructorParameters
+                if (primaryParams != null) {
+                    for (param in primaryParams) action(param)
+                }
+            }
+            is KtFile -> for (declaration in scope.declarations) action(declaration)
+        }
+    }
+
+    /**
+     * Unpacks a [declaration] into its visible named entries (including destructuring declarations).
+     */
+    private inline fun forEachDeclaredName(
+        declaration: KtDeclaration,
+        action: (KtNamedDeclaration) -> Unit
+    ) {
+        when (declaration) {
+            is KtDestructuringDeclaration -> for (entry in declaration.entries) action(entry)
+            is KtParameter -> {
+                val destructuring = declaration.destructuringDeclaration
+                if (destructuring != null) {
+                    for (entry in destructuring.entries) action(entry)
+                } else {
+                    action(declaration)
+                }
+            }
+            is KtNamedDeclaration -> action(declaration)
+        }
     }
 
     /**

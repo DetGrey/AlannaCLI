@@ -30,6 +30,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtIfExpression
@@ -93,6 +94,15 @@ class ComposeIrTransformer(
         )
     }
 
+    private data class CachedThemeSnapshot(
+        val relevantFiles: List<KtFile>,
+        val themeTokens: ThemeTokensMap,
+        val typographyStyles: Map<String, ComposeTextStyle>
+    )
+
+    @Volatile
+    private var lastThemeSnapshot: CachedThemeSnapshot? = null
+
     /**
      * Transforms the target Composable from [parsedFile] into a canonical [LayoutNode] hierarchy.
      *
@@ -109,11 +119,15 @@ class ComposeIrTransformer(
         themeTokens: ThemeTokensMap? = null,
         projectRoot: Path? = null
     ): LayoutNode {
-        // Look for colors and text styles in the same theme files.
+        // Look for colors and text styles in discovered theme files, memoized by KtFile identity.
         val themeFiles = themeFinder?.findThemeFiles(parsedFile, projectRoot) ?: listOf(parsedFile.ktFile)
-        val effectiveTokens = themeTokens
-            ?: if (themeFinder != null) themeParser.parse(themeFiles)
-            else ThemeTokensMap()
+        val (effectiveTokens, effectiveTypography) = if (themeTokens != null) {
+            themeTokens to parseThemeTypography(themeFiles, themeTokens)
+        } else if (themeFinder != null) {
+            resolveThemeAndTypography(themeFiles)
+        } else {
+            ThemeTokensMap() to emptyMap()
+        }
 
         // Retrieve the IntelliJ Document to enable character offset to line/column translation
         val document = parsedFile.ktFile.viewProvider.document
@@ -132,7 +146,7 @@ class ComposeIrTransformer(
             parseExpression = ::parseExpression,
             extractSourceLocation = { elem, ctx -> extractSourceLocation(elem, ctx.filePath, ctx.document) },
             themeTokens = effectiveTokens,
-            typographyStyles = parseThemeTypography(themeFiles, effectiveTokens),
+            typographyStyles = effectiveTypography,
             parsedFile = parsedFile,
             crossFileDepth = 0,
             externalLookupSession = externalLookupSession
@@ -956,5 +970,36 @@ class ComposeIrTransformer(
         }
 
         return style.copy(background = background, border = resolvedBorder)
+    }
+
+    private fun resolveThemeAndTypography(
+        themeFiles: List<KtFile>
+    ): Pair<ThemeTokensMap, Map<String, ComposeTextStyle>> {
+        val relevantFiles = themeFiles.filter { ktFile ->
+            val contents = ktFile.viewProvider.contents
+            ComposeThemeParser.shouldInspectThemeFile(contents) ||
+                (contents.contains("MaterialTheme") && contents.contains("typography"))
+        }
+        val cached = lastThemeSnapshot
+        if (cached != null && matchesByIdentity(cached.relevantFiles, relevantFiles)) {
+            return cached.themeTokens to cached.typographyStyles
+        }
+
+        val parsedTokens = themeParser.parse(relevantFiles)
+        val parsedTypography = parseThemeTypography(relevantFiles, parsedTokens)
+        lastThemeSnapshot = CachedThemeSnapshot(
+            relevantFiles = relevantFiles,
+            themeTokens = parsedTokens,
+            typographyStyles = parsedTypography
+        )
+        return parsedTokens to parsedTypography
+    }
+
+    private fun matchesByIdentity(first: List<KtFile>, second: List<KtFile>): Boolean {
+        if (first.size != second.size) return false
+        for (index in first.indices) {
+            if (first[index] !== second[index]) return false
+        }
+        return true
     }
 }

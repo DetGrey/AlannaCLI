@@ -7,6 +7,7 @@ import alanna.core.ir.SourceLocation
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
+import alanna.diff.report.ReportFormat
 import alanna.diff.report.TerminalConsoleReporter
 import alanna.figma.target.FigmaTarget
 import alanna.orchestrator.DumpIrRequest
@@ -19,6 +20,7 @@ import alanna.orchestrator.ValidationResult
 import alanna.profiler.PhaseTiming
 import alanna.profiler.PipelinePhase
 import alanna.profiler.PipelineProfile
+import alanna.watch.WatchSessionConfig
 import com.github.ajalt.clikt.core.PrintHelpMessage
 import com.github.ajalt.clikt.core.PrintMessage
 import com.github.ajalt.clikt.core.UsageError
@@ -615,6 +617,37 @@ class AlannaCommandTest {
         assertEquals(true, commandShort.verboseOption)
     }
 
+    /**
+     * Checks that `--watch` dispatches `CommandAction.Watch` with resolved format, color, and
+     * ingestion options without entering single-shot validation.
+     */
+    @ParameterizedTest(name = "watch flags {0} -> format={1}, ansi={2}, refresh={3}")
+    @MethodSource("watchCommandCases")
+    fun `dispatches --watch action with resolved WatchSessionConfig`(
+        extraArgs: List<String>,
+        expectedFormat: ReportFormat,
+        expectedAnsi: Boolean,
+        expectedRefresh: Boolean
+    ) {
+        var capturedConfig: WatchSessionConfig? = null
+        val orchestrator = RecordingOrchestrator()
+        val command = AlannaCommand(
+            orchestratorFactory = { error("Single-shot factory must not run in --watch mode") },
+            baseDir = baseDir,
+            ansiEnabled = true,
+            watchOrchestratorFactory = { orchestrator },
+            watchRunnerStarter = { config, _, _, _ -> capturedConfig = config }
+        )
+
+        val result = command.test(listOf("Screen.kt", "figma.json", "--watch") + extraArgs)
+
+        assertEquals(AlannaCommand.EXIT_CODE_OK, result.statusCode)
+        val config = assertNotNull(capturedConfig)
+        assertEquals(expectedFormat, config.format)
+        assertEquals(expectedAnsi, config.ansiEnabled)
+        assertEquals(expectedRefresh, config.request.options.refresh)
+    }
+
     companion object {
         @JvmStatic
         fun pipelineErrorCases(): Stream<Arguments> = Stream.of(
@@ -667,7 +700,16 @@ class AlannaCommandTest {
             Arguments.of(listOf("--format", "xml"), "Unsupported report format"),
             Arguments.of(listOf("--json", "--format", "terminal"), "Cannot combine --json with --format terminal"),
             Arguments.of(listOf("--dump-ir", "--tolerance", "2.0"), "Cannot combine --dump-ir with --tolerance or --fail-on-warning"),
-            Arguments.of(listOf("--dump-ir", "--fail-on-warning"), "Cannot combine --dump-ir with --tolerance or --fail-on-warning")
+            Arguments.of(listOf("--dump-ir", "--fail-on-warning"), "Cannot combine --dump-ir with --tolerance or --fail-on-warning"),
+            Arguments.of(listOf("--watch", "--dump-ir"), "Cannot combine --watch with --dump-ir"),
+            Arguments.of(listOf("--watch", "--fail-on-warning"), "Cannot combine --watch with --fail-on-warning")
+        )
+
+        @JvmStatic
+        fun watchCommandCases(): Stream<Arguments> = Stream.of(
+            Arguments.of(emptyList<String>(), ReportFormat.TERMINAL, true, false),
+            Arguments.of(listOf("--no-color", "--refresh"), ReportFormat.TERMINAL, false, true),
+            Arguments.of(listOf("--json"), ReportFormat.JSON, true, false)
         )
 
         @JvmStatic

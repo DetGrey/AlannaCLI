@@ -6,6 +6,7 @@ import org.jetbrains.kotlin.psi.KtFile
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.name
@@ -17,10 +18,24 @@ import kotlin.streams.asSequence
  * 1. Inspects import directives on the target Composable file.
  * 2. Checks local, sibling, and ancestor directory structures (`theme/`, `ui/theme/`).
  * 3. Scans the project directory tree for Kotlin files declaring `lightColorScheme` or `darkColorScheme`.
+ *
+ * @property fileParser Reusable PSI parser for converting discovered paths into [KtFile] ASTs.
+ * @property enableCache When true, caches inferred project roots and discovered theme file paths across runs.
  */
 class ThemeFinder(
-    private val fileParser: KotlinFileParser // Reusable PSI parser for converting discovered paths into KtFile ASTs
+    private val fileParser: KotlinFileParser,
+    private val enableCache: Boolean = false
 ) {
+
+    private data class ThemeCandidateCacheKey(
+        val targetPath: Path,
+        val importPaths: List<String>
+    )
+
+    private val projectRootCache: ConcurrentHashMap<Path, Path>? =
+        if (enableCache) ConcurrentHashMap() else null
+    private val candidatePathsCache: ConcurrentHashMap<ThemeCandidateCacheKey, List<Path>>? =
+        if (enableCache) ConcurrentHashMap() else null
 
     /**
      * Finds and parses theme definition files relevant to the given [targetFile].
@@ -33,29 +48,40 @@ class ThemeFinder(
         targetFile: ParsedKotlinFile,
         projectRoot: Path? = null
     ): List<KtFile> {
-        // Resolve project root from argument or infer by walking up directory tree
-        val root = projectRoot ?: ProjectSourceLocator.inferProjectRoot(targetFile.filePath)
-        // Store discovered file paths in insertion order while preventing duplicates
-        val candidatePaths = linkedSetOf<Path>()
+        val normalizedTarget = targetFile.filePath.toAbsolutePath().normalize()
+        val cachedPaths = lookupCachedThemePaths(targetFile, normalizedTarget, projectRoot)
 
-        // Strategy 1: Find theme directories explicitly referenced by import directives (fastest)
-        findThemePathsFromImports(targetFile, root, candidatePaths)
+        val resolvedPaths = if (cachedPaths != null) {
+            cachedPaths
+        } else {
+            // Resolve project root from argument or infer by walking up directory tree
+            val root = resolveEffectiveProjectRoot(normalizedTarget, projectRoot)
+            // Store discovered file paths in insertion order while preventing duplicates
+            val discovered = linkedSetOf<Path>()
 
-        // Strategy 2: If imports found nothing, check local directory and ancestor theme folders
-        if (candidatePaths.isEmpty()) {
-            findLocalThemePaths(targetFile.filePath, root, candidatePaths)
+            // Strategy 1: Find theme directories explicitly referenced by import directives (fastest)
+            findThemePathsFromImports(targetFile, root, discovered)
+
+            // Strategy 2: If imports found nothing, check local directory and ancestor theme folders
+            if (discovered.isEmpty()) {
+                findLocalThemePaths(targetFile.filePath, root, discovered)
+            }
+
+            // Strategy 3: Fallback scan of project root if target file has no imports and no local theme folder
+            if (discovered.isEmpty() && root != null && Files.exists(root)) {
+                scanDirectoryForThemeFiles(root, discovered)
+            }
+
+            val pathList = discovered.toList()
+            storeCachedThemePaths(targetFile, normalizedTarget, projectRoot, pathList)
+            pathList
         }
 
-        // Strategy 3: Fallback scan of project root if target file has no imports and no local theme folder
-        if (candidatePaths.isEmpty() && root != null && Files.exists(root)) {
-            scanDirectoryForThemeFiles(root, candidatePaths)
-        }
-
-        // Parse all discovered candidate paths into KtFile ASTs
+        // Parse all discovered candidate paths into KtFile ASTs (reusing PsiAstCache when enabled)
         val discoveredFiles = mutableListOf<KtFile>()
-        for (path in candidatePaths) {
+        for (path in resolvedPaths) {
             // Skip the target Composable file to prevent duplicate parsing
-            if (path == targetFile.filePath) continue
+            if (path.toAbsolutePath().normalize() == normalizedTarget) continue
             // Safely parse each file without failing if unrelated files contain syntax errors
             runCatching {
                 fileParser.parseFile(path).ktFile
@@ -70,6 +96,62 @@ class ThemeFinder(
         return discoveredFiles
     }
 
+    private fun resolveEffectiveProjectRoot(
+        normalizedTarget: Path,
+        explicitRoot: Path?
+    ): Path? {
+        if (explicitRoot != null) return explicitRoot
+
+        val cache = projectRootCache
+        val parentDir = normalizedTarget.parent
+        if (cache == null || parentDir == null) {
+            return ProjectSourceLocator.inferProjectRoot(normalizedTarget)
+        }
+
+        val cached = cache[parentDir]
+        if (cached != null) return cached
+
+        val inferred = ProjectSourceLocator.inferProjectRoot(normalizedTarget)
+        if (inferred != null) {
+            cache[parentDir] = inferred
+        }
+        return inferred
+    }
+
+    private fun lookupCachedThemePaths(
+        targetFile: ParsedKotlinFile,
+        normalizedTarget: Path,
+        explicitRoot: Path?
+    ): List<Path>? {
+        val cache = candidatePathsCache ?: return null
+        if (explicitRoot != null) return null
+        val key = ThemeCandidateCacheKey(
+            targetPath = normalizedTarget,
+            importPaths = targetFile.ktFile.importDirectives.mapNotNull { it.importPath?.pathStr }
+        )
+        val cached = cache[key] ?: return null
+        if (cached.any { !Files.isRegularFile(it) }) {
+            cache.remove(key)
+            return null
+        }
+        return cached
+    }
+
+    private fun storeCachedThemePaths(
+        targetFile: ParsedKotlinFile,
+        normalizedTarget: Path,
+        explicitRoot: Path?,
+        paths: List<Path>
+    ) {
+        val cache = candidatePathsCache ?: return
+        if (explicitRoot != null) return
+        val key = ThemeCandidateCacheKey(
+            targetPath = normalizedTarget,
+            importPaths = targetFile.ktFile.importDirectives.mapNotNull { it.importPath?.pathStr }
+        )
+        cache[key] = paths
+    }
+
     private fun findThemePathsFromImports(
         targetFile: ParsedKotlinFile,
         root: Path?,
@@ -81,6 +163,7 @@ class ThemeFinder(
         // Iterate through all import statements in the target Composable file
         for (importDirective in targetFile.ktFile.importDirectives) {
             val importPath = importDirective.importPath?.pathStr ?: continue
+            if (ExternalComposableResolver.isIgnoredImportPrefix(importPath)) continue
 
             // Identify exact package path segment matching theme or color (e.g. com.example.ui.theme.*)
             val segments = importPath.split('.')

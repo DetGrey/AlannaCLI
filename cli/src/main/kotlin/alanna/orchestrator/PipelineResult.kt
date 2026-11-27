@@ -2,9 +2,11 @@ package alanna.orchestrator
 
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.dump.toCompilerPrefix
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.profiler.PipelineProfile
+import java.nio.file.Path
 
 /**
  * Outcome of a full conformance validation run via [PipelineOrchestrator.validate].
@@ -13,20 +15,23 @@ sealed interface ValidationResult {
 
     /**
      * Completed conformance validation containing the emitted diagnostics, both canonical IR trees,
-     * any pre-diff warnings collected during Compose IR normalization, and optional timing profile.
+     * any pre-diff warnings collected during Compose IR normalization, optional timing profile, and
+     * the set of Kotlin source files actively accessed during Compose extraction.
      *
      * @property diagnostics Ordered conformance diagnostics and interleaved pre-diff warnings.
      * @property composeIr Normalized canonical Compose layout tree.
      * @property figmaIr Normalized canonical Figma layout tree.
      * @property warnings Non-fatal pre-diff warnings collected during Compose IR normalization.
      * @property profile Optional per-phase timing snapshot collected when `--profile` is enabled.
+     * @property watchedSourceFiles Normalized paths of `.kt` files read during this run (for `--watch`).
      */
     data class Success(
         val diagnostics: List<LayoutDiagnostic>,
         val composeIr: LayoutNode,
         val figmaIr: LayoutNode,
         val warnings: List<PreDiffWarning> = emptyList(),
-        val profile: PipelineProfile? = null
+        val profile: PipelineProfile? = null,
+        val watchedSourceFiles: Set<Path> = emptySet()
     ) : ValidationResult
 }
 
@@ -58,6 +63,18 @@ sealed interface DumpIrResult {
  */
 sealed interface PipelineFailure : ValidationResult, DumpIrResult {
     val message: String
+
+    /**
+     * Formats this pipeline failure into a compiler-style terminal error line.
+     *
+     * @param baseDir Base directory used to relativize clickable source file paths.
+     * @return Formatted terminal error string ready for `stderr`.
+     */
+    fun formatForTerminal(baseDir: Path): String = when (this) {
+        is SourceError -> "${location?.toCompilerPrefix(baseDir).orEmpty()}error: $message"
+        is FigmaError -> "error: [Figma Ingestion] $message"
+        is ConfigurationError -> "error: [Configuration] $message"
+    }
 
     /**
      * Source code error preventing Kotlin AST parsing, target resolution, or Compose IR transformation.

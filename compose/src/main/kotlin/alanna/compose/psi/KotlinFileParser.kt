@@ -11,20 +11,48 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Syntactically parses `.kt` source files from the filesystem into [KtFile] ASTs
  * using a reusable [PsiEnvironmentManager] (FR-01, ADR-04).
  *
- * Always reads fresh UTF-8 contents from disk via Java NIO to avoid IntelliJ VFS
- * cache staleness during on-save watch cycles, and enforces strict Fail-Fast
- * syntax checking by rejecting any AST containing [PsiErrorElement] nodes.
+ * Supports an optional bounded [PsiAstCache] (`lastModifiedTime` + file size validation) for
+ * sub-50 ms on-save watch cycles (FR-14, A.22 §6) and tracks parsed file paths so background
+ * watchers can dynamically monitor resolved feature and theme files. Enforces strict Fail-Fast
+ * syntax checking by rejecting any AST containing [PsiErrorElement] nodes without caching errors.
  *
  * @property environmentManager Reusable lightweight PSI environment holder.
+ * @property astCache Optional in-memory AST cache enabled during persistent watch sessions.
  */
 class KotlinFileParser(
-    private val environmentManager: PsiEnvironmentManager
+    private val environmentManager: PsiEnvironmentManager,
+    private val astCache: PsiAstCache? = null
 ) {
+
+    private val accessedFiles: MutableSet<Path> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Clears the set of file paths recorded during prior [parseFile] calls.
+     */
+    fun clearAccessedFiles() {
+        accessedFiles.clear()
+    }
+
+    /**
+     * Returns an immutable snapshot of normalized `.kt` paths parsed since the last [clearAccessedFiles].
+     */
+    fun snapshotAccessedFiles(): Set<Path> = accessedFiles.toSet()
+
+    /**
+     * Evicts [filePath] from the configured [PsiAstCache], if present.
+     *
+     * @param filePath Path whose cached AST entry should be removed.
+     */
+    fun invalidateCache(filePath: Path) {
+        astCache?.invalidate(filePath)
+    }
 
     /**
      * Parses the Kotlin source file at [filePath] into a validated [ParsedKotlinFile].
@@ -38,7 +66,22 @@ class KotlinFileParser(
      */
     fun parseFile(filePath: Path): ParsedKotlinFile {
         environmentManager.ensureOpen()
-        validateKotlinSourcePath(filePath)
+        val attributes = validateAndReadAttributes(filePath)
+
+        val normalizedPath = filePath.toAbsolutePath().normalize()
+        accessedFiles.add(normalizedPath)
+
+        val activeCache = astCache
+        if (activeCache != null) {
+            val cached = activeCache.getIfFresh(
+                path = normalizedPath,
+                lastModifiedTime = attributes.lastModifiedTime(),
+                fileSize = attributes.size()
+            )
+            if (cached != null) {
+                return cached
+            }
+        }
 
         val rawSource = Files.readString(filePath, StandardCharsets.UTF_8)
         // Normalize CRLF/CR to LF because IntelliJ PSI Document expects LF line separators internally.
@@ -56,23 +99,35 @@ class KotlinFileParser(
 
         val syntaxErrors = collectSyntaxErrors(ktFile, filePath)
         if (syntaxErrors.isNotEmpty()) {
+            activeCache?.invalidate(normalizedPath)
             throw KotlinSyntaxException(syntaxErrors)
         }
 
-        return ParsedKotlinFile(filePath = filePath, ktFile = ktFile)
+        val parsed = ParsedKotlinFile(filePath = filePath, ktFile = ktFile)
+        activeCache?.put(
+            path = normalizedPath,
+            lastModifiedTime = attributes.lastModifiedTime(),
+            fileSize = attributes.size(),
+            parsedFile = parsed
+        )
+        return parsed
     }
 
-    private fun validateKotlinSourcePath(filePath: Path) {
-        if (!Files.exists(filePath)) {
-            throw NoSuchFileException(filePath.toString())
+    private fun validateAndReadAttributes(filePath: Path): BasicFileAttributes {
+        val attributes = try {
+            Files.readAttributes(filePath, BasicFileAttributes::class.java)
+        } catch (e: NoSuchFileException) {
+            astCache?.invalidate(filePath)
+            throw e
         }
-        require(Files.isRegularFile(filePath)) {
+        require(attributes.isRegularFile) {
             "Expected a regular Kotlin source file, but found: $filePath"
         }
         val fileName = filePath.fileName?.toString().orEmpty()
         require(fileName.endsWith(".kt", ignoreCase = true)) {
             "Expected a '.kt' Kotlin source file, but got: $filePath"
         }
+        return attributes
     }
 
     private fun collectSyntaxErrors(ktFile: KtFile, filePath: Path): List<KotlinSyntaxError> {

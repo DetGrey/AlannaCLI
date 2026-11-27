@@ -1,0 +1,284 @@
+package alanna.watch
+
+import alanna.diff.report.DiagnosticReporter
+import alanna.diff.report.ReportFormat
+import alanna.diff.report.ReporterConfig
+import alanna.diff.report.ReporterFactory
+import alanna.figma.target.FigmaTarget
+import alanna.orchestrator.PipelineFailure
+import alanna.orchestrator.PipelineOrchestrator
+import alanna.orchestrator.ValidateRequest
+import alanna.orchestrator.ValidationResult
+import alanna.profiler.PipelineProfile
+import alanna.profiler.ProfileTableFormatter
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.Closeable
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+/**
+ * Immutable configuration for a persistent `--watch` daemon session (FR-14, ADR-02).
+ *
+ * @property request Base validation request executed on startup and subsequent file saves.
+ * @property format Output mode (`TERMINAL` for interactive clear-and-reprint, `JSON` for streaming output).
+ * @property baseDir Base directory used by diagnostic reporters to relativize clickable file paths.
+ * @property ansiEnabled Whether ANSI terminal clearing and color codes should be emitted.
+ * @property prettyPrintJson Whether JSON diagnostics should be pretty-printed (`-v`/`--verbose`).
+ * @property debounceMs Quiet window in milliseconds used to coalesce OS save bursts.
+ */
+data class WatchSessionConfig(
+    val request: ValidateRequest,
+    val format: ReportFormat,
+    val baseDir: Path,
+    val ansiEnabled: Boolean,
+    val prettyPrintJson: Boolean,
+    val debounceMs: Long = EventDebouncer.DEFAULT_DEBOUNCE_MS
+) {
+    init {
+        require(debounceMs >= 0L) { "debounceMs must be non-negative, was $debounceMs." }
+    }
+}
+
+/**
+ * Coordinates the interactive `--watch` validation daemon lifecycle (FR-14, A.19 §5.4).
+ *
+ * Executes an immediate initial validation pass (preserving `--refresh` once on startup to avoid
+ * remote rate-limiting during edits), dynamically monitors active source/theme/Figma dependencies
+ * via [FileSystemWatcher], coalesces rapid save events with [EventDebouncer], keeps running across
+ * syntax errors or temporary file deletions/renames, and cleanly closes resources on shutdown.
+ */
+class WatchRunner(
+    private val config: WatchSessionConfig,
+    private val orchestrator: PipelineOrchestrator,
+    private val out: (String) -> Unit,
+    private val err: (String) -> Unit,
+    private val watcher: FileSystemWatcher = createDefaultWatcher(config.request),
+    private val timeProvider: () -> LocalTime = LocalTime::now,
+    private val nanoTimeProvider: () -> Long = System::nanoTime
+) : Closeable {
+
+    @Volatile
+    private var activeDebouncer: EventDebouncer? = null
+
+    private val reporter: DiagnosticReporter = createReporter(config)
+
+    // Precompute the non-refresh request once so save cycles stay deterministic and rate-limit safe (ADR-03).
+    private val revalidationRequest: ValidateRequest = if (config.request.options.refresh) {
+        config.request.copy(options = config.request.options.copy(refresh = false))
+    } else {
+        config.request
+    }
+
+    @Serializable
+    private data class JsonWatchStatus(
+        val status: String,
+        val message: String
+    )
+
+    /**
+     * Runs the initial validation pass and blocks on [FileSystemWatcher.watchLoop] until [stop] or [close].
+     */
+    fun start() {
+        watcher.updateWatchedFiles(setOf(config.request.sourcePath))
+        runValidationCycle(isInitialRun = true)
+
+        val debouncer = EventDebouncer(
+            debounceMs = config.debounceMs,
+            onError = { throwable ->
+                emitStatusMessage(
+                    status = "error",
+                    terminalMessage = "error: [Watch] Unexpected failure during revalidation: ${throwable.message}"
+                )
+            },
+            onTrigger = {
+                runValidationCycle(isInitialRun = false)
+            }
+        )
+        activeDebouncer = debouncer
+
+        try {
+            watcher.watchLoop { changedPath ->
+                if (changedPath != null && !Files.exists(changedPath)) {
+                    orchestrator.invalidateSourceCache(changedPath)
+                }
+                debouncer.schedule()
+            }
+        } finally {
+            activeDebouncer = null
+            debouncer.close()
+            watcher.close()
+        }
+    }
+
+    /**
+     * Requests a clean shutdown of the watch loop and pending debouncer tasks.
+     */
+    fun stop() {
+        watcher.stop()
+        activeDebouncer?.close()
+    }
+
+    /**
+     * Stops the watch loop and closes the underlying file system watcher.
+     */
+    override fun close() {
+        stop()
+        watcher.close()
+    }
+
+    /**
+     * Executes a single non-crashing validation cycle and renders results according to [config].
+     *
+     * @param isInitialRun When true, honors the caller's `refresh` flag; subsequent save cycles use [revalidationRequest].
+     */
+    internal fun runValidationCycle(isInitialRun: Boolean) {
+        val sourcePath = config.request.sourcePath
+        if (!Files.isRegularFile(sourcePath)) {
+            orchestrator.invalidateSourceCache(sourcePath)
+            emitDeletedSourceStatus(sourcePath)
+            return
+        }
+
+        val effectiveRequest = if (isInitialRun) config.request else revalidationRequest
+        when (val result = orchestrator.validate(effectiveRequest)) {
+            is ValidationResult.Success -> handleSuccess(result)
+            is PipelineFailure -> handleFailure(result)
+        }
+    }
+
+    /**
+     * Updates active directory watches from resolved dependencies and renders validation diagnostics.
+     *
+     * @param result Successful validation outcome containing diagnostics and discovered source dependencies.
+     */
+    private fun handleSuccess(result: ValidationResult.Success) {
+        watcher.updateWatchedFiles(result.watchedSourceFiles)
+
+        val reportStart = nanoTimeProvider()
+        val formatted = reporter.format(result.diagnostics)
+        val reportingNanos = (nanoTimeProvider() - reportStart).coerceAtLeast(0L)
+
+        when (config.format) {
+            ReportFormat.TERMINAL -> {
+                emitTerminalBanner()
+                out(formatted)
+            }
+            ReportFormat.JSON -> out(formatted)
+        }
+
+        emitProfileIfEnabled(result.profile, reportingNanos)
+    }
+
+    /**
+     * Renders a non-crashing pipeline failure notice to `err` for the active output format.
+     *
+     * @param failure Fail-fast source, Figma, or configuration failure returned by the orchestrator.
+     */
+    private fun handleFailure(failure: PipelineFailure) {
+        emitStatusMessage(
+            status = "error",
+            terminalMessage = failure.formatForTerminal(config.baseDir),
+            jsonMessage = failure.message,
+            withBanner = true
+        )
+    }
+
+    /**
+     * Emits a non-crashing pause notice when the target source file is temporarily missing or renamed.
+     *
+     * @param sourcePath Missing primary Kotlin source file path.
+     */
+    private fun emitDeletedSourceStatus(sourcePath: Path) {
+        val message = "Target file '${sourcePath.fileName}' deleted or renamed; pausing validation and waiting for changes..."
+        emitStatusMessage(
+            status = "paused",
+            terminalMessage = message,
+            withBanner = true
+        )
+    }
+
+    private fun emitTerminalBanner() {
+        val timestamp = timeProvider().format(TIME_FORMATTER)
+        val fileName = config.request.sourcePath.fileName?.toString() ?: config.request.sourcePath.toString()
+        val header = if (config.ansiEnabled) {
+            "${ANSI_CLEAR_SCREEN}[$timestamp] Watching $fileName (Ctrl+C to stop)\n"
+        } else {
+            "--- [$timestamp] Watching $fileName (Ctrl+C to stop) ---\n"
+        }
+        out(header)
+    }
+
+    private fun emitProfileIfEnabled(profile: PipelineProfile?, reportingNanos: Long) {
+        if (profile == null) {
+            return
+        }
+        err("")
+        err(ProfileTableFormatter.formatWithReporting(profile, reportingNanos))
+    }
+
+    /**
+     * Emits a non-crashing status or error notice to `err` formatted for the active [ReportFormat].
+     *
+     * @param status Machine-readable JSON status label (e.g. `"error"` or `"paused"`).
+     * @param terminalMessage Human-readable message emitted in terminal mode.
+     * @param jsonMessage Message payload encoded in JSON mode (defaults to [terminalMessage]).
+     * @param withBanner Whether to emit the terminal clear/timestamp banner before writing to `err`.
+     */
+    private fun emitStatusMessage(
+        status: String,
+        terminalMessage: String,
+        jsonMessage: String = terminalMessage,
+        withBanner: Boolean = false
+    ) {
+        when (config.format) {
+            ReportFormat.TERMINAL -> {
+                if (withBanner) {
+                    emitTerminalBanner()
+                }
+                err(terminalMessage)
+            }
+            ReportFormat.JSON -> emitJsonStatusError(status = status, message = jsonMessage)
+        }
+    }
+
+    private fun emitJsonStatusError(status: String, message: String) {
+        val serializer = if (config.prettyPrintJson) PRETTY_JSON else COMPACT_JSON
+        err(serializer.encodeToString(JsonWatchStatus(status = status, message = message)))
+    }
+
+    companion object {
+        internal const val ANSI_CLEAR_SCREEN: String = "\u001B[2J\u001B[H"
+
+        private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+        private val COMPACT_JSON = Json { encodeDefaults = false }
+        private val PRETTY_JSON = Json {
+            prettyPrint = true
+            encodeDefaults = false
+        }
+
+        private fun createReporter(config: WatchSessionConfig): DiagnosticReporter {
+            val reporterConfig = when (config.format) {
+                ReportFormat.TERMINAL -> ReporterConfig.Terminal(
+                    baseDir = config.baseDir,
+                    ansiEnabled = config.ansiEnabled
+                )
+                ReportFormat.JSON -> ReporterConfig.Json(
+                    baseDir = config.baseDir,
+                    prettyPrint = config.prettyPrintJson
+                )
+            }
+            return ReporterFactory.create(reporterConfig)
+        }
+
+        private fun createDefaultWatcher(request: ValidateRequest): FileSystemWatcher {
+            val localFigmaFile = (request.target as? FigmaTarget.LocalFile)?.jsonPath
+            return FileSystemWatcher(
+                primarySourceFile = request.sourcePath,
+                watchedLocalFigmaFile = localFigmaFile
+            )
+        }
+    }
+}

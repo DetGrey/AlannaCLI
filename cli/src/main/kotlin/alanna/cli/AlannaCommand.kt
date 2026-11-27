@@ -5,7 +5,6 @@ import alanna.cli.AlannaCommand.Companion.EXIT_CODE_OK
 import alanna.cli.AlannaCommand.Companion.EXIT_CODE_VALIDATION_ERROR
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
-import alanna.core.ir.dump.toCompilerPrefix
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
@@ -23,10 +22,10 @@ import alanna.orchestrator.PipelineOrchestrator
 import alanna.orchestrator.ValidateRequest
 import alanna.orchestrator.ValidationPipelineOrchestrator
 import alanna.orchestrator.ValidationResult
-import alanna.profiler.PhaseTiming
-import alanna.profiler.PipelinePhase
 import alanna.profiler.PipelineProfile
 import alanna.profiler.ProfileTableFormatter
+import alanna.watch.WatchRunner
+import alanna.watch.WatchSessionConfig
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.UsageError
@@ -60,7 +59,11 @@ class AlannaCommand(
     private val orchestratorFactory: () -> PipelineOrchestrator = { ValidationPipelineOrchestrator() },
     private val baseDir: Path = Path.of("").toAbsolutePath(),
     private val ansiEnabled: Boolean = System.getenv("NO_COLOR").isNullOrEmpty(),
-    private val nanoTimeProvider: () -> Long = System::nanoTime
+    private val nanoTimeProvider: () -> Long = System::nanoTime,
+    private val watchOrchestratorFactory: () -> PipelineOrchestrator = {
+        ValidationPipelineOrchestrator(enableInMemoryCache = true)
+    },
+    private val watchRunnerStarter: ((WatchSessionConfig, PipelineOrchestrator, (String) -> Unit, (String) -> Unit) -> Unit)? = null
 ) : CliktCommand(
     name = "alanna"
 ) {
@@ -161,13 +164,19 @@ class AlannaCommand(
         help = "Measure and print a per-phase millisecond benchmark table to stderr (FR-18)"
     ).flag(default = false)
 
+    val watchOption by option(
+        "--watch",
+        help = "Watch source files for changes and revalidate on save with 150 ms debouncing (FR-14)"
+    ).flag(default = false)
+
     /**
-     * Parses CLI options, dispatches either IR inspection (`--dump-ir`) or conformance validation,
-     * and maps outcomes to standard compiler exit codes (`0`, `1`, `2`).
+     * Parses CLI options, dispatches IR inspection (`--dump-ir`), persistent watching (`--watch`),
+     * or single-shot conformance validation, and maps outcomes to standard compiler exit codes.
      */
     override fun run() {
         when (val action = resolveCommandAction()) {
             is CommandAction.DumpIr -> executeDumpIr(action)
+            is CommandAction.Watch -> executeWatch(action)
             is CommandAction.Validate -> executeValidation(action)
         }
     }
@@ -187,6 +196,9 @@ class AlannaCommand(
         )
 
         if (dumpTarget != null) {
+            if (watchOption) {
+                usageError("Cannot combine --watch with --dump-ir.")
+            }
             if (toleranceOption != null || failOnWarningOption) {
                 usageError("Cannot combine --dump-ir with --tolerance or --fail-on-warning.")
             }
@@ -199,13 +211,56 @@ class AlannaCommand(
             return CommandAction.DumpIr(request = request, format = reportFormat)
         }
 
+        if (watchOption && failOnWarningOption) {
+            usageError("Cannot combine --watch with --fail-on-warning.")
+        }
+
         val request = ValidateRequest(
             sourcePath = resolveSourcePath(),
             target = resolveFigmaTarget(),
             toleranceDp = resolveTolerance(),
             options = options
         )
+        if (watchOption) {
+            return CommandAction.Watch(request = request, format = reportFormat)
+        }
         return CommandAction.Validate(request = request, format = reportFormat)
+    }
+
+    /**
+     * Executes persistent on-save file watching with in-memory caching and debouncing (FR-14).
+     */
+    private fun executeWatch(action: CommandAction.Watch) {
+        val watchConfig = WatchSessionConfig(
+            request = action.request,
+            format = action.format,
+            baseDir = baseDir,
+            ansiEnabled = ansiEnabled && !noColorOption,
+            prettyPrintJson = verboseOption
+        )
+        watchOrchestratorFactory().use { orchestrator ->
+            val customStarter = watchRunnerStarter
+            if (customStarter != null) {
+                customStarter(watchConfig, orchestrator, { echo(it) }, { echo(it, err = true) })
+                return
+            }
+
+            WatchRunner(
+                config = watchConfig,
+                orchestrator = orchestrator,
+                out = { echo(it) },
+                err = { echo(it, err = true) },
+                nanoTimeProvider = nanoTimeProvider
+            ).use { runner ->
+                val shutdownHook = Thread({ runner.stop() }, "AlannaWatchShutdown")
+                Runtime.getRuntime().addShutdownHook(shutdownHook)
+                try {
+                    runner.start()
+                } finally {
+                    runCatching { Runtime.getRuntime().removeShutdownHook(shutdownHook) }
+                }
+            }
+        }
     }
 
     /**
@@ -311,6 +366,7 @@ class AlannaCommand(
 
     private sealed interface CommandAction {
         data class DumpIr(val request: DumpIrRequest, val format: ReportFormat) : CommandAction
+        data class Watch(val request: ValidateRequest, val format: ReportFormat) : CommandAction
         data class Validate(val request: ValidateRequest, val format: ReportFormat) : CommandAction
     }
 
@@ -384,11 +440,8 @@ class AlannaCommand(
         if (profile == null) {
             return
         }
-        val completeProfile = profile.withPhase(
-            PhaseTiming(phase = PipelinePhase.REPORTING, durationNanos = reportingNanos)
-        )
         echo("", err = true)
-        echo(ProfileTableFormatter.format(completeProfile), err = true)
+        echo(ProfileTableFormatter.formatWithReporting(profile, reportingNanos), err = true)
     }
 
     private fun handleFailure(failure: PipelineFailure, reportFormat: ReportFormat): Nothing {
@@ -397,14 +450,7 @@ class AlannaCommand(
                 val activeSerializer = if (verboseOption) VERBOSE_JSON else JSON
                 echo(activeSerializer.encodeToString(JsonStatusOutput("error", failure.message)), err = true)
             }
-            ReportFormat.TERMINAL -> {
-                val formatted = when (failure) {
-                    is PipelineFailure.SourceError -> "${failure.location?.toCompilerPrefix(baseDir).orEmpty()}error: ${failure.message}"
-                    is PipelineFailure.FigmaError -> "error: [Figma Ingestion] ${failure.message}"
-                    is PipelineFailure.ConfigurationError -> "error: [Configuration] ${failure.message}"
-                }
-                echo(formatted, err = true)
-            }
+            ReportFormat.TERMINAL -> echo(failure.formatForTerminal(baseDir), err = true)
         }
         throw ProgramResult(EXIT_CODE_FATAL_ERROR)
     }

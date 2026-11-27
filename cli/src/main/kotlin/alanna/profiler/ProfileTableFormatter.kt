@@ -25,6 +25,16 @@ object ProfileTableFormatter {
     private const val LABEL_TOTAL_WALL_CLOCK: String = "Total (wall-clock)"
 
     /**
+     * Appends the final [PipelinePhase.REPORTING] phase timing and renders the completed benchmark table.
+     *
+     * @param profile Collected pipeline profile prior to reporting completion.
+     * @param reportingNanos Elapsed reporting duration in nanoseconds.
+     * @return Formatted ASCII benchmark table including the reporting phase.
+     */
+    fun formatWithReporting(profile: PipelineProfile, reportingNanos: Long): String =
+        format(profile.withPhase(PhaseTiming(phase = PipelinePhase.REPORTING, durationNanos = reportingNanos)))
+
+    /**
      * Renders [profile] into a multi-line ASCII table without a trailing newline.
      *
      * @param profile Completed pipeline profile containing local phase timings and optional network time.

@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Persistent on-save watcher daemon (`--watch`, `FR-14`, `ADR-02`) across `:compose` and `:cli`:
+  - Added `PsiAstCache` (bounded in-memory LRU keyed on normalized `Path` with `lastModifiedTime` + byte size freshness validation) and active source file tracking to `KotlinFileParser`.
+  - Extended `ValidationPipelineOrchestrator` with opt-in in-memory watch caching (`PsiAstCache` + in-memory Figma IR reuse with `lastModifiedTime` checks on local JSON files) and `watchedSourceFiles` reporting.
+  - Added `alanna.watch` (`EventDebouncer` with 150 ms trailing-edge debouncing and single-flight coalescing, dynamic Java NIO `FileSystemWatcher` tracking primary + resolved feature/theme files while filtering editor temp artifacts, and non-crashing `WatchRunner` supporting ANSI terminal clearing, `NO_COLOR` text separators, and clean `--watch --json` streaming).
 - Pipeline profiler and `--profile` benchmark flag (`FR-18`, `NFR-01`, `NFR-02`) across `:figma` and `:cli`:
   - Updated `FigmaIngestionService.fetchParsedDocument(target, ...)` to return `FigmaIngestionResult` (`FigmaIngestionSource`, `FigmaIngestionMetrics`), isolating local cache/file/JSON-parsing overhead from external Figma REST API network latency.
   - Added `alanna.profiler` (`PipelineProfiler`, `PipelinePhase`, `PhaseTiming`, `PipelineProfile`, `ProfileTableFormatter`) and instrumented `ValidationPipelineOrchestrator` (`PSI parse`, `Compose IR`, `Figma ingestion`, `Figma IR`, `Conformance diffing`) plus `AlannaCommand` (`Diagnostic reporting`), emitting the formatted ASCII benchmark table to `stderr` when `--profile` is enabled without altering `stdout`.

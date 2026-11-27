@@ -2,7 +2,6 @@ package alanna.compose.parser
 
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ThemeTokensMap
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
@@ -11,6 +10,7 @@ import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
+import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
 
 /**
  * Statically known properties of a Compose text style.
@@ -81,10 +81,22 @@ internal fun parseThemeTypography(
     files: Collection<KtFile>,
     themeTokens: ThemeTokensMap
 ): Map<String, ComposeTextStyle> {
-    // Look for typography = ... inside MaterialTheme calls to find the styles the app uses.
-    val themeArguments = files.flatMap { PsiTreeUtil.findChildrenOfType(it, KtCallExpression::class.java) }
-        .filter { PsiExpressionUtils.extractIdentifierName(it) == "MaterialTheme" }
-        .mapNotNull { PsiExpressionUtils.findArgumentExpression(it, "typography") }
+    // Look for typography = ... inside MaterialTheme calls via single-pass visit without intermediate call lists.
+    val themeArguments = buildList {
+        val visitor = object : KtTreeVisitorVoid() {
+            override fun visitCallExpression(expression: KtCallExpression) {
+                if (PsiExpressionUtils.extractIdentifierName(expression) == "MaterialTheme") {
+                    PsiExpressionUtils.findArgumentExpression(expression, "typography")?.let(::add)
+                }
+                super.visitCallExpression(expression)
+            }
+        }
+        for (file in files) {
+            val contents = file.viewProvider.contents
+            if (!contents.contains("MaterialTheme") || !contents.contains("typography")) continue
+            file.accept(visitor)
+        }
+    }
     // Several calls may use the same styles. Leave the styles unknown if the calls disagree or we cannot read one.
     val definition = themeArguments.map { resolveTypography(it, files) ?: return emptyMap() }
         .distinct().singleOrNull() ?: return emptyMap()
