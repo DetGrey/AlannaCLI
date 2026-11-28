@@ -139,7 +139,7 @@ object ComposeArrangementParser {
         return space to alignment
     }
 
-    private fun extractSpacing(expression: KtExpression?): Spacing? =
+    internal fun extractSpacing(expression: KtExpression?): Spacing? =
         when (val dimension = ComposeValueParser.extractDimension(expression)) {
             is DimensionValue.Literal -> Spacing.Uniform(dimension.dp)
             is DimensionValue.TokenRef -> Spacing.Token(dimension)

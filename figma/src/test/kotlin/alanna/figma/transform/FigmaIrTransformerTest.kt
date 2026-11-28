@@ -142,6 +142,41 @@ class FigmaIrTransformerTest {
     }
 
     /**
+     * Checks that `transform` prunes empty unstyled non-root frames while keeping styled empty frames.
+     */
+    @Test
+    fun `transform prunes empty unstyled child frames while preserving styled empty frames`() {
+        val emptyUnstyled = FigmaFrameNode(
+            id = "1:232",
+            name = "Subtotal Total",
+            layoutMode = "HORIZONTAL",
+            fills = emptyList(),
+            strokes = emptyList(),
+            children = emptyList()
+        )
+        val styledEmpty = FigmaFrameNode(
+            id = "1:233",
+            name = "ColorSwatch",
+            layoutMode = "HORIZONTAL",
+            fills = listOf(FigmaPaint(type = "SOLID", visible = true, color = FigmaColor(r = 1f, a = 1f))),
+            strokes = emptyList(),
+            children = emptyList()
+        )
+        val rootFrame = FigmaFrameNode(
+            id = "1:200",
+            name = "Screen",
+            layoutMode = "VERTICAL",
+            fills = emptyList(),
+            strokes = emptyList(),
+            children = listOf(emptyUnstyled, styledEmpty)
+        )
+
+        val root = assertIs<ContainerNode>(FigmaIrTransformer.transform(rootFrame))
+        assertEquals(1, root.children.size)
+        assertEquals("ColorSwatch", root.children.single().name)
+    }
+
+    /**
      * Checks that `transform` extracts solid background fill, border stroke, and uniform cornerRadius.
      */
     @Test

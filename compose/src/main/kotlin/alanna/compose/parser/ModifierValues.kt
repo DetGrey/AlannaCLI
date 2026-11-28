@@ -32,6 +32,7 @@ data class ModifierValues(
     val weight: LayoutWeight? = null,
     val aspectRatio: IrValue<Float>? = null,
     val offset: IrValue<LayoutOffset>? = null,
+    val hasSelfAlignment: Boolean = false,
     val unreadableChain: IrValue.Unknown? = null
 ) {
     val hasPadding: Boolean
@@ -41,7 +42,8 @@ data class ModifierValues(
         get() = padding.isZero &&
             horizontalSizing == null && verticalSizing == null &&
             background == null && cornerRadius == null && border == null &&
-            elevationDp == null && weight == null && aspectRatio == null && offset == null
+            elevationDp == null && weight == null && aspectRatio == null &&
+            offset == null && !hasSelfAlignment
 
     /**
      * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
@@ -55,7 +57,8 @@ data class ModifierValues(
             vertical = verticalSizing ?: node.constraints.vertical,
             weight = if (keepWeight) weight?.let { IrValue.Known(it) } ?: node.constraints.weight else IrValue.Absent,
             aspectRatio = aspectRatio ?: node.constraints.aspectRatio,
-            offset = offset ?: node.constraints.offset
+            offset = offset ?: node.constraints.offset,
+            hasSelfAlignment = hasSelfAlignment || node.constraints.hasSelfAlignment
         )
         val mergedStyle = node.style.copy(
             background = when {

@@ -414,6 +414,14 @@ class RedundantBoxFlatteningPassTest {
                     )
                 ),
                 Arguments.of(
+                    "Self-alignment modifier (Modifier.align)",
+                    ContainerNode(
+                        direction = IrValue.Known(LayoutDirection.STACK),
+                        constraints = SizingConstraints(hasSelfAlignment = true),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
                     "Coordinate offset (Modifier.offset)",
                     ContainerNode(
                         direction = IrValue.Known(LayoutDirection.STACK),

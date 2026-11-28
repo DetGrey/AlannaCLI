@@ -2,6 +2,7 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeAlignmentParser
 import alanna.compose.parser.ComposeArrangementParser
+import alanna.compose.parser.ParsedArrangement
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -11,20 +12,33 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtValueArgument
 
 /**
- * Call handler for scrollable list containers in Jetpack Compose: `LazyColumn` and `LazyRow`.
- * Extracts template children from `LazyListScope` declarations (`item` and `items`) without
- * requiring runtime data evaluation (Single Template Extraction).
+ * Call handler for scrollable lazy list and grid containers in Jetpack Compose:
+ * `LazyColumn`, `LazyRow`, `LazyVerticalGrid`, `LazyHorizontalGrid`,
+ * `LazyVerticalStaggeredGrid`, and `LazyHorizontalStaggeredGrid`.
+ *
+ * Extracts template children from `LazyListScope` / `LazyGridScope` declarations
+ * (`item`, `items`, `itemsIndexed`) without requiring runtime data evaluation
+ * (Single Template Extraction).
  */
 class LazyListHandler : ComposableCallHandler {
 
-    override val supportedCallees: Set<String> = setOf("LazyColumn", "LazyRow")
+    override val supportedCallees: Set<String> = setOf(
+        "LazyColumn",
+        "LazyRow",
+        "LazyVerticalGrid",
+        "LazyHorizontalGrid",
+        "LazyVerticalStaggeredGrid",
+        "LazyHorizontalStaggeredGrid"
+    )
 
     /**
-     * Reads a lazy row or column, including placement, content padding, and one template per item declaration.
+     * Reads a lazy list or grid, including placement, content padding, and item templates.
      */
     override fun handle(
         call: KtCallExpression,
@@ -34,26 +48,45 @@ class LazyListHandler : ComposableCallHandler {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
-        val isVertical = calleeName == "LazyColumn"
+        val isVertical = calleeName in VERTICAL_CALLEES
+        val isGrid = calleeName in GRID_CALLEES
         val direction = if (isVertical) LayoutDirection.VERTICAL else LayoutDirection.HORIZONTAL
 
-        // Arrangement extraction (verticalArrangement for LazyColumn, horizontalArrangement for LazyRow)
         val arrangementArg = if (isVertical) "verticalArrangement" else "horizontalArrangement"
-        val explicitArrangement = PsiExpressionUtils.findArgument(call, arrangementArg, positionalIndex = 4)
-        val arrangement = ComposeArrangementParser.parseArrangementExpression(explicitArrangement?.getArgumentExpression(), direction)
+        val explicitArrangement = PsiExpressionUtils.findArgument(
+            call,
+            arrangementArg,
+            positionalIndex = if (isGrid) null else 4
+        )
+        val arrangement = resolveGridOrListArrangement(
+            call = call,
+            calleeName = calleeName,
+            explicitArrangement = explicitArrangement,
+            direction = direction,
+            isVertical = isVertical
+        )
 
-        // Alignment extraction (horizontalAlignment for LazyColumn, verticalAlignment for LazyRow)
-        val alignmentArg = if (isVertical) "horizontalAlignment" else "verticalAlignment"
-        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, alignmentArg, positionalIndex = 5)
+        val counterAlignment = if (isGrid) {
+            IrValue.Absent
+        } else {
+            val alignmentArg = if (isVertical) "horizontalAlignment" else "verticalAlignment"
+            ComposeAlignmentParser.parseCounterAlignment(call, alignmentArg, positionalIndex = 5)
+        }
+
         // reverseLayout only changes the default. A written arrangement always takes precedence.
-        val primary = if (explicitArrangement != null) arrangement.alignment else defaultPrimaryAlignment(call)
+        val primary = if (explicitArrangement != null) {
+            arrangement.alignment
+        } else {
+            defaultPrimaryAlignment(call, positionalIndex = if (isGrid) null else 3)
+        }
         val alignment = Alignment(primary = primary, counter = counterAlignment)
 
-        // Extract child item templates from LazyListScope DSL
         val children = extractLazyChildren(call, context)
-
-        // ContentPadding extraction (contentPadding = PaddingValues(...))
-        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.localDeclarations, positionalIndex = 2)
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(
+            call,
+            context.localDeclarations,
+            positionalIndex = if (isGrid) null else 2
+        )
 
         return listOf(
             ContainerNode(
@@ -64,16 +97,45 @@ class LazyListHandler : ComposableCallHandler {
                 children = children,
                 sourceLocation = location,
                 name = calleeName,
-                isScrollable = true
+                isScrollable = true,
+                isLazyContainer = true
             )
         )
     }
 
+    private fun resolveGridOrListArrangement(
+        call: KtCallExpression,
+        calleeName: String,
+        explicitArrangement: KtValueArgument?,
+        direction: LayoutDirection,
+        isVertical: Boolean
+    ): ParsedArrangement {
+        if (explicitArrangement != null) {
+            return ComposeArrangementParser.parseArrangementExpression(
+                explicitArrangement.getArgumentExpression(),
+                direction
+            )
+        }
+        if (calleeName in STAGGERED_GRID_CALLEES) {
+            val spacingArg = if (isVertical) "verticalItemSpacing" else "horizontalItemSpacing"
+            val spacingExpr = PsiExpressionUtils.findArgumentExpression(call, spacingArg)
+            if (spacingExpr != null) {
+                val spacing = ComposeArrangementParser.extractSpacing(spacingExpr)
+                    .knownOrUnknown("Staggered grid item spacing could not be read")
+                return ParsedArrangement(spacing = spacing)
+            }
+        }
+        return ParsedArrangement()
+    }
+
     /**
-     * Reads the placement from `reverseLayout` when the lazy list has no explicit arrangement.
+     * Reads the placement from `reverseLayout` when the lazy list or grid has no explicit arrangement.
      */
-    private fun defaultPrimaryAlignment(call: KtCallExpression): IrValue<PrimaryAlignment> {
-        val reverse = PsiExpressionUtils.findArgument(call, "reverseLayout", positionalIndex = 3)
+    private fun defaultPrimaryAlignment(
+        call: KtCallExpression,
+        positionalIndex: Int?
+    ): IrValue<PrimaryAlignment> {
+        val reverse = PsiExpressionUtils.findArgument(call, "reverseLayout", positionalIndex = positionalIndex)
             ?: return IrValue.Known(PrimaryAlignment.START)
         val value = PsiExpressionUtils.resolveLocalValInitializer(reverse.getArgumentExpression()) as? KtConstantExpression
         return when (value?.text) {
@@ -84,10 +146,10 @@ class LazyListHandler : ComposableCallHandler {
     }
 
     /**
-     * Inspects the `LazyListScope` lambda block and extracts child item templates
+     * Inspects the `LazyListScope` / `LazyGridScope` lambda block and extracts child item templates
      * by delegating to [TransformContext.extractNodesFromBlock] under [TransformContext.inLazyListScope].
      *
-     * @param call The scrollable list call expression (`LazyColumn` or `LazyRow`).
+     * @param call The scrollable lazy list or grid call expression.
      * @param context Active transformation context.
      * @return List of extracted child [LayoutNode] templates.
      */
@@ -98,5 +160,23 @@ class LazyListHandler : ComposableCallHandler {
         val lambda = PsiExpressionUtils.findLambda(call, "content")
         val block = lambda?.bodyExpression ?: return emptyList()
         return context.extractNodesFromBlock(block, context.copy(inLazyListScope = true))
+    }
+
+    private companion object {
+        val VERTICAL_CALLEES: Set<String> = setOf(
+            "LazyColumn",
+            "LazyVerticalGrid",
+            "LazyVerticalStaggeredGrid"
+        )
+        val GRID_CALLEES: Set<String> = setOf(
+            "LazyVerticalGrid",
+            "LazyHorizontalGrid",
+            "LazyVerticalStaggeredGrid",
+            "LazyHorizontalStaggeredGrid"
+        )
+        val STAGGERED_GRID_CALLEES: Set<String> = setOf(
+            "LazyVerticalStaggeredGrid",
+            "LazyHorizontalStaggeredGrid"
+        )
     }
 }

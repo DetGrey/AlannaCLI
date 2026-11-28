@@ -65,9 +65,9 @@ class ComposeIrTransformer(
     companion object {
         /**
          * Maximum cross-file hop depth allowed during Bounded Feature-Level AST inlining (FR-12, A.22).
-         * Depth 0 is the target screen file; up to 2 external file hops (d <= 2) are expanded.
+         * Depth 0 is the target screen file; up to 3 external file hops (d <= 3) are expanded.
          */
-        internal const val MAX_CROSS_FILE_INLINING_DEPTH: Int = 2
+        internal const val MAX_CROSS_FILE_INLINING_DEPTH: Int = 3
 
         private val LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed", "repeat")
         private val LAZY_ITEM_CALLEE_NAMES: Set<String> = setOf("item", "items", "itemsIndexed")
@@ -755,15 +755,17 @@ class ComposeIrTransformer(
         modifiers: ModifierValues,
         location: SourceLocation
     ): ContainerNode {
-        // The parent lays out the padding wrapper, so it carries the weight for the child.
+        // The parent lays out the padding wrapper, so it carries the weight and self-alignment for the child.
         val weight = modifiers.weight?.let { IrValue.Known(it) } ?: child.constraints.weight
-        val innerNode = modifiers.copy(padding = PaddingValues()).applyTo(child, keepWeight = false)
+        val selfAligned = modifiers.hasSelfAlignment || child.constraints.hasSelfAlignment
+        val innerNode = modifiers.copy(padding = PaddingValues(), hasSelfAlignment = false)
+            .applyTo(child, keepWeight = false)
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
             padding = IrValue.Known(modifiers.padding),
             children = listOf(innerNode),
             sourceLocation = location,
-            constraints = SizingConstraints(weight = weight),
+            constraints = SizingConstraints(weight = weight, hasSelfAlignment = selfAligned),
             isOptional = child.isOptional
         )
     }

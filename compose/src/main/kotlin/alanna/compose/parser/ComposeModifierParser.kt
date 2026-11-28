@@ -75,6 +75,7 @@ object ComposeModifierParser {
         var elevation: IrValue<Float>? = null
         var aspectRatio: IrValue<Float>? = null
         var offset: IrValue<LayoutOffset>? = null
+        var hasSelfAlignment = false
         var matchHeightConstraintsFirst = false
 
         for (call in calls) {
@@ -144,6 +145,9 @@ object ComposeModifierParser {
                 "offset", "absoluteOffset" -> {
                     offset = mergeOffset(offset, parseOffset(call, localDeclarations))
                 }
+                "align" -> {
+                    hasSelfAlignment = true
+                }
                 "aspectRatio" -> {
                     val ratioExpr = PsiExpressionUtils.findArgumentExpression(call, "ratio", 0)
                     val ratioSource = PsiExpressionUtils.resolveLocalValInitializer(ratioExpr) ?: ratioExpr
@@ -207,6 +211,7 @@ object ComposeModifierParser {
             weight = weight,
             aspectRatio = aspectRatio,
             offset = offset,
+            hasSelfAlignment = hasSelfAlignment,
             unreadableChain = unreadable
         )
     }

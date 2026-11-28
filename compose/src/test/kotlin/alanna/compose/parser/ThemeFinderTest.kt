@@ -310,4 +310,53 @@ class ThemeFinderTest {
         assertFalse(fileNames.contains("Picker.kt"))
         assertTrue(fileNames.contains("HomeScreen.kt"))
     }
+
+    /**
+     * Verifies that a feature module screen discovers a theme defined in a sibling `:core:ui` module
+     * via `settings.gradle.kts` without passing an explicit `projectRoot`.
+     */
+    @Test
+    fun `finds theme files in sibling core module across feature module boundary`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        Files.writeString(
+            tempDir.resolve("settings.gradle.kts"),
+            """include(":feature:detail", ":core:ui")"""
+        )
+        Files.createDirectories(tempDir.resolve("feature/detail/src/main/kotlin/com/example/detail"))
+        Files.writeString(tempDir.resolve("feature/detail/build.gradle.kts"), "// feature build")
+
+        val coreThemeDir = tempDir.resolve("core/ui/src/main/kotlin/com/example/core/ui/theme")
+        Files.createDirectories(coreThemeDir)
+        Files.writeString(tempDir.resolve("core/ui/build.gradle.kts"), "// core build")
+        Files.writeString(
+            coreThemeDir.resolve("Theme.kt"),
+            """
+            package com.example.core.ui.theme
+            import androidx.compose.material3.lightColorScheme
+            val LightColors = lightColorScheme()
+            """.trimIndent()
+        )
+
+        val screenFile = tempDir.resolve("feature/detail/src/main/kotlin/com/example/detail/DetailScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.detail
+            import androidx.compose.runtime.Composable
+            import com.example.core.ui.theme.BikeShoppingTheme
+
+            @Composable
+            fun DetailScreen() {}
+            """.trimIndent()
+        )
+
+        val parsedTarget = psi.parser.parseFile(screenFile)
+        val discovered = ThemeFinder(psi.parser).findThemeFiles(parsedTarget, projectRoot = null)
+
+        val fileNames = discovered.map { it.name }
+        assertTrue(fileNames.contains("Theme.kt"))
+        assertTrue(fileNames.contains("DetailScreen.kt"))
+    }
 }

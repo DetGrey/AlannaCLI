@@ -56,7 +56,8 @@ class VisualLeafHandlerTest {
         "Spacer, SPACER",
         "Divider, DIVIDER",
         "HorizontalDivider, DIVIDER",
-        "VerticalDivider, DIVIDER"
+        "VerticalDivider, DIVIDER",
+        "Canvas, GENERIC"
     )
     fun `transforms visual leaf composables into LeafNode with corresponding kind`(
         calleeName: String,

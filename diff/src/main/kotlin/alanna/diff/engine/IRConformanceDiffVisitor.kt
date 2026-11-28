@@ -5,6 +5,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 
@@ -61,10 +62,35 @@ class IRConformanceDiffVisitor(
             context: ValidationContext,
             collector: DiagnosticCollector
         ) {
-            schedulePair(figma, compose, context, collector)
+            val effectiveCompose = unwrapSingleChildRootShell(figma, compose)
+            schedulePair(figma, effectiveCompose, context, collector)
             while (pending.isNotEmpty()) {
                 pending.removeLast().invoke()
             }
+        }
+
+        /**
+         * Unwraps single-child Compose root shells (such as `BoxWithConstraints { Scaffold { ... } }`)
+         * up to [MAX_ROOT_UNWRAP_HOPS] times when the Figma root holds multiple siblings and the
+         * inner container matches the Figma screen better than the outer shell.
+         */
+        private fun unwrapSingleChildRootShell(
+            figma: LayoutNode,
+            compose: LayoutNode
+        ): LayoutNode {
+            if (figma !is ContainerNode || figma.children.size <= 1) return compose
+            var current = compose
+            repeat(MAX_ROOT_UNWRAP_HOPS) {
+                val outer = current as? ContainerNode ?: return current
+                if (outer.children.size != 1) return current
+                val inner = outer.children.single() as? ContainerNode ?: return current
+                val innerBetterScore = NodeSimilarityScorer.scoreNodePair(figma, inner) >=
+                    NodeSimilarityScorer.scoreNodePair(figma, outer)
+                val innerExpandsSiblings = inner.children.size > 1 && outer.style == StyleProperties()
+                if (!innerBetterScore && !innerExpandsSiblings) return current
+                current = inner
+            }
+            return current
         }
 
         /**
@@ -162,7 +188,7 @@ class IRConformanceDiffVisitor(
                 containerLabel = parentFigma.name ?: parentCompose.name,
                 siblingCount = parentFigma.children.size
             )
-            val steps = childAlignmentStrategy.align(parentFigma.children, composeChildren)
+            val steps = childAlignmentStrategy.align(parentFigma.children, composeChildren, parentFigma.direction)
             val iterator = steps.listIterator(steps.size)
             while (iterator.hasPrevious()) {
                 when (val step = iterator.previous()) {
@@ -275,6 +301,8 @@ class IRConformanceDiffVisitor(
     }
 
     companion object {
+        private const val MAX_ROOT_UNWRAP_HOPS: Int = 2
+
         /** Finding recorded when the known Compose repeat count differs from the number of Figma groups. */
         const val RULE_REPEAT_COUNT_MISMATCH: String = "REPEAT_COUNT_MISMATCH"
 

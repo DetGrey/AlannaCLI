@@ -177,6 +177,114 @@ class ChildAlignmentStrategyTest {
         assertEquals(expected, steps)
     }
 
+    /**
+     * Verifies that non-visual residual Spacer leaves are ignored during alignment so they
+     * never produce EXTRA_NODE_WARNING or shift adjacent siblings.
+     */
+    @Test
+    fun `ignores residual Spacer leaves without emitting extra node steps`() {
+        val title = TextNode("Header", IrValue.Known(16f))
+        val spacer = LeafNode(LeafKind.SPACER, name = "Spacer")
+        val footer = TextNode("Footer", IrValue.Known(14f))
+
+        val steps = strategy.align(
+            figmaChildren = listOf(title, footer),
+            composeChildren = listOf(spacer, title, spacer, footer),
+            figmaDirection = IrValue.Known(LayoutDirection.VERTICAL)
+        )
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedPair(title, title),
+                ChildAlignmentStep.MatchedPair(footer, footer)
+            ),
+            steps
+        )
+    }
+
+    /**
+     * Verifies that Auto Layout sequential alignment refuses to pair incompatible containers
+     * with different directions and zero shared text, preventing cascading child errors.
+     */
+    @Test
+    fun `prevents blind container pairing on incompatible Auto Layout directions`() {
+        val figmaTopNav = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Top Navigation",
+            children = listOf(TextNode("Choose Seats", IrValue.Known(18f)))
+        )
+        val composeScrollCol = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(
+                TextNode("Screen", IrValue.Known(14f)),
+                TextNode("Seats", IrValue.Known(14f)),
+                TextNode("Buy", IrValue.Known(14f))
+            )
+        )
+
+        val steps = strategy.align(
+            figmaChildren = listOf(figmaTopNav),
+            composeChildren = listOf(composeScrollCol),
+            figmaDirection = IrValue.Known(LayoutDirection.VERTICAL)
+        )
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.UnmatchedFigma(figmaTopNav),
+                ChildAlignmentStep.UnmatchedCompose(composeScrollCol)
+            ),
+            steps
+        )
+    }
+
+    /**
+     * Verifies that non-AutoLayout Figma frames (Unknown direction) match z-ordered sections
+     * deterministically by semantic overlap without pairing a content column with a background leaf wrapper.
+     */
+    @Test
+    fun `aligns z-ordered siblings in non-AutoLayout frames without pairing content Column with BG`() {
+        val figmaBg = ContainerNode(
+            direction = IrValue.Unknown(),
+            name = "BG",
+            children = listOf(LeafNode(LeafKind.IMAGE, name = "Rectangle 474"))
+        )
+        val figmaTopNav = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Top Navigation",
+            children = listOf(TextNode("Choose Your Bike", IrValue.Known(20f)))
+        )
+        val composeTopBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            children = listOf(TextNode("Choose Your Bike", IrValue.Known(20f)))
+        )
+        val composeContentCol = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(
+                TextNode("Catalog", IrValue.Known(16f)),
+                TextNode("Items", IrValue.Known(14f)),
+                TextNode("Bottom", IrValue.Known(14f))
+            )
+        )
+
+        val steps = strategy.align(
+            figmaChildren = listOf(figmaBg, figmaTopNav),
+            composeChildren = listOf(composeContentCol, composeTopBar),
+            figmaDirection = IrValue.Unknown("No Auto Layout")
+        )
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.UnmatchedCompose(composeContentCol),
+                ChildAlignmentStep.MatchedPair(figmaTopNav, composeTopBar),
+                ChildAlignmentStep.UnmatchedFigma(figmaBg)
+            ),
+            steps
+        )
+    }
+
     companion object {
         /**
          * Supplies direct signals for each concrete node category.

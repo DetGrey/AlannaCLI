@@ -10,8 +10,9 @@ import alanna.core.ir.LayoutNode
  * the concrete Figma IR tree (A.21 Rule 5, NFR-06, NFR-07).
  *
  * Supports branches containing 0 (empty alternative), 1, or multiple ordered [LayoutNode]s,
- * as well as optional choices (`ChoiceNode.isOptional == true`). Ties are always broken
- * deterministically in favor of the earliest branch in declaration order.
+ * as well as optional choices (`ChoiceNode.isOptional == true`). Uses bounded subtree content
+ * overlap from [NodeSimilarityScorer] as a deterministic tie-breaker when non-empty branches
+ * score identically on leading positions, falling back to declaration order on exact ties.
  */
 class ChoiceBranchSelector(
     private val scorer: NodeSimilarityScorer = NodeSimilarityScorer
@@ -29,23 +30,11 @@ class ChoiceBranchSelector(
     fun selectForSingleNode(
         figmaNode: LayoutNode,
         choice: ChoiceNode
-    ): ChoiceBranch {
-        val candidates = candidateBranches(choice)
-        if (candidates.isEmpty()) return ChoiceBranch(emptyList())
-
-        var bestBranch = candidates.first()
-        var bestScore = scoreSingleNodeBranch(figmaNode, bestBranch)
-
-        for (index in 1 until candidates.size) {
-            val branch = candidates[index]
-            val score = scoreSingleNodeBranch(figmaNode, branch)
-            // Strict '>' guarantees first-declared branch wins ties deterministically (NFR-06)
-            if (score > bestScore) {
-                bestScore = score
-                bestBranch = branch
-            }
-        }
-        return bestBranch
+    ): ChoiceBranch = selectBestBranch(
+        choice = choice,
+        figmaWindow = listOf(figmaNode)
+    ) { branch ->
+        scoreSingleNodeBranch(figmaNode, branch)
     }
 
     /**
@@ -65,18 +54,37 @@ class ChoiceBranchSelector(
         followingCompose: List<LayoutNode>,
         remainingFigma: List<LayoutNode>
     ): ChoiceBranch {
+        val lookaheadSiblings = followingCompose.take(LOOKAHEAD_SIBLING_WINDOW)
+        val figmaWindow = remainingFigma.take(MAX_COMPARISON_WINDOW)
+        return selectBestBranch(
+            choice = choice,
+            figmaWindow = figmaWindow
+        ) { branch ->
+            scoreContainerBranch(branch, lookaheadSiblings, remainingFigma)
+        }
+    }
+
+    /**
+     * Evaluates all candidate branches of [choice] using [scoreBranch] and selects the highest-scoring
+     * branch, resolving ties deterministically via bounded subtree overlap against [figmaWindow].
+     */
+    private inline fun selectBestBranch(
+        choice: ChoiceNode,
+        figmaWindow: List<LayoutNode>,
+        scoreBranch: (ChoiceBranch) -> Int
+    ): ChoiceBranch {
         val candidates = candidateBranches(choice)
         if (candidates.isEmpty()) return ChoiceBranch(emptyList())
 
-        val lookaheadSiblings = followingCompose.take(LOOKAHEAD_SIBLING_WINDOW)
         var bestBranch = candidates.first()
-        var bestScore = scoreContainerBranch(bestBranch, lookaheadSiblings, remainingFigma)
+        var bestScore = scoreBranch(bestBranch)
 
         for (index in 1 until candidates.size) {
             val branch = candidates[index]
-            val score = scoreContainerBranch(branch, lookaheadSiblings, remainingFigma)
-            // Strict '>' guarantees first-declared branch wins ties deterministically (NFR-06)
-            if (score > bestScore) {
+            val score = scoreBranch(branch)
+            if (score > bestScore ||
+                (score == bestScore && breaksTieBySubtreeOverlap(branch, bestBranch, figmaWindow))
+            ) {
                 bestScore = score
                 bestBranch = branch
             }
@@ -116,6 +124,25 @@ class ChoiceBranchSelector(
         val windowSize = maxOf(spliced.size, remainingFigma.size)
             .coerceAtMost(MAX_COMPARISON_WINDOW)
         return scorer.scoreSequence(remainingFigma, spliced, maxWindow = windowSize)
+    }
+
+    /**
+     * Breaks ties deterministically between two non-empty branches using bounded descendant overlap.
+     * Strict '>' preserves declaration-order priority when overlap scores are equal (NFR-06).
+     */
+    private fun breaksTieBySubtreeOverlap(
+        candidate: ChoiceBranch,
+        incumbent: ChoiceBranch,
+        figmaNodes: List<LayoutNode>
+    ): Boolean {
+        if (candidate.nodes.isEmpty() || incumbent.nodes.isEmpty() || figmaNodes.isEmpty()) {
+            return false
+        }
+        val figmaSignals = scorer.collectSubtreeSignals(figmaNodes)
+        if (!figmaSignals.hasAnySignal) return false
+        val candidateOverlap = scorer.scoreSubtreeOverlap(candidate.nodes, figmaSignals)
+        val incumbentOverlap = scorer.scoreSubtreeOverlap(incumbent.nodes, figmaSignals)
+        return candidateOverlap > incumbentOverlap
     }
 
     companion object {

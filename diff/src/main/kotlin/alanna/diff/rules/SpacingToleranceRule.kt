@@ -2,11 +2,15 @@ package alanna.diff.rules
 
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
+import alanna.core.ir.knownValue
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
@@ -66,6 +70,9 @@ class SpacingToleranceRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
+        if (hasIntermediateResidualSpacer(compose)) {
+            return
+        }
         val (figmaSpacing, composeSpacing) = compareKnown(figma.spacing, compose.spacing) ?: return
         if (isUniformSpacing(figmaSpacing) && isUniformSpacing(composeSpacing)) {
             if (!hasVisibleGaps(figma, compose)) {
@@ -227,8 +234,15 @@ class SpacingToleranceRule : LayoutValidationRule {
     ) {
         val (figmaKnownPadding, composeKnownPadding) = compareKnown(figmaPadding, composePadding) ?: return
 
+        val (leadingEdge, trailingEdge) = primaryPaddingEdges(compose)
+        val skipLeading = !isScrollInset && leadingEdge != null && isResidualSpacer(compose.children.firstOrNull())
+        val skipTrailing = !isScrollInset && trailingEdge != null && isResidualSpacer(compose.children.lastOrNull())
+
         val kindLabel = if (isScrollInset) "scroll content inset" else "padding"
         for (edge in PaddingEdge.entries) {
+            if ((skipLeading && edge == leadingEdge) || (skipTrailing && edge == trailingEdge)) {
+                continue
+            }
             val mismatch = findDpMismatch(
                 expected = figmaKnownPadding.effectiveDp(edge),
                 actual = composeKnownPadding.effectiveDp(edge),
@@ -271,6 +285,24 @@ class SpacingToleranceRule : LayoutValidationRule {
      */
     private fun hasVisibleGaps(figma: ContainerNode, compose: ContainerNode): Boolean =
         compose.isScrollable || figma.children.size > 1 || compose.children.size > 1
+
+    private fun isResidualSpacer(node: LayoutNode?): Boolean =
+        node is LeafNode && node.kind == LeafKind.SPACER
+
+    private fun hasIntermediateResidualSpacer(compose: ContainerNode): Boolean {
+        val children = compose.children
+        val firstContent = children.indexOfFirst { !isResidualSpacer(it) }
+        val lastContent = children.indexOfLast { !isResidualSpacer(it) }
+        if (firstContent == -1 || firstContent >= lastContent) return false
+        return (firstContent + 1 until lastContent).any { isResidualSpacer(children[it]) }
+    }
+
+    private fun primaryPaddingEdges(compose: ContainerNode): Pair<PaddingEdge?, PaddingEdge?> =
+        when (compose.direction.knownValue()) {
+            LayoutDirection.VERTICAL -> PaddingEdge.TOP to PaddingEdge.BOTTOM
+            LayoutDirection.HORIZONTAL -> PaddingEdge.START to PaddingEdge.END
+            LayoutDirection.STACK, null -> null to null
+        }
 
     private fun resolveGapCount(figmaSpacing: Spacing, composeSpacing: Spacing): Int {
         val figmaCount = declaredGapCount(figmaSpacing)

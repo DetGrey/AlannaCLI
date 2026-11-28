@@ -76,7 +76,7 @@ object FigmaIrTransformer {
             throw MissingAutoLayoutException(nodeId = root.id, nodeName = root.name)
         }
 
-        return mapNode(root, parentLayoutMode = null)
+        return mapNode(root, parentLayoutMode = null, isRoot = true)
             ?: throw InvalidRootNodeException(
                 nodeId = root.id,
                 nodeName = root.name,
@@ -211,17 +211,21 @@ object FigmaIrTransformer {
     /**
      * Maps a Figma node and its visible content to IR, skipping nodes that cannot be represented.
      */
-    private fun mapNode(node: FigmaNode, parentLayoutMode: String?): LayoutNode? = when (node) {
+    private fun mapNode(
+        node: FigmaNode,
+        parentLayoutMode: String?,
+        isRoot: Boolean = false
+    ): LayoutNode? = when (node) {
         is FigmaFrameNode -> {
             val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
             when {
                 node.type == "BOOLEAN_OPERATION" -> mapBooleanOperation(node, parentLayoutMode)
                 node.children.isEmpty() && hasImageFill -> mapLeafImage(node, parentLayoutMode)
-                else -> mapContainer(node, parentLayoutMode)
+                else -> mapContainer(node, parentLayoutMode, isRoot)
             }
         }
 
-        is FigmaInstanceNode -> mapContainer(node, parentLayoutMode)
+        is FigmaInstanceNode -> mapContainer(node, parentLayoutMode, isRoot)
 
         is FigmaTextNode -> TextNode(
             text = node.characters,
@@ -278,11 +282,13 @@ object FigmaIrTransformer {
 
     /**
      * Builds a container from Figma layout data, style, and visible children.
+     * Prunes empty, unstyled non-root containers (no visible children, background, or border).
      */
     private fun mapContainer(
         node: FigmaAutoLayoutNode,
-        parentLayoutMode: String?
-    ): ContainerNode {
+        parentLayoutMode: String?,
+        isRoot: Boolean = false
+    ): ContainerNode? {
         val direction: IrValue<LayoutDirection> = when (node.layoutMode) {
             "VERTICAL" -> IrValue.Known(LayoutDirection.VERTICAL)
             "HORIZONTAL" -> IrValue.Known(LayoutDirection.HORIZONTAL)
@@ -316,6 +322,10 @@ object FigmaIrTransformer {
         val mappedChildren = node.children.mapNotNull { child ->
             if (child.visible) mapNode(child, parentLayoutMode = node.layoutMode) else null
         }
+        val style = extractStyle(node)
+        if (!isRoot && mappedChildren.isEmpty() && style.background == IrValue.Absent && style.border == IrValue.Absent) {
+            return null
+        }
 
         return ContainerNode(
             direction = direction,
@@ -327,7 +337,7 @@ object FigmaIrTransformer {
             name = node.name,
             sourceLocation = null,
             constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-            style = extractStyle(node)
+            style = style
         )
     }
 

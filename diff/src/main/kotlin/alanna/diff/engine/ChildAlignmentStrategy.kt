@@ -1,7 +1,12 @@
 package alanna.diff.engine
 
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.diff.engine.NodeSimilarityScorer.SiblingMatchEvidence
 import java.util.RandomAccess
@@ -58,19 +63,40 @@ fun interface ChildAlignmentStrategy {
     /**
      * Aligns [figmaChildren] against [composeChildren] into an ordered sequence of [ChildAlignmentStep]s.
      *
-     * @param figmaChildren Ordered visible children from a Figma [alanna.core.ir.ContainerNode].
-     * @param composeChildren Ordered children from a Compose [alanna.core.ir.ContainerNode].
+     * @param figmaChildren Ordered visible children from a Figma [ContainerNode].
+     * @param composeChildren Ordered children from a Compose [ContainerNode].
      * @return Deterministic list of alignment steps covering every input child.
      */
     fun align(
         figmaChildren: List<LayoutNode>,
         composeChildren: List<LayoutNode>
     ): List<ChildAlignmentStep>
+
+    /**
+     * Aligns [figmaChildren] against [composeChildren] using the Figma parent's [figmaDirection]
+     * to distinguish ordered Auto Layout containers from z-ordered frames without Auto Layout.
+     *
+     * @param figmaChildren Ordered visible children from a Figma [ContainerNode].
+     * @param composeChildren Ordered children from a Compose [ContainerNode].
+     * @param figmaDirection Layout direction of the parent Figma container.
+     * @return Deterministic list of alignment steps covering every visible input child.
+     */
+    fun align(
+        figmaChildren: List<LayoutNode>,
+        composeChildren: List<LayoutNode>,
+        figmaDirection: IrValue<LayoutDirection>
+    ): List<ChildAlignmentStep> = align(figmaChildren, composeChildren)
 }
 
 /**
- * Aligns concrete siblings with one-element lookahead, expanding [ChoiceNode] branches and
- * matching [RepeatNode] groups in deterministic order (A.21 Rule 5).
+ * Two-track sibling alignment strategy (A.21 Rule 5, NFR-06, NFR-07):
+ * - **Auto Layout (`figmaDirection` is [IrValue.Known]):** Strict sequential alignment with
+ *   1-element lookahead, [ChoiceNode] splicing, [RepeatNode] grouping, and cascade protection
+ *   against pairing incompatible containers.
+ * - **Non-AutoLayout (`figmaDirection` is [IrValue.Unknown]):** Deterministic best-match pairing
+ *   handling z-order layer ordering without triggering cascading errors.
+ *
+ * Non-visual residual `Spacer` leaves are excluded from sibling matching on both tracks.
  */
 class SequentialChildAlignmentStrategy(
     private val choiceSelector: ChoiceBranchSelector = ChoiceBranchSelector(),
@@ -79,16 +105,40 @@ class SequentialChildAlignmentStrategy(
 ) : ChildAlignmentStrategy {
 
     /**
-     * Aligns [figmaChildren] and [composeChildren] sequentially. Each step advances at least
-     * one side or replaces the leading choice with its selected branch.
+     * Aligns [figmaChildren] and [composeChildren] sequentially after filtering non-visual spacers.
      */
     override fun align(
         figmaChildren: List<LayoutNode>,
         composeChildren: List<LayoutNode>
+    ): List<ChildAlignmentStep> =
+        alignSequential(figmaChildren, filterVisualComposeNodes(composeChildren))
+
+    /**
+     * Selects sequential alignment for Auto Layout containers and deterministic unordered best-match
+     * alignment for Figma frames lacking Auto Layout (`direction` is [IrValue.Unknown]).
+     */
+    override fun align(
+        figmaChildren: List<LayoutNode>,
+        composeChildren: List<LayoutNode>,
+        figmaDirection: IrValue<LayoutDirection>
+    ): List<ChildAlignmentStep> {
+        val visualCompose = filterVisualComposeNodes(composeChildren)
+        return when (figmaDirection) {
+            is IrValue.Unknown -> alignUnordered(figmaChildren, visualCompose)
+            is IrValue.Known, IrValue.Absent -> alignSequential(figmaChildren, visualCompose)
+        }
+    }
+
+    private fun filterVisualComposeNodes(composeChildren: List<LayoutNode>): List<LayoutNode> =
+        composeChildren.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
+
+    private fun alignSequential(
+        figmaChildren: List<LayoutNode>,
+        visualCompose: List<LayoutNode>
     ): List<ChildAlignmentStep> {
         val steps = mutableListOf<ChildAlignmentStep>()
         val figma = if (figmaChildren is RandomAccess) figmaChildren else figmaChildren.toList()
-        val compose = ComposeSiblings(composeChildren)
+        val compose = ComposeSiblings(visualCompose)
         var figmaIndex = 0
 
         while (true) {
@@ -100,7 +150,7 @@ class SequentialChildAlignmentStrategy(
                         followingCompose = compose.leadingNodes(ChoiceBranchSelector.LOOKAHEAD_SIBLING_WINDOW),
                         remainingFigma = figma.subList(figmaIndex, figma.size)
                     )
-                    compose.prepend(selectedBranch.nodes)
+                    compose.prepend(filterVisualComposeNodes(selectedBranch.nodes))
                 }
 
                 is RepeatNode -> {
@@ -123,6 +173,113 @@ class SequentialChildAlignmentStrategy(
             steps.add(ChildAlignmentStep.UnmatchedFigma(figma[index]))
         }
         return steps
+    }
+
+    /**
+     * Deterministic best-match pairing for non-AutoLayout Figma frames whose children follow
+     * z-order layer stacking rather than visual top-to-bottom order.
+     */
+    private fun alignUnordered(
+        figmaChildren: List<LayoutNode>,
+        visualCompose: List<LayoutNode>
+    ): List<ChildAlignmentStep> {
+        val figma = if (figmaChildren is RandomAccess) figmaChildren else figmaChildren.toList()
+        val resolvedCompose = expandUnorderedChoices(figma, visualCompose)
+
+        val matchedFigma = BooleanArray(figma.size)
+        val matchedStepsByComposeIndex = arrayOfNulls<ChildAlignmentStep>(resolvedCompose.size)
+
+        val candidates = collectUnorderedCandidates(figma, resolvedCompose)
+        for (candidate in candidates) {
+            if (matchedFigma[candidate.figmaIndex] || matchedStepsByComposeIndex[candidate.composeIndex] != null) {
+                continue
+            }
+            matchedFigma[candidate.figmaIndex] = true
+            matchedStepsByComposeIndex[candidate.composeIndex] =
+                ChildAlignmentStep.MatchedPair(figma[candidate.figmaIndex], resolvedCompose[candidate.composeIndex])
+        }
+
+        // Match any RepeatNodes against contiguous runs of still-unmatched Figma siblings
+        for (composeIndex in resolvedCompose.indices) {
+            val node = resolvedCompose[composeIndex]
+            if (node !is RepeatNode || matchedStepsByComposeIndex[composeIndex] != null) continue
+            val remainingFigmaIndices = figma.indices.filter { !matchedFigma[it] }
+            val remainingFigmaNodes = remainingFigmaIndices.map { figma[it] }
+            val match = repeatMatcher.match(
+                repeat = node,
+                remainingFigma = remainingFigmaNodes,
+                requiredTrailingSlots = 0L,
+                nextRequiredSibling = null
+            )
+            for (consumedOffset in 0 until match.consumedFigmaCount) {
+                matchedFigma[remainingFigmaIndices[consumedOffset]] = true
+            }
+            matchedStepsByComposeIndex[composeIndex] = ChildAlignmentStep.MatchedRepeat(node, match.matchedGroups)
+        }
+
+        val steps = mutableListOf<ChildAlignmentStep>()
+        for (composeIndex in resolvedCompose.indices) {
+            val step = matchedStepsByComposeIndex[composeIndex]
+                ?: unmatchedComposeStep(resolvedCompose[composeIndex])
+            steps.add(step)
+        }
+        for (figmaIndex in figma.indices) {
+            if (!matchedFigma[figmaIndex]) {
+                steps.add(ChildAlignmentStep.UnmatchedFigma(figma[figmaIndex]))
+            }
+        }
+        return steps
+    }
+
+    private fun expandUnorderedChoices(
+        figma: List<LayoutNode>,
+        visualCompose: List<LayoutNode>
+    ): List<LayoutNode> {
+        val expanded = mutableListOf<LayoutNode>()
+        val queue = ArrayDeque(visualCompose)
+        var expansions = 0
+        while (queue.isNotEmpty()) {
+            val head = queue.removeFirst()
+            if (head is ChoiceNode && expansions < MAX_UNORDERED_CHOICE_EXPANSIONS) {
+                expansions++
+                val branch = choiceSelector.selectInContainer(
+                    choice = head,
+                    followingCompose = queue.take(ChoiceBranchSelector.LOOKAHEAD_SIBLING_WINDOW),
+                    remainingFigma = figma
+                )
+                val branchNodes = filterVisualComposeNodes(branch.nodes)
+                for (i in branchNodes.indices.reversed()) {
+                    queue.addFirst(branchNodes[i])
+                }
+            } else {
+                expanded.add(head)
+            }
+        }
+        return expanded
+    }
+
+    private fun collectUnorderedCandidates(
+        figma: List<LayoutNode>,
+        compose: List<LayoutNode>
+    ): List<UnorderedPairCandidate> {
+        val candidates = mutableListOf<UnorderedPairCandidate>()
+        for (composeIndex in compose.indices) {
+            val composeNode = compose[composeIndex]
+            if (composeNode is RepeatNode || composeNode is ChoiceNode) continue
+            for (figmaIndex in figma.indices) {
+                val score = scorer.scoreForUnorderedMatch(figma[figmaIndex], composeNode)
+                if (score > 0) {
+                    candidates.add(UnorderedPairCandidate(figmaIndex, composeIndex, score))
+                }
+            }
+        }
+        // Deterministic ordering: highest score first, then earliest Compose index, then earliest Figma index
+        candidates.sortWith(
+            compareByDescending<UnorderedPairCandidate> { it.score }
+                .thenBy { it.composeIndex }
+                .thenBy { it.figmaIndex }
+        )
+        return candidates
     }
 
     /**
@@ -165,7 +322,8 @@ class SequentialChildAlignmentStrategy(
     }
 
     /**
-     * Emits the steps for this position, using the following pair or two list ends as evidence of replacement.
+     * Emits the steps for this position, using the following pair or two list ends as evidence of replacement,
+     * while preventing blind `MatchedPair` cascades between conflicting containers with zero overlap.
      */
     private fun appendStepsForCurrentPosition(
         steps: MutableList<ChildAlignmentStep>,
@@ -175,6 +333,14 @@ class SequentialChildAlignmentStrategy(
         nextFigma: LayoutNode?,
         nextCompose: LayoutNode?
     ) {
+        if (figma is ContainerNode && compose is ContainerNode) {
+            if (match == SiblingMatchEvidence.INCOMPATIBLE_TYPES || isUnmatchedContainerConflict(figma, compose, match)) {
+                steps.add(ChildAlignmentStep.UnmatchedFigma(figma))
+                steps.add(unmatchedComposeStep(compose))
+                return
+            }
+        }
+
         when {
             match != SiblingMatchEvidence.INCOMPATIBLE_TYPES ->
                 steps.add(ChildAlignmentStep.MatchedPair(figma, compose))
@@ -183,9 +349,26 @@ class SequentialChildAlignmentStrategy(
                 steps.add(ChildAlignmentStep.TypeMismatch(figma, compose))
             else -> {
                 steps.add(ChildAlignmentStep.UnmatchedFigma(figma))
-                steps.add(ChildAlignmentStep.UnmatchedCompose(compose))
+                steps.add(unmatchedComposeStep(compose))
             }
         }
+    }
+
+    /**
+     * Rejects pairing two conflicting containers when they lack semantic overlap and either
+     * both carry distinct non-generic names or their child trees differ substantially in size.
+     */
+    private fun isUnmatchedContainerConflict(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        match: SiblingMatchEvidence
+    ): Boolean {
+        if (match != SiblingMatchEvidence.SEMANTIC_CONFLICT) return false
+        if (scorer.hasContainerMatchEvidence(figma, compose)) return false
+        val composeName = compose.name?.trim()?.lowercase(java.util.Locale.ROOT)
+        val composeHasGenericName = composeName in GENERIC_COMPOSE_CONTAINER_NAMES
+        if (!composeHasGenericName) return true
+        return kotlin.math.abs(figma.children.size - compose.children.size) > MAX_GENERIC_CONTAINER_CHILD_DELTA
     }
 
     private fun compareCandidates(figma: LayoutNode?, compose: LayoutNode?): SiblingMatchEvidence {
@@ -210,6 +393,12 @@ class SequentialChildAlignmentStrategy(
     private fun unmatchedComposeStep(compose: LayoutNode): ChildAlignmentStep =
         if (compose.isOptional) ChildAlignmentStep.SkippedOptionalCompose(compose)
         else ChildAlignmentStep.UnmatchedCompose(compose)
+
+    private data class UnorderedPairCandidate(
+        val figmaIndex: Int,
+        val composeIndex: Int,
+        val score: Int
+    )
 
     /**
      * Tracks unconsumed Compose siblings and their required Figma slots as selected branches are spliced in.
@@ -259,5 +448,11 @@ class SequentialChildAlignmentStrategy(
         }
 
         private data class RequiredSibling(val node: LayoutNode, val slots: Long)
+    }
+
+    private companion object {
+        private const val MAX_UNORDERED_CHOICE_EXPANSIONS: Int = 32
+        private const val MAX_GENERIC_CONTAINER_CHILD_DELTA: Int = 2
+        private val GENERIC_COMPOSE_CONTAINER_NAMES: Set<String> = setOf("column", "row", "box", "flowrow", "flowcolumn")
     }
 }

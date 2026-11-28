@@ -1619,6 +1619,22 @@ class ComposeModifierParserTest {
         assertEquals(IrValue.Unknown("Offset value could not be read"), offset.y)
     }
 
+    /**
+     * Checks that `Modifier.align(...)` sets `hasSelfAlignment = true` so `RedundantBoxFlatteningPass`
+     * preserves intentional alignment wrappers without warning.
+     */
+    @Test
+    fun `marks hasSelfAlignment true when Modifier align is present`(
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall("Box(modifier = Modifier.align(Alignment.CenterEnd)) {}")
+        val values = ComposeModifierParser.parse(call)
+
+        assertTrue(values.hasSelfAlignment)
+        val applied = values.applyTo(ContainerNode(direction = IrValue.Known(alanna.core.ir.LayoutDirection.STACK)))
+        assertTrue(applied.constraints.hasSelfAlignment)
+    }
+
     private fun parseCallWithDeclarations(
         psi: PsiTestEnvironment,
         tempDir: Path,

@@ -686,4 +686,105 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         )
         return composeFile to figmaJsonFile
     }
+
+    /**
+     * Verifies that Figma system-UI overlays (`Status Bar`, `Home Indicator`) are pruned during
+     * pipeline orchestration and that `Box(Modifier.align)` and `Box { Canvas; Column }` do not
+     * trigger false `REDUNDANT_BOX_WARNING` diagnostics.
+     */
+    @Test
+    fun `validate prunes Figma system-UI overlays and preserves intentional alignment and Canvas boxes`(
+        @TempDir tempDir: Path
+    ) {
+        val composeFile = tempDir.resolve("SystemUiScreen.kt")
+        Files.writeString(
+            composeFile,
+            """
+            package com.example.ui
+            import androidx.compose.foundation.Canvas
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.Spacer
+            import androidx.compose.foundation.layout.WindowInsets
+            import androidx.compose.foundation.layout.statusBars
+            import androidx.compose.foundation.layout.windowInsetsTopHeight
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Alignment
+            import androidx.compose.ui.Modifier
+
+            @Composable
+            fun SystemUiScreen() {
+                Box {
+                    Canvas(modifier = Modifier) {}
+                    Column {
+                        Spacer(modifier = Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
+                        Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                            Text("Menu")
+                        }
+                    }
+                }
+            }
+            """.trimIndent()
+        )
+        val figmaJsonFile = tempDir.resolve("figma_system_ui.json")
+        Files.writeString(
+            figmaJsonFile,
+            """
+            {
+              "name": "Doc",
+              "nodes": {
+                "1:2": {
+                  "document": {
+                    "id": "1:2",
+                    "name": "Screen",
+                    "type": "FRAME",
+                    "children": [
+                      {
+                        "id": "1:10",
+                        "name": "StatusBar / iPhone 13",
+                        "type": "FRAME",
+                        "children": [
+                          { "id": "1:11", "name": "Time", "type": "TEXT", "characters": "9:41" }
+                        ]
+                      },
+                      {
+                        "id": "1:20",
+                        "name": "Canvas",
+                        "type": "RECTANGLE"
+                      },
+                      {
+                        "id": "1:30",
+                        "name": "Column",
+                        "type": "FRAME",
+                        "layoutMode": "VERTICAL",
+                        "children": [
+                          {
+                            "id": "1:31",
+                            "name": "MenuBox",
+                            "type": "FRAME",
+                            "children": [
+                              { "id": "1:32", "name": "Menu", "type": "TEXT", "characters": "Menu" }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+        )
+
+        val result = orchestrator.validate(
+            ValidateRequest(
+                sourcePath = composeFile,
+                target = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2")
+            )
+        )
+
+        val success = assertIs<ValidationResult.Success>(result)
+        assertEquals(emptyList(), success.diagnostics)
+    }
 }

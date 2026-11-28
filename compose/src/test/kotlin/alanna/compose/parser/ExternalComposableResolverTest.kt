@@ -569,4 +569,62 @@ class ExternalComposableResolverTest {
 
         assertNull(session.resolve("ExternalItem", parsedScreen))
     }
+
+    /**
+     * Verifies that a feature module with its own `build.gradle.kts` resolves shared composables
+     * from a sibling `:core:ui` module declared in `settings.gradle.kts` without explicit `projectRoot`.
+     */
+    @Test
+    fun `resolves sibling core module composable across feature module boundary without explicit projectRoot`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        Files.writeString(
+            tempDir.resolve("settings.gradle.kts"),
+            """include(":feature:detail", ":core:ui")"""
+        )
+        Files.createDirectories(tempDir.resolve("feature/detail/src/main/kotlin/com/example/detail"))
+        Files.writeString(tempDir.resolve("feature/detail/build.gradle.kts"), "// feature build")
+
+        val coreDir = tempDir.resolve("core/ui/src/main/kotlin/com/example/core/ui")
+        Files.createDirectories(coreDir)
+        Files.writeString(coreDir.parent.parent.parent.parent.parent.resolve("build.gradle.kts"), "// core build")
+        val topBarFile = coreDir.resolve("BikeTopBar.kt")
+        Files.writeString(
+            topBarFile,
+            """
+            package com.example.core.ui
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun BikeTopBar() {
+                Text("Catalog")
+            }
+            """.trimIndent()
+        )
+
+        val screenFile = tempDir.resolve("feature/detail/src/main/kotlin/com/example/detail/DetailScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.detail
+            import androidx.compose.runtime.Composable
+            import com.example.core.ui.BikeTopBar
+
+            @Composable
+            fun DetailScreen() {
+                BikeTopBar()
+            }
+            """.trimIndent()
+        )
+
+        val parsedScreen = psi.parser.parseFile(screenFile)
+        val session = ExternalComposableResolver(psi.parser).openSession(projectRoot = null)
+        val resolved = session.resolve("BikeTopBar", parsedScreen)
+
+        assertNotNull(resolved)
+        assertEquals("BikeTopBar", resolved.function.name)
+        assertEquals(topBarFile.toAbsolutePath().normalize(), resolved.parsedFile.filePath)
+    }
 }

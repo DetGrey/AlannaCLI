@@ -480,34 +480,34 @@ class MultiFileInliningTest {
     }
 
     /**
-     * Verifies Bounded Feature-Level Scope (d <= 2): cross-file hops expand at depth 1 and 2,
-     * stop at depth 3 with a generic leaf placeholder, while intra-file helpers do not consume depth.
+     * Verifies Bounded Feature-Level Scope (d <= 3): cross-file hops expand at depth 1, 2, and 3,
+     * stop at depth 4 with a generic leaf placeholder, while intra-file helpers do not consume depth.
      */
     @Test
-    fun `enforces cross-file depth limit of 2 without charging intra-file helpers`(
+    fun `enforces cross-file depth limit of 3 without charging intra-file helpers`(
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
         val dir = tempDir.resolve("com/example/feature")
         Files.createDirectories(dir)
 
-        // Depth 3 file (must NOT be inlined when reached from Depth 2)
+        // Depth 4 file (must NOT be inlined when reached from Depth 3)
         Files.writeString(
-            dir.resolve("DepthThreeLeaf.kt"),
+            dir.resolve("DepthFourLeaf.kt"),
             """
             package com.example.feature
             import androidx.compose.material3.Text
             import androidx.compose.runtime.Composable
 
             @Composable
-            fun DepthThreeLeaf() {
+            fun DepthFourLeaf() {
                 Text("ShouldNotBeInlined")
             }
             """.trimIndent()
         )
-        // Depth 2 file (inlined; its local helper is also expanded, but its call to DepthThreeLeaf stops)
+        // Depth 3 file (inlined; its local helper is expanded, but its call to DepthFourLeaf stops)
         Files.writeString(
-            dir.resolve("DepthTwoCard.kt"),
+            dir.resolve("DepthThreeCard.kt"),
             """
             package com.example.feature
             import androidx.compose.foundation.layout.Row
@@ -515,16 +515,32 @@ class MultiFileInliningTest {
             import androidx.compose.runtime.Composable
 
             @Composable
-            fun DepthTwoCard() {
+            fun DepthThreeCard() {
                 Row {
-                    LocalDepthTwoLabel()
-                    DepthThreeLeaf()
+                    LocalDepthThreeLabel()
+                    DepthFourLeaf()
                 }
             }
 
             @Composable
-            private fun LocalDepthTwoLabel() {
-                Text("Depth2Local")
+            private fun LocalDepthThreeLabel() {
+                Text("Depth3Local")
+            }
+            """.trimIndent()
+        )
+        // Depth 2 file
+        Files.writeString(
+            dir.resolve("DepthTwoCard.kt"),
+            """
+            package com.example.feature
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun DepthTwoCard() {
+                Column {
+                    DepthThreeCard()
+                }
             }
             """.trimIndent()
         )
@@ -573,16 +589,17 @@ class MultiFileInliningTest {
 
         val column = assertIs<ContainerNode>(root)
         val depthOneBox = assertIs<ContainerNode>(column.children.single())
-        val depthTwoRow = assertIs<ContainerNode>(depthOneBox.children.single())
-        assertEquals(2, depthTwoRow.children.size)
+        val depthTwoColumn = assertIs<ContainerNode>(depthOneBox.children.single())
+        val depthThreeRow = assertIs<ContainerNode>(depthTwoColumn.children.single())
+        assertEquals(2, depthThreeRow.children.size)
 
-        // Intra-file helper at depth 2 was expanded
-        assertEquals("Depth2Local", assertIs<TextNode>(depthTwoRow.children[0]).text)
+        // Intra-file helper at depth 3 was expanded
+        assertEquals("Depth3Local", assertIs<TextNode>(depthThreeRow.children[0]).text)
 
-        // Depth 3 external call was stopped at boundary and emitted as generic LeafNode
-        val depthThreePlaceholder = assertIs<LeafNode>(depthTwoRow.children[1])
-        assertEquals(LeafKind.GENERIC, depthThreePlaceholder.kind)
-        assertEquals("DepthThreeLeaf", depthThreePlaceholder.name)
+        // Depth 4 external call was stopped at boundary and emitted as generic LeafNode
+        val depthFourPlaceholder = assertIs<LeafNode>(depthThreeRow.children[1])
+        assertEquals(LeafKind.GENERIC, depthFourPlaceholder.kind)
+        assertEquals("DepthFourLeaf", depthFourPlaceholder.name)
     }
 
     /**

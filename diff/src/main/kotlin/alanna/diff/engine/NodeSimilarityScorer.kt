@@ -8,7 +8,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
-import alanna.diff.engine.NodeSimilarityScorer.MAX_SCORING_DEPTH
+import java.util.Locale
 import kotlin.math.min
 
 /**
@@ -36,8 +36,27 @@ object NodeSimilarityScorer {
             get() = this == TYPE_ONLY || hasSemanticMatch
     }
 
+    /**
+     * Bounded semantic and structural signals extracted from a subtree for tie-breaking and overlap checks.
+     */
+    internal data class SubtreeSignals(
+        val texts: Set<String>,
+        val names: Set<String>,
+        val hasRepeat: Boolean,
+        val hasMultiChildGroup: Boolean
+    ) {
+        /** True when the subtree yielded at least one non-trivial Figma matching signal. */
+        val hasAnySignal: Boolean
+            get() = texts.isNotEmpty() || names.isNotEmpty() || hasMultiChildGroup
+    }
+
     private const val MAX_SCORING_DEPTH: Int = 2
     private const val MAX_SAMPLED_CHILDREN: Int = 4
+    private const val MAX_TEXT_SCAN_DEPTH: Int = 3
+    private const val MAX_COLLECTED_TEXTS: Int = 16
+    private const val MAX_OVERLAP_DEPTH: Int = 4
+    private const val MAX_OVERLAP_SIGNALS: Int = 24
+    private const val MIN_MULTI_CHILD_VS_SINGLE_LEAF: Int = 3
 
     private const val SCORE_SAME_TYPE: Int = 10
     private const val SCORE_SAME_DIRECTION: Int = 5
@@ -47,18 +66,57 @@ object NodeSimilarityScorer {
     private const val SCORE_SAME_LEAF_KIND: Int = 6
     private const val SCORE_SAME_NAME: Int = 4
     private const val UNMATCHED_NODE_PENALTY: Int = -2
+    private const val TEXT_OVERLAP_WEIGHT: Int = 10
+    private const val NAME_OVERLAP_WEIGHT: Int = 4
+    private const val REPEAT_OVERLAP_WEIGHT: Int = 5
+    private val GENERIC_CONTAINER_NAMES: Set<String> = setOf("box", "row", "column", "frame", "group")
+
+    /** Minimum unordered score required to pair two containers without forced fallback. */
+    internal const val MIN_UNORDERED_CONTAINER_SCORE: Int = 18
+
+    /** Minimum unordered score required to pair two leaves or text nodes. */
+    internal const val MIN_UNORDERED_LEAF_OR_TEXT_SCORE: Int = 14
 
     /**
-     * Compares concrete siblings by kind and labels without inspecting layout properties or descendants.
-     * Unresolved Compose text previews are not treated as displayed text.
+     * Compares concrete siblings by kind, labels, layout direction, and bounded descendant text overlap.
+     * Prevents incompatible containers from triggering blind cascading matches.
      */
     internal fun compareSiblings(figma: LayoutNode, compose: LayoutNode): SiblingMatchEvidence {
         return when (figma) {
             is TextNode if compose is TextNode -> compareTextSiblings(figma, compose)
-            is ContainerNode if compose is ContainerNode -> compareNames(figma.name, compose.name)
+            is ContainerNode if compose is ContainerNode -> compareContainers(figma, compose)
             is LeafNode if compose is LeafNode -> compareLeaves(figma, compose)
             else -> SiblingMatchEvidence.INCOMPATIBLE_TYPES
         }
+    }
+
+    private fun compareContainers(figma: ContainerNode, compose: ContainerNode): SiblingMatchEvidence {
+        if (hasMatchingLabel(figma.name, compose.name)) {
+            return SiblingMatchEvidence.NAME_MATCH
+        }
+        val sharedTexts = countSharedKnownTexts(figma, compose)
+        if (sharedTexts > 0) {
+            return SiblingMatchEvidence.TEXT_OR_KIND_MATCH
+        }
+        val dir = compareIrValue(figma.direction, compose.direction)
+        if (dir is IrValueComparison.BothKnown && dir.figma != dir.compose) {
+            return SiblingMatchEvidence.INCOMPATIBLE_TYPES
+        }
+        if (isSingleLeafWrapperMismatch(figma, compose)) {
+            return SiblingMatchEvidence.INCOMPATIBLE_TYPES
+        }
+        return compareNames(figma.name, compose.name)
+    }
+
+    /**
+     * Returns true when one container wraps only a single leaf (e.g. a background graphic `BG`)
+     * while the other is a multi-section layout container with several children.
+     */
+    private fun isSingleLeafWrapperMismatch(figma: ContainerNode, compose: ContainerNode): Boolean {
+        val figmaSingleLeaf = figma.children.size == 1 && figma.children.single() is LeafNode
+        val composeSingleLeaf = compose.children.size == 1 && compose.children.single() is LeafNode
+        return (figmaSingleLeaf && compose.children.size >= MIN_MULTI_CHILD_VS_SINGLE_LEAF) ||
+            (composeSingleLeaf && figma.children.size >= MIN_MULTI_CHILD_VS_SINGLE_LEAF)
     }
 
     /**
@@ -97,6 +155,141 @@ object NodeSimilarityScorer {
             SiblingMatchEvidence.TEXT_OR_KIND_MATCH_WITH_NAME
         } else {
             SiblingMatchEvidence.TEXT_OR_KIND_MATCH
+        }
+    }
+
+    /**
+     * Counts distinct normalized known texts shared between [figma] and [compose] subtrees
+     * up to [MAX_TEXT_SCAN_DEPTH].
+     */
+    internal fun countSharedKnownTexts(figma: ContainerNode, compose: ContainerNode): Int {
+        val figmaTexts = collectKnownTexts(figma)
+        if (figmaTexts.isEmpty()) return 0
+        val composeTexts = collectKnownTexts(compose)
+        return composeTexts.count { it in figmaTexts }
+    }
+
+    /**
+     * Returns true when [figma] and [compose] share semantic evidence (matching name, shared known
+     * text, or shared descendant labels) justifying a container pairing even under conflicting names.
+     */
+    internal fun hasContainerMatchEvidence(figma: ContainerNode, compose: ContainerNode): Boolean {
+        if (hasMatchingLabel(figma.name, compose.name)) return true
+        if (countSharedKnownTexts(figma, compose) > 0) return true
+        return figma.children.any { fChild ->
+            !fChild.name.isNullOrBlank() && compose.children.any { cChild ->
+                hasMatchingLabel(fChild.name, cChild.name)
+            }
+        }
+    }
+
+    /**
+     * Collects bounded semantic texts, non-generic layer names, repeat presence, and multi-child
+     * container signals across [roots] up to [MAX_OVERLAP_DEPTH].
+     *
+     * @param roots Root layout nodes whose bounded descendants should be scanned.
+     * @return Collected [SubtreeSignals] capped at [MAX_OVERLAP_SIGNALS] combined texts and names.
+     */
+    internal fun collectSubtreeSignals(roots: List<LayoutNode>): SubtreeSignals {
+        val texts = LinkedHashSet<String>()
+        val names = LinkedHashSet<String>()
+        var hasRepeat = false
+        var hasMultiChildGroup = false
+
+        forEachBoundedNode(
+            roots = roots,
+            maxDepth = MAX_OVERLAP_DEPTH,
+            shouldContinue = { texts.size + names.size < MAX_OVERLAP_SIGNALS }
+        ) { node ->
+            when (node) {
+                is TextNode -> {
+                    if (hasKnownText(node)) {
+                        texts.add(node.text.trim().lowercase(Locale.ROOT))
+                    }
+                    recordNonGenericName(node.name, names)
+                }
+                is LeafNode -> recordNonGenericName(node.name, names)
+                is ContainerNode -> {
+                    recordNonGenericName(node.name, names)
+                    if (node.children.size >= 2) hasMultiChildGroup = true
+                }
+                is RepeatNode -> hasRepeat = true
+                is ChoiceNode -> Unit
+            }
+        }
+        return SubtreeSignals(texts, names, hasRepeat, hasMultiChildGroup)
+    }
+
+    /**
+     * Scores bounded descendant overlap between candidate [composeNodes] and pre-collected [figmaSignals].
+     *
+     * @param composeNodes Candidate Compose nodes from a choice branch.
+     * @param figmaSignals Pre-extracted semantic and structural signals from the remaining Figma nodes.
+     * @return Deterministic non-negative overlap score.
+     */
+    internal fun scoreSubtreeOverlap(composeNodes: List<LayoutNode>, figmaSignals: SubtreeSignals): Int {
+        val composeSignals = collectSubtreeSignals(composeNodes)
+        var overlap = 0
+        for (text in composeSignals.texts) {
+            if (text in figmaSignals.texts) overlap += TEXT_OVERLAP_WEIGHT
+        }
+        for (name in composeSignals.names) {
+            if (name in figmaSignals.names) overlap += NAME_OVERLAP_WEIGHT
+        }
+        if (composeSignals.hasRepeat && figmaSignals.hasMultiChildGroup) {
+            overlap += REPEAT_OVERLAP_WEIGHT
+        }
+        return overlap
+    }
+
+    private fun collectKnownTexts(root: ContainerNode): Set<String> {
+        val texts = LinkedHashSet<String>()
+        forEachBoundedNode(
+            roots = listOf(root),
+            maxDepth = MAX_TEXT_SCAN_DEPTH,
+            shouldContinue = { texts.size < MAX_COLLECTED_TEXTS }
+        ) { node ->
+            if (node is TextNode && hasKnownText(node)) {
+                texts.add(node.text.trim().lowercase(Locale.ROOT))
+            }
+        }
+        return texts
+    }
+
+    /**
+     * Performs a breadth-first traversal from [roots] up to [maxDepth], stopping early when
+     * [shouldContinue] returns `false`, and invokes [visit] on each visited node.
+     */
+    private inline fun forEachBoundedNode(
+        roots: List<LayoutNode>,
+        maxDepth: Int,
+        shouldContinue: () -> Boolean,
+        visit: (LayoutNode) -> Unit
+    ) {
+        val queue = ArrayDeque<Pair<LayoutNode, Int>>()
+        for (root in roots) {
+            queue.addLast(root to 0)
+        }
+        while (queue.isNotEmpty() && shouldContinue()) {
+            val (node, depth) = queue.removeFirst()
+            visit(node)
+            if (depth >= maxDepth) continue
+            when (node) {
+                is ContainerNode -> for (child in node.children) queue.addLast(child to depth + 1)
+                is RepeatNode -> for (child in node.nodes) queue.addLast(child to depth + 1)
+                is ChoiceNode -> for (branch in node.branches) {
+                    for (child in branch.nodes) queue.addLast(child to depth + 1)
+                }
+                is TextNode, is LeafNode -> Unit
+            }
+        }
+    }
+
+    private fun recordNonGenericName(rawName: String?, target: MutableSet<String>) {
+        if (rawName.isNullOrBlank()) return
+        val normalized = rawName.trim().lowercase(Locale.ROOT)
+        if (normalized !in GENERIC_CONTAINER_NAMES) {
+            target.add(normalized)
         }
     }
 
@@ -162,6 +355,34 @@ object NodeSimilarityScorer {
     }
 
     /**
+     * Scores a concrete node pair for unordered (z-order) alignment. Returns `0` when the pair
+     * lacks sufficient evidence to prevent blind pairings (e.g. a scroll column vs. a background leaf).
+     */
+    internal fun scoreForUnorderedMatch(figma: LayoutNode, compose: LayoutNode): Int {
+        val evidence = compareSiblings(figma, compose)
+        if (evidence == SiblingMatchEvidence.INCOMPATIBLE_TYPES) return 0
+        if (evidence == SiblingMatchEvidence.SEMANTIC_CONFLICT &&
+            !(figma is ContainerNode && compose is ContainerNode && hasContainerMatchEvidence(figma, compose))
+        ) {
+            return 0
+        }
+
+        val score = scoreNodePair(figma, compose)
+        return when (compose) {
+            is ContainerNode if figma is ContainerNode -> {
+                if (!hasContainerMatchEvidence(figma, compose) || score < MIN_UNORDERED_CONTAINER_SCORE) 0 else score
+            }
+            is TextNode if figma is TextNode -> {
+                if (evidence.hasSemanticMatch || score >= MIN_UNORDERED_LEAF_OR_TEXT_SCORE) score else 0
+            }
+            is LeafNode if figma is LeafNode -> {
+                if (evidence.hasSemanticMatch || score >= MIN_UNORDERED_LEAF_OR_TEXT_SCORE) score else 0
+            }
+            else -> 0
+        }
+    }
+
+    /**
      * Scores two ordered sibling sequences pairwise up to [maxWindow] elements, applying a small
      * penalty for unmatched required nodes so empty choice branches win when trailing siblings align.
      *
@@ -213,6 +434,11 @@ object NodeSimilarityScorer {
 
         if (hasMatchingLabel(figma.name, compose.name)) {
             score += SCORE_SAME_NAME
+        }
+
+        if (depth >= MAX_SCORING_DEPTH) {
+            val sharedTexts = min(countSharedKnownTexts(figma, compose), MAX_SAMPLED_CHILDREN)
+            score += sharedTexts * SCORE_EXACT_TEXT
         }
 
         if (depth > 0 && figma.children.isNotEmpty() && compose.children.isNotEmpty()) {

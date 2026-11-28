@@ -29,6 +29,7 @@ class VisualLeafHandler : ComposableCallHandler {
         "HorizontalDivider",
         "VerticalDivider",
         "Image",
+        "Canvas",
         "Checkbox",
         "TriStateCheckbox",
         "RadioButton",

@@ -14,6 +14,7 @@ import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectSuggestedTokenWarnings
 import alanna.core.ir.transform.desugarSpacers
 import alanna.core.ir.transform.flattenRedundantBoxes
+import alanna.core.ir.transform.pruneSystemUiNodes
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.ValidationContext
 import alanna.diff.rules.CompositeRuleEngine
@@ -46,7 +47,8 @@ import java.nio.file.attribute.FileTime
  * 4. Transforms Compose AST to canonical IR ([ComposeIrTransformer]) and executes [desugarSpacers]
  *    and [flattenRedundantBoxes] while collecting [PreDiffWarning]s.
  * 5. Ingests Figma design specification via [FigmaIngestionService] (only if source is valid).
- * 6. Transforms Figma AST to canonical IR ([FigmaIrTransformer]) and executes [flattenRedundantBoxes].
+ * 6. Transforms Figma AST to canonical IR ([FigmaIrTransformer]) and executes [pruneSystemUiNodes]
+ *    and [flattenRedundantBoxes].
  * 7. For [validate], executes [ConformanceDiffEngine] with [ValidationContext] (`toleranceDp` and `warnings`).
  */
 open class ValidationPipelineOrchestrator(
@@ -288,7 +290,7 @@ open class ValidationPipelineOrchestrator(
         return try {
             val ir = measurePhase(profiler, PipelinePhase.FIGMA_IR) {
                 val rawIr = figmaTransformer.transform(ingestion.document)
-                rawIr.flattenRedundantBoxes().node
+                rawIr.pruneSystemUiNodes().flattenRedundantBoxes().node
             }
             if (enableInMemoryCache) {
                 storeFigmaIrInCache(target, ir)

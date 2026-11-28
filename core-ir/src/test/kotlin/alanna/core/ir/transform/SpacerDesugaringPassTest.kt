@@ -62,22 +62,47 @@ class SpacerDesugaringPassTest {
     }
 
     /**
-     * Checks that the spacer pass keeps fixed spacers as children of scrollable containers.
+     * Checks that the spacer pass keeps fixed spacers as children of lazy containers.
      */
     @ParameterizedTest
     @CsvSource("HORIZONTAL", "VERTICAL")
-    fun `keeps fixed spacers as children of scrollable containers`(direction: LayoutDirection) {
+    fun `keeps fixed spacers as children of lazy containers`(direction: LayoutDirection) {
         val spacer = LeafNode(
             kind = LeafKind.SPACER,
             constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(8f)), vertical = IrValue.Known(SizingRule.FIXED(8f)))
         )
-        val scrollable = ContainerNode(
+        val lazyList = ContainerNode(
             direction = IrValue.Known(direction),
             children = listOf(spacer),
-            isScrollable = true
+            isScrollable = true,
+            isLazyContainer = true
         )
 
-        assertEquals(scrollable, scrollable.desugarSpacers())
+        assertEquals(lazyList, lazyList.desugarSpacers())
+    }
+
+    /**
+     * Checks that the spacer pass desugars fixed spacers inside non-lazy scrollable containers.
+     */
+    @ParameterizedTest
+    @CsvSource("HORIZONTAL", "VERTICAL")
+    fun `desugars fixed spacers inside non-lazy scrollable containers`(direction: LayoutDirection) {
+        val loc = SourceLocation("ScrollScreen.kt", 14, 9)
+        val scrollable = ContainerNode(
+            direction = IrValue.Known(direction),
+            children = listOf(
+                createText("Top"),
+                createFixedSpacer(direction, 16f, loc),
+                createText("Bottom")
+            ),
+            isScrollable = true,
+            isLazyContainer = false
+        )
+
+        val desugared = assertIs<ContainerNode>(scrollable.desugarSpacers())
+        assertEquals(2, desugared.children.size)
+        assertEquals(IrValue.Known(16f), desugared.spacing.knownValue()!!.gapDp(0))
+        assertEquals(listOf(loc), desugared.spacingLocations)
     }
 
     /**

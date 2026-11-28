@@ -544,4 +544,27 @@ class TopologyRuleTest {
         assertEquals("ActionRow", finding.figmaNodeName)
         assertEquals(SourceLocation("Screen.kt", 14, 5), finding.sourceLocation)
     }
+
+    /**
+     * Verifies that non-visual residual Spacer leaves are excluded from Compose child-count range checks.
+     */
+    @Test
+    fun `excludes residual Spacer leaves from visible Compose child count range`() {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("Top"), text("Bottom"))
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(
+                LeafNode(kind = LeafKind.SPACER, name = "Spacer"),
+                text("Top"),
+                LeafNode(kind = LeafKind.SPACER, name = "Spacer"),
+                text("Bottom")
+            )
+        )
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+        assertTrue(diagnostics.isEmpty())
+    }
 }

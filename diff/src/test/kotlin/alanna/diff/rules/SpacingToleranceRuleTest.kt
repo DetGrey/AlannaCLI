@@ -536,4 +536,28 @@ class SpacingToleranceRuleTest {
         assertEquals("HeaderRow", finding.figmaNodeName)
         assertEquals(childPaddingLoc, finding.sourceLocation)
     }
+
+    /**
+     * Verifies that residual dynamic/flex Spacer leaves suppress false R2 mismatches only on
+     * the affected edge or inter-child spacing while still validating unaffected edges.
+     */
+    @Test
+    fun `skips spacing and affected edge padding when residual dynamic Spacer is present`() {
+        val spacer = LeafNode(kind = LeafKind.SPACER, name = "Spacer")
+        val figma = figmaContainer(
+            spacing = IrValue.Known(Spacing.Uniform(20f)),
+            padding = IrValue.Known(PaddingValues(topDp = 24f, bottomDp = 16f)),
+            children = twoItems()
+        )
+        val compose = composeContainer(
+            spacing = IrValue.Known(Spacing.Uniform(0f)),
+            padding = IrValue.Known(PaddingValues(topDp = 0f, bottomDp = 8f)),
+            children = listOf(spacer, twoItems()[0], spacer, twoItems()[1])
+        )
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(1, diagnostics.size)
+        assertEquals(SpacingToleranceRule.PADDING_BOTTOM_MISMATCH, diagnostics.single().ruleId)
+    }
 }

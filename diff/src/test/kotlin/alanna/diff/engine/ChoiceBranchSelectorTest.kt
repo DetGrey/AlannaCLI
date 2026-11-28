@@ -7,6 +7,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
@@ -161,5 +162,48 @@ class ChoiceBranchSelectorTest {
         )
 
         assertEquals(firstBranch, selected)
+    }
+
+    /**
+     * Verifies that when two non-empty branches tie on position 0, bounded subtree overlap breaks
+     * the tie in favor of the branch matching Figma's actual content (e.g. filled cart vs. empty state).
+     */
+    @Test
+    fun `breaks ties using bounded subtree content overlap for empty vs filled state branches`() {
+        val emptyBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            children = listOf(text("Your bag is empty"))
+        )
+        val filledCartList = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            isLazyContainer = true,
+            children = listOf(
+                RepeatNode(nodes = listOf(text("Road Bike"))),
+                text("Checkout")
+            )
+        )
+        val choice = ChoiceNode(
+            branches = listOf(
+                ChoiceBranch(listOf(emptyBox)),
+                ChoiceBranch(listOf(filledCartList))
+            )
+        )
+        val figmaRemaining = listOf(
+            text("Your cart qualifies for free shipping"),
+            ContainerNode(
+                direction = IrValue.Unknown(),
+                name = "Items",
+                children = listOf(text("Road Bike"), text("Helmet"))
+            ),
+            text("Checkout")
+        )
+
+        val selected = selector.selectInContainer(
+            choice = choice,
+            followingCompose = emptyList(),
+            remainingFigma = figmaRemaining
+        )
+
+        assertEquals(listOf(filledCartList), selected.nodes)
     }
 }

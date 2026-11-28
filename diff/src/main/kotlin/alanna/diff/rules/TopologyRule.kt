@@ -5,6 +5,8 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
@@ -246,6 +248,8 @@ class TopologyRule : LayoutValidationRule {
     private fun computeNodeRange(node: LayoutNode, depth: Int): ChildCountRange = when (node) {
         is ChoiceNode -> computeChoiceRange(node, depth)
         is RepeatNode -> computeRepeatRange(node, depth)
+        // Residual flex/inset spacers remain in IR for debugging but never represent visible Figma nodes.
+        is LeafNode if node.kind == LeafKind.SPACER -> ChildCountRange.ZERO
         else -> if (node.isOptional) ChildCountRange(0L, 1L) else ChildCountRange(1L, 1L)
     }
 

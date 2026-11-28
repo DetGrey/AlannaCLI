@@ -646,4 +646,66 @@ class LazyListHandlerTest {
         assertEquals("Header", header.text)
         assertEquals("Inlined Admin", admin.text)
     }
+
+    /**
+     * Verifies that lazy grid and staggered grid composables extract direction, arrangement/spacing,
+     * contentPadding, and lazy item templates as a lazy container.
+     */
+    @ParameterizedTest(name = "transforms {0} with direction {1}")
+    @CsvSource(
+        "LazyVerticalGrid, VERTICAL",
+        "LazyHorizontalGrid, HORIZONTAL",
+        "LazyVerticalStaggeredGrid, VERTICAL",
+        "LazyHorizontalStaggeredGrid, HORIZONTAL"
+    )
+    fun `transforms lazy grid and staggered grid into lazy ContainerNode`(
+        calleeName: String,
+        expectedDirection: LayoutDirection,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val gridDimArg = if (expectedDirection == LayoutDirection.VERTICAL) "columns" else "rows"
+        val spacingArg = when (calleeName) {
+            "LazyVerticalStaggeredGrid" -> "verticalItemSpacing = 12.dp"
+            "LazyHorizontalStaggeredGrid" -> "horizontalItemSpacing = 12.dp"
+            "LazyVerticalGrid" -> "verticalArrangement = Arrangement.spacedBy(12.dp)"
+            else -> "horizontalArrangement = Arrangement.spacedBy(12.dp)"
+        }
+        val root = psi.createAndTransform(
+            tempDir,
+            "${calleeName}Screen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.PaddingValues
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun ${calleeName}Screen() {
+                $calleeName(
+                    $gridDimArg = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(16.dp),
+                    $spacingArg
+                ) {
+                    item { Text("Promo Banner") }
+                    itemsIndexed(listOf("A", "B")) { _, item ->
+                        Text(item)
+                    }
+                }
+            }
+            """
+        )
+
+        val container = assertIs<ContainerNode>(root)
+        assertEquals(expectedDirection, container.direction.knownValue())
+        assertTrue(container.isScrollable)
+        assertTrue(container.isLazyContainer)
+        assertEquals(Spacing.Uniform(12f), container.spacing.knownValue())
+        assertEquals(PaddingValues.all(16f), container.scrollContentInsets.knownValue())
+        assertEquals(2, container.children.size)
+        assertEquals("Promo Banner", assertIs<TextNode>(container.children[0]).text)
+        assertIs<RepeatNode>(container.children[1])
+    }
 }

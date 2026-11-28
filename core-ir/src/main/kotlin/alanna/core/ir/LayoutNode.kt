@@ -32,7 +32,8 @@ data class SourceLocation(
  * Container node corresponding to Column, Row, or Box in Jetpack Compose and AutoLayout in Figma.
  *
  * @property isScrollable Indicates whether this container scrolls its content (e.g. scrollable lists).
- * Spacers inside scrollable containers represent dynamic item templates rather than static viewport insets.
+ * @property isLazyContainer Indicates whether this container is a lazy list or grid with dynamic item templates
+ * rather than a regular scrollable `Column` or `Row` whose fixed spacers represent spacing/padding.
  */
 @Serializable
 @SerialName("container")
@@ -52,7 +53,8 @@ data class ContainerNode(
     override val isOptional: Boolean = false,
     val flow: FlowLayout? = null,
     val scrollContentInsets: IrValue<PaddingValues> = IrValue.Absent,
-    val isScrollable: Boolean = false
+    val isScrollable: Boolean = false,
+    val isLazyContainer: Boolean = false
 ) : LayoutNode
 
 /**

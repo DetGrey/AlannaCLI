@@ -510,4 +510,66 @@ class ConformanceDiffEngineTest {
             diagnostics.map { it.ruleId }
         )
     }
+
+    /**
+     * Verifies that a single-child Compose root wrapper shell (such as BoxWithConstraints wrapping Scaffold)
+     * unwraps cleanly against a multi-child Figma screen root.
+     */
+    @Test
+    fun `unwraps single-child Compose root wrapper shell against multi-child Figma root`() {
+        val figmaRoot = ContainerNode(
+            direction = IrValue.Unknown("No Auto Layout"),
+            name = "Detail",
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "Top Navigation",
+                    children = listOf(text("Detail Title"))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    name = "Bottom Sheet",
+                    children = listOf(text("Buy Now"))
+                )
+            )
+        )
+        val scaffold = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Scaffold",
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "Row",
+                    children = listOf(text("Detail Title"))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    name = "Column",
+                    children = listOf(text("Buy Now"))
+                )
+            )
+        )
+        val boxWithConstraints = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "BoxWithConstraints",
+            children = listOf(scaffold)
+        )
+
+        val matchedPairs = mutableListOf<Pair<String?, String?>>()
+        val engine = ConformanceDiffEngine(
+            IRConformanceDiffVisitor(
+                nodePairEvaluator = { figma, compose, _ ->
+                    matchedPairs.add(figma.name to compose.name)
+                    emptyList()
+                }
+            )
+        )
+
+        val diagnostics = engine.diff(figmaRoot, boxWithConstraints)
+
+        assertTrue(diagnostics.isEmpty())
+        assertEquals("Detail" to "Scaffold", matchedPairs.first())
+        assertTrue(("Top Navigation" to "Row") in matchedPairs)
+        assertTrue(("Bottom Sheet" to "Column") in matchedPairs)
+    }
 }
