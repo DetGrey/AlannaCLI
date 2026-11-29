@@ -73,16 +73,16 @@ class PipelineProfilerTest {
         assertEquals(
             """
             Pipeline Profile
-            --------------------------------------------------------------
-            Phase                                      Duration      Share
-            --------------------------------------------------------------
-            PSI parse & composable resolution          25.00 ms      25.0%
-            Compose IR mapping, inlining & passes      50.00 ms      50.0%
-            Figma ingestion (cache hit)                 5.00 ms       5.0%
-            Conformance diffing                        15.00 ms      15.0%
-            Diagnostic reporting                        5.00 ms       5.0%
-            --------------------------------------------------------------
-            Total (local)                             100.00 ms     100.0%
+            -------------------------------------------------------------
+            Phase                                     Duration      Share
+            -------------------------------------------------------------
+            PSI parse & composable resolution         25.00 ms      25.0%
+            Compose IR mapping & inlining             50.00 ms      50.0%
+            Figma ingestion (cache hit)                5.00 ms       5.0%
+            Conformance diffing                       15.00 ms      15.0%
+            Diagnostic reporting                       5.00 ms       5.0%
+            -------------------------------------------------------------
+            Total (local)                            100.00 ms     100.0%
             """.trimIndent(),
             formatted
         )

@@ -441,4 +441,95 @@ class ComposeThemeParserTest {
         assertEquals(16f, tokens.resolveDimension("SpacingMedium"))
         assertEquals(16f, tokens.resolveDimension("SpacingDefault"))
     }
+
+    /**
+     * Checks that top-level and object-scoped color constants populate the palette fallback map,
+     * resolve via ThemeTokensMap without polluting light or dark Material schemes, and defer
+     * to explicit color scheme entries when names overlap.
+     */
+    @Test
+    fun `exposes palette constants as fallback without overriding Material color schemes`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val colorFile = psi.createAndParse(
+            tempDir,
+            "Color.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.ui.graphics.Color
+
+            object BikeColors {
+                val CardBg = Color(0xFF353F54)
+                val MutedWhite = Color.White.copy(alpha = 0.6f)
+            }
+            val StandaloneAccent = Color(0xFF37B6E9)
+            val primary = Color(0xFF111111)
+            """
+        )
+        val themeFile = psi.createAndParse(
+            tempDir,
+            "Theme.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.darkColorScheme
+            import androidx.compose.ui.graphics.Color
+
+            val DarkColors = darkColorScheme(
+                primary = Color(0xFF3C9EEA)
+            )
+            """
+        )
+
+        val tokens = themeParser.parse(listOf(colorFile.ktFile, themeFile.ktFile))
+
+        assertTrue(tokens.light.isEmpty())
+        assertEquals("#FF3C9EEA", tokens.dark["primary"])
+        assertEquals("#FF353F54", tokens.palette["CardBg"])
+        assertEquals("#99FFFFFF", tokens.palette["MutedWhite"])
+        assertEquals("#FF37B6E9", tokens.palette["StandaloneAccent"])
+
+        val resolvedCard = tokens.resolveToken(ColorValue.TokenRef("CardBg"))
+        assertEquals(IrValue.Known("#FF353F54"), resolvedCard.resolvedHex)
+        assertEquals(IrValue.Unknown(), resolvedCard.resolvedDarkHex)
+
+        val resolvedMuted = tokens.resolveToken(ColorValue.TokenRef("MutedWhite"))
+        assertEquals(IrValue.Known("#99FFFFFF"), resolvedMuted.resolvedHex)
+
+        val schemePrecedence = tokens.resolveToken(ColorValue.TokenRef("primary"))
+        assertEquals(IrValue.Unknown(), schemePrecedence.resolvedHex)
+        assertEquals(IrValue.Known("#FF3C9EEA"), schemePrecedence.resolvedDarkHex)
+    }
+
+    /**
+     * Checks that `.copy(alpha = ...)` expressions on palette aliases and literals resolve inside color schemes.
+     */
+    @Test
+    fun `resolves alpha copy variants in palette aliases and color schemes`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val file = psi.createAndParse(
+            tempDir,
+            "Theme.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.darkColorScheme
+            import androidx.compose.ui.graphics.Color
+
+            val BrandBase = Color(0xFF3C9EEA)
+            val BrandMuted = BrandBase.copy(alpha = 0.5f)
+            val DarkColors = darkColorScheme(
+                secondary = BrandBase.copy(alpha = 0.2f),
+                tertiary = Color.White.copy(alpha = 0.6f)
+            )
+            """
+        )
+
+        val tokens = themeParser.parse(file.ktFile)
+
+        assertEquals("#803C9EEA", tokens.palette["BrandMuted"])
+        assertEquals("#333C9EEA", tokens.dark["secondary"])
+        assertEquals("#99FFFFFF", tokens.dark["tertiary"])
+    }
 }

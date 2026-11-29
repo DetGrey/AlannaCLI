@@ -157,7 +157,8 @@ class IRConformanceDiffVisitor(
         /**
          * Checks the Figma node against a Compose layout node such as text, an icon, or a container.
          * Pairs with a Compose choice or repeat are handled before reaching this method.
-         * If both nodes are containers, add their children to the stack for checking.
+         * If both nodes are containers, aligns their children first so wrapper-unwrapping metadata
+         * can suppress false root child-count mismatches on non-AutoLayout Figma frames.
          */
         private fun visitConcretePair(
             figma: LayoutNode,
@@ -165,16 +166,26 @@ class IRConformanceDiffVisitor(
             context: ValidationContext,
             collector: DiagnosticCollector
         ) {
-            collector.addAll(nodePairEvaluator.evaluate(figma, compose, context))
             if (figma is ContainerNode && compose is ContainerNode) {
-                // Check the children even when the Figma frame has no Auto Layout.
-                scheduleAlignedChildren(figma, compose, compose.children, context, collector)
+                val alignment = childAlignmentStrategy.alignWithMetadata(
+                    figmaChildren = figma.children,
+                    composeChildren = compose.children,
+                    figmaDirection = figma.direction
+                )
+                val evaluationContext = if (alignment.unwrappedComposeWrappers) {
+                    context.copy(skipChildCountCheck = true)
+                } else {
+                    context
+                }
+                collector.addAll(nodePairEvaluator.evaluate(figma, compose, evaluationContext))
+                scheduleAlignedSteps(figma, compose, alignment.steps, context, collector)
+                return
             }
+            collector.addAll(nodePairEvaluator.evaluate(figma, compose, context))
         }
 
         /**
-         * Matches the children and adds the results to the stack in reverse order.
-         * The last task added runs first. Add B before A so A and its children run before B.
+         * Aligns and schedules the children of a container pair onto the stack in reverse order.
          */
         private fun scheduleAlignedChildren(
             parentFigma: ContainerNode,
@@ -183,12 +194,25 @@ class IRConformanceDiffVisitor(
             context: ValidationContext,
             collector: DiagnosticCollector
         ) {
+            val steps = childAlignmentStrategy.align(parentFigma.children, composeChildren, parentFigma.direction)
+            scheduleAlignedSteps(parentFigma, parentCompose, steps, context, collector)
+        }
+
+        /**
+         * Pushes precomputed [steps] to the stack in reverse order so the earliest sibling is visited first.
+         */
+        private fun scheduleAlignedSteps(
+            parentFigma: ContainerNode,
+            parentCompose: LayoutNode,
+            steps: List<ChildAlignmentStep>,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
             val childContext = context.withParent(
                 direction = parentFigma.direction,
                 containerLabel = parentFigma.name ?: parentCompose.name,
                 siblingCount = parentFigma.children.size
             )
-            val steps = childAlignmentStrategy.align(parentFigma.children, composeChildren, parentFigma.direction)
             val iterator = steps.listIterator(steps.size)
             while (iterator.hasPrevious()) {
                 when (val step = iterator.previous()) {

@@ -12,8 +12,14 @@ enum class PipelinePhase(val label: String) {
     /** Kotlin PSI parsing and target composable resolution. */
     PSI_PARSE("PSI parse & composable resolution"),
 
-    /** Compose AST-to-IR transformation, multi-file inlining, and normalization passes. */
-    COMPOSE_IR("Compose IR mapping, inlining & passes"),
+    /** Theme file discovery, AST parsing, and typography extraction. */
+    COMPOSE_THEME("Compose theme discovery & parsing"),
+
+    /** Compose AST-to-IR transformation and multi-file inlining. */
+    COMPOSE_IR("Compose IR mapping & inlining"),
+
+    /** Compose IR normalization passes and pre-diff warning collection. */
+    COMPOSE_PASSES("Compose IR normalization passes"),
 
     /** Figma cache lookup, local file read, or REST payload parsing & caching. */
     FIGMA_INGESTION("Figma ingestion"),

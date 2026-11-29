@@ -567,4 +567,35 @@ class TopologyRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
         assertTrue(diagnostics.isEmpty())
     }
+
+    /**
+     * Verifies that CHILD_COUNT_MISMATCH is skipped only on the non-AutoLayout parent context flagged
+     * with skipChildCountCheck = true, and that ValidationContext.withParent resets the flag for children.
+     */
+    @Test
+    fun `skips CHILD_COUNT_MISMATCH when skipChildCountCheck is true and resets flag in child context`() {
+        val figma = figmaContainer(
+            direction = IrValue.Unknown("No Auto Layout"),
+            children = listOf(text("A"), text("B"), text("C"), text("D"))
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("OnlyOne"))
+        )
+
+        val skippedDiagnostics = rule.evaluate(figma, compose, defaultContext.copy(skipChildCountCheck = true))
+        val childContext = defaultContext.copy(skipChildCountCheck = true).withParent(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            containerLabel = "Child",
+            siblingCount = 1
+        )
+        val childDiagnostics = rule.evaluate(
+            figmaContainer(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(text("A"), text("B"))),
+            compose,
+            childContext
+        )
+
+        assertTrue(skippedDiagnostics.isEmpty())
+        assertEquals(listOf(TopologyRule.CHILD_COUNT_MISMATCH), childDiagnostics.map { it.ruleId })
+    }
 }

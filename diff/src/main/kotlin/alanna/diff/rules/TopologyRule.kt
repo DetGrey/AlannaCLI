@@ -64,7 +64,7 @@ class TopologyRule : LayoutValidationRule {
                 validateAlignment(figma, compose, this)
             }
             validateFlow(figma, compose, directionsCompatible, context, this)
-            validateChildCount(figma, compose, this)
+            validateChildCount(figma, compose, context, this)
         }
     }
 
@@ -208,8 +208,12 @@ class TopologyRule : LayoutValidationRule {
     private fun validateChildCount(
         figma: ContainerNode,
         compose: ContainerNode,
+        context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
+        if (context.skipChildCountCheck) {
+            return
+        }
         val figmaCount = figma.children.size.toLong()
         val composeRange = computeSequenceRange(compose.children, depth = 0)
         if (composeRange.contains(figmaCount)) {

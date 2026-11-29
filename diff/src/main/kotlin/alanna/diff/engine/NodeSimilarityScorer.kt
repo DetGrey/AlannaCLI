@@ -65,11 +65,13 @@ object NodeSimilarityScorer {
     private const val SCORE_CASE_INSENSITIVE_TEXT: Int = 8
     private const val SCORE_SAME_LEAF_KIND: Int = 6
     private const val SCORE_SAME_NAME: Int = 4
+    private const val SCORE_CANVAS_GRAPHIC_MATCH: Int = 12
     private const val UNMATCHED_NODE_PENALTY: Int = -2
     private const val TEXT_OVERLAP_WEIGHT: Int = 10
     private const val NAME_OVERLAP_WEIGHT: Int = 4
     private const val REPEAT_OVERLAP_WEIGHT: Int = 5
     private val GENERIC_CONTAINER_NAMES: Set<String> = setOf("box", "row", "column", "frame", "group")
+    private val GRAPHIC_LEAF_KINDS: Set<LeafKind> = setOf(LeafKind.ICON, LeafKind.IMAGE, LeafKind.GENERIC)
 
     /** Minimum unordered score required to pair two containers without forced fallback. */
     internal const val MIN_UNORDERED_CONTAINER_SCORE: Int = 18
@@ -357,8 +359,19 @@ object NodeSimilarityScorer {
     /**
      * Scores a concrete node pair for unordered (z-order) alignment. Returns `0` when the pair
      * lacks sufficient evidence to prevent blind pairings (e.g. a scroll column vs. a background leaf).
+     * Allows a standard Compose `Canvas` leaf to pair with a pure graphic Figma container containing
+     * no text nodes.
      */
     internal fun scoreForUnorderedMatch(figma: LayoutNode, compose: LayoutNode): Int {
+        if (figma is ContainerNode &&
+            compose is LeafNode &&
+            compose.kind == LeafKind.GENERIC &&
+            compose.name.equals("Canvas", ignoreCase = true) &&
+            isPureGraphicContainer(figma)
+        ) {
+            return SCORE_CANVAS_GRAPHIC_MATCH
+        }
+
         val evidence = compareSiblings(figma, compose)
         if (evidence == SiblingMatchEvidence.INCOMPATIBLE_TYPES) return 0
         if (evidence == SiblingMatchEvidence.SEMANTIC_CONFLICT &&
@@ -496,10 +509,40 @@ object NodeSimilarityScorer {
         return best
     }
 
+    /**
+     * Returns `true` when [container] has at least one child and every bounded descendant up to
+     * [MAX_TEXT_SCAN_DEPTH] is either a container or a purely graphical [LeafNode] (no text,
+     * repeat, choice, divider, or spacer leaves).
+     */
+    internal fun isPureGraphicContainer(container: ContainerNode): Boolean {
+        if (container.children.isEmpty()) return false
+        var hasGraphicLeaf = false
+        var pureGraphic = true
+        forEachBoundedNode(
+            roots = container.children,
+            maxDepth = MAX_TEXT_SCAN_DEPTH,
+            shouldContinue = { pureGraphic }
+        ) { node ->
+            when (node) {
+                is LeafNode -> if (node.kind in GRAPHIC_LEAF_KINDS) {
+                    hasGraphicLeaf = true
+                } else {
+                    pureGraphic = false
+                }
+                is ContainerNode -> Unit
+                is TextNode, is RepeatNode, is ChoiceNode -> pureGraphic = false
+            }
+        }
+        return pureGraphic && hasGraphicLeaf
+    }
+
     private fun isCompatibleLeafKind(figmaKind: LeafKind, composeKind: LeafKind): Boolean =
         figmaKind == composeKind || figmaKind == LeafKind.GENERIC || composeKind == LeafKind.GENERIC
 
-    private fun hasMatchingLabel(figmaLabel: String?, composeLabel: String?): Boolean {
+    /**
+     * Returns `true` when [figmaLabel] and [composeLabel] match case-insensitively after trimming.
+     */
+    internal fun hasMatchingLabel(figmaLabel: String?, composeLabel: String?): Boolean {
         if (figmaLabel.isNullOrBlank() || composeLabel.isNullOrBlank()) return false
         return figmaLabel.trim().equals(composeLabel.trim(), ignoreCase = true)
     }

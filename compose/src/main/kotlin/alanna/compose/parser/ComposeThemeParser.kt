@@ -4,8 +4,11 @@ import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
 
 /**
@@ -58,7 +61,7 @@ class ComposeThemeParser {
         val shapes = extractShapes(properties, themeCalls)
         val dimensions = extractDimensions(properties)
 
-        return colorSchemes.copy(shapes = shapes, dimensions = dimensions)
+        return colorSchemes.copy(palette = palette, shapes = shapes, dimensions = dimensions)
     }
 
     /**
@@ -67,34 +70,66 @@ class ComposeThemeParser {
     fun parse(file: KtFile): ThemeTokensMap = parse(listOf(file))
 
     /**
-     * Extracts top-level and companion color definitions into an in-memory palette map.
+     * Extracts top-level and companion color definitions into an in-memory palette map,
+     * including `.copy(alpha = ...)` color variants and two alias-resolution passes.
      */
     private fun extractPalette(properties: List<KtProperty>): Map<String, String> {
         val palette = mutableMapOf<String, String>() // In-memory lookup map from color identifier to resolved hex
 
-        // Pass 1: Extract direct Color(...) and Color.X literals
+        // Pass 1: Extract direct Color(...), Color.X, and literal.copy(alpha = ...) literals
         for (prop in properties) {
             val name = prop.name ?: continue // Skip unnamed or malformed property declarations
             val initializer = prop.initializer ?: continue // Skip abstract or uninitialized properties
-            val color = ComposeValueParser.extractColorLiteral(initializer)
+            val color = ComposeValueParser.extractColorLiteralWithAlpha(initializer)
             if (color != null) {
                 palette[name] = color.hex // Register resolved hex value in palette
             }
         }
 
-        // Pass 2: Resolve property-to-property references (e.g. val BrandPrimary = Purple40)
-        for (prop in properties) {
-            val name = prop.name ?: continue // Skip unnamed or malformed property declarations
-            if (name in palette) continue // Skip properties already resolved in Pass 1
-            val initializer = prop.initializer ?: continue // Skip uninitialized properties
-            val refName = PsiExpressionUtils.extractIdentifierName(initializer) ?: initializer.text.substringAfterLast('.') // Extract target identifier
-            val resolvedHex = palette[refName] // Look up referenced color in palette
-            if (resolvedHex != null) {
-                palette[name] = resolvedHex // Assign resolved hex to alias property
+        // Pass 2: Resolve property-to-property references and Alias.copy(alpha = ...) declarations
+        repeat(2) {
+            for (prop in properties) {
+                val name = prop.name ?: continue // Skip unnamed or malformed property declarations
+                if (name in palette) continue // Skip properties already resolved
+                val initializer = prop.initializer ?: continue // Skip uninitialized properties
+                val resolvedHex = resolvePaletteExpression(initializer, palette)
+                if (resolvedHex != null) {
+                    palette[name] = resolvedHex
+                }
             }
         }
 
         return palette // Return completed color palette
+    }
+
+    /**
+     * Resolves a color scheme or palette expression supporting direct literals, `.copy(alpha = ...)`,
+     * and palette constant aliases (e.g. `Palette.Purple40`, `BrandPrimary.copy(alpha = 0.5f)`).
+     */
+    private fun resolvePaletteExpression(
+        expr: KtExpression,
+        palette: Map<String, String>
+    ): String? {
+        ComposeValueParser.extractColorLiteralWithAlpha(expr)?.let { return it.hex }
+
+        val unwrapped = KtPsiUtil.deparenthesize(expr) ?: expr
+        if (unwrapped is KtDotQualifiedExpression) {
+            val copyCall = PsiExpressionUtils.extractCallExpression(unwrapped.selectorExpression)
+            if (copyCall != null && PsiExpressionUtils.extractIdentifierName(copyCall) == "copy") {
+                val args = copyCall.valueArguments
+                val baseHex = resolvePaletteExpression(unwrapped.receiverExpression, palette) ?: return null
+                if (args.isEmpty()) return baseHex
+                val alphaArg = args.singleOrNull() ?: return null
+                if (PsiExpressionUtils.extractArgumentName(alphaArg) !in setOf(null, "alpha")) return null
+                val alpha = ComposeValueParser.extractFloat(alphaArg.getArgumentExpression()) ?: return null
+                if (alpha !in 0f..1f) return null
+                return ComposeValueParser.applyAlphaOverride(baseHex, alpha)
+            }
+        }
+
+        val refName = PsiExpressionUtils.extractIdentifierName(unwrapped)
+            ?: unwrapped.text.substringAfterLast('.')
+        return palette[refName]
     }
 
     /**
@@ -146,18 +181,9 @@ class ComposeThemeParser {
 
             val argExpr = arg.getArgumentExpression() ?: continue
 
-            // 1. Check if argument is a direct literal: Color(0xFF...) or Color.White
-            val literalColor = ComposeValueParser.extractColorLiteral(argExpr)
-            if (literalColor != null) {
-                targetMap[paramName] = literalColor.hex
-                continue
-            }
-
-            // 2. Check if argument references a palette constant: Purple40, Palette.Purple40, etc.
-            val refName = PsiExpressionUtils.extractIdentifierName(argExpr) ?: argExpr.text.substringAfterLast('.')
-            val paletteHex = palette[refName]
-            if (paletteHex != null) {
-                targetMap[paramName] = paletteHex
+            val resolvedHex = resolvePaletteExpression(argExpr, palette)
+            if (resolvedHex != null) {
+                targetMap[paramName] = resolvedHex
             }
         }
     }

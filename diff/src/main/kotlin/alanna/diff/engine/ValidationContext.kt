@@ -18,13 +18,15 @@ import kotlin.math.abs
  * @property parentDirection Layout direction of the enclosing parent container, or [IrValue.Absent] at the tree root.
  * @property nodePath Ordered ancestor path labels from the tree root to the current node for diagnostic context.
  * @property parentSiblingCount Visible child count of the enclosing parent container, or `null` at the tree root.
+ * @property skipChildCountCheck Suppresses `CHILD_COUNT_MISMATCH` on the current non-AutoLayout parent when Compose wrappers were unwrapped (automatically reset on [withParent]).
  */
 data class ValidationContext(
     val toleranceDp: Float = DEFAULT_TOLERANCE_DP,
     val preDiffWarnings: List<PreDiffWarning> = emptyList(),
     val parentDirection: IrValue<LayoutDirection> = IrValue.Absent,
     val nodePath: List<String> = emptyList(),
-    val parentSiblingCount: Int? = null
+    val parentSiblingCount: Int? = null,
+    val skipChildCountCheck: Boolean = false
 ) {
     init {
         require(toleranceDp.isFinite() && toleranceDp >= 0f) {
@@ -61,7 +63,8 @@ data class ValidationContext(
         return copy(
             parentDirection = direction,
             nodePath = nextPath,
-            parentSiblingCount = siblingCount
+            parentSiblingCount = siblingCount,
+            skipChildCountCheck = false
         )
     }
 

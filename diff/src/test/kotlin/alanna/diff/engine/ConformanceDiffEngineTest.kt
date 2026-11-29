@@ -13,6 +13,9 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.transform.PreDiffWarning
+import alanna.diff.rules.CompositeRuleEngine
+import alanna.diff.rules.StyleTokenRule
+import alanna.diff.rules.TopologyRule
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -571,5 +574,96 @@ class ConformanceDiffEngineTest {
         assertEquals("Detail" to "Scaffold", matchedPairs.first())
         assertTrue(("Top Navigation" to "Row") in matchedPairs)
         assertTrue(("Bottom Sheet" to "Column") in matchedPairs)
+    }
+
+    /**
+     * Verifies end-to-end wrapper unpacking on a non-AutoLayout Figma screen root so inner sections
+     * and repeated LazyColumn cards are descended into and checked by rules without false root child-count noise.
+     */
+    @Test
+    fun `unwraps non-AutoLayout screen wrappers and validates inner sections and repeated list items`() {
+        val visited = mutableListOf<String>()
+        val ruleEngine = CompositeRuleEngine(TopologyRule(), StyleTokenRule())
+        val evaluator = NodePairEvaluator { figma, compose, ctx ->
+            if (figma is ContainerNode && compose is ContainerNode) {
+                visited.add("${figma.name ?: figma.id}->${compose.name}")
+            }
+            ruleEngine.evaluate(figma, compose, ctx)
+        }
+
+        val figmaRoot = ContainerNode(
+            direction = IrValue.Unknown("No Auto Layout"),
+            name = "ShoppingBag",
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    id = "1:10",
+                    name = "Top Navigation",
+                    children = listOf(text("My Shopping Cart", sizeSp = 20f))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    id = "1:20",
+                    name = "Items",
+                    children = listOf(
+                        ContainerNode(
+                            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                            id = "1:21",
+                            children = listOf(text("Road Bike", sizeSp = 16f))
+                        ),
+                        ContainerNode(
+                            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                            id = "1:22",
+                            children = listOf(text("Helmet", sizeSp = 16f))
+                        )
+                    )
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    id = "1:30",
+                    name = "Checkout",
+                    children = listOf(text("Checkout", sizeSp = 15f))
+                )
+            )
+        )
+        val composeScaffold = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Scaffold",
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "Row",
+                    children = listOf(text("My Shopping Cart", sizeSp = 20f))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    isLazyContainer = true,
+                    name = "LazyColumn",
+                    children = listOf(
+                        RepeatNode(
+                            nodes = listOf(
+                                ContainerNode(
+                                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                                    children = listOf(text("Product", sizeSp = 14f, line = 42))
+                                )
+                            ),
+                            count = IrValue.Unknown("dynamic")
+                        ),
+                        ContainerNode(
+                            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                            name = "CheckoutButton",
+                            children = listOf(text("Checkout", sizeSp = 15f))
+                        )
+                    )
+                )
+            )
+        )
+
+        val engine = ConformanceDiffEngine(IRConformanceDiffVisitor(nodePairEvaluator = evaluator))
+        val diagnostics = engine.diff(figmaRoot, composeScaffold)
+
+        assertEquals(listOf(StyleTokenRule.FONT_SIZE_MISMATCH), diagnostics.map { it.ruleId })
+        assertTrue("Top Navigation->Row" in visited)
+        assertTrue("Checkout->CheckoutButton" in visited)
     }
 }

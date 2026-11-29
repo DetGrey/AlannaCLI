@@ -285,6 +285,210 @@ class ChildAlignmentStrategyTest {
         )
     }
 
+    /**
+     * Verifies that non-AutoLayout Figma frames unwrap nested multi-section Compose wrappers
+     * (e.g. scroll Column -> LazyVerticalStaggeredGrid) up to 2 levels when inner children match Figma siblings.
+     */
+    @Test
+    fun `unwraps nested Compose scroll and lazy wrappers in non-AutoLayout frames`() {
+        val topNav = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Top Navigation",
+            children = listOf(TextNode("Choose Your Bike", IrValue.Known(20f)))
+        )
+        val categories = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Categories",
+            children = listOf(TextNode("Road", IrValue.Known(14f)))
+        )
+        val promoCard = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Top Card",
+            children = listOf(TextNode("30% Off", IrValue.Known(16f)))
+        )
+        val items = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Items",
+            children = listOf(
+                ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(TextNode("Bike A", IrValue.Known(14f)))),
+                ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(TextNode("Bike B", IrValue.Known(14f))))
+            )
+        )
+        val repeatProducts = RepeatNode(
+            nodes = listOf(
+                ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(TextNode("Bike", IrValue.Known(14f))))
+            ),
+            count = IrValue.Unknown("dynamic")
+        )
+        val bottomBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Tab Bar",
+            children = listOf(TextNode("Discover", IrValue.Known(12f)))
+        )
+
+        val gridWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            isLazyContainer = true,
+            name = "LazyVerticalStaggeredGrid",
+            children = listOf(promoCard, categories, repeatProducts)
+        )
+        val scrollWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            isScrollable = true,
+            name = "Column",
+            children = listOf(topNav, gridWrapper)
+        )
+
+        val result = strategy.alignWithMetadata(
+            figmaChildren = listOf(categories, items, promoCard, topNav, bottomBar),
+            composeChildren = listOf(scrollWrapper, bottomBar),
+            figmaDirection = IrValue.Unknown("No Auto Layout")
+        )
+
+        kotlin.test.assertTrue(result.unwrappedComposeWrappers)
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedPair(topNav, topNav),
+                ChildAlignmentStep.MatchedPair(promoCard, promoCard),
+                ChildAlignmentStep.MatchedPair(categories, categories),
+                ChildAlignmentStep.MatchedPair(items, repeatProducts),
+                ChildAlignmentStep.MatchedPair(bottomBar, bottomBar)
+            ),
+            result.steps
+        )
+    }
+
+    /**
+     * Verifies fallback unwrapping of a single-section wrapper container (e.g. top-bar padding Column
+     * wrapping only Spacer + TopBar) against a remaining unmatched Figma section.
+     */
+    @Test
+    fun `unwraps remaining single-section wrapper when an inner child matches a leftover Figma sibling`() {
+        val topNav = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Top Navigation",
+            children = listOf(TextNode("My Shopping Cart", IrValue.Known(18f)))
+        )
+        val innerRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            children = listOf(TextNode("My Shopping Cart", IrValue.Known(18f)))
+        )
+        val singleChildWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(LeafNode(LeafKind.SPACER, name = "Spacer"), innerRow)
+        )
+        val footer = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Footer",
+            children = listOf(TextNode("Checkout", IrValue.Known(16f)))
+        )
+
+        val result = strategy.alignWithMetadata(
+            figmaChildren = listOf(topNav, footer),
+            composeChildren = listOf(singleChildWrapper, footer),
+            figmaDirection = IrValue.Unknown("No Auto Layout")
+        )
+
+        kotlin.test.assertTrue(result.unwrappedComposeWrappers)
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedPair(topNav, innerRow),
+                ChildAlignmentStep.MatchedPair(footer, footer)
+            ),
+            result.steps
+        )
+    }
+
+    /**
+     * Verifies that standard Compose Canvas pairs with pure graphic Figma containers in non-AutoLayout
+     * frames, while refusing to pair Canvas with a container holding TextNodes.
+     */
+    @Test
+    fun `pairs Canvas with pure graphic Figma container but skips containers holding text`() {
+        val pureGraphicGroup = ContainerNode(
+            direction = IrValue.Unknown(),
+            name = "BG",
+            children = listOf(
+                LeafNode(LeafKind.IMAGE, name = "Ellipse 1"),
+                LeafNode(LeafKind.IMAGE, name = "Ellipse 2")
+            )
+        )
+        val textGroup = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Banner",
+            children = listOf(
+                LeafNode(LeafKind.IMAGE, name = "Shape"),
+                TextNode("Sale", IrValue.Known(14f))
+            )
+        )
+        val canvas = LeafNode(LeafKind.GENERIC, name = "Canvas")
+
+        val matchedSteps = strategy.align(
+            figmaChildren = listOf(textGroup, pureGraphicGroup),
+            composeChildren = listOf(canvas),
+            figmaDirection = IrValue.Unknown("No Auto Layout")
+        )
+        val textOnlySteps = strategy.align(
+            figmaChildren = listOf(textGroup),
+            composeChildren = listOf(canvas),
+            figmaDirection = IrValue.Unknown("No Auto Layout")
+        )
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedPair(pureGraphicGroup, canvas),
+                ChildAlignmentStep.UnmatchedFigma(textGroup)
+            ),
+            matchedSteps
+        )
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.UnmatchedCompose(canvas),
+                ChildAlignmentStep.UnmatchedFigma(textGroup)
+            ),
+            textOnlySteps
+        )
+    }
+
+    /**
+     * Verifies that Auto Layout frames (Known direction) do not unwrap Compose wrapper containers.
+     */
+    @Test
+    fun `keeps strict sibling matching without unwrapping wrappers on Auto Layout frames`() {
+        val header = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Header",
+            children = listOf(TextNode("Title", IrValue.Known(16f)))
+        )
+        val footer = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Footer",
+            children = listOf(TextNode("Action", IrValue.Known(16f)))
+        )
+        val wrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(header, footer)
+        )
+
+        val result = strategy.alignWithMetadata(
+            figmaChildren = listOf(header, footer),
+            composeChildren = listOf(wrapper),
+            figmaDirection = IrValue.Known(LayoutDirection.VERTICAL)
+        )
+
+        kotlin.test.assertFalse(result.unwrappedComposeWrappers)
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedPair(header, wrapper),
+                ChildAlignmentStep.UnmatchedFigma(footer)
+            ),
+            result.steps
+        )
+    }
+
     companion object {
         /**
          * Supplies direct signals for each concrete node category.

@@ -390,10 +390,17 @@ object ComposeValueParser {
         val alpha = extractFloat(alphaArg.getArgumentExpression()) ?: return null
         if (alpha !in 0f..1f) return null
 
-        val alphaByte = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        return ColorValue.Literal(applyAlphaOverride(baseLiteral.hex, alpha))
+    }
+
+    /**
+     * Replaces the `#AA` channel of an already-normalized `#AARRGGBB` hex string with [alpha].
+     */
+    internal fun applyAlphaOverride(argbHex: String, alpha: Float): String {
+        val alphaByte = (alpha.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
         val alphaHex = alphaByte.toString(16).uppercase(Locale.ROOT).padStart(2, '0')
-        val rgbHex = baseLiteral.hex.removePrefix("#").takeLast(6)
-        return ColorValue.Literal("#$alphaHex$rgbHex")
+        val rgbHex = argbHex.removePrefix("#").takeLast(6)
+        return "#$alphaHex$rgbHex"
     }
 
     private fun extractTokenName(expr: KtDotQualifiedExpression): String {

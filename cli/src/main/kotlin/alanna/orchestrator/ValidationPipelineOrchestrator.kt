@@ -223,7 +223,7 @@ open class ValidationPipelineOrchestrator(
         profiler?.record(PipelinePhase.PSI_PARSE, nanoTimeProvider() - psiStart)
 
         return try {
-            val (ir, warnings) = measurePhase(profiler, PipelinePhase.COMPOSE_IR) {
+            val (ir, warnings) = if (profiler == null) {
                 val rawIr = composeTransformer.transform(
                     parsedFile = parsedFile,
                     resolution = resolution
@@ -231,6 +231,25 @@ open class ValidationPipelineOrchestrator(
                 val flattened = rawIr.desugarSpacers().flattenRedundantBoxes()
                 val collectedWarnings = flattened.warnings + flattened.node.collectSuggestedTokenWarnings()
                 flattened.node to collectedWarnings
+            } else {
+                val transformStart = nanoTimeProvider()
+                var themeDurationNanos = 0L
+                val rawIr = composeTransformer.transform(
+                    parsedFile = parsedFile,
+                    resolution = resolution,
+                    nanoTimeProvider = nanoTimeProvider,
+                    onThemeResolved = { themeDurationNanos = it }
+                )
+                val totalTransformNanos = (nanoTimeProvider() - transformStart).coerceAtLeast(0L)
+                val boundedThemeNanos = themeDurationNanos.coerceIn(0L, totalTransformNanos)
+                profiler.record(PipelinePhase.COMPOSE_THEME, boundedThemeNanos)
+                profiler.record(PipelinePhase.COMPOSE_IR, (totalTransformNanos - boundedThemeNanos).coerceAtLeast(0L))
+
+                measurePhase(profiler, PipelinePhase.COMPOSE_PASSES) {
+                    val flattened = rawIr.desugarSpacers().flattenRedundantBoxes()
+                    val collectedWarnings = flattened.warnings + flattened.node.collectSuggestedTokenWarnings()
+                    flattened.node to collectedWarnings
+                }
             }
             IrResult.Success(ir = ir, warnings = warnings)
         } catch (e: Exception) {

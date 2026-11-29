@@ -152,7 +152,9 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         assertEquals(
             listOf(
                 PipelinePhase.PSI_PARSE,
+                PipelinePhase.COMPOSE_THEME,
                 PipelinePhase.COMPOSE_IR,
+                PipelinePhase.COMPOSE_PASSES,
                 PipelinePhase.FIGMA_INGESTION,
                 PipelinePhase.FIGMA_IR,
                 PipelinePhase.DIFFING
@@ -178,7 +180,12 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         val success = assertIs<DumpIrResult.Success>(result)
         val profile = assertNotNull(success.profile)
         assertEquals(
-            listOf(PipelinePhase.PSI_PARSE, PipelinePhase.COMPOSE_IR),
+            listOf(
+                PipelinePhase.PSI_PARSE,
+                PipelinePhase.COMPOSE_THEME,
+                PipelinePhase.COMPOSE_IR,
+                PipelinePhase.COMPOSE_PASSES
+            ),
             profile.phases.map { it.phase }
         )
     }

@@ -111,15 +111,20 @@ class ComposeIrTransformer(
      * @param themeTokens Optional pre-parsed [ThemeTokensMap]. If omitted and [themeFinder] is present,
      *                    theme tokens are automatically discovered and parsed.
      * @param projectRoot Optional root directory for theme discovery scanning.
+     * @param nanoTimeProvider High-resolution clock provider used when [onThemeResolved] is set.
+     * @param onThemeResolved Optional callback receiving elapsed nanoseconds spent on theme discovery and parsing.
      * @return The root [LayoutNode] of the extracted layout tree.
      */
     fun transform(
         parsedFile: ParsedKotlinFile,
         resolution: TargetComposableResolution,
         themeTokens: ThemeTokensMap? = null,
-        projectRoot: Path? = null
+        projectRoot: Path? = null,
+        nanoTimeProvider: () -> Long = System::nanoTime,
+        onThemeResolved: ((Long) -> Unit)? = null
     ): LayoutNode {
         // Look for colors and text styles in discovered theme files, memoized by KtFile identity.
+        val themeStart = if (onThemeResolved != null) nanoTimeProvider() else 0L
         val themeFiles = themeFinder?.findThemeFiles(parsedFile, projectRoot) ?: listOf(parsedFile.ktFile)
         val (effectiveTokens, effectiveTypography) = if (themeTokens != null) {
             themeTokens to parseThemeTypography(themeFiles, themeTokens)
@@ -127,6 +132,9 @@ class ComposeIrTransformer(
             resolveThemeAndTypography(themeFiles)
         } else {
             ThemeTokensMap() to emptyMap()
+        }
+        if (onThemeResolved != null) {
+            onThemeResolved((nanoTimeProvider() - themeStart).coerceAtLeast(0L))
         }
 
         // Retrieve the IntelliJ Document to enable character offset to line/column translation
@@ -171,7 +179,10 @@ class ComposeIrTransformer(
         }
 
         // Apply constant folding pass for theme tokens (FR-15, Rule 3)
-        return if (effectiveTokens.light.isNotEmpty() || effectiveTokens.dark.isNotEmpty()) {
+        return if (effectiveTokens.light.isNotEmpty() ||
+            effectiveTokens.dark.isNotEmpty() ||
+            effectiveTokens.palette.isNotEmpty()
+        ) {
             foldThemeTokens(rootNode, effectiveTokens)
         } else {
             rootNode
