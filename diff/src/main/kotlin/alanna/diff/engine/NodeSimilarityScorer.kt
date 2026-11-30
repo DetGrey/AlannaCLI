@@ -53,10 +53,11 @@ object NodeSimilarityScorer {
 
     private const val MAX_SCORING_DEPTH: Int = 2
     private const val MAX_SAMPLED_CHILDREN: Int = 4
-    private const val MAX_TEXT_SCAN_DEPTH: Int = 3
-    private const val MAX_COLLECTED_TEXTS: Int = 16
-    private const val MAX_OVERLAP_DEPTH: Int = 4
-    private const val MAX_OVERLAP_SIGNALS: Int = 24
+    private const val MAX_TEXT_SCAN_DEPTH: Int = 5
+    private const val MAX_COLLECTED_TEXTS: Int = 24
+    private const val MAX_OVERLAP_DEPTH: Int = 5
+    private const val MAX_OVERLAP_TEXTS: Int = 24
+    private const val MAX_OVERLAP_NAMES: Int = 24
     private const val MIN_MULTI_CHILD_VS_SINGLE_LEAF: Int = 3
 
     private const val SCORE_SAME_TYPE: Int = 10
@@ -204,8 +205,11 @@ object NodeSimilarityScorer {
      * Collects bounded semantic texts, non-generic layer names, repeat presence, and multi-child
      * container signals across [roots] up to [MAX_OVERLAP_DEPTH].
      *
+     * Texts and non-generic names use independent caps ([MAX_OVERLAP_TEXTS] and [MAX_OVERLAP_NAMES])
+     * so deeply nested texts are never starved by intermediate container names (RC-23).
+     *
      * @param roots Root layout nodes whose bounded descendants should be scanned.
-     * @return Collected [SubtreeSignals] capped at [MAX_OVERLAP_SIGNALS] combined texts and names.
+     * @return Collected [SubtreeSignals] with independent caps on texts and layer names.
      */
     internal fun collectSubtreeSignals(roots: List<LayoutNode>): SubtreeSignals {
         val texts = LinkedHashSet<String>()
@@ -216,7 +220,7 @@ object NodeSimilarityScorer {
         forEachBoundedNode(
             roots = roots,
             maxDepth = MAX_OVERLAP_DEPTH,
-            shouldContinue = { texts.size + names.size < MAX_OVERLAP_SIGNALS }
+            shouldContinue = { texts.size < MAX_OVERLAP_TEXTS }
         ) { node ->
             when (node) {
                 is TextNode -> {
@@ -326,8 +330,14 @@ object NodeSimilarityScorer {
         }
     }
 
+    /**
+     * Records a non-blank, non-generic node name into [target] until [MAX_OVERLAP_NAMES] is reached.
+     *
+     * @param rawName Raw layer or component name from IR.
+     * @param target Destination set of normalized non-generic names.
+     */
     private fun recordNonGenericName(rawName: String?, target: MutableSet<String>) {
-        if (rawName.isNullOrBlank()) return
+        if (target.size >= MAX_OVERLAP_NAMES || rawName.isNullOrBlank()) return
         val normalized = rawName.trim().lowercase(Locale.ROOT)
         if (normalized !in GENERIC_CONTAINER_NAMES) {
             target.add(normalized)

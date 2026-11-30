@@ -1024,4 +1024,152 @@ class ConformanceDiffEngineTest {
         assertTrue(("Fixed Bottom Bar" to "ShoppingFooter") in matchedPairs)
         assertTrue(("Main" to "LazyColumn") in matchedPairs)
     }
+
+    /**
+     * Verifies that depth-4 Figma overlay texts pair vertical overlay wrappers against horizontal
+     * Compose bars (`Header` -> `CenterAlignedTopAppBar` and `Fixed Bottom Bar` -> `ShoppingFooter`) (RC-23).
+     */
+    @Test
+    fun `pairs overlays and bottom bars when shared label text sits at depth 4 inside Figma wrappers`() {
+        fun wrapDepth4(name: String, leafTexts: List<TextNode>, isOverlay: Boolean = false): ContainerNode =
+            ContainerNode(
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
+                name = name,
+                isOverlay = isOverlay,
+                children = listOf(
+                    ContainerNode(
+                        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                        name = "${name}Inner1",
+                        children = listOf(
+                            ContainerNode(
+                                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                                name = "${name}Inner2",
+                                children = listOf(
+                                    ContainerNode(
+                                        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                                        name = "${name}Inner3",
+                                        children = leafTexts
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+
+        val figmaHeader = wrapDepth4("Header", listOf(text("Shopping Mode")), isOverlay = true)
+        val figmaBottomBar = wrapDepth4("Fixed Bottom Bar", listOf(text("Quick Add"), text("Finish")), isOverlay = true)
+        val figmaRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Shopping",
+            children = listOf(figmaBottomBar, figmaHeader)
+        )
+
+        val composeTopBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "CenterAlignedTopAppBar",
+            children = listOf(
+                ChoiceNode(
+                    branches = listOf(
+                        ChoiceBranch(listOf(text("Grocery List"))),
+                        ChoiceBranch(listOf(text("Shopping Mode")))
+                    )
+                )
+            )
+        )
+        val composeShoppingFooter = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "ShoppingFooter",
+            children = listOf(text("Quick Add"), text("Finish"))
+        )
+        val composeScaffold = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            children = listOf(composeTopBar, composeShoppingFooter)
+        )
+
+        val matchedPairs = mutableListOf<Pair<String?, String?>>()
+        val visitor = IRConformanceDiffVisitor(
+            nodePairEvaluator = { figma, compose, _ ->
+                if (figma is ContainerNode && compose is ContainerNode) {
+                    matchedPairs.add(figma.name to compose.name)
+                }
+                emptyList()
+            },
+            childAlignmentStrategy = SequentialChildAlignmentStrategy()
+        )
+        ConformanceDiffEngine(visitor).diff(figmaRoot, composeScaffold)
+
+        assertTrue(("Header" to "CenterAlignedTopAppBar") in matchedPairs)
+        assertTrue(("Fixed Bottom Bar" to "ShoppingFooter") in matchedPairs)
+    }
+
+    /**
+     * Verifies that a direction-compatible `LazyColumn` carrying a `RepeatNode` pairs against a
+     * named Figma section even without shared static text, whereas a direction-incompatible
+     * `LazyRow` is still rejected (RC-23).
+     */
+    @Test
+    fun `pairs direction-compatible LazyColumn with RepeatNode against named Figma container while rejecting LazyRow`() {
+        val figmaMain = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            id = "1:3",
+            name = "Main",
+            children = listOf(text("Item 1"), text("Item 2"), text("Item 3"), text("Item 4"))
+        )
+        val figmaRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Screen",
+            children = listOf(figmaMain)
+        )
+
+        val composeLazyColumn = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "LazyColumn",
+            children = listOf(RepeatNode(listOf(text("Item")), count = IrValue.Unknown()))
+        )
+        val composeCompatibleRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            children = listOf(composeLazyColumn)
+        )
+
+        val matchedPairs = mutableListOf<Pair<String?, String?>>()
+        val visitor = IRConformanceDiffVisitor(
+            nodePairEvaluator = { figma, compose, _ ->
+                if (figma is ContainerNode && compose is ContainerNode) {
+                    matchedPairs.add(figma.name to compose.name)
+                }
+                emptyList()
+            },
+            childAlignmentStrategy = SequentialChildAlignmentStrategy()
+        )
+        val compatibleDiagnostics = ConformanceDiffEngine(visitor).diff(figmaRoot, composeCompatibleRoot)
+        assertTrue(("Main" to "LazyColumn") in matchedPairs)
+        assertTrue(
+            compatibleDiagnostics.none {
+                it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR ||
+                    it.ruleId == IRConformanceDiffVisitor.RULE_EXTRA_NODE_WARNING
+            }
+        )
+
+        val composeLazyRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "LazyRow",
+            children = listOf(RepeatNode(listOf(text("Item")), count = IrValue.Unknown()))
+        )
+        val composeIncompatibleRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            children = listOf(composeLazyRow)
+        )
+        val incompatibleDiagnostics = ConformanceDiffEngine(
+            IRConformanceDiffVisitor(
+                nodePairEvaluator = { _, _, _ -> emptyList() },
+                childAlignmentStrategy = SequentialChildAlignmentStrategy()
+            )
+        ).diff(figmaRoot, composeIncompatibleRoot)
+        assertTrue(incompatibleDiagnostics.any { it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR })
+        assertTrue(incompatibleDiagnostics.any { it.ruleId == IRConformanceDiffVisitor.RULE_EXTRA_NODE_WARNING })
+    }
 }

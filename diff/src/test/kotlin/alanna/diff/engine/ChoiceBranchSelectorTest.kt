@@ -306,4 +306,67 @@ class ChoiceBranchSelectorTest {
 
         assertEquals(listOf(label), selected.nodes)
     }
+
+    /**
+     * Verifies that more than 24 uniquely named intermediate Figma containers at depths 1-2 do not
+     * exhaust the text collection budget before deeper leaf texts at depths 4-5 are visited (RC-23).
+     */
+    @Test
+    fun `selects ShoppingList over PlanningList even when named frames exceed 24 before depth 5 texts`() {
+        val namedFrames = (1..26).map { index ->
+            ContainerNode(
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
+                name = "NamedFrame$index"
+            )
+        }
+        val nestedContent = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Level1",
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    name = "Level2",
+                    children = listOf(
+                        ContainerNode(
+                            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                            name = "Level3",
+                            children = listOf(text("Estimated Total"), text("Bought"))
+                        )
+                    )
+                )
+            )
+        )
+        val figmaMain = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Main",
+            children = namedFrames + nestedContent
+        )
+        val planningList = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "LazyColumn",
+            children = listOf(RepeatNode(listOf(text("PlanningCategory")), count = IrValue.Unknown()))
+        )
+        val shoppingList = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "LazyColumn",
+            children = listOf(
+                text("Estimated Total"),
+                text("Bought"),
+                RepeatNode(listOf(text("ShoppingCategory")), count = IrValue.Unknown())
+            )
+        )
+        val listChoice = ChoiceNode(
+            branches = listOf(
+                ChoiceBranch(listOf(planningList)),
+                ChoiceBranch(listOf(shoppingList))
+            )
+        )
+
+        val selected = selector.selectInUnorderedOrOverlayContainer(
+            choice = listChoice,
+            figmaSiblings = listOf(figmaMain)
+        )
+
+        assertEquals(listOf(shoppingList), selected.nodes)
+    }
 }

@@ -297,7 +297,14 @@ internal class SequentialChildAligner(
 
     /**
      * Rejects pairing two conflicting containers when they lack semantic overlap and either
-     * carry distinct non-generic names or differ substantially in child count.
+     * carry distinct non-generic names or differ substantially in child count. Allows direction-compatible
+     * Compose `Lazy*` list containers carrying a `RepeatNode` (or matching child count delta) to pair
+     * with named Figma list sections even when static text is unavailable (RC-23).
+     *
+     * @param figma Candidate Figma [ContainerNode].
+     * @param compose Candidate Compose [ContainerNode] with compatible direction.
+     * @param match Current [SiblingMatchEvidence] between [figma] and [compose].
+     * @return `true` when the container pairing must be rejected as an unmatched conflict.
      */
     private fun isUnmatchedContainerConflict(
         figma: ContainerNode,
@@ -307,6 +314,10 @@ internal class SequentialChildAligner(
         if (match != SiblingMatchEvidence.SEMANTIC_CONFLICT) return false
         if (scorer.hasContainerMatchEvidence(figma, compose)) return false
         val composeName = compose.name?.trim()?.lowercase(Locale.ROOT)
+        if (composeName in GENERIC_LIST_CONTAINER_NAMES) {
+            val hasRepeat = compose.children.any { it is RepeatNode }
+            return !hasRepeat && abs(figma.children.size - compose.children.size) > MAX_GENERIC_CONTAINER_CHILD_DELTA
+        }
         val composeHasGenericName = composeName in GENERIC_COMPOSE_CONTAINER_NAMES
         if (!composeHasGenericName) return true
         // Generic Compose containers (e.g. Row) can still pair if their child counts are close.
@@ -399,5 +410,13 @@ internal class SequentialChildAligner(
     private companion object {
         private const val MAX_GENERIC_CONTAINER_CHILD_DELTA: Int = 2
         private const val MAX_OVERLAY_CHOICE_EXPANSIONS: Int = 32
+        private val GENERIC_LIST_CONTAINER_NAMES: Set<String> = setOf(
+            "lazycolumn",
+            "lazyrow",
+            "lazyverticalgrid",
+            "lazyhorizontalgrid",
+            "lazyverticalstaggeredgrid",
+            "lazyhorizontalstaggeredgrid"
+        )
     }
 }
