@@ -165,10 +165,10 @@ class ThemeFinder(
             val importPath = importDirective.importPath?.pathStr ?: continue
             if (ExternalComposableResolver.isIgnoredImportPrefix(importPath)) continue
 
-            // Identify exact package path segment matching theme or color (e.g. com.example.ui.theme.*)
+            // Identify package path segments related to theme, colors, or spacing/dimension tokens
             val segments = importPath.split('.')
-            val themeIndex = segments.indexOfFirst {
-                it.equals("theme", ignoreCase = true) || it.equals("color", ignoreCase = true)
+            val themeIndex = segments.indexOfFirst { segment ->
+                THEME_PACKAGE_SEGMENTS.any { segment.equals(it, ignoreCase = true) }
             }
             if (themeIndex == -1) continue
 
@@ -271,11 +271,10 @@ class ThemeFinder(
         }
     }
 
-    // Include Type.kt and Shape.kt because apps often define typography and shape tokens there.
+    // Include Type.kt, Shape.kt, Spacing, Dimen, and Token files used by design system tokens.
     private fun matchesThemeFileNameConvention(path: Path): Boolean =
         path.name.equals("Type.kt", ignoreCase = true) ||
-            path.name.equals("Shape.kt", ignoreCase = true) ||
-            listOf("Theme", "Color", "Typography", "Shape").any { path.name.contains(it, ignoreCase = true) }
+            THEME_FILE_NAME_KEYWORDS.any { path.name.contains(it, ignoreCase = true) }
 
     private fun collectAllKotlinFiles(dir: Path, candidatePaths: MutableSet<Path>) {
         if (!Files.isDirectory(dir)) return
@@ -294,5 +293,10 @@ class ThemeFinder(
             pathStr.contains("${File.separator}.gradle${File.separator}") ||
             pathStr.contains("${File.separator}.git${File.separator}") ||
             pathStr.contains("${File.separator}.idea${File.separator}")
+    }
+
+    private companion object {
+        val THEME_PACKAGE_SEGMENTS = listOf("theme", "color", "tokens", "spacing", "dimens")
+        val THEME_FILE_NAME_KEYWORDS = listOf("Theme", "Color", "Typography", "Shape", "Spacing", "Dimen", "Token")
     }
 }

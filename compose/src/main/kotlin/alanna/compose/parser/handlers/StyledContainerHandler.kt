@@ -70,9 +70,14 @@ class StyledContainerHandler : ComposableCallHandler {
         } else {
             IrValue.Absent
         }
-        val border = HandlerExtractionUtils.extractBorder(call, defaultBorder)
+        val border = HandlerExtractionUtils.extractBorder(
+            call = call,
+            defaultBorder = defaultBorder,
+            themeTokens = context.themeTokens,
+            localDeclarations = context.localDeclarations
+        )
 
-        val background = extractBackground(call, calleeName)
+        val background = extractBackground(call, calleeName, context)
 
         return StyleProperties(
             background = background,
@@ -85,16 +90,22 @@ class StyledContainerHandler : ComposableCallHandler {
     /**
      * Reads `Surface(color = ...)` or the container color inside a card's colors argument.
      */
-    private fun extractBackground(call: KtCallExpression, calleeName: String): IrValue<BackgroundStyle> {
+    private fun extractBackground(
+        call: KtCallExpression,
+        calleeName: String,
+        context: TransformContext
+    ): IrValue<BackgroundStyle> {
         if (calleeName == "Surface") {
             val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color")
-            return colorExpr?.let(::extractBackgroundPaint) ?: IrValue.Unknown("Surface color comes from the component")
+            return colorExpr?.let { extractBackgroundPaint(it, context.localDeclarations) }
+                ?: IrValue.Unknown("Surface color comes from the component")
         }
 
         return HandlerExtractionUtils.extractContainerColor(
             call = call,
             defaultReason = "Card color comes from the component",
-            allowedFactoryCalls = setOf("cardColors", "elevatedCardColors", "outlinedCardColors")
+            allowedFactoryCalls = setOf("cardColors", "elevatedCardColors", "outlinedCardColors"),
+            localDeclarations = context.localDeclarations
         )
     }
 

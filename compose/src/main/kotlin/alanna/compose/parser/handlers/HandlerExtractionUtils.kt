@@ -129,11 +129,14 @@ object HandlerExtractionUtils {
      */
     fun extractBorder(
         call: KtCallExpression,
-        defaultBorder: IrValue<BorderStroke> = IrValue.Absent
+        defaultBorder: IrValue<BorderStroke> = IrValue.Absent,
+        themeTokens: ThemeTokensMap = ThemeTokensMap(),
+        localDeclarations: Map<String, KtExpression> = emptyMap()
     ): IrValue<BorderStroke> {
         val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border") ?: return defaultBorder
         if (borderExpr.text == "null") return IrValue.Absent
-        return ComposeValueParser.extractBorder(borderExpr).knownOrUnknown("Border could not be read")
+        return ComposeValueParser.extractBorder(borderExpr, themeTokens, localDeclarations)
+            .knownOrUnknown("Border could not be read")
     }
 
     /**
@@ -143,12 +146,14 @@ object HandlerExtractionUtils {
      * @param call The composable call expression.
      * @param defaultReason Fallback reason for [IrValue.Unknown] when omitted or unparseable.
      * @param allowedFactoryCalls Optional whitelist of factory function names allowed for the colors call.
+     * @param localDeclarations In-scope local variable declarations.
      * @return [IrValue] holding the resolved [BackgroundStyle].
      */
     fun extractContainerColor(
         call: KtCallExpression,
         defaultReason: String,
-        allowedFactoryCalls: Set<String>? = null
+        allowedFactoryCalls: Set<String>? = null,
+        localDeclarations: Map<String, KtExpression> = emptyMap()
     ): IrValue<BackgroundStyle> {
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
             ?: return IrValue.Unknown(defaultReason)
@@ -160,7 +165,7 @@ object HandlerExtractionUtils {
             }
             val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "containerColor", positionalIndex = 0)
             if (containerColorExpr != null) {
-                return extractBackgroundPaint(containerColorExpr)
+                return extractBackgroundPaint(containerColorExpr, localDeclarations)
             }
         }
         return IrValue.Unknown(defaultReason)

@@ -68,5 +68,6 @@ data class TransformContext(
     val parsedFile: ParsedKotlinFile? = null,
     val crossFileDepth: Int = 0,
     val lambdaSlots: Map<String, LambdaSlot> = emptyMap(),
-    val externalLookupSession: ExternalComposableLookupSession? = null
+    val externalLookupSession: ExternalComposableLookupSession? = null,
+    val stringResources: Map<String, String> = emptyMap()
 )

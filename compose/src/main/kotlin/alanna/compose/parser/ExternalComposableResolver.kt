@@ -197,7 +197,7 @@ class ExternalComposableLookupSession(
 
         val sourceRoots = resolveSourceRoots(callingFile)
 
-        // Step 1: Explicit import match (including `import pkg.Orig as Alias`)
+        // Step 1: Explicit import match (including `import pkg.Orig as Alias` and `import pkg.Obj.Composable`)
         val explicitImport = findExplicitImport(callingFile.ktFile, target.importedSymbolName)
         if (explicitImport != null) {
             val importPath = explicitImport.importPath ?: return null
@@ -205,14 +205,34 @@ class ExternalComposableLookupSession(
             if (ExternalComposableResolver.isIgnoredImportPrefix(fqName)) return null
 
             val resolvedSymbolName = importPath.fqName.shortName().asString()
-            val packageName = importPath.fqName.parent().asString()
-            return resolveInPackage(
-                packageName = packageName,
+            val parentFqName = importPath.fqName.parent()
+            val directMatch = resolveInPackage(
+                packageName = parentFqName.asString(),
                 symbolName = resolvedSymbolName,
                 target = target,
                 sourceRoots = sourceRoots,
                 callingFilePath = callingFile.filePath
             )
+            if (directMatch != null || target !is TopLevelFunctionTarget || parentFqName.isRoot) {
+                return directMatch
+            }
+
+            // Fallback: resolve `import pkg.Object.Composable` by targeting the enclosing object member (RC-17).
+            val ownerObjectName = parentFqName.shortName().asString()
+            if (ownerObjectName.firstOrNull()?.isUpperCase() == true && !parentFqName.parent().isRoot) {
+                return resolveInPackage(
+                    packageName = parentFqName.parent().asString(),
+                    symbolName = ownerObjectName,
+                    target = ObjectMemberTarget(
+                        importedSymbolName = ownerObjectName,
+                        memberName = resolvedSymbolName,
+                        namedArguments = target.namedArguments
+                    ),
+                    sourceRoots = sourceRoots,
+                    callingFilePath = callingFile.filePath
+                )
+            }
+            return null
         }
 
         // Step 2: Wildcard imports (`import com.example.ui.components.*`)

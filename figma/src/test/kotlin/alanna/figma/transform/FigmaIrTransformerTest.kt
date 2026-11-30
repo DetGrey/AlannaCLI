@@ -908,6 +908,42 @@ class FigmaIrTransformerTest {
         assertEquals(IrValue.Absent, leaf.style.background)
     }
 
+    /**
+     * Checks that `layoutPositioning = "ABSOLUTE"` inside an Auto Layout parent sets `isOverlay = true`,
+     * while `AUTO`, root frames, and non-AutoLayout parents keep `isOverlay = false`.
+     */
+    @Test
+    fun `sets isOverlay true only for ABSOLUTE children inside Auto Layout containers`() {
+        val figmaRoot = FigmaFrameNode(
+            id = "screen:1",
+            name = "Screen",
+            layoutMode = "VERTICAL",
+            layoutPositioning = "ABSOLUTE",
+            children = listOf(
+                FigmaFrameNode(id = "main:1", name = "Main", layoutMode = "VERTICAL", layoutPositioning = "AUTO"),
+                FigmaFrameNode(id = "header:1", name = "Header", layoutMode = "HORIZONTAL", layoutPositioning = "ABSOLUTE"),
+                FigmaTextNode(id = "badge:1", name = "Badge", characters = "New", layoutPositioning = "ABSOLUTE"),
+                FigmaFrameNode(
+                    id = "nonAl:1",
+                    name = "Freeform",
+                    layoutMode = null,
+                    children = listOf(
+                        FigmaVectorNode(id = "vec:1", name = "Glow", layoutPositioning = "ABSOLUTE")
+                    )
+                )
+            )
+        )
+
+        val root = assertIs<ContainerNode>(FigmaIrTransformer.transform(figmaRoot))
+
+        assertEquals(false, root.isOverlay)
+        assertEquals(false, root.children[0].isOverlay)
+        assertEquals(true, root.children[1].isOverlay)
+        assertEquals(true, root.children[2].isOverlay)
+        val nonAl = assertIs<ContainerNode>(root.children[3])
+        assertEquals(false, nonAl.children[0].isOverlay)
+    }
+
     private fun loadScreen(relativePath: String, rootNodeId: String) =
         FigmaJsonParser.extractDocument(
             jsonString = Files.readString(resolveScreenFile(relativePath)),

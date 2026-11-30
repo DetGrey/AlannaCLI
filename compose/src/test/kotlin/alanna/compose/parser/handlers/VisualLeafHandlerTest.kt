@@ -125,6 +125,31 @@ class VisualLeafHandlerTest {
         assertEquals(IrValue.Absent, leaf.tint)
     }
 
+    /**
+     * Verifies that `Icon` resolves `tint` through a local `val colors = MaterialTheme.colorScheme`
+     * alias and `.copy(alpha = ...)`.
+     */
+    @Test
+    fun `extracts Icon tint via local colorScheme alias and copy alpha`(
+        psi: PsiTestEnvironment
+    ) {
+        val colorSchemeInit = psi.parseCall("Holder(MaterialTheme.colorScheme)").valueArguments.single().getArgumentExpression()!!
+        val ctx = testContext().copy(localDeclarations = mapOf("colors" to colorSchemeInit))
+        val call = psi.parseCall("Icon(Icons.Default.Delete, null, tint = colors.error.copy(alpha = 0.5f))")
+
+        val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, ctx).single())
+        assertEquals(
+            IrValue.Known(
+                ColorValue.TokenRef(
+                    name = "error",
+                    resolvedHex = IrValue.Known("#80B00020"),
+                    resolvedDarkHex = IrValue.Known("#80CF6679")
+                )
+            ),
+            leaf.tint
+        )
+    }
+
     companion object {
         /**
          * Provides `Icon` call variations and their expected [LeafNode.tint] values.

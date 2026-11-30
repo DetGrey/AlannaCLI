@@ -27,6 +27,7 @@ import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
 import alanna.figma.model.FigmaNode
 import alanna.figma.model.FigmaPaint
+import alanna.figma.model.FigmaSizedNode
 import alanna.figma.model.FigmaStyledNode
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaUnknownNode
@@ -112,7 +113,11 @@ object FigmaIrTransformer {
      * Maps a boolean operation into a single canonical [LeafNode].
      * Child vector paths and union layers represent drawing segments of the shape rather than layout children.
      */
-    private fun mapBooleanOperation(node: FigmaFrameNode, parentLayoutMode: String?): LeafNode {
+    private fun mapBooleanOperation(
+        node: FigmaFrameNode,
+        parentLayoutMode: String?,
+        isRoot: Boolean
+    ): LeafNode {
         val hasImageFill = hasImageFillInSubtree(node)
         val kind = when {
             hasImageFill -> LeafKind.IMAGE
@@ -128,7 +133,8 @@ object FigmaIrTransformer {
             name = node.name,
             sourceLocation = null,
             constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-            style = effectiveStyle
+            style = effectiveStyle,
+            isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
         )
     }
 
@@ -197,14 +203,19 @@ object FigmaIrTransformer {
         return null
     }
 
-    private fun mapLeafImage(node: FigmaAutoLayoutNode, parentLayoutMode: String?): LeafNode {
+    private fun mapLeafImage(
+        node: FigmaAutoLayoutNode,
+        parentLayoutMode: String?,
+        isRoot: Boolean
+    ): LeafNode {
         return LeafNode(
             kind = LeafKind.IMAGE,
             id = node.id,
             name = node.name,
             sourceLocation = null,
             constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-            style = extractStyle(node)
+            style = extractStyle(node),
+            isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
         )
     }
 
@@ -219,8 +230,8 @@ object FigmaIrTransformer {
         is FigmaFrameNode -> {
             val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
             when {
-                node.type == "BOOLEAN_OPERATION" -> mapBooleanOperation(node, parentLayoutMode)
-                node.children.isEmpty() && hasImageFill -> mapLeafImage(node, parentLayoutMode)
+                node.type == "BOOLEAN_OPERATION" -> mapBooleanOperation(node, parentLayoutMode, isRoot)
+                node.children.isEmpty() && hasImageFill -> mapLeafImage(node, parentLayoutMode, isRoot)
                 else -> mapContainer(node, parentLayoutMode, isRoot)
             }
         }
@@ -237,7 +248,8 @@ object FigmaIrTransformer {
             name = node.name,
             sourceLocation = null,
             constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-            style = StyleProperties()
+            style = StyleProperties(),
+            isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
         )
 
         is FigmaVectorNode -> {
@@ -256,7 +268,8 @@ object FigmaIrTransformer {
                 name = node.name,
                 sourceLocation = null,
                 constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-                style = effectiveStyle
+                style = effectiveStyle,
+                isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
             )
         }
 
@@ -337,9 +350,22 @@ object FigmaIrTransformer {
             name = node.name,
             sourceLocation = null,
             constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-            style = style
+            style = style,
+            isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
         )
     }
+
+    /**
+     * Returns true when [node] uses `layoutPositioning = "ABSOLUTE"` inside an Auto Layout parent,
+     * indicating an overlay child stacked out of main-axis flow order (RC-16).
+     */
+    private fun isAbsoluteOverlayInAutoLayout(
+        node: FigmaSizedNode,
+        parentLayoutMode: String?,
+        isRoot: Boolean
+    ): Boolean = !isRoot &&
+        node.layoutPositioning == "ABSOLUTE" &&
+        (parentLayoutMode == "VERTICAL" || parentLayoutMode == "HORIZONTAL")
 
     private fun mapTextAlign(align: String?): IrValue<TextAlign> = when (align) {
         "LEFT" -> TextAlign.LEFT

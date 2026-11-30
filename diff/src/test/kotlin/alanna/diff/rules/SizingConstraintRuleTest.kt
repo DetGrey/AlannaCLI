@@ -586,4 +586,51 @@ class SizingConstraintRuleTest {
         assertEquals("TitleLabel", finding.figmaNodeName)
         assertEquals(SourceLocation("Toolbar.kt", 11, 9), finding.sourceLocation)
     }
+
+    /**
+     * Verifies that root FIXED viewport sizing accepts Compose FILL and omitted axis sizing,
+     * while explicit Compose FIXED(200dp) or HUG at root and Absent sizing inside non-root containers
+     * still report SIZING_HORIZONTAL_MISMATCH.
+     */
+    @ParameterizedTest(name = "root viewport parent={0}, composeH={1} -> mismatches={2}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "true  | FILL      | 0",
+            "true  | ABSENT    | 0",
+            "true  | HUG       | 1",
+            "true  | FIXED_200 | 1",
+            "false | ABSENT    | 1"
+        ]
+    )
+    fun `allows root FILL or Absent against Figma FIXED viewport while rejecting mismatches`(
+        isRoot: Boolean,
+        composeSizingKind: String,
+        expectedMismatches: Int
+    ) {
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            id = "1:2",
+            name = "ScreenRoot",
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(390f)))
+        )
+        val composeH: IrValue<SizingRule> = when (composeSizingKind) {
+            "FILL" -> IrValue.Known(SizingRule.FILL())
+            "ABSENT" -> IrValue.Absent
+            "HUG" -> IrValue.Known(SizingRule.HUG)
+            "FIXED_200" -> IrValue.Known(SizingRule.FIXED(200f))
+            else -> error("Unknown sizing kind: $composeSizingKind")
+        }
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            sourceLocation = SourceLocation("Screen.kt", 10, 5),
+            constraints = SizingConstraints(horizontal = composeH)
+        )
+        val context = if (isRoot) defaultContext else defaultContext.withParent(IrValue.Known(LayoutDirection.VERTICAL))
+
+        val diagnostics = rule.evaluate(figma, compose, context)
+            .filter { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
+
+        assertEquals(expectedMismatches, diagnostics.size)
+    }
 }

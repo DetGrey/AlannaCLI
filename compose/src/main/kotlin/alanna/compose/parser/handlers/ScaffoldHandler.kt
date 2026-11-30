@@ -6,6 +6,8 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
 
@@ -47,6 +49,10 @@ class ScaffoldHandler : ComposableCallHandler {
                 direction = IrValue.Known(LayoutDirection.VERTICAL),
                 children = children,
                 sourceLocation = location,
+                constraints = SizingConstraints(
+                    horizontal = IrValue.Known(SizingRule.FILL()),
+                    vertical = IrValue.Known(SizingRule.FILL())
+                ),
                 name = calleeName
             )
         )

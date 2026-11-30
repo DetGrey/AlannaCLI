@@ -627,4 +627,55 @@ class ExternalComposableResolverTest {
         assertEquals("BikeTopBar", resolved.function.name)
         assertEquals(topBarFile.toAbsolutePath().normalize(), resolved.parsedFile.filePath)
     }
+
+    /**
+     * Verifies that explicit imports targeting an `object`-scoped composable member
+     * (e.g. `import pkg.GroceryDesign.GroceryPill`) fall back to object member lookup.
+     */
+    @Test
+    fun `resolves explicitly imported object-scoped composable member`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val designDir = tempDir.resolve("src/main/kotlin/com/example/ui")
+        Files.createDirectories(designDir)
+        val componentsFile = designDir.resolve("GroceryDesignComponents.kt")
+        Files.writeString(
+            componentsFile,
+            """
+            package com.example.ui
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            object GroceryDesign {
+                @Composable
+                fun GroceryPill(label: String, onClick: () -> Unit) {
+                    Text(label)
+                }
+            }
+            """.trimIndent()
+        )
+        val screenFile = designDir.resolve("PlanningScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.ui
+            import androidx.compose.runtime.Composable
+            import com.example.ui.GroceryDesign.GroceryPill
+
+            @Composable
+            fun PlanningScreen() {
+                GroceryPill("Add") {}
+            }
+            """.trimIndent()
+        )
+
+        val parsedScreen = psi.parser.parseFile(screenFile)
+        val session = ExternalComposableResolver(psi.parser).openSession(projectRoot = tempDir)
+        val resolved = session.resolve("GroceryPill", parsedScreen)
+
+        assertNotNull(resolved)
+        assertEquals("GroceryPill", resolved.function.name)
+        assertEquals(componentsFile.toAbsolutePath().normalize(), resolved.parsedFile.filePath)
+    }
 }

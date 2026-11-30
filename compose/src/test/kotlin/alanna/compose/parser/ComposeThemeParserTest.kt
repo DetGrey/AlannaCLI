@@ -532,4 +532,40 @@ class ComposeThemeParserTest {
         assertEquals("#333C9EEA", tokens.dark["secondary"])
         assertEquals("#99FFFFFF", tokens.dark["tertiary"])
     }
+
+    /**
+     * Checks that dp constructor defaults on `data class` spacing holders and explicit
+     * `*Spacing(...)` overrides populate `ThemeTokensMap.dimensions` while non-dp parameters are ignored.
+     */
+    @Test
+    fun `parses data class spacing constructor dp defaults and overrides`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val spacingFile = psi.createAndParse(
+            tempDir,
+            "Spacing.kt",
+            """
+            package com.example.ui.theme
+            import androidx.compose.ui.unit.Dp
+            import androidx.compose.ui.unit.dp
+
+            data class AppSpacing(
+                val small: Dp = 8.dp,
+                val medium: Dp = 16.dp,
+                val large: Dp = 24.dp,
+                val columns: Int = 2
+            )
+
+            val CustomSpacing = AppSpacing(large = 28.dp)
+            """
+        )
+
+        val tokens = themeParser.parse(spacingFile.ktFile)
+
+        assertEquals(8f, tokens.resolveDimension("small"))
+        assertEquals(16f, tokens.resolveDimension("medium"))
+        assertEquals(28f, tokens.resolveDimension("large"))
+        assertEquals(null, tokens.resolveDimension("columns"))
+    }
 }

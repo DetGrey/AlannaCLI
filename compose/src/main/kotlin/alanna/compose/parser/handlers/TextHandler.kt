@@ -41,7 +41,7 @@ class TextHandler : ComposableCallHandler {
 
         // Step 1. Read the text from Text(text = ...) or from the first argument in Text(...).
         val textExpr = PsiExpressionUtils.findArgumentExpression(call, "text", positionalIndex = 0)
-        val (preview, sourceKind) = extractPreview(textExpr)
+        val (preview, sourceKind) = extractPreview(textExpr, context)
 
         // Step 2. In bodyMedium.copy(...), look before .copy() to find the style name bodyMedium.
         val style = PsiExpressionUtils.findArgumentExpression(call, "style") as? KtDotQualifiedExpression
@@ -52,8 +52,15 @@ class TextHandler : ComposableCallHandler {
         val baseStyle = context.typographyStyles[role] ?: ComposeTextStyle()
 
         // Step 3. Apply changes from .copy() first, then use any values set directly on Text.
-        val copiedStyle = copyCall?.let { baseStyle.withArguments(it, context.themeTokens) } ?: baseStyle
-        val finalStyle = copiedStyle.withArguments(call, context.themeTokens, directTextArguments = true)
+        val copiedStyle = copyCall?.let {
+            baseStyle.withArguments(it, context.themeTokens, localDeclarations = context.localDeclarations)
+        } ?: baseStyle
+        val finalStyle = copiedStyle.withArguments(
+            call,
+            context.themeTokens,
+            directTextArguments = true,
+            localDeclarations = context.localDeclarations
+        )
 
         val maxLines = PsiExpressionUtils.findArgumentExpression(call, "maxLines")?.let {
             ComposeValueParser.extractIntegerLiteral(it)?.takeIf { value -> value > 0 }.knownOrUnknown()
@@ -95,31 +102,74 @@ class TextHandler : ComposableCallHandler {
     }
 
     /**
-     * Chooses a preview for literal text, a string resource, or an expression.
-     * For an Elvis expression, uses the left side as the preview.
+     * Chooses a preview for literal text, a string resource, 1-hop local immutable `val` binding,
+     * or a dynamic expression. For an Elvis expression, uses the left side as the preview.
      */
-    private fun extractPreview(expression: KtExpression?): Pair<String, TextSourceKind?> {
+    private fun extractPreview(
+        expression: KtExpression?,
+        context: TransformContext
+    ): Pair<String, TextSourceKind?> {
         val expr = expression?.let(KtPsiUtil::deparenthesize) ?: return "" to null
         // For book?.title ?: "", show book?.title in the preview.
-        val preview = if (expr is KtBinaryExpression && expr.operationToken == KtTokens.ELVIS) {
+        val rawPreview = if (expr is KtBinaryExpression && expr.operationToken == KtTokens.ELVIS) {
             expr.left?.let(KtPsiUtil::deparenthesize) ?: expr
         } else {
             expr
         }
+
+        // Follow one local immutable `val` initializer (e.g. val label = stringResource(R.string.ok)).
+        val preview = resolveSingleHopLocalText(rawPreview, context.localDeclarations)
 
         // For Text("Cancel"), show the words inside the quotes.
         if (preview is KtStringTemplateExpression && !preview.hasInterpolation()) {
             return preview.entries.joinToString("") { it.text } to TextSourceKind.LITERAL
         }
 
-        // For stringResource(R.string.cancel), show R.string.cancel as the preview.
+        // For stringResource(R.string.cancel) or CoreR.string.cancel, look up static strings.xml first.
         val resourceCall = PsiExpressionUtils.extractCallExpression(preview)
         if (resourceCall != null && PsiExpressionUtils.extractIdentifierName(resourceCall) == "stringResource") {
             val id = PsiExpressionUtils.findArgumentExpression(resourceCall, "id", positionalIndex = 0)
-            if (id != null && resourceKey.matches(id.text)) return id.text to TextSourceKind.RESOURCE_REFERENCE
+            if (id != null && resourceKey.matches(id.text)) {
+                val resolvedText = resolveStaticStringResource(id.text, resourceCall, context.stringResources)
+                if (resolvedText != null) {
+                    return resolvedText to TextSourceKind.LITERAL
+                }
+                return id.text to TextSourceKind.RESOURCE_REFERENCE
+            }
         }
         // For other expressions, show the code as written.
         return preview.text to TextSourceKind.EXPRESSION
+    }
+
+    /**
+     * Resolves a single immutable local `val` reference to its initializer expression while leaving
+     * parameters, mutable `var`s, and arbitrary expressions unchanged.
+     */
+    private fun resolveSingleHopLocalText(
+        expression: KtExpression,
+        localDeclarations: Map<String, KtExpression>
+    ): KtExpression {
+        val ref = expression as? KtNameReferenceExpression ?: return expression
+        val declared = localDeclarations[ref.getReferencedName()]
+        if (declared != null && declared != ref) {
+            return KtPsiUtil.deparenthesize(declared) ?: declared
+        }
+        return PsiExpressionUtils.resolveLocalValInitializer(ref) ?: ref
+    }
+
+    /**
+     * Resolves a static Android string resource when it has no format arguments or format placeholders.
+     */
+    private fun resolveStaticStringResource(
+        resourceIdText: String,
+        call: KtCallExpression,
+        stringResources: Map<String, String>
+    ): String? {
+        if (stringResources.isEmpty() || call.valueArguments.size > 1) return null
+        val key = resourceIdText.substringAfterLast('.')
+        val resolved = stringResources[key] ?: return null
+        if (formatPlaceholder.containsMatchIn(resolved)) return null
+        return resolved
     }
 
     /**
@@ -153,7 +203,8 @@ class TextHandler : ComposableCallHandler {
     }
 
     private companion object {
-        val resourceKey = Regex("(?:[\\w]+\\.)*R\\.string\\.[\\w]+")
+        val resourceKey = Regex("(?:[\\w]+\\.)*[A-Za-z0-9_]*R\\.string\\.[\\w]+")
+        val formatPlaceholder = Regex("%(?:\\d+\\$)?[-#+ 0,(]*(?:\\d+)?(?:\\.\\d+)?[a-zA-Z%]")
         val typographyReceivers = setOf("MaterialTheme.typography", "androidx.compose.material3.MaterialTheme.typography")
         val overflowReceivers = setOf("TextOverflow", "androidx.compose.ui.text.style.TextOverflow")
     }

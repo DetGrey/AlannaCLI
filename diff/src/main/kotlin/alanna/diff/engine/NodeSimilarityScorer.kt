@@ -9,6 +9,7 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.min
 
 /**
@@ -70,6 +71,14 @@ object NodeSimilarityScorer {
     private const val TEXT_OVERLAP_WEIGHT: Int = 10
     private const val NAME_OVERLAP_WEIGHT: Int = 4
     private const val REPEAT_OVERLAP_WEIGHT: Int = 5
+    private const val REPEAT_DIRECTION_BONUS: Int = 6
+    private const val REPEAT_DIRECTION_PENALTY: Int = -6
+    private const val REPEAT_TEXT_PROFILE_BONUS: Int = 8
+    private const val REPEAT_IMAGE_PROFILE_BONUS: Int = 6
+    private const val REPEAT_ICON_PROFILE_BONUS: Int = 4
+    private const val REPEAT_NESTED_CONTAINER_BONUS: Int = 4
+    private const val REPEAT_CHILD_COUNT_CLOSE_BONUS: Int = 6
+    private const val REPEAT_HEAD_MISMATCH_PENALTY: Int = -4
     private val GENERIC_CONTAINER_NAMES: Set<String> = setOf("box", "row", "column", "frame", "group")
     private val GRAPHIC_LEAF_KINDS: Set<LeafKind> = setOf(LeafKind.ICON, LeafKind.IMAGE, LeafKind.GENERIC)
 
@@ -78,6 +87,12 @@ object NodeSimilarityScorer {
 
     /** Minimum unordered score required to pair two leaves or text nodes. */
     internal const val MIN_UNORDERED_LEAF_OR_TEXT_SCORE: Int = 14
+
+    /** Minimum per-item score for matching a [RepeatNode] whose template is a [ContainerNode]. */
+    internal const val MIN_REPEAT_CONTAINER_ITEM_SCORE: Int = 20
+
+    /** Minimum per-item score for matching a [RepeatNode] whose template is a leaf or text node. */
+    internal const val MIN_REPEAT_LEAF_OR_TEXT_ITEM_SCORE: Int = SCORE_SAME_TYPE
 
     /**
      * Compares concrete siblings by kind, labels, layout direction, and bounded descendant text overlap.
@@ -393,6 +408,150 @@ object NodeSimilarityScorer {
             }
             else -> 0
         }
+    }
+
+    /**
+     * Scores how well one candidate Figma group matches a [RepeatNode]'s template list [template].
+     *
+     * Enforces structural compatibility and content-profile sanity (rejecting empty decorative
+     * dot containers against multi-child content cards, and text templates against pure graphic
+     * containers) so list matching ranks true homogeneous item containers highest (RC-14).
+     *
+     * @param figmaGroup Candidate consecutive Figma nodes matching `template.size`.
+     * @param template Single-iteration template nodes from [RepeatNode.nodes].
+     * @return Average item similarity score (`0` if incompatible or empty).
+     */
+    internal fun scoreRepeatTemplateGroup(
+        figmaGroup: List<LayoutNode>,
+        template: List<LayoutNode>
+    ): Int {
+        if (template.isEmpty() || figmaGroup.size != template.size) return 0
+        var total = 0
+        for (index in template.indices) {
+            val itemScore = scoreRepeatTemplateItem(figmaGroup[index], template[index])
+            if (itemScore <= 0) return 0
+            total += itemScore
+        }
+        return total / template.size
+    }
+
+    /**
+     * Returns the minimum qualifying item score required for a [RepeatNode] template.
+     */
+    internal fun minimumRepeatTemplateScore(template: List<LayoutNode>): Int =
+        if (template.any { it is ContainerNode }) MIN_REPEAT_CONTAINER_ITEM_SCORE
+        else MIN_REPEAT_LEAF_OR_TEXT_ITEM_SCORE
+
+    /**
+     * Scores a single candidate Figma item against a single Compose template node.
+     */
+    private fun scoreRepeatTemplateItem(figma: LayoutNode, templateNode: LayoutNode): Int {
+        if (!isStructurallyCompatible(figma, templateNode)) return 0
+        return when (templateNode) {
+            is ContainerNode -> if (figma is ContainerNode) scoreContainerRepeatItem(figma, templateNode) else 0
+            is TextNode -> if (figma is TextNode) scoreTexts(figma, templateNode) else 0
+            is LeafNode -> if (figma is LeafNode) scoreLeaves(figma, templateNode) else 0
+            is ChoiceNode -> scoreChoiceAgainstSingle(figma, templateNode, MAX_SCORING_DEPTH)
+            is RepeatNode -> {
+                val head = templateNode.nodes.firstOrNull() ?: return 0
+                scoreRepeatTemplateItem(figma, head)
+            }
+        }
+    }
+
+    /**
+     * Computes structural and semantic compatibility for pairing a Figma container item with a
+     * Compose repeat item template container.
+     */
+    private fun scoreContainerRepeatItem(figma: ContainerNode, template: ContainerNode): Int {
+        if (figma.children.isEmpty() && template.children.isNotEmpty()) return 0
+        if (template.children.isEmpty() && figma.children.isNotEmpty()) return 0
+
+        val templateProfile = collectCompositionProfile(template)
+        val figmaProfile = collectCompositionProfile(figma)
+
+        // Reject text-bearing templates against pure graphic groups and vice versa.
+        if (templateProfile.hasText && isPureGraphicContainer(figma)) return 0
+        if (!templateProfile.hasText && template.children.isNotEmpty() && figmaProfile.hasText) return 0
+
+        var score = SCORE_SAME_TYPE
+        when (val dir = compareIrValue(figma.direction, template.direction)) {
+            is IrValueComparison.BothKnown -> {
+                score += if (dir.figma == dir.compose) REPEAT_DIRECTION_BONUS else REPEAT_DIRECTION_PENALTY
+            }
+            is IrValueComparison.Skipped,
+            IrValueComparison.BothAbsent,
+            is IrValueComparison.PresenceMismatch -> Unit
+        }
+
+        if (hasMatchingLabel(figma.name, template.name)) {
+            score += SCORE_SAME_NAME
+        }
+        val sharedTexts = min(countSharedKnownTexts(figma, template), MAX_SAMPLED_CHILDREN)
+        score += sharedTexts * SCORE_EXACT_TEXT
+
+        score += scoreCompositionOverlap(figmaProfile, templateProfile)
+        score += scoreChildShapeAlignment(figma.children, template.children)
+        return score.coerceAtLeast(0)
+    }
+
+    private fun scoreCompositionOverlap(
+        figmaProfile: CompositionProfile,
+        templateProfile: CompositionProfile
+    ): Int {
+        var score = 0
+        if (figmaProfile.hasText && templateProfile.hasText) score += REPEAT_TEXT_PROFILE_BONUS
+        if (figmaProfile.hasImage && templateProfile.hasImage) score += REPEAT_IMAGE_PROFILE_BONUS
+        if (figmaProfile.hasIcon && templateProfile.hasIcon) score += REPEAT_ICON_PROFILE_BONUS
+        if (figmaProfile.hasNestedContainer && templateProfile.hasNestedContainer) score += REPEAT_NESTED_CONTAINER_BONUS
+        return score
+    }
+
+    private fun scoreChildShapeAlignment(
+        figmaChildren: List<LayoutNode>,
+        templateChildren: List<LayoutNode>
+    ): Int {
+        var score = 0
+        if (abs(figmaChildren.size - templateChildren.size) <= 1) {
+            score += REPEAT_CHILD_COUNT_CLOSE_BONUS
+        }
+        val figmaHead = figmaChildren.firstOrNull()
+        val templateHead = templateChildren.firstOrNull { !(it is LeafNode && it.kind == LeafKind.SPACER) }
+        if (figmaHead != null && templateHead != null && !isStructurallyCompatible(figmaHead, templateHead)) {
+            score += REPEAT_HEAD_MISMATCH_PENALTY
+        }
+        return score
+    }
+
+    private data class CompositionProfile(
+        val hasText: Boolean,
+        val hasImage: Boolean,
+        val hasIcon: Boolean,
+        val hasNestedContainer: Boolean
+    )
+
+    private fun collectCompositionProfile(root: ContainerNode): CompositionProfile {
+        var hasText = false
+        var hasImage = false
+        var hasIcon = false
+        var hasNestedContainer = false
+        forEachBoundedNode(
+            roots = root.children,
+            maxDepth = MAX_TEXT_SCAN_DEPTH,
+            shouldContinue = { !(hasText && hasImage && hasIcon && hasNestedContainer) }
+        ) { node ->
+            when (node) {
+                is TextNode -> hasText = true
+                is LeafNode -> when (node.kind) {
+                    LeafKind.IMAGE -> hasImage = true
+                    LeafKind.ICON -> hasIcon = true
+                    else -> Unit
+                }
+                is ContainerNode -> hasNestedContainer = true
+                is ChoiceNode, is RepeatNode -> Unit
+            }
+        }
+        return CompositionProfile(hasText, hasImage, hasIcon, hasNestedContainer)
     }
 
     /**

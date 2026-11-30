@@ -34,7 +34,8 @@ data class ComposeTextStyle(
     internal fun withArguments(
         call: KtCallExpression,
         themeTokens: ThemeTokensMap,
-        directTextArguments: Boolean = false
+        directTextArguments: Boolean = false,
+        localDeclarations: Map<String, KtExpression> = emptyMap()
     ): ComposeTextStyle {
         val size = PsiExpressionUtils.findArgumentExpression(call, "fontSize")
         val weight = PsiExpressionUtils.findArgumentExpression(call, "fontWeight")
@@ -59,7 +60,7 @@ data class ComposeTextStyle(
             color = if (color == null || directTextArguments && color.text in unspecifiedColors) {
                 this.color
             } else {
-                extractSemanticColor(color, themeTokens)
+                extractSemanticColor(color, themeTokens, localDeclarations)
             }
         )
     }
@@ -72,7 +73,6 @@ private data class ParsedFontSize(
 
 private val unspecifiedSizes = setOf("TextUnit.Unspecified", "androidx.compose.ui.unit.TextUnit.Unspecified")
 private val unspecifiedColors = setOf("Color.Unspecified", "androidx.compose.ui.graphics.Color.Unspecified")
-private val materialColorReceivers = setOf("MaterialTheme.colorScheme", "androidx.compose.material3.MaterialTheme.colorScheme")
 
 /**
  * Reads typography roles from the active theme definition when that definition can be identified.
@@ -258,23 +258,15 @@ private fun extractFontWeight(expression: KtExpression): Int? {
 }
 
 /**
- * Reads a foreground color literal or simple reference (e.g. `Color.Red`, `MaterialTheme.colorScheme.error`,
- * or `Palette.accent`) and resolves known MaterialTheme tokens against [themeTokens].
+ * Reads a foreground color literal, `.copy(alpha = ...)`, 1-hop local alias, or reference
+ * (e.g. `Color.Red`, `MaterialTheme.colorScheme.error`, `colors.onPrimaryContainer`, or
+ * `Palette.accent`) via [ComposeValueParser.resolveColorExpression].
  */
-internal fun extractSemanticColor(expression: KtExpression, themeTokens: ThemeTokensMap): ColorValue? {
-    val unwrapped = KtPsiUtil.deparenthesize(expression) ?: return null
-    if (unwrapped.text in unspecifiedColors) return null
-    ComposeValueParser.extractColorLiteralWithAlpha(unwrapped)?.let { return it }
-    // Keep a name like Palette.accent. A call like resolveColor() leaves the color unknown.
-    if (!isSimpleReference(unwrapped)) return null
-    val color = ComposeValueParser.extractColor(unwrapped) ?: return null
-    // Palette.primary can differ from MaterialTheme.colorScheme.primary, so only look up the second one in the theme.
-    return if ((unwrapped as? KtDotQualifiedExpression)?.receiverExpression?.text in materialColorReceivers) {
-        themeTokens.resolveColor(color)
-    } else {
-        color
-    }
-}
+internal fun extractSemanticColor(
+    expression: KtExpression,
+    themeTokens: ThemeTokensMap,
+    localDeclarations: Map<String, KtExpression> = emptyMap()
+): ColorValue? = ComposeValueParser.resolveColorExpression(expression, themeTokens, localDeclarations)
 
 private fun isSimpleReference(expression: KtExpression): Boolean = when (expression) {
     is KtNameReferenceExpression -> true

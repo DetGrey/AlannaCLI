@@ -87,7 +87,7 @@ class VisualLeafHandler : ComposableCallHandler {
         return when (expr.text) {
             in UNSPECIFIED_COLORS -> IrValue.Absent
             in LOCAL_CONTENT_COLORS -> IrValue.Unknown("Icon tint is inherited from LocalContentColor")
-            else -> extractSemanticColor(expr, context.themeTokens)
+            else -> extractSemanticColor(expr, context.themeTokens, context.localDeclarations)
                 .knownOrUnknown("Icon tint could not be read")
         }
     }

@@ -1,5 +1,6 @@
 package alanna.diff.engine
 
+import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutNode
@@ -23,18 +24,195 @@ internal class SequentialChildAligner(
 ) {
 
     /**
-     * Aligns [figmaChildren] and [visualCompose] strictly in source order.
+     * Aligns [figmaChildren] and [visualCompose] sequentially for pure flow containers, or splits
+     * out `isOverlay` (`ABSOLUTE`) Figma children for semantic pairing before running strict
+     * sequential alignment on all remaining `AUTO` flow siblings (RC-16).
      *
      * @param figmaChildren Ordered visible children from a Figma [ContainerNode].
      * @param visualCompose Compose children with non-visual residual `Spacer` leaves already removed.
-     * @return Deterministic list of sequential [ChildAlignmentStep]s.
+     * @return Deterministic list of alignment steps.
      */
     fun align(
         figmaChildren: List<LayoutNode>,
         visualCompose: List<LayoutNode>
     ): List<ChildAlignmentStep> {
-        val steps = mutableListOf<ChildAlignmentStep>()
         val figma = if (figmaChildren is RandomAccess) figmaChildren else figmaChildren.toList()
+        if (figma.any { it.isOverlay }) {
+            return alignHybridWithOverlays(figma, visualCompose)
+        }
+        return alignSequentialOnly(figma, visualCompose)
+    }
+
+    /**
+     * Pairs Figma `isOverlay` (`ABSOLUTE`) children against the highest-scoring matching Compose
+     * siblings regardless of z-order, then aligns all non-overlay flow children strictly sequentially.
+     */
+    private fun alignHybridWithOverlays(
+        figma: List<LayoutNode>,
+        visualCompose: List<LayoutNode>
+    ): List<ChildAlignmentStep> {
+        val expandedCompose = expandChoicesForOverlayContainer(figma, visualCompose)
+        val overlayMatchedCompose = BooleanArray(expandedCompose.size)
+        val overlayMatchedFigma = BooleanArray(figma.size)
+        val overlayPairsByComposeIndex = arrayOfNulls<ChildAlignmentStep.MatchedPair>(expandedCompose.size)
+
+        val candidates = collectOverlayCandidates(figma, expandedCompose)
+        for (candidate in candidates) {
+            if (overlayMatchedFigma[candidate.figmaIndex] || overlayMatchedCompose[candidate.composeIndex]) {
+                continue
+            }
+            overlayMatchedFigma[candidate.figmaIndex] = true
+            overlayMatchedCompose[candidate.composeIndex] = true
+            overlayPairsByComposeIndex[candidate.composeIndex] =
+                ChildAlignmentStep.MatchedPair(figma[candidate.figmaIndex], expandedCompose[candidate.composeIndex])
+        }
+
+        val flowFigma = figma.indices
+            .filterNot { figma[it].isOverlay }
+            .map { figma[it] }
+        val flowCompose = expandedCompose.indices
+            .filterNot { overlayMatchedCompose[it] }
+            .map { expandedCompose[it] }
+        val flowSteps = alignSequentialOnly(flowFigma, flowCompose)
+
+        return buildList {
+            for (composeIndex in overlayPairsByComposeIndex.indices) {
+                overlayPairsByComposeIndex[composeIndex]?.let(::add)
+            }
+            addAll(flowSteps)
+            for (figmaIndex in figma.indices) {
+                if (figma[figmaIndex].isOverlay && !overlayMatchedFigma[figmaIndex]) {
+                    add(ChildAlignmentStep.UnmatchedFigma(figma[figmaIndex]))
+                }
+            }
+        }
+    }
+
+    /**
+     * Expands [ChoiceNode]s against the full Auto Layout container (including overlays) so overlay
+     * candidates inside slots (e.g. mode-specific bottom bars in `Scaffold`) participate in matching.
+     */
+    private fun expandChoicesForOverlayContainer(
+        figma: List<LayoutNode>,
+        visualCompose: List<LayoutNode>
+    ): List<LayoutNode> {
+        val expanded = mutableListOf<LayoutNode>()
+        val queue = ArrayDeque(visualCompose)
+        val figmaSignals = scorer.collectSubtreeSignals(figma)
+        var expansions = 0
+        while (queue.isNotEmpty()) {
+            val head = queue.removeFirst()
+            if (head is ChoiceNode && expansions < MAX_OVERLAY_CHOICE_EXPANSIONS) {
+                expansions++
+                val branch = selectOverlayContainerBranch(head, figma, figmaSignals)
+                val branchNodes = filterVisualComposeNodes(branch.nodes)
+                for (i in branchNodes.indices.reversed()) {
+                    queue.addFirst(branchNodes[i])
+                }
+            } else {
+                expanded.add(head)
+            }
+        }
+        return expanded
+    }
+
+    /**
+     * Selects the best branch of [choice] without anchoring to `figma[0]`, matching each branch
+     * node against its best counterpart anywhere in [figma] plus bounded subtree signal overlap.
+     */
+    private fun selectOverlayContainerBranch(
+        choice: ChoiceNode,
+        figma: List<LayoutNode>,
+        figmaSignals: NodeSimilarityScorer.SubtreeSignals
+    ): ChoiceBranch {
+        val hasEmptyAlternative = choice.hasEmptyAlternative
+        val candidates = if (choice.isOptional && choice.branches.none { it.nodes.isEmpty() }) {
+            choice.branches + ChoiceBranch(emptyList())
+        } else {
+            choice.branches
+        }
+        if (candidates.isEmpty()) return ChoiceBranch(emptyList())
+
+        var bestBranch = candidates.first()
+        var bestScore = scoreOverlayBranch(bestBranch, figma, figmaSignals, hasEmptyAlternative)
+        for (index in 1 until candidates.size) {
+            val candidate = candidates[index]
+            val score = scoreOverlayBranch(candidate, figma, figmaSignals, hasEmptyAlternative)
+            if (score > bestScore) {
+                bestScore = score
+                bestBranch = candidate
+            }
+        }
+        return bestBranch
+    }
+
+    private fun scoreOverlayBranch(
+        branch: ChoiceBranch,
+        figma: List<LayoutNode>,
+        figmaSignals: NodeSimilarityScorer.SubtreeSignals,
+        hasEmptyAlternative: Boolean
+    ): Int {
+        if (branch.nodes.isEmpty()) return 0
+        val overlap = scorer.scoreSubtreeOverlap(branch.nodes, figmaSignals)
+        if (hasEmptyAlternative && branch.nodes.all { it is ContainerNode } && overlap <= 0) {
+            return UNRELATED_OVERLAY_BRANCH_SCORE
+        }
+        val directBest = branch.nodes.sumOf { branchNode ->
+            figma.maxOfOrNull { figmaNode -> scorer.scoreForUnorderedMatch(figmaNode, branchNode) } ?: 0
+        }
+        return directBest + overlap
+    }
+
+    /**
+     * Collects candidate matches between `isOverlay` Figma children and Compose siblings, sorted
+     * deterministically by highest similarity score, then Compose index, then Figma index.
+     */
+    private fun collectOverlayCandidates(
+        figma: List<LayoutNode>,
+        compose: List<LayoutNode>
+    ): List<OverlayPairCandidate> {
+        val candidates = mutableListOf<OverlayPairCandidate>()
+        for (figmaIndex in figma.indices) {
+            val figmaOverlay = figma[figmaIndex]
+            if (!figmaOverlay.isOverlay) continue
+            for (composeIndex in compose.indices) {
+                val score = scoreOverlayCandidate(figmaOverlay, compose[composeIndex])
+                if (score > 0) {
+                    candidates.add(OverlayPairCandidate(figmaIndex, composeIndex, score))
+                }
+            }
+        }
+        candidates.sortWith(
+            compareByDescending<OverlayPairCandidate> { it.score }
+                .thenBy { it.composeIndex }
+                .thenBy { it.figmaIndex }
+        )
+        return candidates
+    }
+
+    private fun scoreOverlayCandidate(figmaOverlay: LayoutNode, composeNode: LayoutNode): Int {
+        val unorderedScore = scorer.scoreForUnorderedMatch(figmaOverlay, composeNode)
+        if (unorderedScore > 0) return unorderedScore
+        if (figmaOverlay is ContainerNode && composeNode is ContainerNode) {
+            val evidence = scorer.compareSiblings(figmaOverlay, composeNode)
+            if (evidence != SiblingMatchEvidence.INCOMPATIBLE_TYPES &&
+                evidence != SiblingMatchEvidence.SEMANTIC_CONFLICT &&
+                scorer.hasContainerMatchEvidence(figmaOverlay, composeNode)
+            ) {
+                return scorer.scoreNodePair(figmaOverlay, composeNode)
+            }
+        }
+        return 0
+    }
+
+    /**
+     * Strict sequential alignment loop for Auto Layout siblings.
+     */
+    private fun alignSequentialOnly(
+        figma: List<LayoutNode>,
+        visualCompose: List<LayoutNode>
+    ): List<ChildAlignmentStep> {
+        val steps = mutableListOf<ChildAlignmentStep>()
         val compose = ComposeSiblings(visualCompose)
         var figmaIndex = 0
 
@@ -246,7 +424,15 @@ internal class SequentialChildAligner(
         private data class RequiredSibling(val node: LayoutNode, val slots: Long)
     }
 
+    private data class OverlayPairCandidate(
+        val figmaIndex: Int,
+        val composeIndex: Int,
+        val score: Int
+    )
+
     private companion object {
         private const val MAX_GENERIC_CONTAINER_CHILD_DELTA: Int = 2
+        private const val MAX_OVERLAY_CHOICE_EXPANSIONS: Int = 32
+        private const val UNRELATED_OVERLAY_BRANCH_SCORE: Int = -1000
     }
 }

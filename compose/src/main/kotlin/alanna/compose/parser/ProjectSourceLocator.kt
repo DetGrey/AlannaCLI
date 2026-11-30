@@ -103,18 +103,46 @@ internal object ProjectSourceLocator {
     fun candidateSourceRoots(projectRoot: Path): List<Path> {
         val roots = linkedSetOf<Path>()
         roots.add(projectRoot)
-        addUnconditionalModuleSourceRoots(projectRoot.resolve("app"), roots)
-        addUnconditionalModuleSourceRoots(projectRoot, roots)
-
-        val includedModuleDirs = parseIncludedModuleDirs(projectRoot)
-        if (includedModuleDirs.isNotEmpty()) {
-            for (moduleDir in includedModuleDirs) {
+        for (moduleDir in candidateModuleDirs(projectRoot)) {
+            // Preserve standard project-root and `app` java/kotlin roots even before directories exist on disk.
+            if (moduleDir == projectRoot || moduleDir == projectRoot.resolve("app")) {
+                addUnconditionalModuleSourceRoots(moduleDir, roots)
+            } else {
                 addExistingModuleSourceRoots(moduleDir, roots)
             }
-        } else {
-            discoverModuleSourceRoots(projectRoot, roots)
         }
         return roots.toList()
+    }
+
+    /**
+     * Collects existing default-locale `src/main/res/values/strings.xml` files across the calling
+     * file's module, the `app` module, and declared/discovered workspace modules (RC-13).
+     *
+     * Orders the calling module's resource file first so feature-local overrides win on key lookup.
+     *
+     * @param filePath Path to the calling Kotlin source file.
+     * @param projectRoot Optional explicit workspace/project root override.
+     * @return Deduplicated ordered list of existing `strings.xml` files.
+     */
+    fun candidateStringResourceFiles(
+        filePath: Path,
+        projectRoot: Path? = null
+    ): List<Path> {
+        val files = linkedSetOf<Path>()
+        val normalizedFile = filePath.toAbsolutePath().normalize()
+        // Probe the caller's own module first so feature resources take precedence over workspace/core defaults.
+        val callingModuleDir = inferEnclosingModuleDir(normalizedFile)
+        if (callingModuleDir != null) {
+            addExistingStringResourceFile(callingModuleDir, files)
+        }
+
+        val effectiveRoot = projectRoot?.toAbsolutePath()?.normalize() ?: inferProjectRoot(normalizedFile)
+        if (effectiveRoot != null) {
+            for (moduleDir in candidateModuleDirs(effectiveRoot)) {
+                addExistingStringResourceFile(moduleDir.toAbsolutePath().normalize(), files)
+            }
+        }
+        return files.toList()
     }
 
     /**
@@ -171,6 +199,13 @@ internal object ProjectSourceLocator {
             .firstOrNull { Files.isDirectory(it) }
     }
 
+    /**
+     * Parses `include(...)` and bare `include` declarations from `settings.gradle(.kts)` under
+     * [projectRoot] into resolved existing module directories, honoring `project(...).projectDir` overrides.
+     *
+     * @param projectRoot Root directory of the Gradle workspace.
+     * @return Ordered list of existing included module directories, or empty if no static includes were found.
+     */
     private fun parseIncludedModuleDirs(projectRoot: Path): List<Path> {
         val settingsFile = listOf("settings.gradle.kts", "settings.gradle")
             .map { projectRoot.resolve(it) }
@@ -178,6 +213,7 @@ internal object ProjectSourceLocator {
             ?: return emptyList()
 
         val rawContent = runCatching { Files.readString(settingsFile) }.getOrNull() ?: return emptyList()
+        // Strip single-line comments before regex matching so commented-out modules are ignored.
         val content = stripLineComments(rawContent)
         val projectDirOverrides = parseProjectDirOverrides(projectRoot, content)
         val moduleDirs = linkedSetOf<Path>()
@@ -187,11 +223,24 @@ internal object ProjectSourceLocator {
         return moduleDirs.toList()
     }
 
+    /**
+     * Removes full-line `//` comments from Gradle build/settings script text prior to regex matching.
+     *
+     * @param content Raw Gradle script file content.
+     * @return Script text without commented-out lines.
+     */
     private fun stripLineComments(content: String): String =
         content.lineSequence()
             .filterNot { it.trimStart().startsWith("//") }
             .joinToString("\n")
 
+    /**
+     * Extracts custom `project(":module").projectDir = file("...")` mappings from Gradle settings [content].
+     *
+     * @param projectRoot Workspace root directory used to resolve relative `projectDir` paths.
+     * @param content Comment-stripped `settings.gradle(.kts)` content.
+     * @return Map from Gradle module path (e.g. `:design`) to its normalized custom directory.
+     */
     private fun parseProjectDirOverrides(projectRoot: Path, content: String): Map<String, Path> {
         val overrides = HashMap<String, Path>()
         for (match in PROJECT_DIR_OVERRIDE_REGEX.findAll(content)) {
@@ -202,6 +251,14 @@ internal object ProjectSourceLocator {
         return overrides
     }
 
+    /**
+     * Collects existing filesystem directories referenced inside Gradle `include` regex [matches].
+     *
+     * @param matches Regex match results whose capture group 1 holds the quoted module arguments.
+     * @param projectRoot Workspace root directory for default colon-to-path mapping.
+     * @param overrides Explicit `projectDir` overrides keyed by module path.
+     * @param target Mutable set receiving each verified existing module directory.
+     */
     private fun collectIncludedModules(
         matches: Sequence<MatchResult>,
         projectRoot: Path,
@@ -213,6 +270,7 @@ internal object ProjectSourceLocator {
             for (quoted in QUOTED_STRING_REGEX.findAll(args)) {
                 val moduleName = quoted.groupValues[1].trim()
                 if (moduleName.isEmpty()) continue
+                // Prefer explicit project(...).projectDir overrides before standard Gradle colon-segment mapping.
                 val dir = overrides[moduleName] ?: resolveDefaultModuleDir(projectRoot, moduleName)
                 if (Files.isDirectory(dir)) {
                     target.add(dir)
@@ -221,6 +279,14 @@ internal object ProjectSourceLocator {
         }
     }
 
+    /**
+     * Maps a standard Gradle module path (e.g. `:feature:detail`) under [projectRoot] into its
+     * nested filesystem directory path (`<projectRoot>/feature/detail`).
+     *
+     * @param projectRoot Root directory of the Gradle workspace.
+     * @param moduleName Colon-delimited Gradle project path.
+     * @return Resolved filesystem directory path for the module.
+     */
     private fun resolveDefaultModuleDir(projectRoot: Path, moduleName: String): Path {
         val segments = moduleName.trimStart(':').split(':').filter { it.isNotBlank() }
         var current = projectRoot
@@ -230,17 +296,95 @@ internal object ProjectSourceLocator {
         return current
     }
 
-    private fun discoverModuleSourceRoots(projectRoot: Path, roots: MutableSet<Path>) {
+    /**
+     * Returns candidate module directories under [projectRoot], ordering `app` and the root first,
+     * followed by modules parsed from `settings.gradle(.kts)` or a bounded 2-level directory fallback.
+     *
+     * @param projectRoot Workspace or single-module root directory.
+     * @return Deduplicated ordered list of candidate module directories.
+     */
+    private fun candidateModuleDirs(projectRoot: Path): List<Path> {
+        val modules = linkedSetOf<Path>()
+        modules.add(projectRoot.resolve("app"))
+        modules.add(projectRoot)
+
+        val includedModuleDirs = parseIncludedModuleDirs(projectRoot)
+        if (includedModuleDirs.isNotEmpty()) {
+            modules.addAll(includedModuleDirs)
+        } else {
+            // Fall back to shallow directory discovery when settings uses dynamic includes or is absent.
+            discoverModuleDirs(projectRoot, modules)
+        }
+        return modules.toList()
+    }
+
+    /**
+     * Walks upwards from [filePath]'s parent directory to locate the nearest enclosing Android/Kotlin
+     * module directory (identified by `src/main`, a module build file, or a workspace root marker).
+     *
+     * @param filePath Normalized path of the calling Kotlin source file.
+     * @return Enclosing module directory, or `null` if none is found along ancestor paths.
+     */
+    private fun inferEnclosingModuleDir(filePath: Path): Path? {
+        var current: Path? = filePath.parent
+        while (current != null) {
+            // Stop at the innermost directory containing `src/main` or a module build script.
+            if (Files.isDirectory(current.resolve("src").resolve("main")) ||
+                MODULE_ROOT_MARKERS.any { Files.exists(current.resolve(it)) }
+            ) {
+                return current
+            }
+            // Do not walk past the top-level repository/Gradle workspace boundary.
+            if (WORKSPACE_ROOT_MARKERS.any { Files.exists(current.resolve(it)) }) {
+                return current
+            }
+            current = current.parent
+        }
+        return null
+    }
+
+    /**
+     * Scans up to 2 directory levels under [projectRoot] (skipping ignored build/toolchain folders)
+     * and adds potential sub-module directories to [modules].
+     *
+     * @param projectRoot Workspace root directory to scan shallowly.
+     * @param modules Mutable set accumulating candidate sub-module directories.
+     */
+    private fun discoverModuleDirs(projectRoot: Path, modules: MutableSet<Path>) {
         if (!Files.isDirectory(projectRoot)) return
         val levelOneDirs = listChildDirectories(projectRoot)
         for (dir in levelOneDirs) {
-            addExistingModuleSourceRoots(dir, roots)
-            for (nestedDir in listChildDirectories(dir)) {
-                addExistingModuleSourceRoots(nestedDir, roots)
-            }
+            modules.add(dir)
+            // Support nested multi-module layouts such as `:core:ui` or `:feature:detail`.
+            modules.addAll(listChildDirectories(dir))
         }
     }
 
+    /**
+     * Appends `<moduleDir>/src/main/res/values/strings.xml` to [target] if it exists as a regular file.
+     *
+     * @param moduleDir Candidate module directory to probe.
+     * @param target Mutable set collecting normalized `strings.xml` paths in lookup order.
+     */
+    private fun addExistingStringResourceFile(moduleDir: Path, target: MutableSet<Path>) {
+        val stringsFile = moduleDir.resolve("src")
+            .resolve("main")
+            .resolve("res")
+            .resolve("values")
+            .resolve("strings.xml")
+            .toAbsolutePath()
+            .normalize()
+        if (Files.isRegularFile(stringsFile)) {
+            target.add(stringsFile)
+        }
+    }
+
+    /**
+     * Lists sorted direct child directories of [parent], excluding [IGNORED_DISCOVERY_DIRS].
+     *
+     * @param parent Directory whose immediate subdirectories should be listed.
+     * @return Sorted list of qualifying child directories, or empty on I/O errors.
+     */
     private fun listChildDirectories(parent: Path): List<Path> = runCatching {
         Files.list(parent).use { stream ->
             stream.filter { Files.isDirectory(it) && it.name !in IGNORED_DISCOVERY_DIRS }
@@ -249,12 +393,24 @@ internal object ProjectSourceLocator {
         }
     }.getOrDefault(emptyList())
 
+    /**
+     * Unconditionally appends `<moduleDir>/src/main/java` and `<moduleDir>/src/main/kotlin` to [roots].
+     *
+     * @param moduleDir Base root or `app` module directory.
+     * @param roots Mutable set receiving standard JVM/Android source roots.
+     */
     private fun addUnconditionalModuleSourceRoots(moduleDir: Path, roots: MutableSet<Path>) {
         val mainDir = moduleDir.resolve("src").resolve("main")
         roots.add(mainDir.resolve("java"))
         roots.add(mainDir.resolve("kotlin"))
     }
 
+    /**
+     * Appends `<moduleDir>/src/main/java` and `<moduleDir>/src/main/kotlin` to [roots] when they exist on disk.
+     *
+     * @param moduleDir Discovered or included sub-module directory.
+     * @param roots Mutable set receiving existing source roots.
+     */
     private fun addExistingModuleSourceRoots(moduleDir: Path, roots: MutableSet<Path>) {
         val mainDir = moduleDir.resolve("src").resolve("main")
         val javaDir = mainDir.resolve("java")

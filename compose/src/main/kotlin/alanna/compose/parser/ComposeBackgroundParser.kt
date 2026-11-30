@@ -14,20 +14,28 @@ import org.jetbrains.kotlin.psi.KtProperty
 
 // A background call with no readable paint argument still declares a background.
 /**
- * Reads a Compose background paint such as `Color.Red` or a theme token.
+ * Reads a Compose background paint such as `Color.Red` or a theme token (including 1-hop
+ * local aliases like `val colors = MaterialTheme.colorScheme`).
  * Returns unknown when the paint cannot be read or the expression is missing.
  */
-internal fun extractBackgroundPaint(expression: KtExpression?): IrValue<BackgroundStyle> =
-    expression?.let { extractPaint(it, resolveReference = true) }
+internal fun extractBackgroundPaint(
+    expression: KtExpression?,
+    localDeclarations: Map<String, KtExpression> = emptyMap()
+): IrValue<BackgroundStyle> =
+    expression?.let { extractPaint(it, resolveReference = true, localDeclarations = localDeclarations) }
         ?: IrValue.Unknown("Background paint is missing")
 
 /**
  * Recognizes solid colors and theme tokens, including a `Color.copy(alpha = ...)` override.
  * Can follow one readable property initializer when `resolveReference` is true.
  */
-private fun extractPaint(expression: KtExpression, resolveReference: Boolean): IrValue<BackgroundStyle> {
+private fun extractPaint(
+    expression: KtExpression,
+    resolveReference: Boolean,
+    localDeclarations: Map<String, KtExpression>
+): IrValue<BackgroundStyle> {
     if (expression is KtParenthesizedExpression) {
-        return expression.expression?.let { extractPaint(it, resolveReference) }
+        return expression.expression?.let { extractPaint(it, resolveReference, localDeclarations) }
             ?: IrValue.Unknown("Background paint is missing")
     }
 
@@ -37,15 +45,13 @@ private fun extractPaint(expression: KtExpression, resolveReference: Boolean): I
         val selector = expression.selectorExpression
         val receiver = expression.receiverExpression
         // Keep the theme token so theme folding can attach light and dark palette values.
-        if (selector is KtNameReferenceExpression && receiver.text in setOf(
-                "MaterialTheme.colorScheme",
-                "androidx.compose.material3.MaterialTheme.colorScheme"
-            )
+        if (selector is KtNameReferenceExpression &&
+            ComposeValueParser.isMaterialColorSchemeReceiver(receiver, localDeclarations)
         ) {
             return IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(selector.getReferencedName())))
         }
         if (selector is KtCallExpression && PsiExpressionUtils.extractIdentifierName(selector) == "copy") {
-            val base = extractPaint(receiver, resolveReference)
+            val base = extractPaint(receiver, resolveReference, localDeclarations)
             val solid = (base as? IrValue.Known)?.value as? BackgroundStyle.Solid ?: return base
             return applyAlphaOverride(solid, selector)
         }
@@ -56,11 +62,20 @@ private fun extractPaint(expression: KtExpression, resolveReference: Boolean): I
     }
 
     if (resolveReference) {
-        val property = PsiExpressionUtils.resolveSameFileDeclaration(expression) as? KtProperty
-        // Mutable, custom getter, and overridable properties can return a different paint at runtime.
-        val initializer = property?.takeIf { !it.isVar && it.getter == null && !it.hasModifier(KtTokens.OPEN_KEYWORD) }?.initializer
-        // Inspect one initializer without following a second property reference.
-        if (initializer != null) return extractPaint(initializer, resolveReference = false)
+        val declaration = PsiExpressionUtils.resolveSameFileDeclaration(expression)
+        if (declaration != null) {
+            val property = declaration as? KtProperty
+            // Mutable, custom getter, and overridable properties or parameters can change at runtime.
+            val initializer = property?.takeIf { !it.isVar && it.getter == null && !it.hasModifier(KtTokens.OPEN_KEYWORD) }?.initializer
+            // Inspect one initializer without following a second property reference.
+            if (initializer != null) return extractPaint(initializer, resolveReference = false, localDeclarations = localDeclarations)
+            return IrValue.Unknown("Background paint could not be read")
+        }
+        val refName = (expression as? KtNameReferenceExpression)?.getReferencedName()
+        val localDeclared = if (refName != null) localDeclarations[refName] else null
+        if (localDeclared != null && localDeclared != expression) {
+            return extractPaint(localDeclared, resolveReference = false, localDeclarations = localDeclarations)
+        }
     }
     return IrValue.Unknown("Background paint could not be read")
 }

@@ -61,6 +61,22 @@ data class IrPassResult(
 )
 
 /**
+ * Collects deduplicated [PreDiffWarning.SuggestedDimensionToken] warnings directly referenced on
+ * this single [LayoutNode] without descending into children or inactive choice branches.
+ *
+ * @return Suggested-token warnings declared directly on this node.
+ */
+fun LayoutNode.collectDirectSuggestedTokenWarnings(): List<PreDiffWarning.SuggestedDimensionToken> = buildList {
+    directDimensionTokens()
+        .filter { it.isSuggested && it.suggestedDp != null }
+        .distinctBy { it.name to it.suggestedDp }
+        .forEach { token ->
+            val suggestedDp = token.suggestedDp ?: return@forEach
+            add(PreDiffWarning.SuggestedDimensionToken(token.name, suggestedDp, sourceLocation))
+        }
+}
+
+/**
  * Traverses this [LayoutNode] tree in document order and collects [PreDiffWarning.SuggestedDimensionToken]
  * warnings for every unresolved [DimensionValue.TokenRef] carrying a `suggestedDp` approximation.
  *
@@ -71,13 +87,7 @@ data class IrPassResult(
  */
 fun LayoutNode.collectSuggestedTokenWarnings(): List<PreDiffWarning.SuggestedDimensionToken> = buildList {
     fun visit(node: LayoutNode) {
-        node.directDimensionTokens()
-            .filter { it.isSuggested && it.suggestedDp != null }
-            .distinctBy { it.name to it.suggestedDp }
-            .forEach { token ->
-                val suggestedDp = token.suggestedDp ?: return@forEach
-                add(PreDiffWarning.SuggestedDimensionToken(token.name, suggestedDp, node.sourceLocation))
-            }
+        addAll(node.collectDirectSuggestedTokenWarnings())
         node.directChildren().forEach(::visit)
     }
     visit(this@collectSuggestedTokenWarnings)

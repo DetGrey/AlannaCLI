@@ -395,4 +395,41 @@ class ComposeValueParserTest {
         val arg = call.valueArguments.first().getArgumentExpression()
         assertNull(ComposeValueParser.extractFloat(arg))
     }
+
+    /**
+     * Checks that resolveColorExpression resolves local MaterialTheme colorScheme aliases and
+     * `.copy(alpha = ...)` variants while leaving custom `Palette.primary` tokens unguessed.
+     */
+    @Test
+    fun `resolveColorExpression resolves colorScheme aliases and copy alpha while isolating custom objects`(
+        psi: PsiTestEnvironment
+    ) {
+        val tokens = ThemeTokensMap(
+            light = mapOf("primary" to "#FF7E1E80", "onPrimaryContainer" to "#FF31111D"),
+            dark = mapOf("primary" to "#FFEBB2FF", "onPrimaryContainer" to "#FFFFD8E4")
+        )
+        val aliasExpr = psi.parseCall("Holder(MaterialTheme.colorScheme)").valueArguments.single().getArgumentExpression()!!
+        val locals = mapOf("colors" to aliasExpr)
+
+        val directAlias = psi.parseCall("Text(color = colors.onPrimaryContainer)").valueArguments.single().getArgumentExpression()
+        val copiedAlias = psi.parseCall("Text(color = colors.onPrimaryContainer.copy(alpha = 0.5f))").valueArguments.single().getArgumentExpression()
+        val customObj = psi.parseCall("Text(color = Palette.primary)").valueArguments.single().getArgumentExpression()
+
+        val resolvedAlias = assertIs<ColorValue.TokenRef>(
+            ComposeValueParser.resolveColorExpression(directAlias, tokens, locals)
+        )
+        assertEquals(IrValue.Known("#FF31111D"), resolvedAlias.resolvedHex)
+        assertEquals(IrValue.Known("#FFFFD8E4"), resolvedAlias.resolvedDarkHex)
+
+        val resolvedCopy = assertIs<ColorValue.TokenRef>(
+            ComposeValueParser.resolveColorExpression(copiedAlias, tokens, locals)
+        )
+        assertEquals(IrValue.Known("#8031111D"), resolvedCopy.resolvedHex)
+        assertEquals(IrValue.Known("#80FFD8E4"), resolvedCopy.resolvedDarkHex)
+
+        val unresolvedCustom = assertIs<ColorValue.TokenRef>(
+            ComposeValueParser.resolveColorExpression(customObj, tokens, locals)
+        )
+        assertEquals(IrValue.Unknown(), unresolvedCustom.resolvedHex)
+    }
 }

@@ -94,4 +94,44 @@ class ProjectSourceLocatorTest {
         assertTrue(roots.contains(coreUiKotlin))
         assertTrue(roots.none { it == buildKotlin })
     }
+
+    /**
+     * Verifies that `candidateStringResourceFiles` discovers default-locale `values/strings.xml`
+     * files across calling module, `app`, and workspace modules while ignoring localized `values-*` folders.
+     */
+    @Test
+    fun `discovers default strings xml across calling module app and included modules`(@TempDir tempDir: Path) {
+        Files.writeString(
+            tempDir.resolve("settings.gradle.kts"),
+            """include(":app", ":feature:booking", ":core:ui")"""
+        )
+        val screenFile = tempDir.resolve("feature/booking/src/main/kotlin/com/example/BookingScreen.kt")
+        val featureStrings = tempDir.resolve("feature/booking/src/main/res/values/strings.xml")
+        val localizedStrings = tempDir.resolve("feature/booking/src/main/res/values-da/strings.xml")
+        val appStrings = tempDir.resolve("app/src/main/res/values/strings.xml")
+        val coreStrings = tempDir.resolve("core/ui/src/main/res/values/strings.xml")
+
+        Files.createDirectories(screenFile.parent)
+        Files.createDirectories(featureStrings.parent)
+        Files.createDirectories(localizedStrings.parent)
+        Files.createDirectories(appStrings.parent)
+        Files.createDirectories(coreStrings.parent)
+        Files.writeString(screenFile, "package com.example")
+        Files.writeString(featureStrings, "<resources/>")
+        Files.writeString(localizedStrings, "<resources/>")
+        Files.writeString(appStrings, "<resources/>")
+        Files.writeString(coreStrings, "<resources/>")
+
+        val discovered = ProjectSourceLocator.candidateStringResourceFiles(screenFile, tempDir)
+
+        assertEquals(
+            listOf(
+                featureStrings.toAbsolutePath().normalize(),
+                appStrings.toAbsolutePath().normalize(),
+                coreStrings.toAbsolutePath().normalize()
+            ),
+            discovered
+        )
+        assertTrue(localizedStrings.toAbsolutePath().normalize() !in discovered)
+    }
 }

@@ -7,15 +7,20 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DimensionValue
+import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
@@ -38,6 +43,7 @@ import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtReturnExpression
@@ -45,7 +51,10 @@ import org.jetbrains.kotlin.psi.KtSafeQualifiedExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtValueArgumentList
 import org.jetbrains.kotlin.psi.KtWhenExpression
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Transforms a resolved Jetpack Compose AST ([TargetComposableResolution]) into a canonical
@@ -71,6 +80,8 @@ class ComposeIrTransformer(
 
         private val LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed", "repeat")
         private val LAZY_ITEM_CALLEE_NAMES: Set<String> = setOf("item", "items", "itemsIndexed")
+        private val SAFE_LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed")
+        private val TRANSPARENT_RUNTIME_WRAPPERS: Set<String> = setOf("key")
 
         /**
          * Material Design components (buttons and chips) that are structurally rendered with two nested layers:
@@ -100,8 +111,15 @@ class ComposeIrTransformer(
         val typographyStyles: Map<String, ComposeTextStyle>
     )
 
+    private data class CachedStringResourceFile(
+        val lastModified: FileTime?,
+        val entries: Map<String, String>
+    )
+
     @Volatile
     private var lastThemeSnapshot: CachedThemeSnapshot? = null
+
+    private val stringResourceCache = ConcurrentHashMap<Path, CachedStringResourceFile>()
 
     /**
      * Transforms the target Composable from [parsedFile] into a canonical [LayoutNode] hierarchy.
@@ -144,6 +162,7 @@ class ComposeIrTransformer(
             filePath = parsedFile.filePath.toAbsolutePath().normalize(),
             functionKey = resolution.target.name.orEmpty()
         )
+        val stringResources = resolveStringResources(parsedFile.filePath, projectRoot)
         // Build transformation context containing file path, document, intra-file lookup table, recursion guard, and theme tokens
         val context = TransformContext(
             filePath = parsedFile.filePath,
@@ -157,7 +176,8 @@ class ComposeIrTransformer(
             typographyStyles = effectiveTypography,
             parsedFile = parsedFile,
             crossFileDepth = 0,
-            externalLookupSession = externalLookupSession
+            externalLookupSession = externalLookupSession,
+            stringResources = stringResources
         )
 
         val targetFunction = resolution.target
@@ -178,10 +198,11 @@ class ComposeIrTransformer(
             )
         }
 
-        // Apply constant folding pass for theme tokens (FR-15, Rule 3)
+        // Apply constant folding pass for theme color and dimension tokens (FR-15, Rule 3)
         return if (effectiveTokens.light.isNotEmpty() ||
             effectiveTokens.dark.isNotEmpty() ||
-            effectiveTokens.palette.isNotEmpty()
+            effectiveTokens.palette.isNotEmpty() ||
+            effectiveTokens.dimensions.isNotEmpty()
         ) {
             foldThemeTokens(rootNode, effectiveTokens)
         } else {
@@ -220,6 +241,7 @@ class ComposeIrTransformer(
     ): List<LayoutNode> {
         val statements = block.statements
         val blockDeclarations = statements.filterIsInstance<KtProperty>().mapNotNull { prop ->
+            if (prop.isVar || prop.getter != null) return@mapNotNull null
             val name = prop.name ?: return@mapNotNull null
             val init = prop.initializer ?: return@mapNotNull null
             name to init
@@ -344,6 +366,16 @@ class ComposeIrTransformer(
                 }
                 return emptyList()
             }
+            // Safe-call loops (e.g. `items?.forEach { ... }`) produce an optional RepeatNode.
+            if (selectorName in SAFE_LOOP_CALLEE_NAMES) {
+                val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
+                val location = extractSourceLocation(call, context.filePath, context.document)
+                return createRepeatNode(
+                    nodes = extractNodesFromBlock(body, context),
+                    count = IrValue.Unknown("Dynamic collection size"),
+                    location = location
+                ).map { it.markOptional() }
+            }
             // Other safe-call selectors are outside the supported UI pattern.
             if (selectorName != "let") return emptyList()
             val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
@@ -405,6 +437,12 @@ class ComposeIrTransformer(
                 IrValue.Unknown("Dynamic collection size")
             }
             return createRepeatNode(nodes, count, location)
+        }
+
+        // Transparently unwrap Compose runtime wrappers such as `key(item.id) { ... }` (RC-17)
+        if (calleeName in TRANSPARENT_RUNTIME_WRAPPERS) {
+            val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
+            return extractNodesFromBlock(body, context)
         }
 
         // Extract 1-based source code location (line, column) for precise diagnostics
@@ -658,8 +696,9 @@ class ComposeIrTransformer(
     }
 
     /**
-     * Maps named, positional, and trailing lambda arguments at [call] to parameter names of [calleeFunction].
-     * Also forwards already-bound slots from [callerContext] when passed by identifier (e.g. `content = content`).
+     * Maps named, positional, and trailing `@Composable` lambda arguments at [call] to parameter
+     * names of [calleeFunction], skipping non-composable event callbacks (`onClick`, `onToggle`, etc.)
+     * so trailing click handlers never trigger unconsumed-slot fallback (RC-17).
      */
     private fun bindLambdaSlots(
         call: KtCallExpression,
@@ -668,37 +707,60 @@ class ComposeIrTransformer(
     ): BoundLambdaSlots {
         val slots = LinkedHashMap<String, LambdaSlot>()
         val parameters = calleeFunction.valueParameters
+        val paramsByName = parameters.mapNotNull { param -> param.name?.let { it to param } }.toMap()
 
-        // 1. Named lambda arguments (e.g. `loadingContent = { ... }`) and forwarded slots
+        // 1. Named `@Composable` lambda arguments (e.g. `loadingContent = { ... }`) and forwarded slots
         for (arg in call.valueArguments) {
             val paramName = PsiExpressionUtils.extractArgumentName(arg) ?: continue
+            val targetParam = paramsByName[paramName]
+            if (targetParam != null && !isComposableSlotParameter(targetParam)) continue
             val slot = resolveArgumentLambdaSlot(arg.getArgumentExpression(), callerContext) ?: continue
             slots[paramName] = slot
         }
 
-        // 2. Positional (unnamed) lambda arguments aligned with parameter declaration order
+        // 2. Positional (unnamed) `@Composable` lambda arguments aligned with parameter declaration order
         val argumentList = call.valueArgumentList?.arguments.orEmpty()
         for ((index, arg) in argumentList.withIndex()) {
             if (PsiExpressionUtils.extractArgumentName(arg) != null) continue
-            val paramName = parameters.getOrNull(index)?.name ?: continue
+            val param = parameters.getOrNull(index) ?: continue
+            if (!isComposableSlotParameter(param)) continue
+            val paramName = param.name ?: continue
             if (paramName in slots) continue
             val slot = resolveArgumentLambdaSlot(arg.getArgumentExpression(), callerContext) ?: continue
             slots[paramName] = slot
         }
 
-        // 3. Trailing lambda argument binds to the final parameter of the callee function
+        // 3. Trailing lambda argument binds only when the final callee parameter accepts `@Composable` content
         var trailingSlot: LambdaSlot? = null
         val trailingBody = call.lambdaArguments.firstOrNull()?.getLambdaExpression()?.bodyExpression
         if (trailingBody != null) {
-            val slot = LambdaSlot(body = trailingBody, callerContext = callerContext)
-            trailingSlot = slot
-            val lastParamName = parameters.lastOrNull()?.name
-            if (lastParamName != null && lastParamName !in slots) {
-                slots[lastParamName] = slot
+            val lastParam = parameters.lastOrNull()
+            val lastParamName = lastParam?.name
+            if (isComposableSlotParameter(lastParam) && lastParamName != null) {
+                val slot = LambdaSlot(body = trailingBody, callerContext = callerContext)
+                trailingSlot = slot
+                if (lastParamName !in slots) {
+                    slots[lastParamName] = slot
+                }
             }
         }
 
         return BoundLambdaSlots(slots = slots, trailingSlot = trailingSlot)
+    }
+
+    /**
+     * Returns true when [parameter] declares a `@Composable` lambda type, or (when untyped) does not
+     * follow standard `on<Event>` callback naming.
+     */
+    private fun isComposableSlotParameter(parameter: KtParameter?): Boolean {
+        if (parameter == null) return false
+        val typeRef = parameter.typeReference
+        if (typeRef != null) {
+            return typeRef.annotationEntries.any { it.shortName?.asString() == "Composable" } ||
+                typeRef.text.contains("@Composable")
+        }
+        val name = parameter.name.orEmpty()
+        return !(name.startsWith("on") && name.length > 2 && name[2].isUpperCase())
     }
 
     /**
@@ -846,36 +908,97 @@ class ComposeIrTransformer(
     }
 
     /**
-     * Walks the IR tree, including each choice branch, and attaches theme colors to node styles.
+     * Walks the IR tree, including each choice branch, and resolves theme colors and dimension tokens.
      */
     private fun foldThemeTokens(node: LayoutNode, themeTokens: ThemeTokensMap): LayoutNode {
+        val resolvedConstraints = foldConstraints(node.constraints, themeTokens)
         return when (node) {
-            is ContainerNode -> {
-                val resolvedStyle = foldStyle(node.style, themeTokens)
-                val resolvedChildren = node.children.map { foldThemeTokens(it, themeTokens) }
-                node.copy(style = resolvedStyle, children = resolvedChildren)
-            }
-            is TextNode -> {
-                node.copy(style = foldStyle(node.style, themeTokens))
-            }
-            is LeafNode -> {
-                val resolvedStyle = foldStyle(node.style, themeTokens)
-                node.copy(style = resolvedStyle)
-            }
-            is ChoiceNode -> {
-                val resolvedStyle = foldStyle(node.style, themeTokens)
-                val resolvedBranches = node.branches.map { branch ->
+            is ContainerNode -> node.copy(
+                constraints = resolvedConstraints,
+                style = foldStyle(node.style, themeTokens),
+                spacing = foldSpacing(node.spacing, themeTokens),
+                padding = foldPadding(node.padding, themeTokens),
+                scrollContentInsets = foldPadding(node.scrollContentInsets, themeTokens),
+                flow = node.flow?.let { foldFlow(it, themeTokens) },
+                children = node.children.map { foldThemeTokens(it, themeTokens) }
+            )
+            is TextNode -> node.copy(
+                constraints = resolvedConstraints,
+                style = foldStyle(node.style, themeTokens)
+            )
+            is LeafNode -> node.copy(
+                constraints = resolvedConstraints,
+                style = foldStyle(node.style, themeTokens)
+            )
+            is ChoiceNode -> node.copy(
+                constraints = resolvedConstraints,
+                style = foldStyle(node.style, themeTokens),
+                branches = node.branches.map { branch ->
                     branch.copy(nodes = branch.nodes.map { foldThemeTokens(it, themeTokens) })
                 }
-                node.copy(style = resolvedStyle, branches = resolvedBranches)
-            }
-            is RepeatNode -> {
-                val resolvedStyle = foldStyle(node.style, themeTokens)
-                val resolvedNodes = node.nodes.map { foldThemeTokens(it, themeTokens) }
-                node.copy(style = resolvedStyle, nodes = resolvedNodes)
+            )
+            is RepeatNode -> node.copy(
+                constraints = resolvedConstraints,
+                style = foldStyle(node.style, themeTokens),
+                nodes = node.nodes.map { foldThemeTokens(it, themeTokens) }
+            )
+        }
+    }
+
+    /**
+     * Resolves dimension tokens embedded in fixed sizing rules and coordinate offsets.
+     */
+    private fun foldConstraints(constraints: SizingConstraints, themeTokens: ThemeTokensMap): SizingConstraints {
+        if (themeTokens.dimensions.isEmpty()) return constraints
+        val horizontal = constraints.horizontal.map { rule -> foldSizingRule(rule, themeTokens) }
+        val vertical = constraints.vertical.map { rule -> foldSizingRule(rule, themeTokens) }
+        val offset = constraints.offset.map { pos ->
+            LayoutOffset(
+                x = pos.x.map { foldDimension(it, themeTokens) },
+                y = pos.y.map { foldDimension(it, themeTokens) }
+            )
+        }
+        return constraints.copy(horizontal = horizontal, vertical = vertical, offset = offset)
+    }
+
+    private fun foldSizingRule(rule: SizingRule, themeTokens: ThemeTokensMap): SizingRule = when (rule) {
+        is SizingRule.FIXED -> rule.copy(measure = rule.measure.map { foldDimension(it, themeTokens) })
+        is SizingRule.FILL, SizingRule.HUG -> rule
+    }
+
+    private fun foldSpacing(spacing: IrValue<Spacing>, themeTokens: ThemeTokensMap): IrValue<Spacing> {
+        if (themeTokens.dimensions.isEmpty()) return spacing
+        return spacing.map { value ->
+            when (value) {
+                is Spacing.Token -> Spacing.Token(themeTokens.resolveDimensionToken(value.token))
+                is Spacing.WithSpacers -> value.copy(base = foldSpacing(value.base, themeTokens))
+                is Spacing.Uniform, is Spacing.Variable -> value
             }
         }
     }
+
+    private fun foldPadding(padding: IrValue<PaddingValues>, themeTokens: ThemeTokensMap): IrValue<PaddingValues> {
+        if (themeTokens.dimensions.isEmpty()) return padding
+        return padding.map { values ->
+            if (values.contributions.isEmpty()) {
+                values
+            } else {
+                values.copy(
+                    contributions = values.contributions.mapValues { (_, list) ->
+                        list.map { item -> item.map { foldDimension(it, themeTokens) } }
+                    }
+                )
+            }
+        }
+    }
+
+    private fun foldFlow(flow: FlowLayout, themeTokens: ThemeTokensMap): FlowLayout {
+        if (themeTokens.dimensions.isEmpty()) return flow
+        return flow.copy(lineSpacing = foldSpacing(flow.lineSpacing, themeTokens))
+    }
+
+    private fun foldDimension(dimension: DimensionValue, themeTokens: ThemeTokensMap): DimensionValue =
+        if (dimension is DimensionValue.TokenRef) themeTokens.resolveDimensionToken(dimension) else dimension
 
     /**
      * Wraps the extracted template nodes in a [RepeatNode] if any UI was emitted.
@@ -983,6 +1106,41 @@ class ComposeIrTransformer(
         }
 
         return style.copy(background = background, border = resolvedBorder)
+    }
+
+    /**
+     * Locates and parses Android `strings.xml` files relevant to [sourceFilePath], caching
+     * individual parsed files by last-modified timestamp so warm `--watch` cycles stay fast.
+     */
+    private fun resolveStringResources(
+        sourceFilePath: Path,
+        projectRoot: Path?
+    ): Map<String, String> {
+        val resourceFiles = ProjectSourceLocator.candidateStringResourceFiles(sourceFilePath, projectRoot)
+        if (resourceFiles.isEmpty()) return emptyMap()
+
+        val merged = LinkedHashMap<String, String>()
+        for (resourceFile in resourceFiles) {
+            val entries = readCachedStringResourceFile(resourceFile)
+            for ((key, value) in entries) {
+                merged.putIfAbsent(key, value)
+            }
+        }
+        return merged
+    }
+
+    /**
+     * Returns parsed entries for [resourceFile], reusing the cached map while the file timestamp matches.
+     */
+    private fun readCachedStringResourceFile(resourceFile: Path): Map<String, String> {
+        val modified = runCatching { Files.getLastModifiedTime(resourceFile) }.getOrNull()
+        val cached = stringResourceCache[resourceFile]
+        if (cached != null && cached.lastModified == modified) {
+            return cached.entries
+        }
+        val parsed = AndroidStringResourceParser.parseFile(resourceFile)
+        stringResourceCache[resourceFile] = CachedStringResourceFile(lastModified = modified, entries = parsed)
+        return parsed
     }
 
     private fun resolveThemeAndTypography(

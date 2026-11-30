@@ -1,5 +1,6 @@
 package alanna.diff.rules
 
+import alanna.core.ir.ContainerNode
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -80,6 +81,7 @@ class SizingConstraintRule(
     ) {
         val figmaAxis = axis.select(figma)
         val composeAxis = axis.select(compose)
+        if (isRootViewportSizingMatch(figma, compose, figmaAxis, composeAxis, context)) return
         val effectiveComposeAxis = resolveEffectiveComposeSizing(compose, composeAxis, axis, context)
 
         val (figmaRule, composeRule) = compareKnown(figmaAxis, effectiveComposeAxis) ?: return
@@ -107,6 +109,23 @@ class SizingConstraintRule(
                 )
             }
         }
+    }
+
+    /**
+     * Allows screen-root Compose containers without explicit fixed bounds (`FILL` or omitted axis)
+     * to conform to a Figma root container sized to a concrete device viewport width/height (RC-16).
+     */
+    private fun isRootViewportSizingMatch(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        figmaAxis: IrValue<SizingRule>,
+        composeAxis: IrValue<SizingRule>,
+        context: ValidationContext
+    ): Boolean {
+        if (figma !is ContainerNode || compose !is ContainerNode) return false
+        if (context.parentDirection != IrValue.Absent) return false
+        if (figmaAxis.knownValue() !is SizingRule.FIXED) return false
+        return composeAxis == IrValue.Absent || composeAxis.knownValue() is SizingRule.FILL
     }
 
     /**

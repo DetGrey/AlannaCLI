@@ -2,12 +2,17 @@ package alanna.diff.engine
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
+import alanna.core.ir.transform.PreDiffWarning
+import alanna.core.ir.transform.collectDirectSuggestedTokenWarnings
 
 /**
  * Walks the Figma and Compose layout trees together (Terence Parr's External Visitor,
@@ -71,8 +76,8 @@ class IRConformanceDiffVisitor(
 
         /**
          * Unwraps single-child Compose root shells (such as `BoxWithConstraints { Scaffold { ... } }`)
-         * up to [MAX_ROOT_UNWRAP_HOPS] times when the Figma root holds multiple siblings and the
-         * inner container matches the Figma screen better than the outer shell.
+         * AND synthetic screen roots wrapping one primary container plus unrelated optional modal/choice
+         * siblings (e.g. `Scaffold(...)` + `if (dialog != null) AlertDialog(...)`) up to [MAX_ROOT_UNWRAP_HOPS] times.
          */
         private fun unwrapSingleChildRootShell(
             figma: LayoutNode,
@@ -82,8 +87,7 @@ class IRConformanceDiffVisitor(
             var current = compose
             repeat(MAX_ROOT_UNWRAP_HOPS) {
                 val outer = current as? ContainerNode ?: return current
-                if (outer.children.size != 1) return current
-                val inner = outer.children.single() as? ContainerNode ?: return current
+                val inner = extractUnwrappablePrimaryContainer(figma, outer) ?: return current
                 val innerBetterScore = NodeSimilarityScorer.scoreNodePair(figma, inner) >=
                     NodeSimilarityScorer.scoreNodePair(figma, outer)
                 val innerExpandsSiblings = inner.children.size > 1 && outer.style == StyleProperties()
@@ -91,6 +95,57 @@ class IRConformanceDiffVisitor(
                 current = inner
             }
             return current
+        }
+
+        /**
+         * Returns the primary inner container when [outer] is either a single-child wrapper OR
+         * a synthetic unstyled function root with one primary container and optional overlay/modal
+         * siblings that have no semantic match in [figma].
+         */
+        private fun extractUnwrappablePrimaryContainer(
+            figma: ContainerNode,
+            outer: ContainerNode
+        ): ContainerNode? {
+            if (outer.children.size == 1) {
+                return outer.children.single() as? ContainerNode
+            }
+            if (outer.style != StyleProperties()) return null
+            if (outer.padding != IrValue.Known(PaddingValues()) && outer.padding != IrValue.Absent) {
+                return null
+            }
+
+            var primary: ContainerNode? = null
+            val optionalSiblings = mutableListOf<LayoutNode>()
+            for (child in outer.children) {
+                if (child is LeafNode && child.kind == LeafKind.SPACER) continue
+                // Partition children into optional dialog/choice siblings vs. the single primary container.
+                when (child) {
+                    is ChoiceNode if child.hasEmptyAlternative -> optionalSiblings.add(child)
+                    is ContainerNode if child.isOptional -> optionalSiblings.add(child)
+                    is ContainerNode if primary == null -> primary = child
+                    else -> return null
+                }
+            }
+
+            if (primary == null || optionalSiblings.isEmpty()) return null
+            if (primary.name != "Scaffold" && primary.children.size < 2) return null
+            if (hasOptionalSiblingSemanticMatch(figma, optionalSiblings)) return null
+            return primary
+        }
+
+        /**
+         * Returns true when any optional sibling shares semantic text or name signals with [figma]
+         * (for example, when Figma actually renders an open modal dialog).
+         */
+        private fun hasOptionalSiblingSemanticMatch(
+            figma: ContainerNode,
+            optionalSiblings: List<LayoutNode>
+        ): Boolean {
+            val figmaSignals = NodeSimilarityScorer.collectSubtreeSignals(listOf(figma))
+            if (!figmaSignals.hasAnySignal) return false
+            return optionalSiblings.any { sibling ->
+                NodeSimilarityScorer.scoreSubtreeOverlap(listOf(sibling), figmaSignals) > 0
+            }
         }
 
         /**
@@ -166,6 +221,7 @@ class IRConformanceDiffVisitor(
             context: ValidationContext,
             collector: DiagnosticCollector
         ) {
+            emitActiveSuggestedTokenWarnings(compose, context, collector)
             if (figma is ContainerNode && compose is ContainerNode) {
                 val alignment = childAlignmentStrategy.alignWithMetadata(
                     figmaChildren = figma.children,
@@ -182,6 +238,27 @@ class IRConformanceDiffVisitor(
                 return
             }
             collector.addAll(nodePairEvaluator.evaluate(figma, compose, context))
+        }
+
+        /**
+         * Emits `SUGGESTED_DIMENSION_TOKEN_WARNING` diagnostics only for Compose nodes actually
+         * visited in the active branch, skipping any warning already supplied in [ValidationContext].
+         */
+        private fun emitActiveSuggestedTokenWarnings(
+            compose: LayoutNode,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
+            val warnings = compose.collectDirectSuggestedTokenWarnings()
+            if (warnings.isEmpty()) return
+            val existingPreDiffWarnings = context.preDiffWarnings
+                .filterIsInstance<PreDiffWarning.SuggestedDimensionToken>()
+                .toSet()
+            for (warning in warnings) {
+                if (warning !in existingPreDiffWarnings) {
+                    collector.add(PreDiffDiagnosticMapper.map(warning))
+                }
+            }
         }
 
         /**

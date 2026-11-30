@@ -208,9 +208,54 @@ class TextHandlerTest {
     }
 
     /**
+     * Checks that static string resources (`R.string.*` and aliased `CoreR.string.*`) and
+     * single-hop local `val` initializers resolve to `LITERAL` when available in `stringResources`,
+     * while format-argument calls and missing keys stay `RESOURCE_REFERENCE`.
+     */
+    @ParameterizedTest(name = "resolves resource text for {0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Text(stringResource(R.string.checkout_title)) | Checkout | LITERAL",
+            "Text(stringResource(CoreR.string.core_continue)) | Continue | LITERAL",
+            "Text(localLabel) | Checkout | LITERAL",
+            "Text(localLiteral) | Inline Literal | LITERAL",
+            "Text(stringResource(R.string.formatted_price, price)) | R.string.formatted_price | RESOURCE_REFERENCE",
+            "Text(stringResource(R.string.missing_key)) | R.string.missing_key | RESOURCE_REFERENCE"
+        ]
+    )
+    fun `resolves static string resources and local val bindings into preview text`(
+        callCode: String,
+        expectedText: String,
+        expectedKind: TextSourceKind,
+        psi: PsiTestEnvironment
+    ) {
+        val localLabelExpr = psi.parseCall("Text(stringResource(R.string.checkout_title))").valueArguments.single().getArgumentExpression()!!
+        val localLiteralExpr = psi.parseCall("Text(\"Inline Literal\")").valueArguments.single().getArgumentExpression()!!
+        val ctx = context(
+            stringResources = mapOf(
+                "checkout_title" to "Checkout",
+                "core_continue" to "Continue",
+                "formatted_price" to "%1\$s total"
+            ),
+            localDeclarations = mapOf(
+                "localLabel" to localLabelExpr,
+                "localLiteral" to localLiteralExpr
+            )
+        )
+
+        val nodes = handler.handle(psi.parseCall(callCode), dummyLocation, ctx)
+        val text = assertIs<TextNode>(nodes.single())
+        assertEquals(expectedText to expectedKind, text.text to text.textSourceKind)
+    }
+
+    /**
      * Creates the text handler context with the theme colors and typography used by the tests.
      */
-    private fun context(): TransformContext =
+    private fun context(
+        stringResources: Map<String, String> = emptyMap(),
+        localDeclarations: Map<String, org.jetbrains.kotlin.psi.KtExpression> = emptyMap()
+    ): TransformContext =
         TransformContext(
             filePath = Path.of("Test.kt"),
             document = null,
@@ -221,6 +266,8 @@ class TextHandlerTest {
             extractSourceLocation = { _, _ -> dummyLocation },
             // Give the tests a known size, weight, and color so changes are easy to spot.
             themeTokens = ThemeTokensMap(light = mapOf("primary" to "#FF1E293B")),
-            typographyStyles = mapOf("bodyMedium" to ComposeTextStyle(fontSizeSp = 14f, fontWeight = 400))
+            typographyStyles = mapOf("bodyMedium" to ComposeTextStyle(fontSizeSp = 14f, fontWeight = 400)),
+            localDeclarations = localDeclarations,
+            stringResources = stringResources
         )
 }

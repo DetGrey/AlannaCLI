@@ -125,12 +125,12 @@ object ComposeModifierParser {
                     verticalSizing = IrValue.Known(SizingRule.HUG)
                 }
                 "background" -> {
-                    val (bg, shapeRadius) = parseBackground(call, themeTokens)
+                    val (bg, shapeRadius) = parseBackground(call, themeTokens, localDeclarations)
                     background = if (background == null) bg else IrValue.Unknown("Multiple background paints")
                     if (shapeRadius != null) cornerRadius = shapeRadius
                 }
                 "border" -> {
-                    val (b, shapeRadius) = parseBorder(call, themeTokens)
+                    val (b, shapeRadius) = parseBorder(call, themeTokens, localDeclarations)
                     border = b
                     if (shapeRadius != null) cornerRadius = shapeRadius
                 }
@@ -737,7 +737,8 @@ object ComposeModifierParser {
      */
     private fun parseBackground(
         call: KtCallExpression,
-        themeTokens: ThemeTokensMap = ThemeTokensMap()
+        themeTokens: ThemeTokensMap = ThemeTokensMap(),
+        localDeclarations: Map<String, KtExpression> = emptyMap()
     ): Pair<IrValue<BackgroundStyle>, IrValue<CornerRadius>?> {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 0)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
@@ -745,7 +746,7 @@ object ComposeModifierParser {
         val bg = if (PsiExpressionUtils.findArgument(call, "brush") != null) {
             IrValue.Unknown("Brush background is unsupported")
         } else {
-            extractBackgroundPaint(colorExpr)
+            extractBackgroundPaint(colorExpr, localDeclarations)
         }
         val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it, themeTokens).knownOrUnknown("Shape could not be read") }
         return Pair(bg, shapeRadius)
@@ -756,11 +757,12 @@ object ComposeModifierParser {
      */
     private fun parseBorder(
         call: KtCallExpression,
-        themeTokens: ThemeTokensMap = ThemeTokensMap()
+        themeTokens: ThemeTokensMap = ThemeTokensMap(),
+        localDeclarations: Map<String, KtExpression> = emptyMap()
     ): Pair<IrValue<BorderStroke>, IrValue<CornerRadius>?> {
         // 1. Direct BorderStroke call or argument: border(border = BorderStroke(...))
         val borderArg = PsiExpressionUtils.findArgumentExpression(call, "border", positionalIndex = 0)
-        val directBorder = ComposeValueParser.extractBorder(borderArg)
+        val directBorder = ComposeValueParser.extractBorder(borderArg, themeTokens, localDeclarations)
         if (directBorder != null) {
             val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
             val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it, themeTokens).knownOrUnknown("Shape could not be read") }
@@ -772,8 +774,8 @@ object ComposeModifierParser {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 1)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 2)
 
-        val widthDp = ComposeValueParser.extractDp(widthExpr)
-        val color = ComposeValueParser.extractVisualColor(colorExpr)
+        val widthDp = ComposeValueParser.extractDp(widthExpr, localDeclarations)
+        val color = ComposeValueParser.extractVisualColor(colorExpr, themeTokens, localDeclarations)
 
         val border = if (colorExpr != null) IrValue.Known(BorderStroke(widthDp, color))
         else IrValue.Unknown("Border could not be read")

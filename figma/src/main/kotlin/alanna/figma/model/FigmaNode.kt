@@ -28,6 +28,7 @@ sealed interface FigmaSizedNode : FigmaNode {
     val layoutSizingVertical: String?
     val layoutAlign: String?
     val layoutGrow: Float?
+    val layoutPositioning: String?
     val absoluteBoundingBox: FigmaBoundingBox?
 }
 
@@ -92,6 +93,7 @@ data class FigmaFrameNode(
     override val layoutSizingVertical: String? = null,
     override val layoutAlign: String? = null,
     override val layoutGrow: Float? = null,
+    override val layoutPositioning: String? = null,
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
@@ -120,6 +122,7 @@ data class FigmaTextNode(
     override val layoutSizingVertical: String? = null,
     override val layoutAlign: String? = null,
     override val layoutGrow: Float? = null,
+    override val layoutPositioning: String? = null,
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
@@ -141,6 +144,7 @@ data class FigmaVectorNode(
     override val layoutSizingVertical: String? = null,
     override val layoutAlign: String? = null,
     override val layoutGrow: Float? = null,
+    override val layoutPositioning: String? = null,
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
@@ -180,6 +184,7 @@ data class FigmaInstanceNode(
     override val layoutSizingVertical: String? = null,
     override val layoutAlign: String? = null,
     override val layoutGrow: Float? = null,
+    override val layoutPositioning: String? = null,
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,

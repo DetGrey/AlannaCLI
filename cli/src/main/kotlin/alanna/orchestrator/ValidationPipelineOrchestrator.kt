@@ -6,8 +6,10 @@ import alanna.compose.parser.ThemeFinder
 import alanna.compose.psi.ComposableResolutionException
 import alanna.compose.psi.KotlinFileParser
 import alanna.compose.psi.KotlinSyntaxException
+import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.PsiAstCache
 import alanna.compose.psi.PsiEnvironmentManager
+import alanna.compose.psi.TargetComposableResolution
 import alanna.compose.psi.TargetComposableResolver
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.transform.PreDiffWarning
@@ -89,7 +91,12 @@ open class ValidationPipelineOrchestrator(
         val profiler = if (request.options.profile) PipelineProfiler(nanoTimeProvider) else null
         kotlinFileParser.clearAccessedFiles()
 
-        val composeResult = when (val result = extractComposeIr(request.sourcePath, request.options, profiler)) {
+        val composeResult = when (val result = extractComposeIr(
+            sourcePath = request.sourcePath,
+            options = request.options,
+            profiler = profiler,
+            includeSuggestedTokenWarnings = false
+        )) {
             is IrResult.Failure -> return result.error
             is IrResult.Success -> result
         }
@@ -142,7 +149,12 @@ open class ValidationPipelineOrchestrator(
             val sourcePath = request.sourcePath ?: return PipelineFailure.ConfigurationError(
                 "Missing Kotlin source file path for Compose IR dump."
             )
-            when (val result = extractComposeIr(sourcePath, request.options, profiler)) {
+            when (val result = extractComposeIr(
+                sourcePath = sourcePath,
+                options = request.options,
+                profiler = profiler,
+                includeSuggestedTokenWarnings = true
+            )) {
                 is IrResult.Failure -> return result.error
                 is IrResult.Success -> {
                     composeIr = result.ir
@@ -172,11 +184,18 @@ open class ValidationPipelineOrchestrator(
 
     /**
      * Parses, resolves, transforms, and normalizes Compose source code into canonical IR and pre-diff warnings.
+     *
+     * @param sourcePath Filesystem path to the target Kotlin source file.
+     * @param options Ingestion options specifying optional target Composable selection.
+     * @param profiler Optional phase profiler; when null, timing instrumentation is skipped.
+     * @param includeSuggestedTokenWarnings Whether to include tree-wide suggested token warnings in the result.
+     * @return [IrResult.Success] containing normalized IR and warnings, or [IrResult.Failure] on the first error.
      */
     private fun extractComposeIr(
         sourcePath: Path,
         options: IngestionOptions,
-        profiler: PipelineProfiler?
+        profiler: PipelineProfiler?,
+        includeSuggestedTokenWarnings: Boolean = true
     ): IrResult {
         if (!Files.exists(sourcePath) || !Files.isRegularFile(sourcePath)) {
             return IrResult.Failure(
@@ -186,70 +205,17 @@ open class ValidationPipelineOrchestrator(
             )
         }
 
-        val psiStart = if (profiler != null) nanoTimeProvider() else 0L
-        val parsedFile = try {
-            kotlinFileParser.parseFile(sourcePath)
-        } catch (e: KotlinSyntaxException) {
-            val firstError = e.errors.firstOrNull()
-            return IrResult.Failure(
-                PipelineFailure.SourceError(
-                    message = "Kotlin syntax error in '${sourcePath.fileName}':\n${e.formatCompilerErrors()}",
-                    location = firstError?.location
-                )
-            )
-        } catch (e: Exception) {
-            return IrResult.Failure(
-                PipelineFailure.SourceError(
-                    message = "Failed to parse Kotlin source file '$sourcePath': ${e.message}"
-                )
-            )
+        val (parsedFile, resolution) = when (
+            val parsed = parseAndResolveComposable(sourcePath, options.composableName, profiler)
+        ) {
+            is StepResult.Failure -> return IrResult.Failure(parsed.error)
+            is StepResult.Success -> parsed.value
         }
-
-        val resolution = try {
-            composableResolver.resolve(parsedFile, options.composableName)
-        } catch (e: ComposableResolutionException) {
-            return IrResult.Failure(
-                PipelineFailure.SourceError(
-                    message = "Failed to resolve target Composable in '${sourcePath.fileName}': ${e.message}"
-                )
-            )
-        } catch (e: Exception) {
-            return IrResult.Failure(
-                PipelineFailure.SourceError(
-                    message = "Unexpected error resolving Composable: ${e.message}"
-                )
-            )
-        }
-        profiler?.record(PipelinePhase.PSI_PARSE, nanoTimeProvider() - psiStart)
 
         return try {
-            val (ir, warnings) = if (profiler == null) {
-                val rawIr = composeTransformer.transform(
-                    parsedFile = parsedFile,
-                    resolution = resolution
-                )
-                val flattened = rawIr.desugarSpacers().flattenRedundantBoxes()
-                val collectedWarnings = flattened.warnings + flattened.node.collectSuggestedTokenWarnings()
-                flattened.node to collectedWarnings
-            } else {
-                val transformStart = nanoTimeProvider()
-                var themeDurationNanos = 0L
-                val rawIr = composeTransformer.transform(
-                    parsedFile = parsedFile,
-                    resolution = resolution,
-                    nanoTimeProvider = nanoTimeProvider,
-                    onThemeResolved = { themeDurationNanos = it }
-                )
-                val totalTransformNanos = (nanoTimeProvider() - transformStart).coerceAtLeast(0L)
-                val boundedThemeNanos = themeDurationNanos.coerceIn(0L, totalTransformNanos)
-                profiler.record(PipelinePhase.COMPOSE_THEME, boundedThemeNanos)
-                profiler.record(PipelinePhase.COMPOSE_IR, (totalTransformNanos - boundedThemeNanos).coerceAtLeast(0L))
-
-                measurePhase(profiler, PipelinePhase.COMPOSE_PASSES) {
-                    val flattened = rawIr.desugarSpacers().flattenRedundantBoxes()
-                    val collectedWarnings = flattened.warnings + flattened.node.collectSuggestedTokenWarnings()
-                    flattened.node to collectedWarnings
-                }
+            val rawIr = transformComposeAst(parsedFile, resolution, profiler)
+            val (ir, warnings) = measurePhase(profiler, PipelinePhase.COMPOSE_PASSES) {
+                normalizeComposeIr(rawIr, includeSuggestedTokenWarnings)
             }
             IrResult.Success(ir = ir, warnings = warnings)
         } catch (e: Exception) {
@@ -259,6 +225,144 @@ open class ValidationPipelineOrchestrator(
                 )
             )
         }
+    }
+
+    /**
+     * Parses [sourcePath] into a PSI file, resolves the target Composable, and records `PSI_PARSE` timing.
+     *
+     * @param sourcePath Filesystem path to the Kotlin source file.
+     * @param composableName Optional explicit Composable function name override.
+     * @param profiler Optional phase profiler used to record combined parsing and resolution duration.
+     * @return [StepResult.Success] with the parsed file and resolution, or [StepResult.Failure] if either fails.
+     */
+    private fun parseAndResolveComposable(
+        sourcePath: Path,
+        composableName: String?,
+        profiler: PipelineProfiler?
+    ): StepResult<Pair<ParsedKotlinFile, TargetComposableResolution>> {
+        val psiStart = if (profiler != null) nanoTimeProvider() else 0L
+        val parsedFile = when (val parseResult = parseKotlinSource(sourcePath)) {
+            is StepResult.Failure -> return parseResult
+            is StepResult.Success -> parseResult.value
+        }
+        val resolution = when (val resolveResult = resolveTargetComposable(parsedFile, sourcePath, composableName)) {
+            is StepResult.Failure -> return resolveResult
+            is StepResult.Success -> resolveResult.value
+        }
+
+        // Only record PSI_PARSE after both syntactic parsing and target Composable resolution succeed.
+        profiler?.record(PipelinePhase.PSI_PARSE, nanoTimeProvider() - psiStart)
+        return StepResult.Success(parsedFile to resolution)
+    }
+
+    /**
+     * Parses a Kotlin source file via [kotlinFileParser] and maps syntax or I/O errors to [PipelineFailure.SourceError].
+     *
+     * @param sourcePath Filesystem path to the Kotlin source file.
+     * @return [StepResult.Success] wrapping [ParsedKotlinFile], or [StepResult.Failure] on parse failure.
+     */
+    private fun parseKotlinSource(sourcePath: Path): StepResult<ParsedKotlinFile> =
+        try {
+            StepResult.Success(kotlinFileParser.parseFile(sourcePath))
+        } catch (e: KotlinSyntaxException) {
+            val firstError = e.errors.firstOrNull()
+            StepResult.Failure(
+                PipelineFailure.SourceError(
+                    message = "Kotlin syntax error in '${sourcePath.fileName}':\n${e.formatCompilerErrors()}",
+                    location = firstError?.location
+                )
+            )
+        } catch (e: Exception) {
+            StepResult.Failure(
+                PipelineFailure.SourceError(
+                    message = "Failed to parse Kotlin source file '$sourcePath': ${e.message}"
+                )
+            )
+        }
+
+    /**
+     * Resolves the target `@Composable` inside [parsedFile] and maps resolution failures to [PipelineFailure.SourceError].
+     *
+     * @param parsedFile Parsed PSI representation of the Kotlin source file.
+     * @param sourcePath Original filesystem path used in user-facing diagnostic messages.
+     * @param composableName Optional explicit Composable name to select instead of convention matching.
+     * @return [StepResult.Success] wrapping [TargetComposableResolution], or [StepResult.Failure] if resolution fails.
+     */
+    private fun resolveTargetComposable(
+        parsedFile: ParsedKotlinFile,
+        sourcePath: Path,
+        composableName: String?
+    ): StepResult<TargetComposableResolution> =
+        try {
+            StepResult.Success(composableResolver.resolve(parsedFile, composableName))
+        } catch (e: ComposableResolutionException) {
+            StepResult.Failure(
+                PipelineFailure.SourceError(
+                    message = "Failed to resolve target Composable in '${sourcePath.fileName}': ${e.message}"
+                )
+            )
+        } catch (e: Exception) {
+            StepResult.Failure(
+                PipelineFailure.SourceError(
+                    message = "Unexpected error resolving Composable: ${e.message}"
+                )
+            )
+        }
+
+    /**
+     * Transforms [parsedFile] and [resolution] into raw canonical IR while optionally splitting theme and IR timings.
+     *
+     * @param parsedFile Parsed PSI representation of the Kotlin source file.
+     * @param resolution Target Composable resolution and intra-file function map.
+     * @param profiler Optional phase profiler capturing `COMPOSE_THEME` and `COMPOSE_IR` durations separately.
+     * @return Unnormalized [LayoutNode] root produced by [composeTransformer].
+     */
+    private fun transformComposeAst(
+        parsedFile: ParsedKotlinFile,
+        resolution: TargetComposableResolution,
+        profiler: PipelineProfiler?
+    ): LayoutNode {
+        if (profiler == null) {
+            return composeTransformer.transform(
+                parsedFile = parsedFile,
+                resolution = resolution
+            )
+        }
+
+        val transformStart = nanoTimeProvider()
+        var themeDurationNanos = 0L
+        val rawIr = composeTransformer.transform(
+            parsedFile = parsedFile,
+            resolution = resolution,
+            nanoTimeProvider = nanoTimeProvider,
+            onThemeResolved = { themeDurationNanos = it }
+        )
+        val totalTransformNanos = (nanoTimeProvider() - transformStart).coerceAtLeast(0L)
+        // Clamp theme lookup time to the total transform duration to avoid negative COMPOSE_IR remainder on clock jitter.
+        val boundedThemeNanos = themeDurationNanos.coerceIn(0L, totalTransformNanos)
+        profiler.record(PipelinePhase.COMPOSE_THEME, boundedThemeNanos)
+        profiler.record(PipelinePhase.COMPOSE_IR, (totalTransformNanos - boundedThemeNanos).coerceAtLeast(0L))
+        return rawIr
+    }
+
+    /**
+     * Applies canonical Compose normalization passes and collects pre-diff warnings from [rawIr].
+     *
+     * @param rawIr Unnormalized root [LayoutNode] emitted by [composeTransformer].
+     * @param includeSuggestedTokenWarnings Whether to append tree-wide suggested dimension token warnings.
+     * @return Pair of the normalized [LayoutNode] tree and collected [PreDiffWarning] list.
+     */
+    private fun normalizeComposeIr(
+        rawIr: LayoutNode,
+        includeSuggestedTokenWarnings: Boolean
+    ): Pair<LayoutNode, List<PreDiffWarning>> {
+        val flattened = rawIr.desugarSpacers().flattenRedundantBoxes()
+        val warnings = if (includeSuggestedTokenWarnings) {
+            flattened.warnings + flattened.node.collectSuggestedTokenWarnings()
+        } else {
+            flattened.warnings
+        }
+        return flattened.node to warnings
     }
 
     /**
@@ -388,6 +492,14 @@ open class ValidationPipelineOrchestrator(
             return block()
         }
         return profiler.measure(phase, block = block)
+    }
+
+    /**
+     * Outcome wrapper for intermediate pipeline sub-steps returning either a typed `value` or a [PipelineFailure].
+     */
+    private sealed interface StepResult<out T> {
+        data class Success<out T>(val value: T) : StepResult<T>
+        data class Failure(val error: PipelineFailure) : StepResult<Nothing>
     }
 
     private sealed interface IrResult {

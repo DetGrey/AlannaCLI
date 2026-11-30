@@ -56,11 +56,12 @@ class ChoiceBranchSelector(
     ): ChoiceBranch {
         val lookaheadSiblings = followingCompose.take(LOOKAHEAD_SIBLING_WINDOW)
         val figmaWindow = remainingFigma.take(MAX_COMPARISON_WINDOW)
+        val hasEmptyAlternative = choice.hasEmptyAlternative
         return selectBestBranch(
             choice = choice,
             figmaWindow = figmaWindow
         ) { branch ->
-            scoreContainerBranch(branch, lookaheadSiblings, remainingFigma)
+            scoreContainerBranch(branch, lookaheadSiblings, remainingFigma, hasEmptyAlternative)
         }
     }
 
@@ -118,12 +119,42 @@ class ChoiceBranchSelector(
     private fun scoreContainerBranch(
         branch: ChoiceBranch,
         lookaheadSiblings: List<LayoutNode>,
-        remainingFigma: List<LayoutNode>
+        remainingFigma: List<LayoutNode>,
+        hasEmptyAlternative: Boolean
     ): Int {
+        // Prevent an unrelated optional modal/dialog container branch from beating an empty alternative
+        // purely via structural Container==Container type points when Figma shows no matching node (RC-16).
+        if (hasEmptyAlternative &&
+            branch.nodes.isNotEmpty() &&
+            branch.nodes.all { it is ContainerNode } &&
+            !hasContainerBranchSemanticEvidence(branch.nodes, remainingFigma)
+        ) {
+            return UNRELATED_OPTIONAL_CONTAINER_SCORE
+        }
+
         val spliced = branch.nodes.take(MAX_COMPARISON_WINDOW) + lookaheadSiblings
         val windowSize = maxOf(spliced.size, remainingFigma.size)
             .coerceAtMost(MAX_COMPARISON_WINDOW)
         return scorer.scoreSequence(remainingFigma, spliced, maxWindow = windowSize)
+    }
+
+    /**
+     * Checks whether any container in [branchNodes] shares name, known text, or bounded subtree signals
+     * with [remainingFigma], justifying its selection over an empty branch.
+     */
+    private fun hasContainerBranchSemanticEvidence(
+        branchNodes: List<LayoutNode>,
+        remainingFigma: List<LayoutNode>
+    ): Boolean {
+        if (remainingFigma.isEmpty()) return false
+        for (composeNode in branchNodes) {
+            if (composeNode !is ContainerNode) return true
+            if (remainingFigma.any { it is ContainerNode && scorer.hasContainerMatchEvidence(it, composeNode) }) {
+                return true
+            }
+        }
+        val figmaSignals = scorer.collectSubtreeSignals(remainingFigma)
+        return figmaSignals.hasAnySignal && scorer.scoreSubtreeOverlap(branchNodes, figmaSignals) > 0
     }
 
     /**
@@ -149,5 +180,6 @@ class ChoiceBranchSelector(
         internal const val LOOKAHEAD_SIBLING_WINDOW: Int = 3
         private const val MAX_COMPARISON_WINDOW: Int = 8
         private const val EMPTY_SINGLE_NODE_BRANCH_SCORE: Int = -1
+        private const val UNRELATED_OPTIONAL_CONTAINER_SCORE: Int = -1000
     }
 }

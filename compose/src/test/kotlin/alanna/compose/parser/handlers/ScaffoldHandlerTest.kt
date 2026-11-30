@@ -3,7 +3,10 @@ package alanna.compose.parser.handlers
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
@@ -130,6 +133,13 @@ class ScaffoldHandlerTest {
         val scaffold = assertIs<ContainerNode>(root)
         assertEquals("Scaffold", scaffold.name)
         assertEquals(LayoutDirection.VERTICAL, scaffold.direction.knownValue())
+        assertEquals(
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                vertical = IrValue.Known(SizingRule.FILL())
+            ),
+            scaffold.constraints
+        )
         assertEquals(1, scaffold.children.size)
 
         val contentNode = assertIs<TextNode>(scaffold.children[0])

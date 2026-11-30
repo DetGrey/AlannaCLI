@@ -3,14 +3,17 @@ package alanna.diff.engine
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.rules.CompositeRuleEngine
@@ -665,5 +668,137 @@ class ConformanceDiffEngineTest {
         assertEquals(listOf(StyleTokenRule.FONT_SIZE_MISMATCH), diagnostics.map { it.ruleId })
         assertTrue("Top Navigation->Row" in visited)
         assertTrue("Checkout->CheckoutButton" in visited)
+    }
+
+    /**
+     * Verifies that visitor-scoped SUGGESTED_DIMENSION_TOKEN_WARNING is emitted for unresolved
+     * tokens on the active ChoiceNode branch, skipped for inactive branches, and emitted once for RepeatNode.
+     */
+    @Test
+    fun `scopes suggested dimension token warnings to active visited branch and deduplicates repeat`() {
+        val suggestedSmall = DimensionValue.TokenRef("small", suggestedDp = 8f)
+        val suggestedLarge = DimensionValue.TokenRef("large", suggestedDp = 24f)
+        val activeLoc = SourceLocation("Active.kt", 12, 5)
+        val repeatLoc = SourceLocation("Active.kt", 20, 9)
+        val inactiveLoc = SourceLocation("Skeletons.kt", 40, 5)
+
+        val inactiveBranch = ChoiceBranch(
+            listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    spacing = IrValue.Known(Spacing.Token(suggestedLarge)),
+                    sourceLocation = inactiveLoc,
+                    children = listOf(LeafNode(LeafKind.GENERIC, name = "Skeleton"))
+                )
+            )
+        )
+        val repeatedTemplateWithToken = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            padding = IrValue.Known(PaddingValues(contributions = mapOf(PaddingEdge.TOP to listOf(IrValue.Known(suggestedSmall))))),
+            sourceLocation = repeatLoc,
+            children = listOf(text("Item"))
+        )
+        val figmaWithContainers = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(
+                ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(text("Item 1"))),
+                ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(text("Item 2")))
+            )
+        )
+        val composeActiveWithRepeat = ChoiceNode(
+            branches = listOf(
+                inactiveBranch,
+                ChoiceBranch(
+                    listOf(
+                        ContainerNode(
+                            direction = IrValue.Known(LayoutDirection.VERTICAL),
+                            spacing = IrValue.Known(Spacing.Token(suggestedSmall)),
+                            sourceLocation = activeLoc,
+                            children = listOf(RepeatNode(nodes = listOf(repeatedTemplateWithToken), count = IrValue.Unknown("dynamic")))
+                        )
+                    )
+                )
+            )
+        )
+
+        val diagnostics = ConformanceDiffEngine().diff(figmaWithContainers, composeActiveWithRepeat)
+
+        val tokenWarnings = diagnostics.filter { it.ruleId == PreDiffDiagnosticMapper.SUGGESTED_DIMENSION_TOKEN_WARNING }
+        assertEquals(2, tokenWarnings.size)
+        assertEquals(listOf(activeLoc, repeatLoc), tokenWarnings.map { it.sourceLocation })
+        assertTrue(tokenWarnings.none { it.sourceLocation == inactiveLoc })
+    }
+
+    /**
+     * Verifies that a synthetic function root wrapping Scaffold plus an optional AlertDialog
+     * unwraps to Scaffold when Figma has no modal dialog, while preserving AlertDialog when Figma renders it.
+     */
+    @Test
+    fun `unwraps synthetic root with optional AlertDialog when absent in Figma and keeps it when present`() {
+        val figmaHeader = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Header",
+            isOverlay = true,
+            children = listOf(text("Shopping Mode"))
+        )
+        val figmaMain = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Main",
+            children = listOf(text("Milk"))
+        )
+        val figmaScreenWithoutDialog = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "ShoppingScreen",
+            children = listOf(figmaMain, figmaHeader)
+        )
+        val alertDialog = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "AlertDialog",
+            isOptional = true,
+            children = listOf(text("Quick Add"))
+        )
+        val figmaScreenWithDialog = figmaScreenWithoutDialog.copy(
+            children = listOf(figmaMain, figmaHeader, alertDialog)
+        )
+        val composeScaffold = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            children = listOf(figmaHeader.copy(isOverlay = false), figmaMain)
+        )
+        val syntheticRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "GroceryListScreen",
+            children = listOf(composeScaffold, alertDialog)
+        )
+
+        val matchedWithoutDialog = mutableListOf<Pair<String?, String?>>()
+        val withoutDialogVisitor = IRConformanceDiffVisitor(
+            nodePairEvaluator = { figma, compose, _ ->
+                if (figma is ContainerNode && compose is ContainerNode) {
+                    matchedWithoutDialog.add(figma.name to compose.name)
+                }
+                emptyList()
+            },
+            childAlignmentStrategy = SequentialChildAlignmentStrategy()
+        )
+        val noDialogDiagnostics = ConformanceDiffEngine(withoutDialogVisitor)
+            .diff(figmaScreenWithoutDialog, syntheticRoot)
+
+        assertTrue(noDialogDiagnostics.isEmpty())
+        assertTrue(("Header" to "Header") in matchedWithoutDialog)
+        assertTrue(("Main" to "Main") in matchedWithoutDialog)
+
+        val matchedWithDialog = mutableListOf<Pair<String?, String?>>()
+        val withDialogVisitor = IRConformanceDiffVisitor(
+            nodePairEvaluator = { figma, compose, _ ->
+                if (figma is ContainerNode && compose is ContainerNode) {
+                    matchedWithDialog.add(figma.name to compose.name)
+                }
+                emptyList()
+            },
+            childAlignmentStrategy = SequentialChildAlignmentStrategy()
+        )
+        ConformanceDiffEngine(withDialogVisitor).diff(figmaScreenWithDialog, syntheticRoot)
+        assertTrue(("AlertDialog" to "AlertDialog") in matchedWithDialog)
     }
 }

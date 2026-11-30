@@ -489,6 +489,208 @@ class ChildAlignmentStrategyTest {
         )
     }
 
+    /**
+     * Verifies that an empty decorative dot RepeatNode does not claim a multi-child text-bearing
+     * Figma container (such as Mobile Tickets) inside a non-AutoLayout screen.
+     */
+    @Test
+    fun `prevents empty dot repeat from claiming multi-child text container`() {
+        val mobileTicketCard = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(LeafNode(LeafKind.IMAGE), TextNode("Dune Part Two", IrValue.Known(16f)))
+        )
+        val mobileTickets = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Mobile Tickets",
+            children = listOf(mobileTicketCard, mobileTicketCard.copy(), mobileTicketCard.copy())
+        )
+        val emptyDotRepeat = RepeatNode(
+            nodes = listOf(ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), children = emptyList())),
+            count = IrValue.Unknown("dynamic")
+        )
+
+        val steps = strategy.align(
+            figmaChildren = listOf(mobileTickets),
+            composeChildren = listOf(emptyDotRepeat),
+            figmaDirection = IrValue.Unknown("No Auto Layout")
+        )
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedRepeat(emptyDotRepeat, emptyList()),
+                ChildAlignmentStep.UnmatchedFigma(mobileTickets)
+            ),
+            steps
+        )
+    }
+
+    /**
+     * Verifies that wrapped RepeatNode matching ranks containers by structural item similarity rather
+     * than raw child count so product cards prefer Products over a larger Categories container.
+     */
+    @Test
+    fun `prefers structurally matching product container over larger category container for RepeatNode`() {
+        val categories = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Categories",
+            children = List(5) {
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    children = listOf(LeafNode(LeafKind.ICON), TextNode("Cat $it", IrValue.Known(12f)))
+                )
+            }
+        )
+        val products = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Products",
+            children = List(3) {
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    children = listOf(
+                        LeafNode(LeafKind.IMAGE),
+                        TextNode("Bike $it", IrValue.Known(14f)),
+                        TextNode("$999", IrValue.Known(12f))
+                    )
+                )
+            }
+        )
+        val productCardRepeat = RepeatNode(
+            nodes = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    children = listOf(
+                        LeafNode(LeafKind.IMAGE),
+                        TextNode("title", textSourceKind = TextSourceKind.EXPRESSION, fontSizeSp = IrValue.Known(14f)),
+                        TextNode("price", textSourceKind = TextSourceKind.EXPRESSION, fontSizeSp = IrValue.Known(12f))
+                    )
+                )
+            ),
+            count = IrValue.Unknown("dynamic")
+        )
+
+        val steps = strategy.align(
+            figmaChildren = listOf(categories, products),
+            composeChildren = listOf(productCardRepeat),
+            figmaDirection = IrValue.Unknown("No Auto Layout")
+        )
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedPair(products, productCardRepeat),
+                ChildAlignmentStep.UnmatchedFigma(categories)
+            ),
+            steps
+        )
+    }
+
+    /**
+     * Verifies that flat-sibling RepeatNode fallback stops before swallowing unrelated sections
+     * whose layout direction and structure fall below the repeat item similarity threshold.
+     */
+    @Test
+    fun `prevents flat-sibling repeat fallback from swallowing unrelated vertical sections`() {
+        val bottomCard = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Bottom Card",
+            children = listOf(
+                ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(TextNode("Date", IrValue.Known(12f)))),
+                LeafNode(LeafKind.IMAGE),
+                TextNode("Total", IrValue.Known(16f)),
+                ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(TextNode("Buy", IrValue.Known(14f))))
+            )
+        )
+        val seatLegendRepeat = RepeatNode(
+            nodes = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    children = listOf(
+                        ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), children = emptyList()),
+                        TextNode("Available", IrValue.Known(12f))
+                    )
+                )
+            ),
+            count = IrValue.Unknown("dynamic")
+        )
+
+        val steps = strategy.align(
+            figmaChildren = listOf(bottomCard),
+            composeChildren = listOf(seatLegendRepeat),
+            figmaDirection = IrValue.Unknown("No Auto Layout")
+        )
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedRepeat(seatLegendRepeat, emptyList()),
+                ChildAlignmentStep.UnmatchedFigma(bottomCard)
+            ),
+            steps
+        )
+    }
+
+    /**
+     * Verifies hybrid Auto Layout overlay alignment: `isOverlay` children (such as sticky headers
+     * or fixed bottom bars) match semantically against `ChoiceNode` slots regardless of z-order,
+     * while remaining non-overlay children stay strictly sequential.
+     */
+    @Test
+    fun `aligns ABSOLUTE overlay children semantically while keeping AUTO flow siblings sequential`() {
+        val figmaMain = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Main",
+            children = listOf(TextNode("Apples", IrValue.Known(14f)))
+        )
+        val figmaSecondFlow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Summary",
+            children = listOf(TextNode("Total", IrValue.Known(14f)))
+        )
+        val figmaBottomOverlay = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Fixed Bottom Bar",
+            isOverlay = true,
+            children = listOf(TextNode("Quick Add", IrValue.Known(14f)), TextNode("Finish", IrValue.Known(14f)))
+        )
+        val figmaHeaderOverlay = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Header",
+            isOverlay = true,
+            children = listOf(TextNode("Shopping Mode", IrValue.Known(18f)))
+        )
+
+        val composeTopBar = figmaHeaderOverlay.copy(isOverlay = false, name = "CenterAlignedTopAppBar")
+        val composePlanningMain = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(TextNode("Plan Item", IrValue.Known(14f)))
+        )
+        val composeShoppingMain = figmaMain.copy(name = "LazyColumn")
+        val composePlanningFooter = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(TextNode("Add Item", IrValue.Known(14f)))
+        )
+        val composeShoppingFooter = figmaBottomOverlay.copy(isOverlay = false, name = "Row")
+
+        val steps = strategy.align(
+            figmaChildren = listOf(figmaMain, figmaSecondFlow, figmaBottomOverlay, figmaHeaderOverlay),
+            composeChildren = listOf(
+                composeTopBar,
+                ChoiceNode(listOf(ChoiceBranch(listOf(composePlanningMain)), ChoiceBranch(listOf(composeShoppingMain)))),
+                figmaSecondFlow,
+                ChoiceNode(listOf(ChoiceBranch(listOf(composePlanningFooter)), ChoiceBranch(listOf(composeShoppingFooter))))
+            ),
+            figmaDirection = IrValue.Known(LayoutDirection.VERTICAL)
+        )
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedPair(figmaHeaderOverlay, composeTopBar),
+                ChildAlignmentStep.MatchedPair(figmaBottomOverlay, composeShoppingFooter),
+                ChildAlignmentStep.MatchedPair(figmaMain, composeShoppingMain),
+                ChildAlignmentStep.MatchedPair(figmaSecondFlow, figmaSecondFlow)
+            ),
+            steps
+        )
+    }
+
     companion object {
         /**
          * Supplies direct signals for each concrete node category.

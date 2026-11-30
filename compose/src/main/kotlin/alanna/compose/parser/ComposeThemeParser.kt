@@ -4,9 +4,11 @@ import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
@@ -34,6 +36,8 @@ class ComposeThemeParser {
 
         val properties = ArrayList<KtProperty>()
         val themeCalls = ArrayList<KtCallExpression>()
+        val dimensionParams = ArrayList<KtParameter>()
+        val dimensionCalls = ArrayList<KtCallExpression>()
         // Single-pass AST walk avoids building large intermediate lists of unrelated UI calls.
         val visitor = object : KtTreeVisitorVoid() {
             override fun visitProperty(property: KtProperty) {
@@ -41,12 +45,25 @@ class ComposeThemeParser {
                 super.visitProperty(property)
             }
 
+            override fun visitClass(klass: KtClass) {
+                if (klass.hasPrimaryConstructor()) {
+                    for (param in klass.primaryConstructorParameters) {
+                        if (isDpTokenParameter(param)) {
+                            dimensionParams.add(param)
+                        }
+                    }
+                }
+                super.visitClass(klass)
+            }
+
             override fun visitCallExpression(expression: KtCallExpression) {
                 val calleeName = PsiExpressionUtils.extractIdentifierName(expression)
-                if (calleeName != null &&
-                    (isLightSchemeCall(calleeName) || isDarkSchemeCall(calleeName) || calleeName == "Shapes")
-                ) {
-                    themeCalls.add(expression)
+                if (calleeName != null) {
+                    if (isLightSchemeCall(calleeName) || isDarkSchemeCall(calleeName) || calleeName == "Shapes") {
+                        themeCalls.add(expression)
+                    } else if (isDimensionHolderCall(calleeName) && expression.valueArguments.isNotEmpty()) {
+                        dimensionCalls.add(expression)
+                    }
                 }
                 super.visitCallExpression(expression)
             }
@@ -59,7 +76,7 @@ class ComposeThemeParser {
         val palette = extractPalette(properties)
         val colorSchemes = parseColorSchemes(themeCalls, palette)
         val shapes = extractShapes(properties, themeCalls)
-        val dimensions = extractDimensions(properties)
+        val dimensions = extractDimensions(properties, dimensionParams, dimensionCalls)
 
         return colorSchemes.copy(palette = palette, shapes = shapes, dimensions = dimensions)
     }
@@ -248,12 +265,42 @@ class ComposeThemeParser {
     }
 
     /**
-     * Extracts top-level dp dimension constants (e.g. `val SpacingMedium = 16.dp`) into an in-memory dimensions map.
+     * Extracts dp dimension tokens from:
+     * 1. Primary constructor defaults on spacing/dimension classes (e.g. `data class AppSpacing(val small: Dp = 8.dp)`).
+     * 2. Explicit named dp arguments in `*Spacing(...)` / `*Dimens(...)` constructor calls.
+     * 3. Top-level and object dp property constants and property aliases.
      */
-    private fun extractDimensions(properties: List<KtProperty>): Map<String, Float> {
+    private fun extractDimensions(
+        properties: List<KtProperty>,
+        dimensionParams: List<KtParameter>,
+        dimensionCalls: List<KtCallExpression>
+    ): Map<String, Float> {
         val dimensions = mutableMapOf<String, Float>()
 
-        // Pass 1: Extract direct dp literal dimensions
+        // Pass 1a: Primary constructor parameter dp defaults (e.g. data class AppSpacing(val medium: Dp = 16.dp))
+        for (param in dimensionParams) {
+            val name = param.name ?: continue
+            val defaultValue = param.defaultValue ?: continue
+            val dim = ComposeValueParser.extractDimension(defaultValue)
+            if (dim is DimensionValue.Literal) {
+                dimensions[name] = dim.dp
+            }
+        }
+
+        // Pass 1b: Explicit named dp arguments on *Spacing(...) / *Dimens(...) calls override class defaults
+        for (call in dimensionCalls) {
+            for (arg in call.valueArguments) {
+                val argName = PsiExpressionUtils.extractArgumentName(arg) ?: continue
+                val argExpr = arg.getArgumentExpression() ?: continue
+                if (!argExpr.text.contains(".dp")) continue
+                val dim = ComposeValueParser.extractDimension(argExpr)
+                if (dim is DimensionValue.Literal) {
+                    dimensions[argName] = dim.dp
+                }
+            }
+        }
+
+        // Pass 1c: Top-level / object dp literal properties (e.g. val SpacingMedium = 16.dp)
         for (prop in properties) {
             val name = prop.name ?: continue
             val initializer = prop.initializer ?: continue
@@ -278,10 +325,21 @@ class ComposeThemeParser {
         return dimensions
     }
 
+    private fun isDpTokenParameter(param: KtParameter): Boolean {
+        if (!param.hasValOrVar() || param.defaultValue == null) return false
+        val typeText = param.typeReference?.text?.trim()?.removeSuffix("?") ?: return false
+        return typeText == "Dp" || typeText == "androidx.compose.ui.unit.Dp"
+    }
+
+    private fun isDimensionHolderCall(calleeName: String): Boolean =
+        DIMENSION_CALL_SUFFIXES.any { calleeName.endsWith(it, ignoreCase = true) }
+
     companion object {
+        private val DIMENSION_CALL_SUFFIXES = listOf("Spacing", "Dimens", "Dimensions", "Tokens")
+
         /**
          * Fast content predicate filtering out UI-only files containing neither declarations nor
-         * Material color/shape scheme calls before full PSI traversal.
+         * Material color/shape/dp scheme definitions before full PSI traversal.
          */
         internal fun shouldInspectThemeFile(contents: CharSequence): Boolean =
             contents.contains("val ") ||
@@ -289,6 +347,7 @@ class ComposeThemeParser {
                 contents.contains("ColorScheme") ||
                 contents.contains("Colors") ||
                 contents.contains("Shapes") ||
+                contents.contains(".dp") ||
                 contents.contains("lighttheme", ignoreCase = true) ||
                 contents.contains("darktheme", ignoreCase = true)
 

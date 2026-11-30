@@ -206,4 +206,36 @@ class ChoiceBranchSelectorTest {
 
         assertEquals(listOf(filledCartList), selected.nodes)
     }
+
+    /**
+     * Verifies that an optional container branch (such as an AlertDialog) selects the empty
+     * branch instead of matching an unrelated remaining Figma container on Container==Container points alone.
+     */
+    @Test
+    fun `selects empty branch over unrelated optional dialog container`() {
+        val alertDialog = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "AlertDialog",
+            children = listOf(text("Quick Add"), text("Save"))
+        )
+        val figmaHeader = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Header",
+            children = listOf(text("Shopping Mode"))
+        )
+        val choice = ChoiceNode(
+            branches = listOf(
+                ChoiceBranch(listOf(alertDialog)),
+                ChoiceBranch(emptyList())
+            )
+        )
+
+        val selected = selector.selectInContainer(
+            choice = choice,
+            followingCompose = emptyList(),
+            remainingFigma = listOf(figmaHeader)
+        )
+
+        assertTrue(selected.nodes.isEmpty())
+    }
 }

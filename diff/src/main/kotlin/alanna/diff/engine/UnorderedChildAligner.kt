@@ -183,7 +183,7 @@ internal class UnorderedChildAligner(
                 is RepeatNode -> {
                     for (figmaIndex in figma.indices) {
                         val figmaContainer = figma[figmaIndex] as? ContainerNode ?: continue
-                        if (countMatchedRepeatItems(node, figmaContainer) > 0) {
+                        if (scoreWrappedRepeatCandidate(node, figmaContainer, figmaIndex) != null) {
                             matchedIndices.add(figmaIndex)
                         }
                     }
@@ -314,62 +314,125 @@ internal class UnorderedChildAligner(
                 continue
             }
 
-            // Fallback: match against flat leftover Figma siblings and map local offsets back to figma indices.
+            // Fallback: match against flat leftover Figma siblings only for groups passing structural repeat scoring.
             val remainingFigmaIndices = figma.indices.filter { !matchedFigma[it] }
             val remainingFigmaNodes = remainingFigmaIndices.map { figma[it] }
-            val match = repeatMatcher.match(
+            val rawMatch = repeatMatcher.match(
                 repeat = node,
                 remainingFigma = remainingFigmaNodes,
                 requiredTrailingSlots = 0L,
                 nextRequiredSibling = null
             )
-            for (consumedOffset in 0 until match.consumedFigmaCount) {
+            val qualifiedMatch = filterQualifyingRepeatGroups(node, rawMatch.matchedGroups)
+            for (consumedOffset in 0 until qualifiedMatch.consumedFigmaCount) {
                 matchedFigma[remainingFigmaIndices[consumedOffset]] = true
             }
-            if (match.consumedFigmaCount > 0) {
+            if (qualifiedMatch.consumedFigmaCount > 0) {
                 matchedCount++
             }
-            matchedStepsByComposeIndex[composeIndex] = ChildAlignmentStep.MatchedRepeat(node, match.matchedGroups)
+            matchedStepsByComposeIndex[composeIndex] = ChildAlignmentStep.MatchedRepeat(node, qualifiedMatch.matchedGroups)
         }
         return matchedCount
     }
 
     /**
-     * Finds the unmatched multi-child Figma container whose children consume the most iterations of [repeat].
+     * Retains only the leading prefix of [rawGroups] whose items satisfy [NodeSimilarityScorer.scoreRepeatTemplateGroup]
+     * against [repeat]'s template, preventing flat-sibling fallback from swallowing unrelated sections (RC-14).
+     */
+    private fun filterQualifyingRepeatGroups(
+        repeat: RepeatNode,
+        rawGroups: List<List<LayoutNode>>
+    ): RepeatMatchResult {
+        if (rawGroups.isEmpty()) return RepeatMatchResult(emptyList(), 0)
+        val minScore = scorer.minimumRepeatTemplateScore(repeat.nodes)
+        val qualifying = mutableListOf<List<LayoutNode>>()
+        var consumed = 0
+        for (group in rawGroups) {
+            if (scorer.scoreRepeatTemplateGroup(group, repeat.nodes) < minScore) break
+            qualifying.add(group)
+            consumed += group.size
+        }
+        return RepeatMatchResult(qualifying, consumed)
+    }
+
+    /**
+     * Finds the unmatched multi-child Figma container whose children achieve the highest average
+     * template similarity score for [repeat], requiring at least two and at least 50% matched
+     * children (RC-14).
      */
     private fun findBestWrappedRepeatContainerIndex(
         repeat: RepeatNode,
         figma: List<LayoutNode>,
         matchedFigma: BooleanArray
     ): Int? {
-        var bestIndex: Int? = null
-        var bestConsumed = 0
+        var bestCandidate: WrappedRepeatCandidate? = null
         for (figmaIndex in figma.indices) {
             if (matchedFigma[figmaIndex]) continue
             val figmaContainer = figma[figmaIndex] as? ContainerNode ?: continue
-            val consumed = countMatchedRepeatItems(repeat, figmaContainer)
-            if (consumed > bestConsumed) {
-                bestConsumed = consumed
-                bestIndex = figmaIndex
+            val candidate = scoreWrappedRepeatCandidate(repeat, figmaContainer, figmaIndex) ?: continue
+            if (bestCandidate == null || isBetterWrappedRepeatCandidate(candidate, bestCandidate)) {
+                bestCandidate = candidate
             }
         }
-        return bestIndex
+        return bestCandidate?.figmaIndex
     }
 
     /**
-     * Counts repeated items consumed from [figmaContainer]'s children, requiring at least two matches
-     * so non-list 2-child containers are not accidentally claimed as list wrappers.
+     * Scores [figmaContainer] as a container wrapping repeated iterations of [repeat], returning
+     * `null` if fewer than 2 children or less than 50% of its children match above threshold.
      */
-    private fun countMatchedRepeatItems(repeat: RepeatNode, figmaContainer: ContainerNode): Int {
-        if (figmaContainer.children.size < 2) return 0
+    private fun scoreWrappedRepeatCandidate(
+        repeat: RepeatNode,
+        figmaContainer: ContainerNode,
+        figmaIndex: Int
+    ): WrappedRepeatCandidate? {
+        val totalChildren = figmaContainer.children.size
+        if (totalChildren < 2) return null
+
         val match = repeatMatcher.match(
             repeat = repeat,
             remainingFigma = figmaContainer.children,
             requiredTrailingSlots = 0L,
             nextRequiredSibling = null
         )
-        return if (match.consumedFigmaCount >= 2) match.consumedFigmaCount else 0
+        if (match.matchedGroups.size < 2 || match.consumedFigmaCount * 2 < totalChildren) {
+            return null
+        }
+
+        val minScore = scorer.minimumRepeatTemplateScore(repeat.nodes)
+        var totalGroupScore = 0
+        for (group in match.matchedGroups) {
+            val groupScore = scorer.scoreRepeatTemplateGroup(group, repeat.nodes)
+            if (groupScore < minScore) return null
+            totalGroupScore += groupScore
+        }
+
+        val averageScoreScaled = (totalGroupScore * 100) / match.matchedGroups.size
+        return WrappedRepeatCandidate(
+            figmaIndex = figmaIndex,
+            averageScoreScaled = averageScoreScaled,
+            matchedGroupCount = match.matchedGroups.size
+        )
     }
+
+    private fun isBetterWrappedRepeatCandidate(
+        candidate: WrappedRepeatCandidate,
+        incumbent: WrappedRepeatCandidate
+    ): Boolean {
+        if (candidate.averageScoreScaled != incumbent.averageScoreScaled) {
+            return candidate.averageScoreScaled > incumbent.averageScoreScaled
+        }
+        if (candidate.matchedGroupCount != incumbent.matchedGroupCount) {
+            return candidate.matchedGroupCount > incumbent.matchedGroupCount
+        }
+        return candidate.figmaIndex < incumbent.figmaIndex
+    }
+
+    private data class WrappedRepeatCandidate(
+        val figmaIndex: Int,
+        val averageScoreScaled: Int,
+        val matchedGroupCount: Int
+    )
 
     // endregion
 

@@ -16,6 +16,7 @@ sealed interface LayoutNode {
     val constraints: SizingConstraints
     val style: StyleProperties
     val isOptional: Boolean
+    val isOverlay: Boolean
 }
 
 /**
@@ -51,6 +52,7 @@ data class ContainerNode(
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false,
+    override val isOverlay: Boolean = false,
     val flow: FlowLayout? = null,
     val scrollContentInsets: IrValue<PaddingValues> = IrValue.Absent,
     val isScrollable: Boolean = false,
@@ -92,7 +94,8 @@ data class TextNode(
     override val sourceLocation: SourceLocation? = null,
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
-    override val isOptional: Boolean = false
+    override val isOptional: Boolean = false,
+    override val isOverlay: Boolean = false
 ) : LayoutNode
 
 @Serializable
@@ -136,7 +139,8 @@ data class LeafNode(
     override val sourceLocation: SourceLocation? = null,
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
-    override val isOptional: Boolean = false
+    override val isOptional: Boolean = false,
+    override val isOverlay: Boolean = false
 ) : LayoutNode
 
 /**
@@ -152,8 +156,16 @@ data class ChoiceNode(
     override val sourceLocation: SourceLocation? = null,
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
-    override val isOptional: Boolean = false
-) : LayoutNode
+    override val isOptional: Boolean = false,
+    override val isOverlay: Boolean = false
+) : LayoutNode {
+    /**
+     * True when this choice can legally emit zero UI nodes (either via an explicit empty branch
+     * or via [isOptional]).
+     */
+    val hasEmptyAlternative: Boolean
+        get() = isOptional || branches.any { it.nodes.isEmpty() }
+}
 
 /**
  * Ordered UI nodes emitted by one alternative. An empty list means that this branch emits no UI.
@@ -178,5 +190,6 @@ data class RepeatNode(
     override val sourceLocation: SourceLocation? = null,
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
-    override val isOptional: Boolean = false
+    override val isOptional: Boolean = false,
+    override val isOverlay: Boolean = false
 ) : LayoutNode

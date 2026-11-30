@@ -22,6 +22,7 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
+import alanna.core.ir.transform.collectDirectSuggestedTokenWarnings
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -1542,5 +1543,225 @@ class ComposeIrTransformerTest {
         val button = assertIs<ContainerNode>(outer.children[0])
         assertEquals("Button", button.name)
         assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), button.padding.knownValue())
+    }
+
+    /**
+     * Checks that `ComposeIrTransformer` discovers `Spacing.kt` `data class` defaults via `ThemeFinder`
+     * and folds spacing and padding dimension tokens into concrete dp values (`isSuggested == false`).
+     */
+    @Test
+    fun `folds spacing data class dimension tokens across padding and arrangement spacing`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeDir = tempDir.resolve("ui").resolve("theme")
+        Files.createDirectories(themeDir)
+        Files.writeString(
+            themeDir.resolve("Spacing.kt"),
+            """
+            package com.example.ui.theme
+            import androidx.compose.ui.unit.Dp
+            import androidx.compose.ui.unit.dp
+
+            data class AppSpacing(
+                val small: Dp = 8.dp,
+                val medium: Dp = 16.dp
+            )
+
+            object LifeTogetherTokens {
+                val spacing = AppSpacing()
+            }
+            """.trimIndent()
+        )
+        val screenFile = tempDir.resolve("ui").resolve("ListScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.ui
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import com.example.ui.theme.LifeTogetherTokens
+
+            @Composable
+            fun ListScreen() {
+                Column(
+                    modifier = Modifier.padding(LifeTogetherTokens.spacing.medium),
+                    verticalArrangement = Arrangement.spacedBy(LifeTogetherTokens.spacing.small)
+                ) {
+                    Text("Item")
+                }
+            }
+            """.trimIndent()
+        )
+
+        val parsed = psi.parser.parseFile(screenFile)
+        val resolution = alanna.compose.psi.TargetComposableResolver().resolve(parsed)
+        val transformer = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
+        val root = transformer.transform(parsed, resolution, projectRoot = tempDir)
+
+        val column = assertIs<ContainerNode>(root)
+        assertEquals(16f, column.padding.knownValue()?.effectiveDp(PaddingEdge.TOP)?.knownValue())
+        assertEquals(8f, column.spacing.knownValue()?.gapDp(0)?.knownValue())
+        assertTrue(column.collectDirectSuggestedTokenWarnings().isEmpty())
+    }
+
+    /**
+     * Checks that trailing non-composable event callbacks (`onToggle: () -> Unit`, `onClick: () -> Unit`),
+     * `key(...)` runtime wrappers, and safe `?.forEach` loops preserve inlined child subtrees (RC-17).
+     */
+    @Test
+    fun `preserves inlined bodies inside key forEach and safe forEach when trailing callback is non-composable`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "GroceryPlanningScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.Row
+            import androidx.compose.foundation.lazy.LazyColumn
+            import androidx.compose.foundation.lazy.items
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.runtime.key
+
+            @Composable
+            fun GroceryPlanningScreen(
+                categories: List<Pair<String, List<String>>>,
+                optionalHints: List<String>?
+            ) {
+                Column {
+                    LazyColumn {
+                        items(categories) { category ->
+                            Text(category.first)
+                            category.second.forEach { itemName ->
+                                key(itemName) {
+                                    PlanningRow(label = itemName) {
+                                        onToggle(itemName)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    optionalHints?.forEach { hint ->
+                        Text(hint)
+                    }
+                }
+            }
+
+            @Composable
+            fun PlanningRow(label: String, onToggle: () -> Unit) {
+                Row {
+                    Text(label)
+                    Text("Edit")
+                }
+            }
+            """
+        )
+
+        val column = assertIs<ContainerNode>(root)
+        val lazy = assertIs<ContainerNode>(column.children[0])
+        val outerRepeat = assertIs<RepeatNode>(lazy.children.single())
+        val innerRepeat = assertIs<RepeatNode>(outerRepeat.nodes[1])
+        val row = assertIs<ContainerNode>(innerRepeat.nodes.single())
+        assertEquals(LayoutDirection.HORIZONTAL, row.direction.knownValue())
+        assertEquals("Edit", assertIs<TextNode>(row.children[1]).text)
+
+        val optionalRepeat = assertIs<RepeatNode>(column.children[1])
+        assertTrue(optionalRepeat.isOptional)
+        assertIs<TextNode>(optionalRepeat.nodes.single())
+    }
+
+    /**
+     * Checks that local `val colors = MaterialTheme.colorScheme` aliases and `.copy(alpha = ...)`
+     * resolve theme tokens across Text, Icon, Surface, and Modifier background/border end-to-end (RC-17).
+     */
+    @Test
+    fun `resolves local MaterialTheme colorScheme aliases across Text Icon Surface and modifiers`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeDir = tempDir.resolve("ui").resolve("theme")
+        Files.createDirectories(themeDir)
+        Files.writeString(
+            themeDir.resolve("Theme.kt"),
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.lightColorScheme
+            import androidx.compose.ui.graphics.Color
+
+            val LightColors = lightColorScheme(
+                primary = Color(0xFF7E1E80),
+                onPrimaryContainer = Color(0xFF31111D),
+                primaryContainer = Color(0xFFFFD8E4),
+                outline = Color(0xFF79747E)
+            )
+            """.trimIndent()
+        )
+        val screenFile = tempDir.resolve("ui").resolve("SummaryScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.ui
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.border
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.MaterialTheme
+            import androidx.compose.material3.Surface
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+            import com.example.ui.theme.LightColors
+
+            @Composable
+            fun SummaryScreen() {
+                val colors = MaterialTheme.colorScheme
+                Surface(color = colors.primaryContainer) {
+                    Column(
+                        modifier = Modifier
+                            .background(colors.primaryContainer)
+                            .border(1.dp, colors.outline)
+                    ) {
+                        Text("Total", color = colors.onPrimaryContainer)
+                        Text("Muted", color = colors.onPrimaryContainer.copy(alpha = 0.7f))
+                        Icon(imageVector = icon, contentDescription = null, tint = colors.primary)
+                    }
+                }
+            }
+            """.trimIndent()
+        )
+
+        val parsed = psi.parser.parseFile(screenFile)
+        val resolution = alanna.compose.psi.TargetComposableResolver().resolve(parsed)
+        val transformer = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
+        val root = transformer.transform(parsed, resolution, projectRoot = tempDir)
+
+        val surface = assertIs<ContainerNode>(root)
+        val surfaceBg = assertIs<BackgroundStyle.Solid>(surface.style.background.knownValue())
+        val surfaceToken = assertIs<ColorValue.TokenRef>(surfaceBg.color)
+        assertEquals(IrValue.Known("#FFFFD8E4"), surfaceToken.resolvedHex)
+
+        val column = assertIs<ContainerNode>(surface.children.single())
+        val columnBg = assertIs<BackgroundStyle.Solid>(column.style.background.knownValue())
+        assertEquals(IrValue.Known("#FFFFD8E4"), assertIs<ColorValue.TokenRef>(columnBg.color).resolvedHex)
+        val borderColor = assertIs<ColorValue.TokenRef>(column.style.border.knownValue()?.color?.knownValue())
+        assertEquals(IrValue.Known("#FF79747E"), borderColor.resolvedHex)
+
+        val totalText = assertIs<TextNode>(column.children[0])
+        assertEquals(IrValue.Known("#FF31111D"), assertIs<ColorValue.TokenRef>(totalText.color.knownValue()).resolvedHex)
+
+        val mutedText = assertIs<TextNode>(column.children[1])
+        assertEquals(IrValue.Known("#B331111D"), assertIs<ColorValue.TokenRef>(mutedText.color.knownValue()).resolvedHex)
+
+        val iconLeaf = assertIs<LeafNode>(column.children[2])
+        assertEquals(IrValue.Known("#FF7E1E80"), assertIs<ColorValue.TokenRef>(iconLeaf.tint.knownValue()).resolvedHex)
     }
 }

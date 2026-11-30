@@ -359,4 +359,41 @@ class ThemeFinderTest {
         assertTrue(fileNames.contains("Theme.kt"))
         assertTrue(fileNames.contains("DetailScreen.kt"))
     }
+
+    /**
+     * Verifies that `Spacing.kt`, `Dimens.kt`, and `DesignTokens.kt` files are discovered via
+     * filename convention and `tokens`/`spacing`/`dimens` import segments.
+     */
+    @ParameterizedTest(name = "discovers token file {0}")
+    @ValueSource(strings = ["Spacing.kt", "AppDimens.kt", "DesignTokens.kt"])
+    fun `discovers Spacing Dimen and Token theme files by convention`(
+        tokenFileName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeDir = tempDir.resolve("ui").resolve("tokens")
+        Files.createDirectories(themeDir)
+        Files.writeString(
+            themeDir.resolve(tokenFileName),
+            """
+            package com.example.ui.tokens
+            import androidx.compose.ui.unit.dp
+            data class AppSpacing(val medium: Dp = 16.dp)
+            """.trimIndent()
+        )
+        val screenFile = tempDir.resolve("ui").resolve("HomeScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.ui
+            import com.example.ui.tokens.AppSpacing
+            import androidx.compose.runtime.Composable
+            @Composable
+            fun HomeScreen() {}
+            """.trimIndent()
+        )
+
+        val discovered = ThemeFinder(psi.parser).findThemeFiles(psi.parser.parseFile(screenFile), tempDir)
+        assertTrue(discovered.any { it.name == tokenFileName })
+    }
 }
