@@ -6,7 +6,10 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextNode
 
 /**
  * Atomic alignment step produced when synchronizing a Figma container's children
@@ -193,3 +196,46 @@ internal fun filterVisualComposeNodes(composeChildren: List<LayoutNode>): List<L
 internal fun unmatchedComposeStep(compose: LayoutNode): ChildAlignmentStep =
     if (compose.isOptional) ChildAlignmentStep.SkippedOptionalCompose(compose)
     else ChildAlignmentStep.UnmatchedCompose(compose)
+
+private const val MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH: Int = 2
+
+/**
+ * Unwraps up to [MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH] unstyled, zero-padded, non-overlay
+ * single-child Figma container wrappers when matching against a bare Compose [TextNode] or
+ * [LeafNode], exposing the inner leaf or text directly for R4 evaluation while leaving valid
+ * `Container ↔ Container` pairs and styled/padded wrappers untouched (RC-28).
+ *
+ * @param figma Candidate Figma [LayoutNode] from the enclosing container's children.
+ * @param compose Candidate Compose [LayoutNode] being matched against [figma].
+ * @return The unwrapped inner [TextNode] or [LeafNode] when compatible, or [figma] unchanged.
+ */
+internal fun unwrapUnstyledFigmaLeafWrapper(figma: LayoutNode, compose: LayoutNode): LayoutNode {
+    if (compose !is TextNode && compose !is LeafNode) return figma
+    if (figma !is ContainerNode) return figma
+
+    var current: LayoutNode = figma
+    var depth = 0
+    while (depth < MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH &&
+        current is ContainerNode &&
+        isUnstyledSingleChildLeafWrapper(current)
+    ) {
+        current = current.children.single()
+        depth++
+    }
+    val matchesTargetKind = (compose is TextNode && current is TextNode) ||
+        (compose is LeafNode && current is LeafNode)
+    return if (matchesTargetKind) current else figma
+}
+
+/**
+ * Returns `true` when [container] is a neutral single-child Figma wrapper with no overlay flag,
+ * no scrollability, default visual style, and absent or zero edge padding.
+ *
+ * @param container Figma container node inspected for wrapper unwrapping.
+ * @return `true` if [container] adds no styling, padding, or sibling structure.
+ */
+private fun isUnstyledSingleChildLeafWrapper(container: ContainerNode): Boolean {
+    if (container.isOverlay || container.isScrollable || container.children.size != 1) return false
+    if (container.style != StyleProperties()) return false
+    return container.padding == IrValue.Absent || container.padding == IrValue.Known(PaddingValues())
+}

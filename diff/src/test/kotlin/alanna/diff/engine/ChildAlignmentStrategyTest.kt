@@ -1,14 +1,18 @@
 package alanna.diff.engine
 
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import org.junit.jupiter.api.Test
@@ -779,6 +783,51 @@ class ChildAlignmentStrategyTest {
             ),
             result.steps
         )
+    }
+
+    /**
+     * Verifies that [unwrapUnstyledFigmaLeafWrapper] exposes an inner `TextNode` inside an
+     * unstyled, zero-padded Figma container wrapper for both unordered matching and matching against
+     * a bare Compose `TextNode`, while leaving `Container <-> Container` pairs and styled/padded
+     * Figma wrappers untouched (`RC-28`).
+     */
+    @Test
+    fun `unwraps unstyled Figma leaf wrappers for bare TextNode in unordered alignment and preserves containers`() {
+        val innerTitle = TextNode("Apply", IrValue.Known(16f))
+        val unstyledTextWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Container",
+            children = listOf(innerTitle)
+        )
+        val styledTextWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Pill",
+            style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF000000")))),
+            children = listOf(TextNode("PillLabel", IrValue.Known(14f)))
+        )
+        val paddedTextWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Padded",
+            padding = IrValue.Known(PaddingValues.all(8f)),
+            children = listOf(TextNode("PaddedLabel", IrValue.Known(14f)))
+        )
+        val composeApply = TextNode("Apply", IrValue.Known(16f))
+        val composeContainer = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            children = listOf(TextNode("Inside", IrValue.Known(14f)))
+        )
+
+        val unorderedResult = strategy.alignWithMetadata(
+            figmaChildren = listOf(unstyledTextWrapper),
+            composeChildren = listOf(composeApply),
+            figmaDirection = IrValue.Unknown("no Auto Layout")
+        )
+        assertEquals(listOf(ChildAlignmentStep.MatchedPair(innerTitle, composeApply)), unorderedResult.steps)
+
+        assertEquals(unstyledTextWrapper, unwrapUnstyledFigmaLeafWrapper(unstyledTextWrapper, composeContainer))
+        assertEquals(styledTextWrapper, unwrapUnstyledFigmaLeafWrapper(styledTextWrapper, TextNode("PillLabel", IrValue.Known(14f))))
+        assertEquals(paddedTextWrapper, unwrapUnstyledFigmaLeafWrapper(paddedTextWrapper, TextNode("PaddedLabel", IrValue.Known(14f))))
     }
 
     companion object {

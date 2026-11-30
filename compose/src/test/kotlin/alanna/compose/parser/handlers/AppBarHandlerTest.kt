@@ -69,6 +69,12 @@ class AppBarHandlerTest {
         assertEquals(calleeName, bar.name)
         assertEquals(LayoutDirection.HORIZONTAL, bar.direction.knownValue())
         assertEquals(IrValue.Known(SizingRule.FILL()), bar.constraints.horizontal)
+        val expectedVertical = if (calleeName == "TopAppBar" || calleeName == "CenterAlignedTopAppBar") {
+            IrValue.Known(SizingRule.FIXED(64f))
+        } else {
+            IrValue.Absent
+        }
+        assertEquals(expectedVertical, bar.constraints.vertical)
         assertEquals(Alignment(primary = IrValue.Known(expectedPrimary), counter = IrValue.Known(CounterAlignment.CENTER)), bar.alignment)
         assertEquals(3, bar.children.size)
 
@@ -174,5 +180,39 @@ class AppBarHandlerTest {
 
         val bar = assertIs<ContainerNode>(root)
         assertEquals(IrValue.Known(SizingRule.FIXED(200f)), bar.constraints.horizontal)
+    }
+
+    /**
+     * Checks that an explicit vertical height modifier overrides the default `64 dp` Material 3
+     * height on `CenterAlignedTopAppBar` (RC-26).
+     */
+    @Test
+    fun `explicit height modifier overrides default 64dp height on CenterAlignedTopAppBar`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "TallTopBarScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.CenterAlignedTopAppBar
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun TallTopBarScreen() {
+                CenterAlignedTopAppBar(
+                    modifier = Modifier.height(72.dp),
+                    title = { Text("Title") }
+                )
+            }
+            """
+        )
+
+        val bar = assertIs<ContainerNode>(root)
+        assertEquals(IrValue.Known(SizingRule.FIXED(72f)), bar.constraints.vertical)
     }
 }

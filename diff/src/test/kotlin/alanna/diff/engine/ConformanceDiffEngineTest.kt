@@ -2,6 +2,7 @@ package alanna.diff.engine
 
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
@@ -1278,5 +1279,124 @@ class ConformanceDiffEngineTest {
         ).diff(figmaRoot, composeIncompatibleRoot)
         assertTrue(incompatibleDiagnostics.any { it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR })
         assertTrue(incompatibleDiagnostics.any { it.ruleId == IRConformanceDiffVisitor.RULE_EXTRA_NODE_WARNING })
+    }
+
+    /**
+     * Verifies that descending through a single-child `isOverlay` wrapper (`Fixed Bottom Bar`)
+     * merges the outer wrapper's padding into the descended row so matching padding passes with
+     * 0 errors and mismatched padding is caught as `PADDING_START_MISMATCH` (`RC-27`).
+     */
+    @Test
+    fun `merges outer padding on single-child overlay descent for R2 validation`() {
+        val figmaBottomRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "1:188",
+            name = "BottomRow",
+            spacing = IrValue.Known(Spacing.Uniform(12f)),
+            children = listOf(text("Quick Add"), text("Finish"))
+        )
+        val figmaBottomOverlay = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            id = "1:187",
+            name = "Fixed Bottom Bar",
+            isOverlay = true,
+            padding = IrValue.Known(PaddingValues(topDp = 10f, startDp = 16f, endDp = 16f, bottomDp = 0f)),
+            children = listOf(figmaBottomRow)
+        )
+        val figmaRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            id = "1:2",
+            name = "Shopping",
+            children = listOf(figmaBottomOverlay)
+        )
+
+        val matchingFooter = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            padding = IrValue.Known(PaddingValues(topDp = 10f, startDp = 16f, endDp = 16f, bottomDp = 0f)),
+            spacing = IrValue.Known(Spacing.Uniform(12f)),
+            children = listOf(text("Quick Add"), text("Finish"))
+        )
+        val matchingScaffold = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            children = listOf(matchingFooter)
+        )
+        val rules = CompositeRuleEngine(TopologyRule(), SpacingToleranceRule(), SizingConstraintRule(), StyleTokenRule())
+        val engine = ConformanceDiffEngine(
+            IRConformanceDiffVisitor(
+                nodePairEvaluator = { figma, compose, context -> rules.evaluate(figma, compose, context) },
+                childAlignmentStrategy = SequentialChildAlignmentStrategy()
+            )
+        )
+
+        assertTrue(engine.diff(figmaRoot, matchingScaffold).isEmpty())
+
+        val mismatchedFooter = matchingFooter.copy(
+            padding = IrValue.Known(PaddingValues(topDp = 10f, startDp = 24f, endDp = 16f, bottomDp = 0f))
+        )
+        val mismatchedDiagnostics = engine.diff(figmaRoot, matchingScaffold.copy(children = listOf(mismatchedFooter)))
+        assertEquals(1, mismatchedDiagnostics.size)
+        assertEquals(SpacingToleranceRule.PADDING_START_MISMATCH, mismatchedDiagnostics.single().ruleId)
+    }
+
+    /**
+     * Verifies that matching an unstyled 1-child Figma `Container` wrapper around a `TextNode`
+     * against a bare Compose `TextNode` descends into the inner text and triggers R4 color validation (`RC-28`).
+     */
+    @Test
+    fun `unwraps unstyled 1-child Figma text wrapper in sequential alignment to run R4 color validation`() {
+        val figmaTitle = TextNode(
+            text = "Shopping Mode",
+            fontSizeSp = IrValue.Known(22f),
+            color = IrValue.Known(ColorValue.Literal("#FF7E1E80"))
+        )
+        val figmaTitleWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "1:227",
+            name = "Container",
+            children = listOf(figmaTitle)
+        )
+        val figmaBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "1:218",
+            name = "AppBar",
+            children = listOf(figmaTitleWrapper)
+        )
+
+        val composeBarMatched = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "CenterAlignedTopAppBar",
+            children = listOf(
+                TextNode(
+                    text = "Shopping Mode",
+                    fontSizeSp = IrValue.Known(22f),
+                    color = IrValue.Known(ColorValue.Literal("#FF7E1E80"))
+                )
+            )
+        )
+        val composeBarColorMismatch = composeBarMatched.copy(
+            children = listOf(
+                TextNode(
+                    text = "Shopping Mode",
+                    fontSizeSp = IrValue.Known(22f),
+                    color = IrValue.Known(ColorValue.Literal("#FF000000"))
+                )
+            )
+        )
+
+        val rules = CompositeRuleEngine(TopologyRule(), StyleTokenRule())
+        val engine = ConformanceDiffEngine(
+            IRConformanceDiffVisitor(
+                nodePairEvaluator = { figma, compose, context -> rules.evaluate(figma, compose, context) },
+                childAlignmentStrategy = SequentialChildAlignmentStrategy()
+            )
+        )
+
+        assertTrue(engine.diff(figmaBar, composeBarMatched).isEmpty())
+
+        val mismatchDiagnostics = engine.diff(figmaBar, composeBarColorMismatch)
+        assertEquals(1, mismatchDiagnostics.size)
+        assertEquals(StyleTokenRule.TEXT_COLOR_MISMATCH, mismatchDiagnostics.single().ruleId)
     }
 }

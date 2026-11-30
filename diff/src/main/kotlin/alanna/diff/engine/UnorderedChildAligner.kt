@@ -250,7 +250,8 @@ internal class UnorderedChildAligner(
                 is ChoiceNode -> Unit
                 else -> {
                     for (figmaIndex in figma.indices) {
-                        if (scorer.scoreForUnorderedMatch(figma[figmaIndex], node) > 0) {
+                        val effectiveFigma = unwrapUnstyledFigmaLeafWrapper(figma[figmaIndex], node)
+                        if (scorer.scoreForUnorderedMatch(effectiveFigma, node) > 0) {
                             matchedIndices.add(figmaIndex)
                         }
                     }
@@ -294,8 +295,10 @@ internal class UnorderedChildAligner(
                 continue
             }
             matchedFigma[candidate.figmaIndex] = true
+            val composeNode = compose[candidate.composeIndex]
+            val targetFigma = unwrapUnstyledFigmaLeafWrapper(figma[candidate.figmaIndex], composeNode)
             matchedStepsByComposeIndex[candidate.composeIndex] =
-                ChildAlignmentStep.MatchedPair(figma[candidate.figmaIndex], compose[candidate.composeIndex])
+                ChildAlignmentStep.MatchedPair(targetFigma, composeNode)
             matchedCount++
         }
         return matchedCount
@@ -316,7 +319,8 @@ internal class UnorderedChildAligner(
             if (composeNode is RepeatNode || composeNode is ChoiceNode) continue
             for (figmaIndex in figma.indices) {
                 if (matchedFigma[figmaIndex]) continue
-                val score = scorer.scoreForUnorderedMatch(figma[figmaIndex], composeNode)
+                val effectiveFigma = unwrapUnstyledFigmaLeafWrapper(figma[figmaIndex], composeNode)
+                val score = scorer.scoreForUnorderedMatch(effectiveFigma, composeNode)
                 if (score > 0) {
                     candidates.add(UnorderedPairCandidate(figmaIndex, composeIndex, score))
                 }

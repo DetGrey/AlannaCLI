@@ -9,6 +9,7 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -118,5 +119,35 @@ class RepeatNodeMatcherTest {
         assertEquals(0, emptyResult.consumedFigmaCount)
         assertTrue(zeroResult.matchedGroups.isEmpty())
         assertEquals(0, zeroResult.consumedFigmaCount)
+    }
+
+    /**
+     * Verifies that RepeatNodeMatcher unwraps consecutive unstyled, zero-padded 1-child Figma
+     * container wrappers around repeated TextNodes while returning the unwrapped leaf nodes (`RC-28`).
+     */
+    @Test
+    fun `matches RepeatNode against consecutive unstyled 1-child Figma text wrappers`() {
+        val repeat = RepeatNode(nodes = listOf(TextNode("Item", IrValue.Known(14f))), count = IrValue.Unknown())
+        val firstWrapped = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Container",
+            children = listOf(TextNode("Item 1", IrValue.Known(14f)))
+        )
+        val secondWrapped = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Container",
+            children = listOf(TextNode("Item 2", IrValue.Known(14f)))
+        )
+
+        val result = matcher.match(
+            repeat = repeat,
+            remainingFigma = listOf(firstWrapped, secondWrapped),
+            followingCompose = emptyList()
+        )
+
+        assertEquals(2, result.matchedGroups.size)
+        assertEquals(2, result.consumedFigmaCount)
+        assertEquals("Item 1", assertIs<TextNode>(result.matchedGroups[0].single()).text)
+        assertEquals("Item 2", assertIs<TextNode>(result.matchedGroups[1].single()).text)
     }
 }

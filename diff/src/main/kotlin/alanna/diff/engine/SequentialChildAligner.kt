@@ -2,7 +2,9 @@ package alanna.diff.engine
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.diff.engine.NodeSimilarityScorer.SiblingMatchEvidence
 import java.util.Locale
@@ -135,9 +137,33 @@ internal class SequentialChildAligner(
         if (bestChildIndex < 0) {
             return ResolvedOverlayPair(figmaOverlay, emptyList())
         }
-        val target = figmaOverlay.children[bestChildIndex]
+        val matchedChild = figmaOverlay.children[bestChildIndex]
+        // Merge outer wrapper padding on single-child overlays (e.g. Fixed Bottom Bar 1:187 -> 1:188) (RC-27).
+        val target = if (figmaOverlay.children.size == 1 && matchedChild is ContainerNode) {
+            matchedChild.copy(padding = mergeContainerPadding(figmaOverlay.padding, matchedChild.padding))
+        } else {
+            matchedChild
+        }
         val unmatched = figmaOverlay.children.filterIndexed { index, _ -> index != bestChildIndex }
         return ResolvedOverlayPair(targetFigma = target, unmatchedSiblings = unmatched)
+    }
+
+    /**
+     * Merges [outer] single-child overlay wrapper padding into [inner] padding so R2 validates
+     * the combined edge insets against Compose (`RC-27`).
+     *
+     * @param outer Padding declared on the enclosing 1-child overlay wrapper.
+     * @param inner Padding declared on the descended inner container.
+     * @return Combined padding preserving `Unknown` when either side is unresolved.
+     */
+    private fun mergeContainerPadding(
+        outer: IrValue<PaddingValues>,
+        inner: IrValue<PaddingValues>
+    ): IrValue<PaddingValues> = when {
+        outer == IrValue.Absent || outer == IrValue.Known(PaddingValues()) -> inner
+        inner == IrValue.Absent || inner == IrValue.Known(PaddingValues()) -> outer
+        outer is IrValue.Known && inner is IrValue.Known -> IrValue.Known(outer.value + inner.value)
+        else -> (outer as? IrValue.Unknown) ?: (inner as? IrValue.Unknown) ?: IrValue.Unknown("Overlay wrapper padding is unknown")
     }
 
     /**
@@ -291,7 +317,8 @@ internal class SequentialChildAligner(
 
         val nextFigma = figma.getOrNull(figmaIndex + 1)
         val nextCompose = compose.nextOrNull()
-        val currentMatch = scorer.compareSiblings(figmaNode, composeNode)
+        val effectiveFigma = unwrapUnstyledFigmaLeafWrapper(figmaNode, composeNode)
+        val currentMatch = scorer.compareSiblings(effectiveFigma, composeNode)
         val matchAfterSkippingCompose = compareCandidates(figmaNode, nextCompose)
         val matchAfterSkippingFigma = compareCandidates(nextFigma, composeNode)
 
@@ -310,7 +337,7 @@ internal class SequentialChildAligner(
             return 0
         }
 
-        appendStepsForCurrentPosition(steps, figmaNode, composeNode, currentMatch, nextFigma, nextCompose)
+        appendStepsForCurrentPosition(steps, effectiveFigma, composeNode, currentMatch, nextFigma, nextCompose)
         return 1
     }
 
@@ -382,7 +409,7 @@ internal class SequentialChildAligner(
      */
     private fun compareCandidates(figma: LayoutNode?, compose: LayoutNode?): SiblingMatchEvidence {
         if (figma == null || compose == null) return SiblingMatchEvidence.INCOMPATIBLE_TYPES
-        return scorer.compareSiblings(figma, compose)
+        return scorer.compareSiblings(unwrapUnstyledFigmaLeafWrapper(figma, compose), compose)
     }
 
     /**

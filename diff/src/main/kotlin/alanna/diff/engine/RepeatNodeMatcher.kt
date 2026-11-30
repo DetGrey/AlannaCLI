@@ -98,7 +98,10 @@ class RepeatNodeMatcher(
                 break
             }
 
-            matchedGroups.add(candidateGroup)
+            val normalizedGroup = candidateGroup.mapIndexed { index, figmaNode ->
+                unwrapUnstyledFigmaLeafWrapper(figmaNode, template[index])
+            }
+            matchedGroups.add(normalizedGroup)
             cursor += templateSize
         }
 
@@ -118,7 +121,8 @@ class RepeatNodeMatcher(
         template: List<LayoutNode>
     ): Boolean {
         for ((i, templateNode) in template.withIndex()) {
-            if (!scorer.isStructurallyCompatible(figmaGroup[i], templateNode)) {
+            val effectiveFigma = unwrapUnstyledFigmaLeafWrapper(figmaGroup[i], templateNode)
+            if (!scorer.isStructurallyCompatible(effectiveFigma, templateNode)) {
                 return false
             }
         }
@@ -130,9 +134,9 @@ class RepeatNodeMatcher(
         templateHead: LayoutNode,
         nextFollowing: LayoutNode
     ): Boolean {
-        val followingScore = scorer.scoreNodePair(figmaNode, nextFollowing)
+        val followingScore = scorer.scoreNodePair(unwrapUnstyledFigmaLeafWrapper(figmaNode, nextFollowing), nextFollowing)
         if (followingScore <= 0) return false
-        val templateScore = scorer.scoreNodePair(figmaNode, templateHead)
+        val templateScore = scorer.scoreNodePair(unwrapUnstyledFigmaLeafWrapper(figmaNode, templateHead), templateHead)
         return followingScore > templateScore
     }
 

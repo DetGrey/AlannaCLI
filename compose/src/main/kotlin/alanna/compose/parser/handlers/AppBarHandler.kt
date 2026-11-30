@@ -80,6 +80,11 @@ class AppBarHandler : ComposableCallHandler {
         } else {
             PrimaryAlignment.START
         }
+        val constraints = if (calleeName == "TopAppBar" || calleeName == "CenterAlignedTopAppBar") {
+            SMALL_TOP_APP_BAR_CONSTRAINTS
+        } else {
+            FULL_WIDTH_DEFAULT_CONSTRAINTS
+        }
 
         return listOf(
             ContainerNode(
@@ -88,7 +93,7 @@ class AppBarHandler : ComposableCallHandler {
                 children = children,
                 sourceLocation = location,
                 name = calleeName,
-                constraints = FULL_WIDTH_DEFAULT_CONSTRAINTS
+                constraints = constraints
             )
         )
     }
@@ -144,5 +149,9 @@ class AppBarHandler : ComposableCallHandler {
 
     private companion object {
         val FULL_WIDTH_DEFAULT_CONSTRAINTS = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+        val SMALL_TOP_APP_BAR_CONSTRAINTS = SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FILL()),
+            vertical = IrValue.Known(SizingRule.FIXED(64f))
+        )
     }
 }
