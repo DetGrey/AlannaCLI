@@ -66,6 +66,76 @@ class ChoiceBranchSelector(
     }
 
     /**
+     * Selects the best branch of [choice] inside unordered (non-AutoLayout) or hybrid overlay
+     * containers without anchoring to `figma[0]`, scanning each direct Figma sibling with its own
+     * signal budget so large siblings cannot starve smaller overlays or trailing nodes (RC-22).
+     *
+     * @param choice [ChoiceNode] whose branches are being evaluated.
+     * @param figmaSiblings Visible direct children of the enclosing Figma container.
+     * @return The winning [ChoiceBranch] (or an empty branch if `choice.branches` is empty).
+     */
+    internal fun selectInUnorderedOrOverlayContainer(
+        choice: ChoiceNode,
+        figmaSiblings: List<LayoutNode>
+    ): ChoiceBranch {
+        val candidates = candidateBranches(choice)
+        if (candidates.isEmpty()) return ChoiceBranch(emptyList())
+
+        val hasEmptyAlternative = choice.hasEmptyAlternative
+        val perChildSignals = figmaSiblings.map { scorer.collectSubtreeSignals(listOf(it)) }
+
+        var bestBranch = candidates.first()
+        var bestScore = scoreUnorderedOrOverlayBranch(bestBranch, figmaSiblings, perChildSignals, hasEmptyAlternative)
+        for (index in 1 until candidates.size) {
+            val candidate = candidates[index]
+            val score = scoreUnorderedOrOverlayBranch(candidate, figmaSiblings, perChildSignals, hasEmptyAlternative)
+            if (score > bestScore) {
+                bestScore = score
+                bestBranch = candidate
+            }
+        }
+        return bestBranch
+    }
+
+    /**
+     * Scores a candidate [branch] across all [figmaSiblings] using direct unordered node scores and
+     * per-sibling bounded subtree overlap, penalizing non-matching optional branches below `0` so
+     * an empty alternative wins cleanly when no Figma sibling corresponds to the branch.
+     *
+     * @param branch Candidate [ChoiceBranch] under evaluation.
+     * @param figmaSiblings Visible direct children of the Figma container.
+     * @param perChildSignals Independently extracted [NodeSimilarityScorer.SubtreeSignals] per sibling.
+     * @param hasEmptyAlternative True when [ChoiceNode] also permits rendering zero nodes.
+     * @return Deterministic integer score for ranking [branch].
+     */
+    private fun scoreUnorderedOrOverlayBranch(
+        branch: ChoiceBranch,
+        figmaSiblings: List<LayoutNode>,
+        perChildSignals: List<NodeSimilarityScorer.SubtreeSignals>,
+        hasEmptyAlternative: Boolean
+    ): Int {
+        if (branch.nodes.isEmpty()) return 0
+        val semanticOverlap = branch.nodes.sumOf { branchNode ->
+            perChildSignals.maxOfOrNull { figmaSignals ->
+                scorer.scoreSemanticSubtreeOverlap(listOf(branchNode), figmaSignals)
+            } ?: 0
+        }
+        if (hasEmptyAlternative && branch.nodes.all { it is ContainerNode } && semanticOverlap <= 0) {
+            return UNRELATED_OPTIONAL_CONTAINER_SCORE
+        }
+        val directBest = branch.nodes.sumOf { branchNode ->
+            figmaSiblings.maxOfOrNull { figmaNode -> scorer.scoreForUnorderedMatch(figmaNode, branchNode) } ?: 0
+        }
+        val overlap = branch.nodes.sumOf { branchNode ->
+            perChildSignals.maxOfOrNull { figmaSignals ->
+                scorer.scoreSubtreeOverlap(listOf(branchNode), figmaSignals)
+            } ?: 0
+        }
+        val total = directBest + overlap
+        return if (hasEmptyAlternative && total <= 0) EMPTY_SINGLE_NODE_BRANCH_SCORE else total
+    }
+
+    /**
      * Evaluates all candidate branches of [choice] using [scoreBranch] and selects the highest-scoring
      * branch, resolving ties deterministically via bounded subtree overlap against [figmaWindow].
      */

@@ -633,4 +633,68 @@ class SizingConstraintRuleTest {
 
         assertEquals(expectedMismatches, diagnostics.size)
     }
+
+    /**
+     * Verifies that a Figma HUG artboard conforms to a full-viewport Compose root (FILL on both
+     * axes, e.g. Scaffold) without sizing errors, while partial-FILL isolated component roots,
+     * explicit FIXED roots, and non-root containers still report mismatches (RC-20).
+     */
+    @ParameterizedTest(name = "figma HUG root={0}, compose=({1}, {2}) -> mismatches={3}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "true  | FILL      | FILL      | 0",
+            "true  | FILL      | ABSENT    | 1",
+            "true  | FILL      | HUG       | 1",
+            "true  | FIXED_200 | FIXED_200 | 2",
+            "false | FILL      | FILL      | 2"
+        ]
+    )
+    fun `allows Figma HUG root only against full-viewport Compose root`(
+        isRoot: Boolean,
+        composeHKind: String,
+        composeVKind: String,
+        expectedMismatches: Int
+    ) {
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            id = "1:231",
+            name = "Planning",
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.HUG),
+                vertical = IrValue.Known(SizingRule.HUG)
+            )
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            sourceLocation = SourceLocation("Screen.kt", 10, 5),
+            constraints = SizingConstraints(
+                horizontal = parseSizingRule(composeHKind),
+                vertical = parseSizingRule(composeVKind)
+            )
+        )
+        val context = if (isRoot) defaultContext else defaultContext.withParent(IrValue.Known(LayoutDirection.VERTICAL))
+
+        val diagnostics = rule.evaluate(figma, compose, context).filter {
+            it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH ||
+                it.ruleId == SizingConstraintRule.SIZING_VERTICAL_MISMATCH
+        }
+
+        assertEquals(expectedMismatches, diagnostics.size)
+    }
+
+    /**
+     * Parses a test sizing specifier string into its corresponding [IrValue] [SizingRule].
+     *
+     * @param kind Test fixture sizing token name.
+     * @return Corresponding [IrValue] sizing rule.
+     */
+    private fun parseSizingRule(kind: String): IrValue<SizingRule> = when (kind) {
+        "FILL" -> IrValue.Known(SizingRule.FILL())
+        "ABSENT" -> IrValue.Absent
+        "HUG" -> IrValue.Known(SizingRule.HUG)
+        "FIXED_200" -> IrValue.Known(SizingRule.FIXED(200f))
+        else -> error("Unknown sizing kind: $kind")
+    }
 }

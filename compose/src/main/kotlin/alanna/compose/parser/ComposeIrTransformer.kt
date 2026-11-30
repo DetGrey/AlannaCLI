@@ -85,6 +85,7 @@ class ComposeIrTransformer(
         private val LAZY_ITEM_CALLEE_NAMES: Set<String> = setOf("item", "items", "itemsIndexed")
         private val SAFE_LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed")
         private val TRANSPARENT_RUNTIME_WRAPPERS: Set<String> = setOf("key")
+        private val TRANSPARENT_ANIMATION_WRAPPERS: Set<String> = setOf("AnimatedContent", "Crossfade")
 
         /**
          * Material Design components (buttons and chips) that are structurally rendered with two nested layers:
@@ -451,8 +452,16 @@ class ComposeIrTransformer(
         // Extract 1-based source code location (line, column) for precise diagnostics
         val location = extractSourceLocation(call, context.filePath, context.document)
 
+        // Transparently unwrap Compose animation wrappers (AnimatedContent, Crossfade) and forward modifiers (RC-21).
+        if (calleeName in TRANSPARENT_ANIMATION_WRAPPERS) {
+            val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
+            val children = extractNodesFromBlock(body, context)
+            val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
+            return unwrapTransparentWrapper(calleeName, children, modifierValues, location)
+        }
+
         // Dispatch registered composable handlers via O(1) registry lookup (OCP)
-        val handler = handlerRegistry.get(calleeName)
+        val handler = handlerRegistry[calleeName]
         if (handler != null) {
             val nodes = handler.handle(call, location, context)
             val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
@@ -729,14 +738,10 @@ class ComposeIrTransformer(
                 }
 
                 val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
-                val hasVisualStyling = modifierValues.background != null ||
-                    modifierValues.border != null ||
-                    modifierValues.cornerRadius != null
-                val hasPadding = modifierValues.hasPadding
 
-                // Keep the wrapper when it has styles, padding, or weight of its own.
-                // If it is a logical/animation wrapper without styling (e.g. AnimatedLoadingContent), unwrap children transparently.
-                return if (hasVisualStyling || hasPadding || modifierValues.weight != null) {
+                // Keep unknown wrappers when they carry visual styling, weight, or concrete dp/token padding.
+                // Unstyled wrappers with only unresolved runtime padding (e.g. Scaffold innerPadding) unwrap transparently (RC-21).
+                return if (hasVisualStyling(modifierValues) || modifierValues.hasConcretePadding || modifierValues.weight != null) {
                     val container = ContainerNode(
                         direction = IrValue.Known(LayoutDirection.STACK),
                         name = calleeName,
@@ -745,7 +750,7 @@ class ComposeIrTransformer(
                     )
                     applyModifierToNodes(listOf(container), modifierValues, location)
                 } else {
-                    children
+                    applyModifierToNodes(children, modifierValues, location)
                 }
             }
 
@@ -887,8 +892,55 @@ class ComposeIrTransformer(
     )
 
     /**
+     * Returns `true` when [modifierValues] carries visual decoration (background, border, or corner radius)
+     * that defines an explicit visual container surface.
+     *
+     * @param modifierValues Parsed Compose modifier properties.
+     * @return `true` if background, border, or corner radius is present.
+     */
+    private fun hasVisualStyling(modifierValues: ModifierValues): Boolean =
+        modifierValues.background != null ||
+            modifierValues.border != null ||
+            modifierValues.cornerRadius != null
+
+    /**
+     * Transparently unwraps [children] from an animation or logical wrapper while preserving layout semantics:
+     * forwards [modifierValues] directly onto a single child or each branch of an inner `ChoiceNode`, and keeps a
+     * synthetic wrapper container only when multiple direct siblings share concrete visual styling or padding (RC-21).
+     *
+     * @param wrapperName Composable name of the unwrapped wrapper, or `null` inside choice branches.
+     * @param children Extracted IR children from the wrapper's content lambda.
+     * @param modifierValues Parsed modifiers applied to the wrapper call.
+     * @param location Source location of the wrapper call.
+     * @return Transformed list of child nodes with modifiers applied.
+     */
+    private fun unwrapTransparentWrapper(
+        wrapperName: String?,
+        children: List<LayoutNode>,
+        modifierValues: ModifierValues,
+        location: SourceLocation
+    ): List<LayoutNode> {
+        if (children.isEmpty()) return emptyList()
+        if (children.size > 1 && (hasVisualStyling(modifierValues) || modifierValues.hasConcretePadding)) {
+            val container = ContainerNode(
+                direction = IrValue.Known(LayoutDirection.STACK),
+                name = wrapperName,
+                children = children,
+                sourceLocation = location
+            )
+            return applyModifierToNodes(listOf(container), modifierValues, location)
+        }
+        return applyModifierToNodes(children, modifierValues, location)
+    }
+
+    /**
      * Applies the call's modifiers to the first emitted node.
-     * Moves weight to the first node in each choice branch and wraps children that need outer padding.
+     * Forwards modifiers into every non-empty choice branch and wraps leaves/two-layer controls that need outer padding.
+     *
+     * @param nodes Nodes emitted by the called composable or handler.
+     * @param modifierValues Modifiers declared on the call site.
+     * @param callLocation Source location of the call site.
+     * @return Nodes with the call-site modifiers applied.
      */
     private fun applyModifierToNodes(
         nodes: List<LayoutNode>,
@@ -900,14 +952,16 @@ class ComposeIrTransformer(
         val first = nodes.first()
         val rest = nodes.drop(1)
 
-        if (first is ChoiceNode && modifierValues.weight != null) {
-            // Apply weight to the first node emitted by each alternative, just like a single inlined body.
-            val choice = modifierValues.copy(weight = null).applyTo(first) as ChoiceNode
-            val weightOnly = ModifierValues(weight = modifierValues.weight)
-            val branches = choice.branches.map { branch ->
-                branch.copy(nodes = applyModifierToNodes(branch.nodes, weightOnly, callLocation))
+        if (first is ChoiceNode) {
+            // Propagate wrapper/call-site modifiers (weight, padding, sizing, styling) to each non-empty branch (RC-21).
+            val branches = first.branches.map { branch ->
+                if (branch.nodes.isEmpty()) {
+                    branch
+                } else {
+                    branch.copy(nodes = unwrapTransparentWrapper(null, branch.nodes, modifierValues, callLocation))
+                }
             }
-            return listOf(choice.copy(branches = branches)) + rest
+            return listOf(first.copy(branches = branches)) + rest
         }
 
         // Case 1: Two-Layer Hierarchy for Buttons and Chips with internal padding and outer Modifier.padding

@@ -1926,4 +1926,149 @@ class ComposeIrTransformerTest {
         assertEquals(IrValue.Known(SizingRule.FIXED(24f)), innerBox.constraints.horizontal)
         assertEquals(IrValue.Known(PaddingValues.all(12f)), innerBox.padding)
     }
+
+    /**
+     * Checks that Scaffold content wrapped in AnimatedContent or Crossfade with Modifier.padding(innerPadding)
+     * unwraps transparently so the inner ChoiceNode sits directly inside Scaffold (RC-21).
+     */
+    @ParameterizedTest(name = "unwraps {0} carrying innerPadding inside Scaffold")
+    @ValueSource(strings = ["AnimatedContent", "Crossfade"])
+    fun `unwraps animation wrapper carrying Scaffold innerPadding without extra container`(
+        wrapperName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "AnimationScaffoldScreen.kt",
+            """
+            package test
+            import androidx.compose.animation.AnimatedContent
+            import androidx.compose.animation.Crossfade
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.Scaffold
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+
+            @Composable
+            fun AnimationScaffoldScreen(isPlanning: Boolean) {
+                Scaffold { innerPadding ->
+                    $wrapperName(targetState = isPlanning, modifier = Modifier.padding(innerPadding)) { planning ->
+                        if (planning) {
+                            Column { Text("Plan") }
+                        } else {
+                            Column { Text("Shop") }
+                        }
+                    }
+                }
+            }
+            """
+        )
+
+        val scaffold = assertIs<ContainerNode>(root)
+        val choice = assertIs<ChoiceNode>(scaffold.children.single())
+        assertEquals(2, choice.branches.size)
+        val firstBranchColumn = assertIs<ContainerNode>(choice.branches[0].nodes.single())
+        assertEquals("Column", firstBranchColumn.name)
+    }
+
+    /**
+     * Checks that concrete modifiers (such as weight and literal dp padding) on AnimatedContent
+     * propagate into each non-empty branch of an inner ChoiceNode without keeping an animation shell (RC-21).
+     */
+    @Test
+    fun `forwards weight and concrete padding from AnimatedContent onto each ChoiceNode branch`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "AnimatedWeightedChoice.kt",
+            """
+            package test
+            import androidx.compose.animation.AnimatedContent
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.Row
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun AnimatedWeightedChoice(mode: Boolean) {
+                Column {
+                    AnimatedContent(
+                        targetState = mode,
+                        modifier = Modifier.weight(1f).padding(16.dp)
+                    ) { flag ->
+                        if (flag) {
+                            Column { Text("A") }
+                        } else {
+                            Row { Text("B") }
+                        }
+                    }
+                }
+            }
+            """
+        )
+
+        val parentColumn = assertIs<ContainerNode>(root)
+        val choice = assertIs<ChoiceNode>(parentColumn.children.single())
+        val firstBranch = assertIs<ContainerNode>(choice.branches[0].nodes.single())
+        val secondBranch = assertIs<ContainerNode>(choice.branches[1].nodes.single())
+        assertEquals(IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))), firstBranch.constraints.weight)
+        assertEquals(IrValue.Known(PaddingValues.all(16f)), firstBranch.padding)
+        assertEquals(IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))), secondBranch.constraints.weight)
+        assertEquals(IrValue.Known(PaddingValues.all(16f)), secondBranch.padding)
+    }
+
+    /**
+     * Checks that an unknown 3rd-party wrapper with only unresolved innerPadding unwraps transparently,
+     * while an unknown wrapper with concrete dp padding preserves its ContainerNode (RC-21).
+     */
+    @Test
+    fun `unwraps unknown wrapper with only innerPadding while preserving concrete padded wrapper`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ThirdPartyWrapperScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.Scaffold
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun ThirdPartyWrapperScreen() {
+                Scaffold { innerPadding ->
+                    Column {
+                        PullToRefreshBox(modifier = Modifier.padding(innerPadding)) {
+                            Column { Text("Unwrapped") }
+                        }
+                        CustomFrame(modifier = Modifier.padding(16.dp)) {
+                            Column { Text("Kept") }
+                        }
+                    }
+                }
+            }
+            """
+        )
+
+        val scaffold = assertIs<ContainerNode>(root)
+        val outerColumn = assertIs<ContainerNode>(scaffold.children.single())
+        val firstChild = assertIs<ContainerNode>(outerColumn.children[0])
+        val secondChild = assertIs<ContainerNode>(outerColumn.children[1])
+        assertEquals("Column", firstChild.name)
+        assertEquals("CustomFrame", secondChild.name)
+        assertEquals(IrValue.Known(PaddingValues.all(16f)), secondChild.padding)
+    }
 }

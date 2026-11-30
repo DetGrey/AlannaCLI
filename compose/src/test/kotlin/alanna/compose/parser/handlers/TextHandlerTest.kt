@@ -4,6 +4,7 @@ import alanna.compose.parser.ComposeTextStyle
 import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.SourceLocation
@@ -250,11 +251,61 @@ class TextHandlerTest {
     }
 
     /**
+     * Checks that conditional `if` and `when` text expressions (inline or bound via parameter/local val)
+     * with static literal or resource alternatives emit a ChoiceNode preserving typography styling,
+     * while purely dynamic conditionals remain a single EXPRESSION TextNode (RC-22).
+     */
+    @Test
+    fun `maps conditional if and when static text arguments into ChoiceNode preserving style`(
+        psi: PsiTestEnvironment
+    ) {
+        val ifCall = psi.parseCall(
+            "Text(if (isPlanning) \"Grocery List\" else \"Shopping Mode\", style = MaterialTheme.typography.bodyMedium)"
+        )
+        val ifCtx = context()
+        val ifChoice = assertIs<ChoiceNode>(handler.handle(ifCall, dummyLocation, ifCtx).single())
+        assertEquals(2, ifChoice.branches.size)
+        val planNode = assertIs<TextNode>(ifChoice.branches[0].nodes.single())
+        val shopNode = assertIs<TextNode>(ifChoice.branches[1].nodes.single())
+        assertEquals("Grocery List", planNode.text)
+        assertEquals("Shopping Mode", shopNode.text)
+        assertEquals(IrValue.Known(14f), planNode.fontSizeSp)
+        assertEquals(IrValue.Known(14f), shopNode.fontSizeSp)
+
+        val whenArgExpr = psi.parseCall(
+            "Text(when (mode) { 0 -> stringResource(R.string.plan_title) else -> \"Shopping Mode\" })"
+        ).valueArguments.single().getArgumentExpression()!!
+        val boundCtx = context(
+            stringResources = mapOf("plan_title" to "Grocery List"),
+            boundParameters = mapOf("title" to whenArgExpr)
+        )
+        val boundChoice = assertIs<ChoiceNode>(handler.handle(psi.parseCall("Text(title)"), dummyLocation, boundCtx).single())
+        assertEquals(
+            listOf("Grocery List", "Shopping Mode"),
+            boundChoice.branches.map { assertIs<TextNode>(it.nodes.single()).text }
+        )
+    }
+
+    /**
+     * Checks that a conditional text expression with only dynamic non-literal branches stays a single
+     * TextNode marked EXPRESSION rather than producing an unmatchable ChoiceNode (RC-22).
+     */
+    @Test
+    fun `keeps conditional text with only dynamic expressions as single EXPRESSION TextNode`(
+        psi: PsiTestEnvironment
+    ) {
+        val dynamicCall = psi.parseCall("Text(if (hasUser) user.name else fallback.label)")
+        val node = assertIs<TextNode>(handler.handle(dynamicCall, dummyLocation, context()).single())
+        assertEquals(TextSourceKind.EXPRESSION, node.textSourceKind)
+    }
+
+    /**
      * Creates the text handler context with the theme colors and typography used by the tests.
      */
     private fun context(
         stringResources: Map<String, String> = emptyMap(),
-        localDeclarations: Map<String, org.jetbrains.kotlin.psi.KtExpression> = emptyMap()
+        localDeclarations: Map<String, org.jetbrains.kotlin.psi.KtExpression> = emptyMap(),
+        boundParameters: Map<String, org.jetbrains.kotlin.psi.KtExpression> = emptyMap()
     ): TransformContext =
         TransformContext(
             filePath = Path.of("Test.kt"),
@@ -268,6 +319,7 @@ class TextHandlerTest {
             themeTokens = ThemeTokensMap(light = mapOf("primary" to "#FF1E293B")),
             typographyStyles = mapOf("bodyMedium" to ComposeTextStyle(fontSizeSp = 14f, fontWeight = 400)),
             localDeclarations = localDeclarations,
+            boundParameters = boundParameters,
             stringResources = stringResources
         )
 }

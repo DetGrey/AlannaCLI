@@ -1,6 +1,5 @@
 package alanna.diff.engine
 
-import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutNode
@@ -89,8 +88,13 @@ internal class SequentialChildAligner(
     }
 
     /**
-     * Expands [ChoiceNode]s against the full Auto Layout container (including overlays) so overlay
-     * candidates inside slots (e.g. mode-specific bottom bars in `Scaffold`) participate in matching.
+     * Expands [ChoiceNode]s against the full Auto Layout container (including overlays) using
+     * per-sibling position-independent branch scoring so large flow subtrees cannot starve
+     * smaller overlays (RC-16, RC-22).
+     *
+     * @param figma Visible direct children of the Figma container.
+     * @param visualCompose Compose children with non-visual residual `Spacer` leaves removed.
+     * @return Expanded Compose siblings with container-level [ChoiceNode]s resolved.
      */
     private fun expandChoicesForOverlayContainer(
         figma: List<LayoutNode>,
@@ -98,13 +102,12 @@ internal class SequentialChildAligner(
     ): List<LayoutNode> {
         val expanded = mutableListOf<LayoutNode>()
         val queue = ArrayDeque(visualCompose)
-        val figmaSignals = scorer.collectSubtreeSignals(figma)
         var expansions = 0
         while (queue.isNotEmpty()) {
             val head = queue.removeFirst()
             if (head is ChoiceNode && expansions < MAX_OVERLAY_CHOICE_EXPANSIONS) {
                 expansions++
-                val branch = selectOverlayContainerBranch(head, figma, figmaSignals)
+                val branch = choiceSelector.selectInUnorderedOrOverlayContainer(head, figma)
                 val branchNodes = filterVisualComposeNodes(branch.nodes)
                 for (i in branchNodes.indices.reversed()) {
                     queue.addFirst(branchNodes[i])
@@ -114,53 +117,6 @@ internal class SequentialChildAligner(
             }
         }
         return expanded
-    }
-
-    /**
-     * Selects the best branch of [choice] without anchoring to `figma[0]`, matching each branch
-     * node against its best counterpart anywhere in [figma] plus bounded subtree signal overlap.
-     */
-    private fun selectOverlayContainerBranch(
-        choice: ChoiceNode,
-        figma: List<LayoutNode>,
-        figmaSignals: NodeSimilarityScorer.SubtreeSignals
-    ): ChoiceBranch {
-        val hasEmptyAlternative = choice.hasEmptyAlternative
-        val candidates = if (choice.isOptional && choice.branches.none { it.nodes.isEmpty() }) {
-            choice.branches + ChoiceBranch(emptyList())
-        } else {
-            choice.branches
-        }
-        if (candidates.isEmpty()) return ChoiceBranch(emptyList())
-
-        var bestBranch = candidates.first()
-        var bestScore = scoreOverlayBranch(bestBranch, figma, figmaSignals, hasEmptyAlternative)
-        for (index in 1 until candidates.size) {
-            val candidate = candidates[index]
-            val score = scoreOverlayBranch(candidate, figma, figmaSignals, hasEmptyAlternative)
-            if (score > bestScore) {
-                bestScore = score
-                bestBranch = candidate
-            }
-        }
-        return bestBranch
-    }
-
-    private fun scoreOverlayBranch(
-        branch: ChoiceBranch,
-        figma: List<LayoutNode>,
-        figmaSignals: NodeSimilarityScorer.SubtreeSignals,
-        hasEmptyAlternative: Boolean
-    ): Int {
-        if (branch.nodes.isEmpty()) return 0
-        val overlap = scorer.scoreSubtreeOverlap(branch.nodes, figmaSignals)
-        if (hasEmptyAlternative && branch.nodes.all { it is ContainerNode } && overlap <= 0) {
-            return UNRELATED_OVERLAY_BRANCH_SCORE
-        }
-        val directBest = branch.nodes.sumOf { branchNode ->
-            figma.maxOfOrNull { figmaNode -> scorer.scoreForUnorderedMatch(figmaNode, branchNode) } ?: 0
-        }
-        return directBest + overlap
     }
 
     /**
@@ -443,6 +399,5 @@ internal class SequentialChildAligner(
     private companion object {
         private const val MAX_GENERIC_CONTAINER_CHILD_DELTA: Int = 2
         private const val MAX_OVERLAY_CHOICE_EXPANSIONS: Int = 32
-        private const val UNRELATED_OVERLAY_BRANCH_SCORE: Int = -1000
     }
 }

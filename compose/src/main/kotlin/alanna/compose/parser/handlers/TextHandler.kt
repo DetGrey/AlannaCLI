@@ -4,6 +4,8 @@ import alanna.compose.parser.ComposeTextStyle
 import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
+import alanna.core.ir.ChoiceBranch
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
@@ -14,12 +16,15 @@ import alanna.core.ir.TextSourceKind
 import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
+import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import org.jetbrains.kotlin.psi.KtWhenExpression
 
 /**
  * Call handler for typography and text elements: `Text` (FR-01, FR-09).
@@ -39,9 +44,8 @@ class TextHandler : ComposableCallHandler {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
-        // Step 1. Read the text from Text(text = ...) or from the first argument in Text(...).
+        // Step 1. Read the text argument (supporting conditional if/when static branches as ChoiceNode, RC-22).
         val textExpr = PsiExpressionUtils.findArgumentExpression(call, "text", positionalIndex = 0)
-        val (preview, sourceKind) = extractPreview(textExpr, context)
 
         // Step 2. In bodyMedium.copy(...), look before .copy() to find the style name bodyMedium.
         val style = PsiExpressionUtils.findArgumentExpression(call, "style") as? KtDotQualifiedExpression
@@ -67,26 +71,176 @@ class TextHandler : ComposableCallHandler {
         } ?: IrValue.Absent
         val overflow = PsiExpressionUtils.findArgumentExpression(call, "overflow")
             ?.let { extractOverflow(it).knownOrUnknown() } ?: IrValue.Absent
-
-        return listOf(
-            TextNode(
-                text = preview,
-                fontSizeSp = resolveFontSize(finalStyle),
-                fontWeight = finalStyle.fontWeight.knownOrUnknown(),
-                color = finalStyle.color.knownOrUnknown(),
-                textAlign = extractTextAlignment(
-                    PsiExpressionUtils.findArgumentExpression(call, "textAlign")
-                        ?: copyCall?.let { PsiExpressionUtils.findArgumentExpression(it, "textAlign") }
-                ),
-                sourceLocation = location,
-                name = "Text",
-                textSourceKind = sourceKind,
-                typographyRole = role,
-                maxLines = maxLines,
-                overflow = overflow,
-                hardcodedFontSizeDp = finalStyle.hardcodedFontSizeDp
-            )
+        val textAlign = extractTextAlignment(
+            PsiExpressionUtils.findArgumentExpression(call, "textAlign")
+                ?: copyCall?.let { PsiExpressionUtils.findArgumentExpression(it, "textAlign") }
         )
+
+        return extractConditionalOrSingleText(
+            textExpr = textExpr,
+            finalStyle = finalStyle,
+            role = role,
+            maxLines = maxLines,
+            overflow = overflow,
+            textAlign = textAlign,
+            location = location,
+            context = context
+        )
+    }
+
+    /**
+     * Emits a [ChoiceNode] when [textExpr] (or a 1-hop `val`/bound parameter reference) evaluates
+     * a conditional `if`/`when` expression whose branches yield at least one static literal text (RC-22),
+     * or a single [TextNode] otherwise.
+     *
+     * @param textExpr Argument expression passed to `Text(...)`.
+     * @param finalStyle Resolved typography and color styling applied to emitted text nodes.
+     * @param role Typography role name when resolved from `MaterialTheme.typography`.
+     * @param maxLines Extracted `maxLines` constraint.
+     * @param overflow Extracted text overflow mode.
+     * @param textAlign Extracted text alignment.
+     * @param location Source location of the `Text(...)` call.
+     * @param context Active transformation context with local and bound parameter declarations.
+     * @return List containing either a single [TextNode] or a [ChoiceNode] over conditional text alternatives.
+     */
+    private fun extractConditionalOrSingleText(
+        textExpr: KtExpression?,
+        finalStyle: ComposeTextStyle,
+        role: String?,
+        maxLines: IrValue<Int>,
+        overflow: IrValue<TextOverflow>,
+        textAlign: IrValue<TextAlign>,
+        location: SourceLocation,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val conditionalPreviews = extractConditionalPreviews(textExpr, context)
+        if (conditionalPreviews != null) {
+            if (conditionalPreviews.size == 1) {
+                val (preview, sourceKind) = conditionalPreviews.single()
+                return listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location))
+            }
+            val branches = conditionalPreviews.map { (preview, sourceKind) ->
+                ChoiceBranch(listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location)))
+            }
+            return listOf(ChoiceNode(branches = branches, sourceLocation = location))
+        }
+
+        val (preview, sourceKind) = extractPreview(textExpr, context)
+        return listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location))
+    }
+
+    /**
+     * Builds a canonical [TextNode] with shared typography, color, line settings, and source location.
+     *
+     * @param preview Extracted text string or source snippet.
+     * @param sourceKind Classification of how [preview] was derived.
+     * @param finalStyle Resolved styling for the text node.
+     * @param role Optional typography role name.
+     * @param maxLines Extracted `maxLines` value.
+     * @param overflow Extracted `overflow` mode.
+     * @param textAlign Extracted text alignment.
+     * @param location Source location of the `Text` call.
+     * @return Canonical [TextNode] instance.
+     */
+    private fun buildTextNode(
+        preview: String,
+        sourceKind: TextSourceKind?,
+        finalStyle: ComposeTextStyle,
+        role: String?,
+        maxLines: IrValue<Int>,
+        overflow: IrValue<TextOverflow>,
+        textAlign: IrValue<TextAlign>,
+        location: SourceLocation
+    ): TextNode = TextNode(
+        text = preview,
+        fontSizeSp = resolveFontSize(finalStyle),
+        fontWeight = finalStyle.fontWeight.knownOrUnknown(),
+        color = finalStyle.color.knownOrUnknown(),
+        textAlign = textAlign,
+        sourceLocation = location,
+        name = "Text",
+        textSourceKind = sourceKind,
+        typographyRole = role,
+        maxLines = maxLines,
+        overflow = overflow,
+        hardcodedFontSizeDp = finalStyle.hardcodedFontSizeDp
+    )
+
+    /**
+     * Extracts deduplicated branch `(preview, TextSourceKind)` pairs when [expression] resolves to an
+     * `if` or `when` expression and at least one branch resolves to a static literal string (RC-22).
+     *
+     * @param expression Text argument expression before unwrapping.
+     * @param context Active transformation context.
+     * @return Deduplicated branch previews when static conditional text is present, or `null` otherwise.
+     */
+    private fun extractConditionalPreviews(
+        expression: KtExpression?,
+        context: TransformContext
+    ): List<Pair<String, TextSourceKind?>>? {
+        val unwrapped = unwrapPreviewExpression(expression) ?: return null
+        val resolved = resolveSingleHopLocalText(unwrapped, context.effectiveDeclarations)
+        if (resolved !is KtIfExpression && resolved !is KtWhenExpression) return null
+
+        val branchExprs = collectConditionalBranchExpressions(resolved, depth = 0) ?: return null
+        val previews = branchExprs.map { extractPreview(it, context) }.distinct()
+        if (previews.none { it.second == TextSourceKind.LITERAL }) return null
+        return previews
+    }
+
+    /**
+     * Collects leaf value expressions from an `if`/`else if`/`else` chain or `when` expression,
+     * unwrapping single-statement blocks and bounding recursion depth (RC-22).
+     *
+     * @param expression Conditional expression to inspect.
+     * @param depth Current nesting depth across chained conditionals.
+     * @return Ordered list of branch leaf expressions, or `null` if incomplete or unsupported.
+     */
+    private fun collectConditionalBranchExpressions(
+        expression: KtExpression,
+        depth: Int
+    ): List<KtExpression>? {
+        if (depth >= MAX_CONDITIONAL_BRANCH_DEPTH) return null
+        val target = KtPsiUtil.deparenthesize(expression) ?: return null
+        return when (target) {
+            is KtIfExpression -> {
+                val thenExpr = target.then ?: return null
+                val elseExpr = target.`else` ?: return null
+                val thenLeaves = collectConditionalBranchExpressions(thenExpr, depth + 1) ?: return null
+                val elseLeaves = collectConditionalBranchExpressions(elseExpr, depth + 1) ?: return null
+                thenLeaves + elseLeaves
+            }
+            is KtWhenExpression -> {
+                if (target.entries.isEmpty()) return null
+                val collected = mutableListOf<KtExpression>()
+                for (entry in target.entries) {
+                    val body = entry.expression ?: return null
+                    val leaves = collectConditionalBranchExpressions(body, depth + 1) ?: return null
+                    collected.addAll(leaves)
+                }
+                collected
+            }
+            is KtBlockExpression -> {
+                val singleExpr = target.statements.singleOrNull() ?: return null
+                collectConditionalBranchExpressions(singleExpr, depth + 1)
+            }
+            else -> listOf(target)
+        }
+    }
+
+    /**
+     * Deparenthesizes [expression] and unwraps an Elvis operator to its left operand when present.
+     *
+     * @param expression Raw text argument expression.
+     * @return Unwrapped expression, or `null` if [expression] is null.
+     */
+    private fun unwrapPreviewExpression(expression: KtExpression?): KtExpression? {
+        val expr = expression?.let(KtPsiUtil::deparenthesize) ?: return null
+        return if (expr is KtBinaryExpression && expr.operationToken == KtTokens.ELVIS) {
+            expr.left?.let(KtPsiUtil::deparenthesize) ?: expr
+        } else {
+            expr
+        }
     }
 
     /**
@@ -109,13 +263,8 @@ class TextHandler : ComposableCallHandler {
         expression: KtExpression?,
         context: TransformContext
     ): Pair<String, TextSourceKind?> {
-        val expr = expression?.let(KtPsiUtil::deparenthesize) ?: return "" to null
         // For book?.title ?: "", show book?.title in the preview.
-        val rawPreview = if (expr is KtBinaryExpression && expr.operationToken == KtTokens.ELVIS) {
-            expr.left?.let(KtPsiUtil::deparenthesize) ?: expr
-        } else {
-            expr
-        }
+        val rawPreview = unwrapPreviewExpression(expression) ?: return "" to null
 
         // Follow one local immutable `val` initializer (e.g. val label = stringResource(R.string.ok)).
         val preview = resolveSingleHopLocalText(rawPreview, context.effectiveDeclarations)
@@ -207,5 +356,6 @@ class TextHandler : ComposableCallHandler {
         val formatPlaceholder = Regex("%(?:\\d+\\$)?[-#+ 0,(]*(?:\\d+)?(?:\\.\\d+)?[a-zA-Z%]")
         val typographyReceivers = setOf("MaterialTheme.typography", "androidx.compose.material3.MaterialTheme.typography")
         val overflowReceivers = setOf("TextOverflow", "androidx.compose.ui.text.style.TextOverflow")
+        private const val MAX_CONDITIONAL_BRANCH_DEPTH: Int = 8
     }
 }

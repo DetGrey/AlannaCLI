@@ -73,8 +73,13 @@ internal class UnorderedChildAligner(
     // region Step A — ChoiceNode expansion and multi-section wrapper pre-unwrapping
 
     /**
-     * Expands [ChoiceNode]s in [visualCompose] up to [MAX_UNORDERED_CHOICE_EXPANSIONS], filtering out
-     * non-visual `Spacer` leaves produced inside selected branches.
+     * Expands [ChoiceNode]s in [visualCompose] up to [MAX_UNORDERED_CHOICE_EXPANSIONS] using
+     * position-independent sibling matching so non-AutoLayout frames do not lock choices to `figma[0]` (RC-22),
+     * filtering out non-visual `Spacer` leaves produced inside selected branches.
+     *
+     * @param figma Visible direct children of the Figma container.
+     * @param visualCompose Compose children with non-visual residual `Spacer` leaves removed.
+     * @return Expanded Compose siblings with container-level [ChoiceNode]s resolved.
      */
     private fun expandUnorderedChoices(
         figma: List<LayoutNode>,
@@ -87,11 +92,7 @@ internal class UnorderedChildAligner(
             val head = queue.removeFirst()
             if (head is ChoiceNode && expansions < MAX_UNORDERED_CHOICE_EXPANSIONS) {
                 expansions++
-                val branch = choiceSelector.selectInContainer(
-                    choice = head,
-                    followingCompose = queue.take(ChoiceBranchSelector.LOOKAHEAD_SIBLING_WINDOW),
-                    remainingFigma = figma
-                )
+                val branch = choiceSelector.selectInUnorderedOrOverlayContainer(head, figma)
                 val branchNodes = filterVisualComposeNodes(branch.nodes)
                 // Push reversed so selected branch nodes keep source order and nested choices expand first.
                 for (i in branchNodes.indices.reversed()) {

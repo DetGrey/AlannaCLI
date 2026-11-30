@@ -112,8 +112,17 @@ class SizingConstraintRule(
     }
 
     /**
-     * Allows screen-root Compose containers without explicit fixed bounds (`FILL` or omitted axis)
-     * to conform to a Figma root container sized to a concrete device viewport width/height (RC-16).
+     * Allows screen-root Compose containers to conform to root viewport artboards:
+     * - Figma `FIXED` viewport bounds accept Compose `FILL` or omitted axis sizing (`RC-16`).
+     * - Figma `HUG` artboards accept Compose `FILL` only when Compose explicitly fills both
+     *   horizontal and vertical viewport axes, e.g. `Scaffold` or `Modifier.fillMaxSize()` (`RC-20`).
+     *
+     * @param figma Root Figma node being evaluated.
+     * @param compose Root Compose node being evaluated.
+     * @param figmaAxis Figma sizing rule along the current axis.
+     * @param composeAxis Compose sizing rule along the current axis.
+     * @param context Parent direction and tolerance context for the current diff step.
+     * @return `true` when the root axis difference represents valid viewport sizing.
      */
     private fun isRootViewportSizingMatch(
         figma: LayoutNode,
@@ -124,9 +133,23 @@ class SizingConstraintRule(
     ): Boolean {
         if (figma !is ContainerNode || compose !is ContainerNode) return false
         if (context.parentDirection != IrValue.Absent) return false
-        if (figmaAxis.knownValue() !is SizingRule.FIXED) return false
-        return composeAxis == IrValue.Absent || composeAxis.knownValue() is SizingRule.FILL
+        return when (figmaAxis.knownValue()) {
+            is SizingRule.FIXED -> composeAxis == IrValue.Absent || composeAxis.knownValue() is SizingRule.FILL
+            SizingRule.HUG -> isFullViewportComposeRoot(compose)
+            else -> false
+        }
     }
+
+    /**
+     * Returns `true` when [compose] explicitly fills the device viewport on both axes
+     * (such as `Scaffold` or a root container with `Modifier.fillMaxSize()`).
+     *
+     * @param compose Root Compose container node.
+     * @return `true` if both horizontal and vertical constraints are `SizingRule.FILL`.
+     */
+    private fun isFullViewportComposeRoot(compose: ContainerNode): Boolean =
+        compose.constraints.horizontal.knownValue() is SizingRule.FILL &&
+            compose.constraints.vertical.knownValue() is SizingRule.FILL
 
     /**
      * Interprets omitted Compose axis sizing (`Absent`) using canonical IR semantics: `FILL` when

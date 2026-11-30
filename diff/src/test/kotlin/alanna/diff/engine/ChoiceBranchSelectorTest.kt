@@ -238,4 +238,72 @@ class ChoiceBranchSelectorTest {
 
         assertTrue(selected.nodes.isEmpty())
     }
+
+    /**
+     * Verifies that [ChoiceBranchSelector.selectInUnorderedOrOverlayContainer] gives each direct
+     * Figma sibling its own subtree-signal budget so a large leading subtree cannot starve trailing
+     * overlay siblings such as Fixed Bottom Bar (RC-22).
+     */
+    @Test
+    fun `selects trailing overlay branch even when preceding Main subtree exceeds 24 signals`() {
+        val largeMain = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Main",
+            children = (1..30).map { index -> text("Item $index") }
+        )
+        val figmaFooter = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Fixed Bottom Bar",
+            isOverlay = true,
+            children = listOf(text("Quick Add"), text("Finish"))
+        )
+        val planningFooter = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "PlanningFooter",
+            children = listOf(text("Review"), text("Add Item"))
+        )
+        val shoppingFooter = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "ShoppingFooter",
+            children = listOf(text("Quick Add"), text("Finish"))
+        )
+        val footerChoice = ChoiceNode(
+            branches = listOf(
+                ChoiceBranch(listOf(planningFooter)),
+                ChoiceBranch(listOf(shoppingFooter))
+            )
+        )
+
+        val selected = selector.selectInUnorderedOrOverlayContainer(
+            choice = footerChoice,
+            figmaSiblings = listOf(largeMain, figmaFooter)
+        )
+
+        assertEquals(listOf(shoppingFooter), selected.nodes)
+    }
+
+    /**
+     * Verifies that [ChoiceBranchSelector.selectInUnorderedOrOverlayContainer] selects the text
+     * branch matching a non-leading Figma sibling instead of pairing an indicator leaf with `figma[0]` (RC-22).
+     */
+    @Test
+    fun `selects literal text branch over loading indicator regardless of Figma sibling position`() {
+        val figmaBackground = LeafNode(kind = LeafKind.GENERIC, name = "Rectangle 660")
+        val figmaLabel = text("Reservation")
+        val loadingIndicator = LeafNode(kind = LeafKind.GENERIC, name = "CircularProgressIndicator")
+        val label = text("Reservation")
+        val choice = ChoiceNode(
+            branches = listOf(
+                ChoiceBranch(listOf(loadingIndicator)),
+                ChoiceBranch(listOf(label))
+            )
+        )
+
+        val selected = selector.selectInUnorderedOrOverlayContainer(
+            choice = choice,
+            figmaSiblings = listOf(figmaBackground, figmaLabel)
+        )
+
+        assertEquals(listOf(label), selected.nodes)
+    }
 }

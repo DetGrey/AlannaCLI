@@ -38,6 +38,17 @@ data class ModifierValues(
     val hasPadding: Boolean
         get() = !padding.isZero
 
+    /**
+     * `true` when at least one padding edge has concrete padding (a non-zero literal or resolved/token
+     * value), excluding modifiers that only carry unresolved runtime padding such as `innerPadding`.
+     */
+    val hasConcretePadding: Boolean
+        get() = padding.topDp != 0f ||
+            padding.startDp != 0f ||
+            padding.bottomDp != 0f ||
+            padding.endDp != 0f ||
+            padding.contributions.values.flatten().any { it is IrValue.Known }
+
     val isEmpty: Boolean
         get() = padding.isZero &&
             horizontalSizing == null && verticalSizing == null &&
