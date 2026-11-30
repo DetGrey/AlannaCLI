@@ -238,7 +238,19 @@ object NodeSimilarityScorer {
     }
 
     /**
-     * Scores bounded descendant overlap between candidate [composeNodes] and pre-collected [figmaSignals].
+     * Scores bounded semantic overlap (known texts and non-generic layer names) between candidate
+     * [composeNodes] and pre-collected [figmaSignals], excluding `RepeatNode` structural affinity.
+     *
+     * @param composeNodes Candidate Compose nodes from a sibling or choice branch.
+     * @param figmaSignals Pre-extracted semantic signals from a target Figma subtree.
+     * @return Deterministic non-negative semantic overlap score.
+     */
+    internal fun scoreSemanticSubtreeOverlap(composeNodes: List<LayoutNode>, figmaSignals: SubtreeSignals): Int =
+        scoreSemanticSignals(collectSubtreeSignals(composeNodes), figmaSignals)
+
+    /**
+     * Scores bounded descendant overlap between candidate [composeNodes] and pre-collected [figmaSignals],
+     * including `RepeatNode` vs. multi-child group structural affinity.
      *
      * @param composeNodes Candidate Compose nodes from a choice branch.
      * @param figmaSignals Pre-extracted semantic and structural signals from the remaining Figma nodes.
@@ -246,15 +258,27 @@ object NodeSimilarityScorer {
      */
     internal fun scoreSubtreeOverlap(composeNodes: List<LayoutNode>, figmaSignals: SubtreeSignals): Int {
         val composeSignals = collectSubtreeSignals(composeNodes)
+        var overlap = scoreSemanticSignals(composeSignals, figmaSignals)
+        if (composeSignals.hasRepeat && figmaSignals.hasMultiChildGroup) {
+            overlap += REPEAT_OVERLAP_WEIGHT
+        }
+        return overlap
+    }
+
+    /**
+     * Computes pure semantic overlap across normalized text strings and non-generic layer names.
+     *
+     * @param composeSignals Pre-extracted signals from a Compose subtree.
+     * @param figmaSignals Pre-extracted signals from a Figma subtree.
+     * @return Non-negative semantic overlap score.
+     */
+    private fun scoreSemanticSignals(composeSignals: SubtreeSignals, figmaSignals: SubtreeSignals): Int {
         var overlap = 0
         for (text in composeSignals.texts) {
             if (text in figmaSignals.texts) overlap += TEXT_OVERLAP_WEIGHT
         }
         for (name in composeSignals.names) {
             if (name in figmaSignals.names) overlap += NAME_OVERLAP_WEIGHT
-        }
-        if (composeSignals.hasRepeat && figmaSignals.hasMultiChildGroup) {
-            overlap += REPEAT_OVERLAP_WEIGHT
         }
         return overlap
     }

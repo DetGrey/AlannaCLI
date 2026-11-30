@@ -69,5 +69,13 @@ data class TransformContext(
     val crossFileDepth: Int = 0,
     val lambdaSlots: Map<String, LambdaSlot> = emptyMap(),
     val externalLookupSession: ExternalComposableLookupSession? = null,
-    val stringResources: Map<String, String> = emptyMap()
-)
+    val stringResources: Map<String, String> = emptyMap(),
+    val boundParameters: Map<String, KtExpression> = emptyMap()
+) {
+    /**
+     * Combined declaration map visible inside the current scope, merging inlined call-site
+     * [boundParameters] with inner [localDeclarations] (where local `val`s shadow parameters).
+     */
+    val effectiveDeclarations: Map<String, KtExpression>
+        get() = if (boundParameters.isEmpty()) localDeclarations else boundParameters + localDeclarations
+}

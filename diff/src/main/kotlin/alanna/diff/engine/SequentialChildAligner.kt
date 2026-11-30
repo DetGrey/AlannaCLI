@@ -166,18 +166,28 @@ internal class SequentialChildAligner(
     /**
      * Collects candidate matches between `isOverlay` Figma children and Compose siblings, sorted
      * deterministically by highest similarity score, then Compose index, then Figma index.
+     * Excludes candidates where a Compose sibling matches a non-overlay Figma sibling strictly better.
+     *
+     * @param figma Visible children from the Figma parent container.
+     * @param compose Expanded visual Compose siblings inside the container.
+     * @return Sorted list of qualifying overlay pairing candidates.
      */
     private fun collectOverlayCandidates(
         figma: List<LayoutNode>,
         compose: List<LayoutNode>
     ): List<OverlayPairCandidate> {
         val candidates = mutableListOf<OverlayPairCandidate>()
-        for (figmaIndex in figma.indices) {
-            val figmaOverlay = figma[figmaIndex]
-            if (!figmaOverlay.isOverlay) continue
-            for (composeIndex in compose.indices) {
-                val score = scoreOverlayCandidate(figmaOverlay, compose[composeIndex])
-                if (score > 0) {
+        for (composeIndex in compose.indices) {
+            val composeNode = compose[composeIndex]
+            val bestNonOverlayScore = figma.maxOfOrNull { other ->
+                if (other.isOverlay) 0 else scoreOverlayCandidate(other, composeNode)
+            } ?: 0
+            for (figmaIndex in figma.indices) {
+                val figmaOverlay = figma[figmaIndex]
+                if (!figmaOverlay.isOverlay) continue
+                val score = scoreOverlayCandidate(figmaOverlay, composeNode)
+                // Do not let an overlay steal a Compose sibling that matches a non-overlay Figma sibling strictly better.
+                if (score > 0 && score >= bestNonOverlayScore) {
                     candidates.add(OverlayPairCandidate(figmaIndex, composeIndex, score))
                 }
             }

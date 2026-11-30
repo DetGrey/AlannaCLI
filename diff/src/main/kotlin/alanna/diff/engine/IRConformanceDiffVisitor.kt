@@ -129,23 +129,38 @@ class IRConformanceDiffVisitor(
 
             if (primary == null || optionalSiblings.isEmpty()) return null
             if (primary.name != "Scaffold" && primary.children.size < 2) return null
-            if (hasOptionalSiblingSemanticMatch(figma, optionalSiblings)) return null
+            if (hasOptionalSiblingSemanticMatch(figma, primary, optionalSiblings)) return null
             return primary
         }
 
         /**
-         * Returns true when any optional sibling shares semantic text or name signals with [figma]
-         * (for example, when Figma actually renders an open modal dialog).
+         * Returns true when any direct child of [figma] shares stronger semantic signals (known texts
+         * or non-generic layer names) with an optional sibling than with [primary] itself, preventing
+         * false modal detection on shared button/form labels or unrelated `RepeatNode` structures (RC-16).
+         *
+         * @param figma Top-level Figma container whose direct children are inspected.
+         * @param primary Primary Compose container candidate (e.g. `Scaffold`).
+         * @param optionalSiblings Optional Compose siblings or modal choices alongside [primary].
+         * @return `true` when at least one Figma child belongs semantically to an optional sibling rather than [primary].
          */
         private fun hasOptionalSiblingSemanticMatch(
             figma: ContainerNode,
+            primary: ContainerNode,
             optionalSiblings: List<LayoutNode>
         ): Boolean {
-            val figmaSignals = NodeSimilarityScorer.collectSubtreeSignals(listOf(figma))
-            if (!figmaSignals.hasAnySignal) return false
-            return optionalSiblings.any { sibling ->
-                NodeSimilarityScorer.scoreSubtreeOverlap(listOf(sibling), figmaSignals) > 0
+            for (figmaChild in figma.children) {
+                val childSignals = NodeSimilarityScorer.collectSubtreeSignals(listOf(figmaChild))
+                // Skip children with no semantic text or non-generic name signals (pure structural containers).
+                if (childSignals.texts.isEmpty() && childSignals.names.isEmpty()) continue
+                val primaryScore = NodeSimilarityScorer.scoreSemanticSubtreeOverlap(listOf(primary), childSignals)
+                val bestOptionalScore = optionalSiblings.maxOfOrNull { sibling ->
+                    NodeSimilarityScorer.scoreSemanticSubtreeOverlap(listOf(sibling), childSignals)
+                } ?: 0
+                if (bestOptionalScore > 0 && bestOptionalScore > primaryScore) {
+                    return true
+                }
             }
+            return false
         }
 
         /**

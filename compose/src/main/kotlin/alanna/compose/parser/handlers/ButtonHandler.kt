@@ -52,7 +52,7 @@ class ButtonHandler : ComposableCallHandler {
 
         val style = extractStyleProperties(call, calleeName, context)
         val children = HandlerExtractionUtils.extractChildren(call, context)
-        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.localDeclarations)
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations)
         val buttonPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForButton(calleeName)) else contentPadding
 
         return listOf(

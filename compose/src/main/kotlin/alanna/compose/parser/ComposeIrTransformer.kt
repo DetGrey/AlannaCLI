@@ -38,14 +38,17 @@ import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
+import org.jetbrains.kotlin.psi.KtFunctionType
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtNullableType
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtSafeQualifiedExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
@@ -417,7 +420,7 @@ class ComposeIrTransformer(
                 return nodes
             }
             val location = extractSourceLocation(call, context.filePath, context.document)
-            val count = extractItemsCount(call, context.localDeclarations)
+            val count = extractItemsCount(call, context.effectiveDeclarations)
             return createRepeatNode(nodes, count, location)
         }
 
@@ -432,7 +435,7 @@ class ComposeIrTransformer(
             }
             val location = extractSourceLocation(call, context.filePath, context.document)
             val count = if (calleeName == "repeat") {
-                extractRepeatCount(call, context.localDeclarations)
+                extractRepeatCount(call, context.effectiveDeclarations)
             } else {
                 IrValue.Unknown("Dynamic collection size")
             }
@@ -452,7 +455,7 @@ class ComposeIrTransformer(
         val handler = handlerRegistry.get(calleeName)
         if (handler != null) {
             val nodes = handler.handle(call, location, context)
-            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations, context.themeTokens)
+            val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
             return applyModifierToNodes(nodes, modifierValues, location)
         }
 
@@ -565,6 +568,7 @@ class ComposeIrTransformer(
         }
 
         val boundSlots = bindLambdaSlots(call, target.function, callerContext)
+        val boundParams = bindParameterArguments(call, target.function, callerContext)
         val isLazyExtension = target.function.receiverTypeReference?.text?.contains("LazyListScope") == true
         val childContext = callerContext.copy(
             filePath = target.filePath,
@@ -574,7 +578,8 @@ class ComposeIrTransformer(
             inLazyListScope = callerContext.inLazyListScope && isLazyExtension,
             parsedFile = target.parsedFile,
             crossFileDepth = target.crossFileDepth,
-            lambdaSlots = boundSlots.slots
+            lambdaSlots = boundSlots.slots,
+            boundParameters = boundParams
         )
 
         callerContext.inliningStack.add(key)
@@ -590,8 +595,106 @@ class ComposeIrTransformer(
             return fallbackNonPrimitiveCall(target.calleeName, call, location, callerContext)
         }
 
-        val modifierValues = ComposeModifierParser.parse(call, callerContext.localDeclarations, callerContext.themeTokens)
+        val modifierValues = ComposeModifierParser.parse(call, callerContext.effectiveDeclarations, callerContext.themeTokens)
         return applyModifierToNodes(inlinedNodes, modifierValues, location)
+    }
+
+    /**
+     * Binds value arguments passed at [call] and parameter defaults on [targetFunction] into a
+     * parameter lookup map for the inlined callee scope (RC-18).
+     *
+     * Resolves identifier arguments one hop in [callerContext] so local `val` bindings (such as
+     * `stringResource(...)`, color aliases, or dp literals) propagate across composable boundaries,
+     * and forwards unshadowed `MaterialTheme.colorScheme` aliases so passed color tokens stay valid.
+     *
+     * @param call Invocation expression at the call site.
+     * @param targetFunction Target `@Composable` declaration being inlined.
+     * @param callerContext Active transformation context in the caller scope.
+     * @return Map from callee parameter or color-scheme alias names to resolved PSI expressions.
+     */
+    private fun bindParameterArguments(
+        call: KtCallExpression,
+        targetFunction: KtNamedFunction,
+        callerContext: TransformContext
+    ): Map<String, KtExpression> {
+        val parameters = targetFunction.valueParameters
+        val bound = LinkedHashMap<String, KtExpression>()
+        val callerDeclarations = callerContext.effectiveDeclarations
+
+        // Seed parameter defaults first so explicit call-site arguments override them cleanly.
+        for (param in parameters) {
+            val paramName = param.name ?: continue
+            if (paramName == "modifier" || isFunctionOrSlotParameter(param)) continue
+            val defaultExpr = param.defaultValue ?: continue
+            bound[paramName] = KtPsiUtil.deparenthesize(defaultExpr) ?: defaultExpr
+        }
+
+        val paramsByName = parameters.mapNotNull { param -> param.name?.let { it to param } }.toMap()
+        // Bind positional (unnamed) value arguments by parameter declaration order.
+        for ((index, arg) in call.valueArgumentList?.arguments.orEmpty().withIndex()) {
+            if (PsiExpressionUtils.extractArgumentName(arg) != null) continue
+            val param = parameters.getOrNull(index) ?: continue
+            val paramName = param.name ?: continue
+            if (paramName == "modifier" || isFunctionOrSlotParameter(param)) continue
+            val argExpr = arg.getArgumentExpression() ?: continue
+            bound[paramName] = resolveBoundArgumentExpression(argExpr, callerDeclarations)
+        }
+
+        // Bind named value arguments (excluding modifiers and callback/content lambdas).
+        for (arg in call.valueArguments) {
+            val argName = PsiExpressionUtils.extractArgumentName(arg) ?: continue
+            if (argName == "modifier") continue
+            val targetParam = paramsByName[argName] ?: continue
+            if (isFunctionOrSlotParameter(targetParam)) continue
+            val argExpr = arg.getArgumentExpression() ?: continue
+            bound[argName] = resolveBoundArgumentExpression(argExpr, callerDeclarations)
+        }
+
+        // Forward unshadowed MaterialTheme.colorScheme aliases so passed expressions like `colors.primary` stay resolvable.
+        val parameterNames = paramsByName.keys
+        for ((aliasName, expr) in callerDeclarations) {
+            if (aliasName in parameterNames || aliasName in bound) continue
+            val unwrapped = KtPsiUtil.deparenthesize(expr) ?: expr
+            if (unwrapped.text in ComposeValueParser.MATERIAL_COLOR_SCHEME_RECEIVERS) {
+                bound[aliasName] = unwrapped
+            }
+        }
+
+        return bound
+    }
+
+    /**
+     * Resolves a call-site argument identifier one hop through [callerDeclarations] or a same-file
+     * immutable local `val`, preserving arbitrary expressions as deparenthesized AST nodes.
+     *
+     * @param expr Argument expression passed at the call site.
+     * @param callerDeclarations Effective declarations in the enclosing caller scope.
+     * @return Deparenthesized resolved expression, or the deparenthesized original expression.
+     */
+    private fun resolveBoundArgumentExpression(
+        expr: KtExpression,
+        callerDeclarations: Map<String, KtExpression>
+    ): KtExpression {
+        val unwrapped = KtPsiUtil.deparenthesize(expr) ?: expr
+        if (unwrapped !is KtNameReferenceExpression) return unwrapped
+        val resolved = callerDeclarations[unwrapped.getReferencedName()]
+            ?: PsiExpressionUtils.resolveLocalValInitializer(unwrapped)
+            ?: return unwrapped
+        return KtPsiUtil.deparenthesize(resolved) ?: resolved
+    }
+
+    /**
+     * Returns `true` when [parameter] accepts a `@Composable` slot or Kotlin function/callback type
+     * such as `() -> Unit`, excluding it from value-parameter binding.
+     *
+     * @param parameter Parameter declared on an inlined `@Composable` function.
+     * @return `true` when [parameter] represents a function or slot parameter.
+     */
+    private fun isFunctionOrSlotParameter(parameter: KtParameter): Boolean {
+        if (isComposableSlotParameter(parameter)) return true
+        val typeRef = parameter.typeReference ?: return false
+        val innerType = (typeRef.typeElement as? KtNullableType)?.innerType ?: typeRef.typeElement
+        return innerType is KtFunctionType
     }
 
     private data class InlineTarget(
@@ -625,7 +728,7 @@ class ComposeIrTransformer(
                     emptyList()
                 }
 
-                val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations, context.themeTokens)
+                val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
                 val hasVisualStyling = modifierValues.background != null ||
                     modifierValues.border != null ||
                     modifierValues.cornerRadius != null
@@ -651,7 +754,7 @@ class ComposeIrTransformer(
                 name = calleeName,
                 sourceLocation = location
             )
-            val modifierValues = ComposeModifierParser.parse(call, context.localDeclarations, context.themeTokens)
+            val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
             return applyModifierToNodes(listOf(leaf), modifierValues, location)
         }
 

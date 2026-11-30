@@ -148,14 +148,8 @@ internal class UnorderedChildAligner(
         if (hasDirectNonGenericLabelMatch) return false
 
         val innerVisual = expandUnorderedChoices(figma, filterVisualComposeNodes(wrapper.children))
-        val singleInnerContainer = innerVisual.singleOrNull() as? ContainerNode
-        // Unwrap generic single-child shells (e.g. Column { Spacer; Row }) when the inner container fits better.
-        if (singleInnerContainer != null && (wrapperName == null || wrapperName in GENERIC_COMPOSE_CONTAINER_NAMES)) {
-            val innerBeatsWrapper = figma.any { figmaChild ->
-                val innerScore = scorer.scoreForUnorderedMatch(figmaChild, singleInnerContainer)
-                innerScore > 0 && innerScore > scorer.scoreForUnorderedMatch(figmaChild, wrapper)
-            }
-            if (innerBeatsWrapper) return true
+        if (hasInnerContainerOutscoringWrapper(wrapper, wrapperName, innerVisual, figma)) {
+            return true
         }
 
         val matchedIndices = HashSet<Int>()
@@ -166,6 +160,52 @@ internal class UnorderedChildAligner(
             matchedIndices = matchedIndices
         )
         return matchedIndices.size >= 2
+    }
+
+    /**
+     * Returns `true` when [wrapper] is a generic container whose best match in [figma] belongs to one
+     * of its inner container children (either as a single-child shell or a multi-child wrapper such as
+     * `Column { Row(...); LazyVerticalStaggeredGrid(...) }` stealing `Top Navigation`'s match) (RC-19).
+     *
+     * @param wrapper Candidate Compose wrapper container.
+     * @param wrapperName Lowercased trimmed name of [wrapper], or `null` if unnamed.
+     * @param innerVisual Expanded visual child nodes inside [wrapper].
+     * @param figma Visible children of the enclosing non-AutoLayout Figma parent.
+     * @return `true` if unwrapping exposes an inner container that strictly outscores [wrapper].
+     */
+    private fun hasInnerContainerOutscoringWrapper(
+        wrapper: ContainerNode,
+        wrapperName: String?,
+        innerVisual: List<LayoutNode>,
+        figma: List<LayoutNode>
+    ): Boolean {
+        if (wrapperName != null && wrapperName !in GENERIC_COMPOSE_CONTAINER_NAMES) return false
+        val innerContainers = innerVisual.filterIsInstance<ContainerNode>()
+        if (innerContainers.isEmpty()) return false
+
+        // Single-child generic shell: unwrap when the sole inner container beats the wrapper on any Figma sibling.
+        val singleInner = innerContainers.singleOrNull()
+        if (singleInner != null && innerVisual.size == 1) {
+            return figma.any { figmaChild ->
+                val innerScore = scorer.scoreForUnorderedMatch(figmaChild, singleInner)
+                innerScore > 0 && innerScore > scorer.scoreForUnorderedMatch(figmaChild, wrapper)
+            }
+        }
+
+        // Multi-child generic wrapper: unwrap when its top positive Figma candidate is strictly better matched by an inner container.
+        var bestFigma: LayoutNode? = null
+        var bestWrapperScore = 0
+        for (figmaChild in figma) {
+            val wrapperScore = scorer.scoreForUnorderedMatch(figmaChild, wrapper)
+            if (wrapperScore > bestWrapperScore) {
+                bestWrapperScore = wrapperScore
+                bestFigma = figmaChild
+            }
+        }
+        val targetFigma = bestFigma ?: return false
+        return innerContainers.any { inner ->
+            scorer.scoreForUnorderedMatch(targetFigma, inner) > bestWrapperScore
+        }
     }
 
     /**

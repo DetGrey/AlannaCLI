@@ -19,6 +19,7 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
+import alanna.core.ir.TextSourceKind
 import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
@@ -1763,5 +1764,166 @@ class ComposeIrTransformerTest {
 
         val iconLeaf = assertIs<LeafNode>(column.children[2])
         assertEquals(IrValue.Known("#FF7E1E80"), assertIs<ColorValue.TokenRef>(iconLeaf.tint.knownValue()).resolvedHex)
+    }
+
+    /**
+     * Checks that inlined `@Composable` calls resolve passed `stringResource(...)` and local `val`
+     * text arguments into `TextSourceKind.LITERAL` (RC-18).
+     */
+    @Test
+    fun `binds inlined text and stringResource parameters across composable boundaries`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val valuesDir = tempDir.resolve("src").resolve("main").resolve("res").resolve("values")
+        Files.createDirectories(valuesDir)
+        Files.writeString(
+            valuesDir.resolve("strings.xml"),
+            """
+            <resources>
+                <string name="choose_seats">Choose Seats</string>
+            </resources>
+            """.trimIndent()
+        )
+        val sourceDir = tempDir.resolve("src").resolve("main").resolve("kotlin").resolve("com").resolve("example")
+        Files.createDirectories(sourceDir)
+        val screenFile = sourceDir.resolve("SeatsScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.res.stringResource
+
+            @Composable
+            fun SeatsScreen() {
+                val headerTitle = stringResource(R.string.choose_seats)
+                MovieTopBar(title = headerTitle)
+            }
+
+            @Composable
+            private fun MovieTopBar(title: String) {
+                Text(text = title)
+            }
+            """.trimIndent()
+        )
+
+        val parsed = psi.parser.parseFile(screenFile)
+        val resolution = alanna.compose.psi.TargetComposableResolver().resolve(parsed)
+        val root = ComposeIrTransformer().transform(parsed, resolution, projectRoot = tempDir)
+
+        val titleNode = assertIs<TextNode>(root)
+        assertEquals("Choose Seats", titleNode.text)
+        assertEquals(TextSourceKind.LITERAL, titleNode.textSourceKind)
+    }
+
+    /**
+     * Checks that inlined `@Composable` calls bind color parameters together with the caller's
+     * `MaterialTheme.colorScheme` alias so expressions like `accent.copy(alpha = 0.20f)` resolve (RC-18).
+     */
+    @Test
+    fun `binds inlined color parameters and caller colorScheme aliases including alpha copy`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeDir = tempDir.resolve("ui").resolve("theme")
+        Files.createDirectories(themeDir)
+        Files.writeString(
+            themeDir.resolve("Theme.kt"),
+            """
+            package com.example.ui.theme
+            import androidx.compose.material3.lightColorScheme
+            import androidx.compose.ui.graphics.Color
+
+            val LightColors = lightColorScheme(
+                primary = Color(0xFF7E1E80)
+            )
+            """.trimIndent()
+        )
+        val screenFile = tempDir.resolve("ui").resolve("ChipScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.ui
+            import androidx.compose.material3.MaterialTheme
+            import androidx.compose.material3.Surface
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.graphics.Color
+            import com.example.ui.theme.LightColors
+
+            @Composable
+            fun ChipScreen() {
+                val colors = MaterialTheme.colorScheme
+                AccentChip(accent = colors.primary)
+            }
+
+            @Composable
+            private fun AccentChip(accent: Color) {
+                Surface(color = accent.copy(alpha = 0.20f)) {
+                    Text("Selected")
+                }
+            }
+            """.trimIndent()
+        )
+
+        val parsed = psi.parser.parseFile(screenFile)
+        val resolution = alanna.compose.psi.TargetComposableResolver().resolve(parsed)
+        val root = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
+            .transform(parsed, resolution, projectRoot = tempDir)
+
+        val surface = assertIs<ContainerNode>(root)
+        val bg = assertIs<BackgroundStyle.Solid>(surface.style.background.knownValue())
+        val token = assertIs<ColorValue.TokenRef>(bg.color)
+        assertEquals(IrValue.Known("#FF7E1E80"), token.resolvedHex)
+        assertEquals(IrValue.Known(0.20f), bg.alphaOverride)
+    }
+
+    /**
+     * Checks that inlined `@Composable` calls bind dp arguments and parameter defaults, while unbound
+     * top-level parameters remain `IrValue.Unknown` rather than becoming design token references (RC-18).
+     */
+    @Test
+    fun `binds inlined dimension parameters and defaults while keeping unbound parameters unknown`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ParamSizingScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.foundation.layout.size
+            import androidx.compose.foundation.layout.height
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.Dp
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun ParamSizingScreen(unboundHeight: Dp) {
+                Column(modifier = Modifier.height(unboundHeight)) {
+                    SizedBox(boxSize = 24.dp)
+                }
+            }
+
+            @Composable
+            private fun SizedBox(boxSize: Dp, innerPadding: Dp = 12.dp) {
+                Box(modifier = Modifier.size(boxSize).padding(innerPadding)) {}
+            }
+            """
+        )
+
+        val column = assertIs<ContainerNode>(root)
+        val verticalRule = assertIs<SizingRule.FIXED>(column.constraints.vertical.knownValue())
+        assertIs<IrValue.Unknown>(verticalRule.measure)
+
+        val innerBox = assertIs<ContainerNode>(column.children.single())
+        assertEquals(IrValue.Known(SizingRule.FIXED(24f)), innerBox.constraints.horizontal)
+        assertEquals(IrValue.Known(PaddingValues.all(12f)), innerBox.padding)
     }
 }

@@ -218,9 +218,14 @@ object ComposeValueParser {
         // Case 4: Identifier reference (e.g. smallPadding or local val)
         val name = PsiExpressionUtils.extractIdentifierName(expr)
         if (name != null && expr is KtNameReferenceExpression) {
-            // Do not treat dynamic Composable parameters (e.g. `height: Dp`) as static design tokens.
-            if (PsiExpressionUtils.resolveSameFileDeclaration(expr) is KtParameter) return null
-            // First check local variable declarations table
+            // Reject unbound dynamic parameters (e.g. `height: Dp`), while allowing parameters bound at inlined call sites.
+            if (
+                PsiExpressionUtils.resolveSameFileDeclaration(expr) is KtParameter &&
+                !localDeclarations.containsKey(name)
+            ) {
+                return null
+            }
+            // First check local variable / bound parameter declarations table
             if (localDeclarations.containsKey(name)) {
                 val resolved = localDeclarations[name]
                 return if (resolved != null && name !in visited) {
@@ -750,12 +755,21 @@ object ComposeValueParser {
         ref: KtNameReferenceExpression,
         localDeclarations: Map<String, KtExpression>
     ): KtExpression? {
-        // Prefer same-file PSI resolution so mutable `var` properties, custom getters, and non-locals are rejected cleanly.
+        // Prefer same-file PSI resolution so mutable `var` properties and custom getters are rejected cleanly.
         val declaration = PsiExpressionUtils.resolveSameFileDeclaration(ref)
         if (declaration != null) {
-            val property = declaration as? KtProperty ?: return null
-            if (!property.isLocal || property.isVar || property.getter != null) return null
-            return property.initializer?.let(KtPsiUtil::deparenthesize)
+            return when (declaration) {
+                is KtProperty -> {
+                    if (!declaration.isLocal || declaration.isVar || declaration.getter != null) return null
+                    declaration.initializer?.let(KtPsiUtil::deparenthesize)
+                }
+                is KtParameter -> {
+                    // Only expand a function parameter when explicitly bound by an inlined call site.
+                    val bound = localDeclarations[ref.getReferencedName()]
+                    if (bound != null && bound != ref) KtPsiUtil.deparenthesize(bound) ?: bound else null
+                }
+                else -> null
+            }
         }
         val declared = localDeclarations[ref.getReferencedName()]
         if (declared != null && declared != ref) {

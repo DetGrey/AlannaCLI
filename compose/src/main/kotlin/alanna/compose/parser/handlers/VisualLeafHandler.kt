@@ -87,17 +87,21 @@ class VisualLeafHandler : ComposableCallHandler {
         return when (expr.text) {
             in UNSPECIFIED_COLORS -> IrValue.Absent
             in LOCAL_CONTENT_COLORS -> IrValue.Unknown("Icon tint is inherited from LocalContentColor")
-            else -> extractSemanticColor(expr, context.themeTokens, context.localDeclarations)
+            else -> extractSemanticColor(expr, context.themeTokens, context.effectiveDeclarations)
                 .knownOrUnknown("Icon tint could not be read")
         }
     }
 
     /**
-     * Follows one local immutable `val` initializer if [expr] is a simple variable reference.
+     * Follows one local immutable `val` or bound parameter initializer if [expr] is a simple variable reference.
+     *
+     * @param expr Raw color argument expression passed to `Icon`.
+     * @param context Active transformation context carrying effective declarations.
+     * @return Resolved initializer expression, or [expr] when no binding exists.
      */
     private fun resolveLocalColor(expr: KtExpression, context: TransformContext): KtExpression {
         if (expr !is KtNameReferenceExpression) return expr
-        val resolved = context.localDeclarations[expr.getReferencedName()]
+        val resolved = context.effectiveDeclarations[expr.getReferencedName()]
             ?: PsiExpressionUtils.resolveLocalValInitializer(expr)
             ?: return expr
         return KtPsiUtil.deparenthesize(resolved) ?: resolved

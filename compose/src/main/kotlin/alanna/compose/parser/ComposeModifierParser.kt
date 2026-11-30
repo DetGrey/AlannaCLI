@@ -638,10 +638,19 @@ object ComposeModifierParser {
         }
     }
 
+    /**
+     * Resolves a single padding edge dimension expression, rejecting unbound runtime parameters
+     * (such as `Scaffold`'s `innerPadding`) while allowing parameters bound at an inlined call site.
+     *
+     * @param expr Padding edge argument expression, or `null` when omitted.
+     * @param locals Effective local `val` and bound parameter declarations in scope.
+     * @return [IrValue.Absent] if omitted, [IrValue.Known] when a valid non-negative dimension resolves, or [IrValue.Unknown].
+     */
     private fun parsePaddingDimension(expr: KtExpression?, locals: Map<String, KtExpression>): IrValue<DimensionValue> {
         if (expr == null) return IrValue.Absent
-        // A Scaffold lambda can forward an inset such as innerPadding.
-        if (PsiExpressionUtils.resolveSameFileDeclaration(expr) is KtParameter) {
+        // Reject unbound runtime parameters (e.g. Scaffold innerPadding), but allow parameters bound at inlined call sites.
+        val paramName = (expr as? KtNameReferenceExpression)?.getReferencedName()
+        if (PsiExpressionUtils.resolveSameFileDeclaration(expr) is KtParameter && (paramName == null || paramName !in locals)) {
             return IrValue.Unknown("Padding comes from a runtime parameter")
         }
         return ComposeValueParser.extractDimension(expr, locals)

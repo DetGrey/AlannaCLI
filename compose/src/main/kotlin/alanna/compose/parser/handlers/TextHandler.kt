@@ -53,13 +53,13 @@ class TextHandler : ComposableCallHandler {
 
         // Step 3. Apply changes from .copy() first, then use any values set directly on Text.
         val copiedStyle = copyCall?.let {
-            baseStyle.withArguments(it, context.themeTokens, localDeclarations = context.localDeclarations)
+            baseStyle.withArguments(it, context.themeTokens, localDeclarations = context.effectiveDeclarations)
         } ?: baseStyle
         val finalStyle = copiedStyle.withArguments(
             call,
             context.themeTokens,
             directTextArguments = true,
-            localDeclarations = context.localDeclarations
+            localDeclarations = context.effectiveDeclarations
         )
 
         val maxLines = PsiExpressionUtils.findArgumentExpression(call, "maxLines")?.let {
@@ -118,7 +118,7 @@ class TextHandler : ComposableCallHandler {
         }
 
         // Follow one local immutable `val` initializer (e.g. val label = stringResource(R.string.ok)).
-        val preview = resolveSingleHopLocalText(rawPreview, context.localDeclarations)
+        val preview = resolveSingleHopLocalText(rawPreview, context.effectiveDeclarations)
 
         // For Text("Cancel"), show the words inside the quotes.
         if (preview is KtStringTemplateExpression && !preview.hasInterpolation()) {

@@ -47,7 +47,7 @@ class ChipHandler : ComposableCallHandler {
         val style = extractStyleProperties(call, context)
         val children = extractChipChildren(call, context)
         val hasLeadingIcon = PsiExpressionUtils.findArgumentExpression(call, "leadingIcon") != null
-        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.localDeclarations)
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations)
         val chipPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForChip(hasLeadingIcon)) else contentPadding
 
         return listOf(

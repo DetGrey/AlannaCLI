@@ -9,8 +9,10 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPsiUtil
 
 // A background call with no readable paint argument still declares a background.
 /**
@@ -27,7 +29,12 @@ internal fun extractBackgroundPaint(
 
 /**
  * Recognizes solid colors and theme tokens, including a `Color.copy(alpha = ...)` override.
- * Can follow one readable property initializer when `resolveReference` is true.
+ * Can follow one readable property initializer or bound inlined parameter when `resolveReference` is true.
+ *
+ * @param expression Background paint PSI expression.
+ * @param resolveReference Whether a single-hop variable or parameter reference may be expanded.
+ * @param localDeclarations Effective local `val` and bound parameter declarations in scope.
+ * @return Resolved [BackgroundStyle.Solid] wrapped in [IrValue.Known], or [IrValue.Unknown] if unreadable.
  */
 private fun extractPaint(
     expression: KtExpression,
@@ -53,7 +60,7 @@ private fun extractPaint(
         if (selector is KtCallExpression && PsiExpressionUtils.extractIdentifierName(selector) == "copy") {
             val base = extractPaint(receiver, resolveReference, localDeclarations)
             val solid = (base as? IrValue.Known)?.value as? BackgroundStyle.Solid ?: return base
-            return applyAlphaOverride(solid, selector)
+            return applyAlphaOverride(solid, selector, localDeclarations)
         }
     }
 
@@ -64,11 +71,22 @@ private fun extractPaint(
     if (resolveReference) {
         val declaration = PsiExpressionUtils.resolveSameFileDeclaration(expression)
         if (declaration != null) {
-            val property = declaration as? KtProperty
-            // Mutable, custom getter, and overridable properties or parameters can change at runtime.
-            val initializer = property?.takeIf { !it.isVar && it.getter == null && !it.hasModifier(KtTokens.OPEN_KEYWORD) }?.initializer
+            // Allow single-hop lookup for immutable locals and explicitly bound inlined parameters (RC-18).
+            val initializer = when (declaration) {
+                is KtProperty -> declaration
+                    .takeIf { !it.isVar && it.getter == null && !it.hasModifier(KtTokens.OPEN_KEYWORD) }
+                    ?.initializer
+                is KtParameter -> {
+                    val paramName = (expression as? KtNameReferenceExpression)?.getReferencedName()
+                    val bound = if (paramName != null) localDeclarations[paramName] else null
+                    bound?.takeIf { it != expression }?.let { KtPsiUtil.deparenthesize(it) ?: it }
+                }
+                else -> null
+            }
             // Inspect one initializer without following a second property reference.
-            if (initializer != null) return extractPaint(initializer, resolveReference = false, localDeclarations = localDeclarations)
+            if (initializer != null) {
+                return extractPaint(initializer, resolveReference = false, localDeclarations = localDeclarations)
+            }
             return IrValue.Unknown("Background paint could not be read")
         }
         val refName = (expression as? KtNameReferenceExpression)?.getReferencedName()
@@ -83,8 +101,17 @@ private fun extractPaint(
 /**
  * Reads the alpha argument from `Color.copy(...)` and keeps it separate from the base color.
  * A copy that changes another channel leaves the paint unknown.
+ *
+ * @param base Resolved solid background style before alpha override.
+ * @param copyCall `.copy(...)` call expression.
+ * @param localDeclarations Effective local `val` and bound parameter declarations for float evaluation.
+ * @return Updated [BackgroundStyle.Solid] with `alphaOverride`, or [IrValue.Unknown] on unsupported copy args.
  */
-private fun applyAlphaOverride(base: BackgroundStyle.Solid, copyCall: KtCallExpression): IrValue<BackgroundStyle> {
+private fun applyAlphaOverride(
+    base: BackgroundStyle.Solid,
+    copyCall: KtCallExpression,
+    localDeclarations: Map<String, KtExpression>
+): IrValue<BackgroundStyle> {
     val arguments = copyCall.valueArguments
     if (arguments.isEmpty()) return IrValue.Known(base)
 
@@ -94,7 +121,8 @@ private fun applyAlphaOverride(base: BackgroundStyle.Solid, copyCall: KtCallExpr
         return IrValue.Unknown("Color copy changes channels other than alpha")
     }
 
-    val alpha = ComposeValueParser.extractFloat(argument.getArgumentExpression())?.takeIf { it in 0f..1f }
+    val alpha = ComposeValueParser.extractFloat(argument.getArgumentExpression(), localDeclarations)
+        ?.takeIf { it in 0f..1f }
 
     // Store the replacement alpha separately from the base color.
     return IrValue.Known(base.copy(alphaOverride = alpha.knownOrUnknown("Color alpha override could not be evaluated")))

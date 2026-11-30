@@ -801,4 +801,116 @@ class ConformanceDiffEngineTest {
         ConformanceDiffEngine(withDialogVisitor).diff(figmaScreenWithDialog, syntheticRoot)
         assertTrue(("AlertDialog" to "AlertDialog") in matchedWithDialog)
     }
+
+    /**
+     * Verifies that synthetic root unwrapping ignores shared button/dialog labels on closed modals
+     * and pure RepeatNode structural signals, while still preserving unnamed open Figma modals.
+     */
+    @Test
+    fun `unwraps synthetic root when closed modals share button text or contain RepeatNode and preserves unnamed open modal`() {
+        val figmaHeader = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Header",
+            isOverlay = true,
+            children = listOf(text("Shopping Mode"))
+        )
+        val figmaMain = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Main",
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "CategoryRow",
+                    children = listOf(text("Produce"), text("2 items"))
+                )
+            )
+        )
+        val figmaBottomBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Fixed Bottom Bar",
+            isOverlay = true,
+            children = listOf(text("Quick Add"), text("Finish"))
+        )
+        val figmaClosedScreen = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "ShoppingScreen",
+            children = listOf(figmaMain, figmaBottomBar, figmaHeader)
+        )
+
+        val dealsDialog = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "AlertDialog",
+            children = listOf(
+                RepeatNode(
+                    nodes = listOf(ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Store")))),
+                    count = IrValue.Unknown("dynamic")
+                )
+            )
+        )
+        val quickAddDialog = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "AlertDialog",
+            children = listOf(text("Quick Add"), text("Cancel"), text("Save"))
+        )
+        val modalChoice = ChoiceNode(
+            branches = listOf(
+                ChoiceBranch(listOf(dealsDialog)),
+                ChoiceBranch(listOf(quickAddDialog)),
+                ChoiceBranch(emptyList())
+            )
+        )
+        val composeScaffold = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            children = listOf(
+                figmaHeader.copy(isOverlay = false, name = "CenterAlignedTopAppBar"),
+                figmaMain.copy(name = "LazyColumn"),
+                figmaBottomBar.copy(isOverlay = false, name = "Row")
+            )
+        )
+        val syntheticRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "GroceryListScreen",
+            children = listOf(composeScaffold, modalChoice)
+        )
+
+        val matchedClosed = mutableListOf<Pair<String?, String?>>()
+        val closedVisitor = IRConformanceDiffVisitor(
+            nodePairEvaluator = { figma, compose, _ ->
+                if (figma is ContainerNode && compose is ContainerNode) {
+                    matchedClosed.add(figma.name to compose.name)
+                }
+                emptyList()
+            },
+            childAlignmentStrategy = SequentialChildAlignmentStrategy()
+        )
+        val closedDiagnostics = ConformanceDiffEngine(closedVisitor).diff(figmaClosedScreen, syntheticRoot)
+
+        assertTrue(closedDiagnostics.isEmpty())
+        assertTrue(("Header" to "CenterAlignedTopAppBar") in matchedClosed)
+        assertTrue(("Main" to "LazyColumn") in matchedClosed)
+        assertTrue(("Fixed Bottom Bar" to "Row") in matchedClosed)
+
+        val figmaUnnamedOpenModal = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Frame 42",
+            children = listOf(text("Quick Add"), text("Cancel"), text("Save"))
+        )
+        val figmaOpenScreen = figmaClosedScreen.copy(
+            children = figmaClosedScreen.children + figmaUnnamedOpenModal
+        )
+        val matchedOpen = mutableListOf<Pair<String?, String?>>()
+        val openVisitor = IRConformanceDiffVisitor(
+            nodePairEvaluator = { figma, compose, _ ->
+                if (figma is ContainerNode && compose is ContainerNode) {
+                    matchedOpen.add(figma.name to compose.name)
+                }
+                emptyList()
+            },
+            childAlignmentStrategy = SequentialChildAlignmentStrategy()
+        )
+        ConformanceDiffEngine(openVisitor).diff(figmaOpenScreen, syntheticRoot)
+
+        assertTrue(("Frame 42" to "AlertDialog") in matchedOpen)
+    }
 }

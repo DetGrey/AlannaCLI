@@ -84,7 +84,7 @@ class LazyListHandler : ComposableCallHandler {
         val children = extractLazyChildren(call, context)
         val contentPadding = HandlerExtractionUtils.extractContentPadding(
             call,
-            context.localDeclarations,
+            context.effectiveDeclarations,
             positionalIndex = if (isGrid) null else 2
         )
 

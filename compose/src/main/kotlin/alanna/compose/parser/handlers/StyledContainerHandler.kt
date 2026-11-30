@@ -74,7 +74,7 @@ class StyledContainerHandler : ComposableCallHandler {
             call = call,
             defaultBorder = defaultBorder,
             themeTokens = context.themeTokens,
-            localDeclarations = context.localDeclarations
+            localDeclarations = context.effectiveDeclarations
         )
 
         val background = extractBackground(call, calleeName, context)
@@ -89,6 +89,11 @@ class StyledContainerHandler : ComposableCallHandler {
 
     /**
      * Reads `Surface(color = ...)` or the container color inside a card's colors argument.
+     *
+     * @param call Container composable call expression.
+     * @param calleeName Resolved Compose primitive name.
+     * @param context Active transformation context carrying effective declarations.
+     * @return Parsed [BackgroundStyle] wrapped in [IrValue].
      */
     private fun extractBackground(
         call: KtCallExpression,
@@ -97,7 +102,7 @@ class StyledContainerHandler : ComposableCallHandler {
     ): IrValue<BackgroundStyle> {
         if (calleeName == "Surface") {
             val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color")
-            return colorExpr?.let { extractBackgroundPaint(it, context.localDeclarations) }
+            return colorExpr?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
                 ?: IrValue.Unknown("Surface color comes from the component")
         }
 
@@ -105,7 +110,7 @@ class StyledContainerHandler : ComposableCallHandler {
             call = call,
             defaultReason = "Card color comes from the component",
             allowedFactoryCalls = setOf("cardColors", "elevatedCardColors", "outlinedCardColors"),
-            localDeclarations = context.localDeclarations
+            localDeclarations = context.effectiveDeclarations
         )
     }
 

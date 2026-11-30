@@ -17,6 +17,8 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * Tests sibling-level alignment independently of traversal and diagnostic formatting.
@@ -345,7 +347,7 @@ class ChildAlignmentStrategyTest {
             figmaDirection = IrValue.Unknown("No Auto Layout")
         )
 
-        kotlin.test.assertTrue(result.unwrappedComposeWrappers)
+        assertTrue(result.unwrappedComposeWrappers)
         assertEquals(
             listOf(
                 ChildAlignmentStep.MatchedPair(topNav, topNav),
@@ -391,7 +393,7 @@ class ChildAlignmentStrategyTest {
             figmaDirection = IrValue.Unknown("No Auto Layout")
         )
 
-        kotlin.test.assertTrue(result.unwrappedComposeWrappers)
+        assertTrue(result.unwrappedComposeWrappers)
         assertEquals(
             listOf(
                 ChildAlignmentStep.MatchedPair(topNav, innerRow),
@@ -479,7 +481,7 @@ class ChildAlignmentStrategyTest {
             figmaDirection = IrValue.Known(LayoutDirection.VERTICAL)
         )
 
-        kotlin.test.assertFalse(result.unwrappedComposeWrappers)
+        assertFalse(result.unwrappedComposeWrappers)
         assertEquals(
             listOf(
                 ChildAlignmentStep.MatchedPair(header, wrapper),
@@ -688,6 +690,94 @@ class ChildAlignmentStrategyTest {
                 ChildAlignmentStep.MatchedPair(figmaSecondFlow, figmaSecondFlow)
             ),
             steps
+        )
+    }
+
+    /**
+     * Verifies that a multi-child generic wrapper (`Column`) unwraps in unordered (non-AutoLayout)
+     * alignment when its inner container (`Row`) strictly outscores the wrapper on the wrapper's best
+     * Figma match (`Top Navigation`).
+     */
+    @Test
+    fun `unwraps generic multi-child Column wrapper when inner Row outscores it on Top Navigation`() {
+        val figmaTopNav = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Top Navigation",
+            children = listOf(TextNode("Choose Your Bike", IrValue.Known(20f)), LeafNode(LeafKind.ICON))
+        )
+        val figmaBg = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "BG",
+            children = listOf(LeafNode(LeafKind.IMAGE))
+        )
+        val composeTopRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            children = listOf(TextNode("Choose Your Bike", IrValue.Known(20f)), LeafNode(LeafKind.ICON))
+        )
+        val composeGrid = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "LazyVerticalStaggeredGrid",
+            children = listOf(TextNode("Road", IrValue.Known(14f)))
+        )
+        val composeColumnWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(composeTopRow, composeGrid)
+        )
+
+        val result = strategy.alignWithMetadata(
+            figmaChildren = listOf(figmaBg, figmaTopNav),
+            composeChildren = listOf(composeColumnWrapper),
+            figmaDirection = IrValue.Unknown("No Auto Layout")
+        )
+
+        assertTrue(result.unwrappedComposeWrappers)
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedPair(figmaTopNav, composeTopRow),
+                ChildAlignmentStep.UnmatchedCompose(composeGrid),
+                ChildAlignmentStep.UnmatchedFigma(figmaBg)
+            ),
+            result.steps
+        )
+    }
+
+    /**
+     * Verifies that a genuine `Column` vs `Row` direction mismatch (containing no stronger inner
+     * container) is NOT unwrapped and stays paired so TopologyRule still reports the error.
+     */
+    @Test
+    fun `keeps leaf-only Column paired against Figma Row in unordered container so direction mismatch is preserved`() {
+        val figmaRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Top Navigation",
+            children = listOf(TextNode("Choose Your Bike", IrValue.Known(20f)), LeafNode(LeafKind.ICON))
+        )
+        val figmaBg = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "BG",
+            children = listOf(LeafNode(LeafKind.IMAGE))
+        )
+        val composeColumn = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(TextNode("Choose Your Bike", IrValue.Known(20f)), LeafNode(LeafKind.ICON))
+        )
+
+        val result = strategy.alignWithMetadata(
+            figmaChildren = listOf(figmaBg, figmaRow),
+            composeChildren = listOf(composeColumn),
+            figmaDirection = IrValue.Unknown("No Auto Layout")
+        )
+
+        assertFalse(result.unwrappedComposeWrappers)
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedPair(figmaRow, composeColumn),
+                ChildAlignmentStep.UnmatchedFigma(figmaBg)
+            ),
+            result.steps
         )
     }
 
