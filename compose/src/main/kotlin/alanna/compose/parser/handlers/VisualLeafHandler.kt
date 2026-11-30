@@ -8,6 +8,8 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -37,8 +39,14 @@ class VisualLeafHandler : ComposableCallHandler {
     )
 
     /**
-     * Reads a visual leaf. Its declared sizing is applied from the modifier chain,
-     * and `Icon` calls also extract their foreground `tint` color (A.23 Tier 2).
+     * Reads a visual leaf. Material `HorizontalDivider` defaults to full-width horizontal sizing (`FILL`)
+     * unless overridden by an explicit modifier (RC-24), and `Icon` calls also extract their foreground
+     * `tint` color (A.23 Tier 2).
+     *
+     * @param call Kotlin PSI call expression for the leaf composable.
+     * @param location 1-based source location of the call.
+     * @param context Active transformation context carrying declarations and theme tokens.
+     * @return Single-element list containing the extracted [LeafNode], or empty list if unsupported.
      */
     override fun handle(
         call: KtCallExpression,
@@ -61,13 +69,19 @@ class VisualLeafHandler : ComposableCallHandler {
         } else {
             IrValue.Absent
         }
+        val constraints = if (calleeName == "HorizontalDivider") {
+            SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+        } else {
+            SizingConstraints()
+        }
 
         return listOf(
             LeafNode(
                 kind = kind,
                 tint = tint,
                 name = calleeName,
-                sourceLocation = location
+                sourceLocation = location,
+                constraints = constraints
             )
         )
     }

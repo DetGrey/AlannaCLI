@@ -9,6 +9,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
@@ -67,6 +68,7 @@ class AppBarHandlerTest {
         val bar = assertIs<ContainerNode>(root)
         assertEquals(calleeName, bar.name)
         assertEquals(LayoutDirection.HORIZONTAL, bar.direction.knownValue())
+        assertEquals(IrValue.Known(SizingRule.FILL()), bar.constraints.horizontal)
         assertEquals(Alignment(primary = IrValue.Known(expectedPrimary), counter = IrValue.Known(CounterAlignment.CENTER)), bar.alignment)
         assertEquals(3, bar.children.size)
 
@@ -121,6 +123,7 @@ class AppBarHandlerTest {
         val navBar = assertIs<ContainerNode>(root)
         assertEquals("NavigationBar", navBar.name)
         assertEquals(LayoutDirection.HORIZONTAL, navBar.direction.knownValue())
+        assertEquals(IrValue.Known(SizingRule.FILL()), navBar.constraints.horizontal)
         assertEquals(2, navBar.children.size)
 
         val homeItem = assertIs<ContainerNode>(navBar.children[0])
@@ -137,5 +140,39 @@ class AppBarHandlerTest {
         assertEquals(2, settingsItem.children.size)
         val settingsLabel = assertIs<TextNode>(settingsItem.children[1])
         assertEquals("Settings", settingsLabel.text)
+    }
+
+    /**
+     * Checks that an explicit horizontal sizing modifier overrides the default full-width FILL constraint
+     * on Material 3 app bars (RC-24).
+     */
+    @Test
+    fun `explicit width modifier overrides default FILL constraint on TopAppBar`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "NarrowTopBarScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.CenterAlignedTopAppBar
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun NarrowTopBarScreen() {
+                CenterAlignedTopAppBar(
+                    modifier = Modifier.width(200.dp),
+                    title = { Text("Title") }
+                )
+            }
+            """
+        )
+
+        val bar = assertIs<ContainerNode>(root)
+        assertEquals(IrValue.Known(SizingRule.FIXED(200f)), bar.constraints.horizontal)
     }
 }

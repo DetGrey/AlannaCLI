@@ -4,13 +4,16 @@ import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.ThemeTokensMap
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
@@ -123,6 +126,47 @@ class VisualLeafHandlerTest {
         val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, testContext()).single())
 
         assertEquals(IrValue.Absent, leaf.tint)
+    }
+
+    /**
+     * Verifies that `HorizontalDivider` defaults to full-width horizontal sizing (`FILL`)
+     * while an explicit width modifier overrides it (`FIXED`), leaving `VerticalDivider` absent (RC-24).
+     */
+    @Test
+    fun `HorizontalDivider defaults to FILL width and allows explicit width override`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "DividerSizingScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.HorizontalDivider
+            import androidx.compose.material3.VerticalDivider
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun DividerSizingScreen() {
+                Column {
+                    HorizontalDivider()
+                    HorizontalDivider(modifier = Modifier.width(120.dp))
+                    VerticalDivider()
+                }
+            }
+            """
+        )
+
+        val column = assertIs<ContainerNode>(root)
+        val defaultHorizontal = assertIs<LeafNode>(column.children[0])
+        val fixedHorizontal = assertIs<LeafNode>(column.children[1])
+        val vertical = assertIs<LeafNode>(column.children[2])
+        assertEquals(IrValue.Known(SizingRule.FILL()), defaultHorizontal.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(120f)), fixedHorizontal.constraints.horizontal)
+        assertEquals(IrValue.Absent, vertical.constraints.horizontal)
     }
 
     /**

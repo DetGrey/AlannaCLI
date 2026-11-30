@@ -20,6 +20,7 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.rules.CompositeRuleEngine
 import alanna.diff.rules.SizingConstraintRule
+import alanna.diff.rules.SpacingToleranceRule
 import alanna.diff.rules.StyleTokenRule
 import alanna.diff.rules.TopologyRule
 import org.junit.jupiter.api.Test
@@ -1100,8 +1101,114 @@ class ConformanceDiffEngineTest {
         )
         ConformanceDiffEngine(visitor).diff(figmaRoot, composeScaffold)
 
-        assertTrue(("Header" to "CenterAlignedTopAppBar") in matchedPairs)
-        assertTrue(("Fixed Bottom Bar" to "ShoppingFooter") in matchedPairs)
+        assertTrue(("HeaderInner1" to "CenterAlignedTopAppBar") in matchedPairs)
+        assertTrue(("Fixed Bottom BarInner1" to "ShoppingFooter") in matchedPairs)
+    }
+
+    /**
+     * Verifies direction-switching overlay wrapper descent (`RC-25`):
+     * - Single-child vertical overlay `Fixed Bottom Bar` descends directly to its inner horizontal
+     *   row (`BottomRow`) so spacing and sizing align cleanly with 0 errors.
+     * - Multi-child vertical overlay `Header` descends to its matching horizontal `AppBar` (running
+     *   R1–R4 directly on the bar and its title) while reporting the unpruned `StatusContainer`
+     *   sibling as `MISSING_NODE_ERROR`.
+     */
+    @Test
+    fun `descends through mismatched overlay wrappers to matching inner horizontal bar while reporting leftover siblings`() {
+        val figmaStatusContainer = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "1:208",
+            name = "Container",
+            children = listOf(text("9:41"))
+        )
+        val figmaAppBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "1:218",
+            name = "AppBar",
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())),
+            children = listOf(text("Shopping Mode", sizeSp = 22f))
+        )
+        val figmaHeaderOverlay = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            id = "1:207",
+            name = "Header",
+            isOverlay = true,
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(390f))),
+            children = listOf(figmaStatusContainer, figmaAppBar)
+        )
+        val figmaBottomRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "1:188",
+            name = "BottomRow",
+            spacing = IrValue.Known(Spacing.Uniform(12f)),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())),
+            children = listOf(text("Quick Add"), text("Finish"))
+        )
+        val figmaBottomOverlay = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            id = "1:187",
+            name = "Fixed Bottom Bar",
+            isOverlay = true,
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(390f))),
+            children = listOf(figmaBottomRow)
+        )
+        val figmaRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            id = "1:2",
+            name = "Shopping",
+            children = listOf(figmaBottomOverlay, figmaHeaderOverlay)
+        )
+
+        val composeTopBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "CenterAlignedTopAppBar",
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())),
+            children = listOf(
+                ChoiceNode(
+                    branches = listOf(
+                        ChoiceBranch(listOf(text("Grocery List", sizeSp = 22f))),
+                        ChoiceBranch(listOf(text("Shopping Mode", sizeSp = 22f)))
+                    )
+                )
+            )
+        )
+        val composeShoppingFooter = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "ShoppingFooter",
+            spacing = IrValue.Known(Spacing.Uniform(12f)),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())),
+            children = listOf(text("Quick Add"), text("Finish"))
+        )
+        val composeScaffold = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            children = listOf(composeTopBar, composeShoppingFooter)
+        )
+
+        val matchedPairs = mutableListOf<Pair<String?, String?>>()
+        val compositeRules = CompositeRuleEngine(
+            TopologyRule(),
+            SpacingToleranceRule(),
+            SizingConstraintRule(),
+            StyleTokenRule()
+        )
+        val visitor = IRConformanceDiffVisitor(
+            nodePairEvaluator = { figma, compose, context ->
+                if (figma is ContainerNode && compose is ContainerNode) {
+                    matchedPairs.add(figma.name to compose.name)
+                }
+                compositeRules.evaluate(figma, compose, context)
+            },
+            childAlignmentStrategy = SequentialChildAlignmentStrategy()
+        )
+        val diagnostics = ConformanceDiffEngine(visitor).diff(figmaRoot, composeScaffold)
+
+        assertTrue(("AppBar" to "CenterAlignedTopAppBar") in matchedPairs)
+        assertTrue(("BottomRow" to "ShoppingFooter") in matchedPairs)
+        assertEquals(1, diagnostics.size)
+        val missingStatus = diagnostics.single()
+        assertEquals(IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR, missingStatus.ruleId)
+        assertEquals("1:208", missingStatus.figmaNodeId)
     }
 
     /**

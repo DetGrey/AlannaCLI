@@ -54,6 +54,7 @@ internal class SequentialChildAligner(
         val overlayMatchedCompose = BooleanArray(expandedCompose.size)
         val overlayMatchedFigma = BooleanArray(figma.size)
         val overlayPairsByComposeIndex = arrayOfNulls<ChildAlignmentStep.MatchedPair>(expandedCompose.size)
+        val unmatchedOverlayWrapperSiblings = mutableListOf<ChildAlignmentStep.UnmatchedFigma>()
 
         val candidates = collectOverlayCandidates(figma, expandedCompose)
         for (candidate in candidates) {
@@ -62,8 +63,12 @@ internal class SequentialChildAligner(
             }
             overlayMatchedFigma[candidate.figmaIndex] = true
             overlayMatchedCompose[candidate.composeIndex] = true
+            val resolved = resolveOverlayPair(figma[candidate.figmaIndex], expandedCompose[candidate.composeIndex])
             overlayPairsByComposeIndex[candidate.composeIndex] =
-                ChildAlignmentStep.MatchedPair(figma[candidate.figmaIndex], expandedCompose[candidate.composeIndex])
+                ChildAlignmentStep.MatchedPair(resolved.targetFigma, expandedCompose[candidate.composeIndex])
+            for (sibling in resolved.unmatchedSiblings) {
+                unmatchedOverlayWrapperSiblings.add(ChildAlignmentStep.UnmatchedFigma(sibling))
+            }
         }
 
         val flowFigma = figma.indices
@@ -79,12 +84,60 @@ internal class SequentialChildAligner(
                 overlayPairsByComposeIndex[composeIndex]?.let(::add)
             }
             addAll(flowSteps)
+            addAll(unmatchedOverlayWrapperSiblings)
             for (figmaIndex in figma.indices) {
                 if (figma[figmaIndex].isOverlay && !overlayMatchedFigma[figmaIndex]) {
                     add(ChildAlignmentStep.UnmatchedFigma(figma[figmaIndex]))
                 }
             }
         }
+    }
+
+    /**
+     * Descends through a direction-mismatched `isOverlay` Figma wrapper (such as a vertical
+     * wrapper containing an inner horizontal `AppBar` or bottom bar `Row`) when a direct child
+     * container matches [composeNode]'s direction, carries positive semantic evidence, and strictly
+     * outscores the outer wrapper (RC-25). Any other direct siblings inside the wrapper are returned
+     * so they are still reported honestly as unmatched Figma nodes.
+     *
+     * @param figmaOverlay Matched Figma `isOverlay` node.
+     * @param composeNode Matched Compose sibling node.
+     * @return [ResolvedOverlayPair] naming the final Figma target and any unwrapped leftover siblings.
+     */
+    private fun resolveOverlayPair(
+        figmaOverlay: LayoutNode,
+        composeNode: LayoutNode
+    ): ResolvedOverlayPair {
+        if (figmaOverlay !is ContainerNode || composeNode !is ContainerNode) {
+            return ResolvedOverlayPair(figmaOverlay, emptyList())
+        }
+        val outerDir = compareIrValue(figmaOverlay.direction, composeNode.direction)
+        if (outerDir !is IrValueComparison.BothKnown || outerDir.figma == outerDir.compose) {
+            return ResolvedOverlayPair(figmaOverlay, emptyList())
+        }
+
+        val outerScore = scorer.scoreNodePair(figmaOverlay, composeNode)
+        var bestChildIndex = -1
+        var bestChildScore = outerScore
+
+        for (index in figmaOverlay.children.indices) {
+            val child = figmaOverlay.children[index] as? ContainerNode ?: continue
+            val childDir = compareIrValue(child.direction, composeNode.direction)
+            if (childDir !is IrValueComparison.BothKnown || childDir.figma != childDir.compose) continue
+            if (!scorer.hasContainerMatchEvidence(child, composeNode)) continue
+            val childScore = scorer.scoreNodePair(child, composeNode)
+            if (childScore > bestChildScore) {
+                bestChildScore = childScore
+                bestChildIndex = index
+            }
+        }
+
+        if (bestChildIndex < 0) {
+            return ResolvedOverlayPair(figmaOverlay, emptyList())
+        }
+        val target = figmaOverlay.children[bestChildIndex]
+        val unmatched = figmaOverlay.children.filterIndexed { index, _ -> index != bestChildIndex }
+        return ResolvedOverlayPair(targetFigma = target, unmatchedSiblings = unmatched)
     }
 
     /**
@@ -405,6 +458,11 @@ internal class SequentialChildAligner(
         val figmaIndex: Int,
         val composeIndex: Int,
         val score: Int
+    )
+
+    private data class ResolvedOverlayPair(
+        val targetFigma: LayoutNode,
+        val unmatchedSiblings: List<LayoutNode>
     )
 
     private companion object {

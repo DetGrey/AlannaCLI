@@ -9,6 +9,8 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
 
@@ -18,7 +20,8 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * `BottomAppBar`, and `NavigationBar`.
  *
  * Maps navigation bars into canonical [ContainerNode] instances with [LayoutDirection.HORIZONTAL],
- * extracting navigation icons, titles, action items, and bottom navigation item containers.
+ * default full-width horizontal sizing (`FILL`), and extracted navigation icons, titles, actions,
+ * and bottom navigation items (RC-24).
  */
 class AppBarHandler : ComposableCallHandler {
 
@@ -84,7 +87,8 @@ class AppBarHandler : ComposableCallHandler {
                 alignment = Alignment(primary = IrValue.Known(primaryAlign), counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
                 sourceLocation = location,
-                name = calleeName
+                name = calleeName,
+                constraints = FULL_WIDTH_DEFAULT_CONSTRAINTS
             )
         )
     }
@@ -132,8 +136,13 @@ class AppBarHandler : ComposableCallHandler {
                 alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN), counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
                 sourceLocation = location,
-                name = calleeName
+                name = calleeName,
+                constraints = FULL_WIDTH_DEFAULT_CONSTRAINTS
             )
         )
+    }
+
+    private companion object {
+        val FULL_WIDTH_DEFAULT_CONSTRAINTS = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
     }
 }
