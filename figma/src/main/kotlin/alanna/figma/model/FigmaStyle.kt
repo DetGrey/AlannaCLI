@@ -42,14 +42,14 @@ data class FigmaColor(
 /**
  * Visual paint element (e.g., solid color, image fill, gradient) in Figma REST API.
  *
- * @property type Paint type (e.g., "SOLID", "IMAGE", "GRADIENT_LINEAR").
+ * @property type Paint type (e.g., [FigmaPaintType.SOLID], [FigmaPaintType.IMAGE], [FigmaPaintType.GRADIENT_LINEAR]).
  * @property visible Whether this fill is currently visible in the design.
  * @property opacity Opacity multiplier for the fill [0.0 .. 1.0].
- * @property color Solid color payload if [type] is "SOLID".
+ * @property color Solid color payload if [type] is [FigmaPaintType.SOLID].
  */
 @Serializable
 data class FigmaPaint(
-    val type: String? = null,
+    val type: FigmaPaintType? = null,
     val visible: Boolean = true,
     val opacity: Float = 1f,
     val color: FigmaColor? = null
@@ -62,8 +62,8 @@ data class FigmaPaint(
  * @property fontPostScriptName PostScript name of the font.
  * @property fontWeight Numeric font weight (e.g., 400 for Regular, 700 for Bold).
  * @property fontSize Font size in density-independent pixels / points.
- * @property textAlignHorizontal Horizontal text alignment ("LEFT", "CENTER", "RIGHT", "JUSTIFIED").
- * @property textAlignVertical Vertical text alignment ("TOP", "CENTER", "BOTTOM").
+ * @property textAlignHorizontal Horizontal text alignment ([FigmaTextAlignHorizontal]).
+ * @property textAlignVertical Vertical text alignment ([FigmaTextAlignVertical]).
  * @property letterSpacing Tracking / letter spacing in pixels.
  * @property lineHeightPx Line height in pixels.
  */
@@ -73,8 +73,8 @@ data class FigmaTextStyle(
     val fontPostScriptName: String? = null,
     val fontWeight: Float? = null,
     val fontSize: Float? = null,
-    val textAlignHorizontal: String? = null,
-    val textAlignVertical: String? = null,
+    val textAlignHorizontal: FigmaTextAlignHorizontal? = null,
+    val textAlignVertical: FigmaTextAlignVertical? = null,
     val letterSpacing: Float? = null,
     val lineHeightPx: Float? = null
 )

@@ -9,42 +9,52 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.knownOrUnknown
+import alanna.figma.model.FigmaCounterAxisAlign
+import alanna.figma.model.FigmaLayoutAlign
+import alanna.figma.model.FigmaLayoutMode
+import alanna.figma.model.FigmaLayoutSizing
 import alanna.figma.model.FigmaNode
+import alanna.figma.model.FigmaPrimaryAxisAlign
 import alanna.figma.model.FigmaSizedNode
 
 /**
  * Constraint Normalization Pass (FR-07).
  *
  * Translates Figma sizing semantics (`layoutSizingHorizontal`, `layoutSizingVertical`,
- * legacy `layoutGrow`, and `layoutAlign = "STRETCH"`)
+ * legacy `layoutGrow`, and [FigmaLayoutAlign.STRETCH])
  * into canonical [SizingConstraints] (`FILL`, `HUG`, `FIXED`) and container [Alignment].
  * Bounds supply a measure once a rule establishes fixed sizing.
  */
 object FigmaConstraintNormalizer {
 
     /**
-     * Resolves canonical [SizingConstraints] for any [FigmaNode] given its parent's `layoutMode`.
+     * Resolves canonical [SizingConstraints] for any [FigmaNode] given its parent's [parentLayoutMode].
      *
      * @param node The target Figma AST node.
-     * @param parentLayoutMode The `layoutMode` of the enclosing parent container ("HORIZONTAL", "VERTICAL", or null).
-     * @return Normalized horizontal and vertical [SizingConstraints].
+     * @param parentLayoutMode The [FigmaLayoutMode] of the enclosing parent container, or `null` at the root.
+     * @return Normalized horizontal, vertical, and optional weight [SizingConstraints].
      */
     fun normalizeConstraints(
         node: FigmaNode,
-        parentLayoutMode: String? = null
+        parentLayoutMode: FigmaLayoutMode? = null
     ): SizingConstraints = when (node) {
         is FigmaSizedNode -> resolveConstraints(node, parentLayoutMode)
         else -> SizingConstraints(horizontal = IrValue.Unknown(), vertical = IrValue.Unknown())
     }
 
     /**
-     * Maps Figma Auto Layout values to the two axes of [Alignment].
-     * Unknown axis values stay independent. Missing values on a non-Auto Layout node
-     * are absent when neither axis is supplied.
+     * Maps Figma Auto Layout axis alignment tokens to canonical [Alignment].
+     * Unknown axis values stay independent; missing values on a non-Auto Layout node
+     * are marked absent when neither axis is supplied.
+     *
+     * @param primaryAxisAlignItems Figma main-axis alignment token, or `null` if omitted.
+     * @param counterAxisAlignItems Figma cross-axis alignment token, or `null` if omitted.
+     * @param hasLayout Whether the enclosing container has an active Auto Layout direction.
+     * @return Canonical [Alignment] with independent [IrValue] entries per axis.
      */
     fun normalizeAlignment(
-        primaryAxisAlignItems: String?,
-        counterAxisAlignItems: String?,
+        primaryAxisAlignItems: FigmaPrimaryAxisAlign?,
+        counterAxisAlignItems: FigmaCounterAxisAlign?,
         hasLayout: Boolean = true
     ): Alignment {
         // Without Auto Layout, the Auto Layout axes do not apply.
@@ -52,32 +62,36 @@ object FigmaConstraintNormalizer {
             return Alignment(IrValue.Absent, IrValue.Absent)
         }
         val primary = when (primaryAxisAlignItems) {
-            "MIN" -> PrimaryAlignment.START
-            "CENTER" -> PrimaryAlignment.CENTER
-            "MAX" -> PrimaryAlignment.END
-            "SPACE_BETWEEN" -> PrimaryAlignment.SPACE_BETWEEN
-            else -> null
+            FigmaPrimaryAxisAlign.MIN -> PrimaryAlignment.START
+            FigmaPrimaryAxisAlign.CENTER -> PrimaryAlignment.CENTER
+            FigmaPrimaryAxisAlign.MAX -> PrimaryAlignment.END
+            FigmaPrimaryAxisAlign.SPACE_BETWEEN -> PrimaryAlignment.SPACE_BETWEEN
+            FigmaPrimaryAxisAlign.UNKNOWN, null -> null
         }
         val counter = when (counterAxisAlignItems) {
-            "MIN" -> CounterAlignment.START
-            "CENTER" -> CounterAlignment.CENTER
-            "MAX" -> CounterAlignment.END
-            else -> null
+            FigmaCounterAxisAlign.MIN -> CounterAlignment.START
+            FigmaCounterAxisAlign.CENTER -> CounterAlignment.CENTER
+            FigmaCounterAxisAlign.MAX -> CounterAlignment.END
+            FigmaCounterAxisAlign.BASELINE, FigmaCounterAxisAlign.UNKNOWN, null -> null
         }
         return Alignment(primary = primary.knownOrUnknown(), counter = counter.knownOrUnknown())
     }
 
     /**
      * Reads horizontal and vertical sizing using explicit rules, available dimensions, and the parent layout direction.
+     *
+     * @param node Sized Figma node carrying layout sizing, growth, alignment, and bounding box data.
+     * @param parentLayoutMode Auto Layout mode of the enclosing parent container, if any.
+     * @return Combined [SizingConstraints] for both axes and optional main-axis flex weight.
      */
     private fun resolveConstraints(
         node: FigmaSizedNode,
-        parentLayoutMode: String?
+        parentLayoutMode: FigmaLayoutMode?
     ): SizingConstraints {
         val horizontal = resolveAxisRule(
             explicitSizing = node.layoutSizingHorizontal,
-            axisLayoutMode = "HORIZONTAL",
-            oppositeLayoutMode = "VERTICAL",
+            axisLayoutMode = FigmaLayoutMode.HORIZONTAL,
+            oppositeLayoutMode = FigmaLayoutMode.VERTICAL,
             layoutGrow = node.layoutGrow,
             layoutAlign = node.layoutAlign,
             dimensionDp = node.absoluteBoundingBox?.width,
@@ -85,8 +99,8 @@ object FigmaConstraintNormalizer {
         )
         val vertical = resolveAxisRule(
             explicitSizing = node.layoutSizingVertical,
-            axisLayoutMode = "VERTICAL",
-            oppositeLayoutMode = "HORIZONTAL",
+            axisLayoutMode = FigmaLayoutMode.VERTICAL,
+            oppositeLayoutMode = FigmaLayoutMode.HORIZONTAL,
             layoutGrow = node.layoutGrow,
             layoutAlign = node.layoutAlign,
             dimensionDp = node.absoluteBoundingBox?.height,
@@ -101,24 +115,40 @@ object FigmaConstraintNormalizer {
         return SizingConstraints(horizontal = horizontal, vertical = vertical, weight = weight)
     }
 
+    /**
+     * Resolves proportional main-axis [LayoutWeight] from `layoutGrow` or modern `FILL` sizing
+     * inside an Auto Layout parent container.
+     *
+     * @param layoutGrow Raw Figma `layoutGrow` weight along the parent's main axis.
+     * @param layoutSizingHorizontal Explicit horizontal sizing rule on the child node.
+     * @param layoutSizingVertical Explicit vertical sizing rule on the child node.
+     * @param parentLayoutMode Auto Layout direction of the enclosing parent container.
+     * @return [IrValue.Known] weight when weighted/filling along main axis, [IrValue.Unknown] if unreadable, or [IrValue.Absent].
+     */
     private fun resolveLayoutWeight(
         layoutGrow: Float?,
-        layoutSizingHorizontal: String?,
-        layoutSizingVertical: String?,
-        parentLayoutMode: String?
+        layoutSizingHorizontal: FigmaLayoutSizing?,
+        layoutSizingVertical: FigmaLayoutSizing?,
+        parentLayoutMode: FigmaLayoutMode?
     ): IrValue<LayoutWeight> {
-        if (parentLayoutMode == null || parentLayoutMode == "NONE") return IrValue.Absent
+        // Non-Auto-Layout or unknown parent containers do not distribute main-axis weight.
+        if (parentLayoutMode == null ||
+            parentLayoutMode == FigmaLayoutMode.NONE ||
+            parentLayoutMode == FigmaLayoutMode.UNKNOWN
+        ) {
+            return IrValue.Absent
+        }
 
         val growth = validGrowthOrNull(layoutGrow)
-        val isHorizontalParent = parentLayoutMode == "HORIZONTAL"
-        val isVerticalParent = parentLayoutMode == "VERTICAL"
+        val isHorizontalParent = parentLayoutMode == FigmaLayoutMode.HORIZONTAL
+        val isVerticalParent = parentLayoutMode == FigmaLayoutMode.VERTICAL
 
         if (growth != null && growth > 0f) {
             return IrValue.Known(LayoutWeight(IrValue.Known(growth), IrValue.Known(true)))
         }
 
-        val isPrimaryFill = (isHorizontalParent && layoutSizingHorizontal == "FILL") ||
-            (isVerticalParent && layoutSizingVertical == "FILL")
+        val isPrimaryFill = (isHorizontalParent && layoutSizingHorizontal == FigmaLayoutSizing.FILL) ||
+            (isVerticalParent && layoutSizingVertical == FigmaLayoutSizing.FILL)
 
         if (isPrimaryFill) {
             val weightVal = if (layoutGrow == null) 1f else null
@@ -133,16 +163,25 @@ object FigmaConstraintNormalizer {
     }
 
     /**
-     * Resolves sizing for one axis from the explicit Figma rule or the available layout and dimension data.
+     * Resolves sizing for a single axis from the explicit Figma rule or legacy `layoutGrow`/`layoutAlign` hints.
+     *
+     * @param explicitSizing Explicit Figma sizing token for this axis.
+     * @param axisLayoutMode Parent layout mode matching this axis (main axis).
+     * @param oppositeLayoutMode Parent layout mode perpendicular to this axis (counter axis).
+     * @param layoutGrow Raw `layoutGrow` factor from Figma.
+     * @param layoutAlign Legacy cross-axis `layoutAlign` rule from Figma.
+     * @param dimensionDp Bounding-box measurement along this axis, used only for `FIXED` sizing.
+     * @param parentLayoutMode Active layout mode of the enclosing parent container.
+     * @return [IrValue.Known] holding the resolved [SizingRule], or [IrValue.Unknown] when unestablished.
      */
     private fun resolveAxisRule(
-        explicitSizing: String?,
-        axisLayoutMode: String,
-        oppositeLayoutMode: String,
+        explicitSizing: FigmaLayoutSizing?,
+        axisLayoutMode: FigmaLayoutMode,
+        oppositeLayoutMode: FigmaLayoutMode,
         layoutGrow: Float?,
-        layoutAlign: String?,
+        layoutAlign: FigmaLayoutAlign?,
         dimensionDp: Float?,
-        parentLayoutMode: String?
+        parentLayoutMode: FigmaLayoutMode?
     ): IrValue<SizingRule> {
         val isPrimaryAxis = parentLayoutMode == axisLayoutMode
         val isCounterAxis = parentLayoutMode == oppositeLayoutMode
@@ -156,19 +195,25 @@ object FigmaConstraintNormalizer {
             else -> IrValue.Known(DimensionValue.Literal(dimensionDp))
         }
         val rule = when (explicitSizing) {
-            "FILL" -> SizingRule.FILL()
-            "HUG" -> SizingRule.HUG
-            "FIXED" -> SizingRule.FIXED(fixedMeasure)
+            FigmaLayoutSizing.FILL -> SizingRule.FILL()
+            FigmaLayoutSizing.HUG -> SizingRule.HUG
+            FigmaLayoutSizing.FIXED -> SizingRule.FIXED(fixedMeasure)
+            FigmaLayoutSizing.UNKNOWN -> null
             null -> when {
                 isPrimaryAxis && growth != null && growth > 0f -> SizingRule.FILL()
                 isPrimaryAxis && growth == 0f -> SizingRule.FIXED(fixedMeasure)
-                isCounterAxis && layoutAlign == "STRETCH" -> SizingRule.FILL()
+                isCounterAxis && layoutAlign == FigmaLayoutAlign.STRETCH -> SizingRule.FILL()
                 else -> null
             }
-            else -> null
         }
         return rule.knownOrUnknown("Figma sizing rule could not be established")
     }
 }
 
+/**
+ * Validates that [layoutGrow] is a finite non-negative float, returning `null` otherwise.
+ *
+ * @param layoutGrow Raw `layoutGrow` value from Figma.
+ * @return Finite non-negative float, or `null` if absent or invalid.
+ */
 private fun validGrowthOrNull(layoutGrow: Float?) = if (layoutGrow != null && layoutGrow.isFinite() && layoutGrow >= 0f) layoutGrow else null

@@ -24,11 +24,11 @@ sealed interface FigmaNode {
  * Common interface for Figma AST nodes declaring sizing constraints and bounding box.
  */
 sealed interface FigmaSizedNode : FigmaNode {
-    val layoutSizingHorizontal: String?
-    val layoutSizingVertical: String?
-    val layoutAlign: String?
+    val layoutSizingHorizontal: FigmaLayoutSizing?
+    val layoutSizingVertical: FigmaLayoutSizing?
+    val layoutAlign: FigmaLayoutAlign?
     val layoutGrow: Float?
-    val layoutPositioning: String?
+    val layoutPositioning: FigmaLayoutPositioning?
     val absoluteBoundingBox: FigmaBoundingBox?
 }
 
@@ -48,21 +48,21 @@ sealed interface FigmaStyledNode : FigmaNode {
  */
 sealed interface FigmaAutoLayoutNode : FigmaSizedNode, FigmaStyledNode {
     val children: List<FigmaNode>
-    val layoutMode: String?
+    val layoutMode: FigmaLayoutMode?
     val itemSpacing: Float?
     val paddingLeft: Float?
     val paddingRight: Float?
     val paddingTop: Float?
     val paddingBottom: Float?
-    val primaryAxisAlignItems: String?
-    val counterAxisAlignItems: String?
-    val layoutWrap: String?
+    val primaryAxisAlignItems: FigmaPrimaryAxisAlign?
+    val counterAxisAlignItems: FigmaCounterAxisAlign?
+    val layoutWrap: FigmaLayoutWrap?
 
     /**
-     * Whether this container explicitly activates Figma AutoLayout (VERTICAL or HORIZONTAL).
+     * Whether this container explicitly activates Figma AutoLayout ([FigmaLayoutMode.VERTICAL] or [FigmaLayoutMode.HORIZONTAL]).
      */
     val hasAutoLayout: Boolean
-        get() = layoutMode == "VERTICAL" || layoutMode == "HORIZONTAL"
+        get() = layoutMode == FigmaLayoutMode.VERTICAL || layoutMode == FigmaLayoutMode.HORIZONTAL
 }
 
 /**
@@ -78,22 +78,22 @@ data class FigmaFrameNode(
     override val children: List<FigmaNode> = emptyList(),
 
     // AutoLayout parameters
-    override val layoutMode: String? = null,
+    override val layoutMode: FigmaLayoutMode? = null,
     override val itemSpacing: Float? = 0f,
     override val paddingLeft: Float? = 0f,
     override val paddingRight: Float? = 0f,
     override val paddingTop: Float? = 0f,
     override val paddingBottom: Float? = 0f,
-    override val primaryAxisAlignItems: String? = null,
-    override val counterAxisAlignItems: String? = null,
-    override val layoutWrap: String? = null,
+    override val primaryAxisAlignItems: FigmaPrimaryAxisAlign? = null,
+    override val counterAxisAlignItems: FigmaCounterAxisAlign? = null,
+    override val layoutWrap: FigmaLayoutWrap? = null,
 
     // Layout Sizing constraints
-    override val layoutSizingHorizontal: String? = null,
-    override val layoutSizingVertical: String? = null,
-    override val layoutAlign: String? = null,
+    override val layoutSizingHorizontal: FigmaLayoutSizing? = null,
+    override val layoutSizingVertical: FigmaLayoutSizing? = null,
+    override val layoutAlign: FigmaLayoutAlign? = null,
     override val layoutGrow: Float? = null,
-    override val layoutPositioning: String? = null,
+    override val layoutPositioning: FigmaLayoutPositioning? = null,
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
@@ -118,11 +118,11 @@ data class FigmaTextNode(
     val style: FigmaTextStyle? = null,
 
     // Layout Sizing constraints
-    override val layoutSizingHorizontal: String? = null,
-    override val layoutSizingVertical: String? = null,
-    override val layoutAlign: String? = null,
+    override val layoutSizingHorizontal: FigmaLayoutSizing? = null,
+    override val layoutSizingVertical: FigmaLayoutSizing? = null,
+    override val layoutAlign: FigmaLayoutAlign? = null,
     override val layoutGrow: Float? = null,
-    override val layoutPositioning: String? = null,
+    override val layoutPositioning: FigmaLayoutPositioning? = null,
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
@@ -140,11 +140,11 @@ data class FigmaVectorNode(
     override val visible: Boolean = true,
 
     // Layout Sizing constraints
-    override val layoutSizingHorizontal: String? = null,
-    override val layoutSizingVertical: String? = null,
-    override val layoutAlign: String? = null,
+    override val layoutSizingHorizontal: FigmaLayoutSizing? = null,
+    override val layoutSizingVertical: FigmaLayoutSizing? = null,
+    override val layoutAlign: FigmaLayoutAlign? = null,
     override val layoutGrow: Float? = null,
-    override val layoutPositioning: String? = null,
+    override val layoutPositioning: FigmaLayoutPositioning? = null,
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
@@ -169,22 +169,22 @@ data class FigmaInstanceNode(
     val overrides: List<FigmaOverride> = emptyList(),
 
     // AutoLayout parameters
-    override val layoutMode: String? = null,
+    override val layoutMode: FigmaLayoutMode? = null,
     override val itemSpacing: Float? = 0f,
     override val paddingLeft: Float? = 0f,
     override val paddingRight: Float? = 0f,
     override val paddingTop: Float? = 0f,
     override val paddingBottom: Float? = 0f,
-    override val primaryAxisAlignItems: String? = null,
-    override val counterAxisAlignItems: String? = null,
-    override val layoutWrap: String? = null,
+    override val primaryAxisAlignItems: FigmaPrimaryAxisAlign? = null,
+    override val counterAxisAlignItems: FigmaCounterAxisAlign? = null,
+    override val layoutWrap: FigmaLayoutWrap? = null,
 
     // Layout Sizing constraints
-    override val layoutSizingHorizontal: String? = null,
-    override val layoutSizingVertical: String? = null,
-    override val layoutAlign: String? = null,
+    override val layoutSizingHorizontal: FigmaLayoutSizing? = null,
+    override val layoutSizingVertical: FigmaLayoutSizing? = null,
+    override val layoutAlign: FigmaLayoutAlign? = null,
     override val layoutGrow: Float? = null,
-    override val layoutPositioning: String? = null,
+    override val layoutPositioning: FigmaLayoutPositioning? = null,
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,

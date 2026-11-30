@@ -2,6 +2,7 @@ package alanna.figma.api
 
 import alanna.figma.cache.InMemoryFigmaCache
 import alanna.figma.model.FigmaFrameNode
+import alanna.figma.model.FigmaLayoutMode
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -175,7 +176,7 @@ class FigmaIngestionServiceTest {
         val frame = assertIs<FigmaFrameNode>(documentNode)
         assertEquals("1:65", frame.id)
         assertEquals("MainScreen", frame.name)
-        assertEquals("VERTICAL", frame.layoutMode)
+        assertEquals(FigmaLayoutMode.VERTICAL, frame.layoutMode)
     }
 
     /**

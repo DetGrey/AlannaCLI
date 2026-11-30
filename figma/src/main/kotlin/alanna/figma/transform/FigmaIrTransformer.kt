@@ -25,10 +25,15 @@ import alanna.core.ir.transform.roundSubpixels
 import alanna.figma.model.FigmaAutoLayoutNode
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
+import alanna.figma.model.FigmaLayoutMode
+import alanna.figma.model.FigmaLayoutPositioning
 import alanna.figma.model.FigmaNode
 import alanna.figma.model.FigmaPaint
+import alanna.figma.model.FigmaPaintType
+import alanna.figma.model.FigmaPrimaryAxisAlign
 import alanna.figma.model.FigmaSizedNode
 import alanna.figma.model.FigmaStyledNode
+import alanna.figma.model.FigmaTextAlignHorizontal
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaUnknownNode
 import alanna.figma.model.FigmaVectorNode
@@ -85,13 +90,25 @@ object FigmaIrTransformer {
             )
     }
 
+    /**
+     * Checks whether [node] represents a structural container candidate eligible for Auto Layout validation.
+     *
+     * @param node Root or candidate Figma AST node.
+     * @return `true` when [node] should be treated as a layout container rather than an image leaf or boolean shape.
+     */
     private fun isContainerCandidate(node: FigmaNode): Boolean = when (node) {
         is FigmaFrameNode -> node.type != "BOOLEAN_OPERATION" &&
-            !(node.children.isEmpty() && node.fills.orEmpty().any { it.visible && it.type == "IMAGE" })
+            !(node.children.isEmpty() && node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE })
         is FigmaInstanceNode -> true
         else -> false
     }
 
+    /**
+     * Checks whether [node] or any visible descendant activates Figma Auto Layout.
+     *
+     * @param node Subtree root to inspect.
+     * @return `true` when at least one visible Auto Layout container exists in the subtree.
+     */
     private fun containsAnyAutoLayout(node: FigmaNode): Boolean = when (node) {
         is FigmaAutoLayoutNode -> node.visible && (node.hasAutoLayout || node.children.any { containsAnyAutoLayout(it) })
         is FigmaUnknownNode -> node.visible && node.children.any { containsAnyAutoLayout(it) }
@@ -100,11 +117,14 @@ object FigmaIrTransformer {
 
     /**
      * Checks whether [node] or any of its visible descendants carries an image fill.
+     *
+     * @param node Root of the collapsed subtree to scan.
+     * @return `true` if any visible paint uses [FigmaPaintType.IMAGE].
      */
     private fun hasImageFillInSubtree(node: FigmaNode): Boolean = when (node) {
-        is FigmaAutoLayoutNode -> node.fills.orEmpty().any { it.visible && it.type == "IMAGE" } ||
+        is FigmaAutoLayoutNode -> node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE } ||
             node.children.any { it.visible && hasImageFillInSubtree(it) }
-        is FigmaVectorNode -> node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
+        is FigmaVectorNode -> node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE }
         is FigmaUnknownNode -> node.children.any { it.visible && hasImageFillInSubtree(it) }
         else -> false
     }
@@ -112,10 +132,15 @@ object FigmaIrTransformer {
     /**
      * Maps a boolean operation into a single canonical [LeafNode].
      * Child vector paths and union layers represent drawing segments of the shape rather than layout children.
+     *
+     * @param node Boolean-operation frame node in Figma.
+     * @param parentLayoutMode Auto Layout direction of the enclosing parent container.
+     * @param isRoot Whether [node] is the document root being transformed.
+     * @return Collapsed [LeafNode] representing the boolean icon, divider, or image.
      */
     private fun mapBooleanOperation(
         node: FigmaFrameNode,
-        parentLayoutMode: String?,
+        parentLayoutMode: FigmaLayoutMode?,
         isRoot: Boolean
     ): LeafNode {
         val hasImageFill = hasImageFillInSubtree(node)
@@ -203,9 +228,17 @@ object FigmaIrTransformer {
         return null
     }
 
+    /**
+     * Maps an image-filled leaf container without children into a canonical [LeafNode] with [LeafKind.IMAGE].
+     *
+     * @param node Empty container holding a visible image fill.
+     * @param parentLayoutMode Auto Layout direction of the enclosing parent container.
+     * @param isRoot Whether [node] is the document root being transformed.
+     * @return Image [LeafNode] carrying sizing constraints, style, and overlay state.
+     */
     private fun mapLeafImage(
         node: FigmaAutoLayoutNode,
-        parentLayoutMode: String?,
+        parentLayoutMode: FigmaLayoutMode?,
         isRoot: Boolean
     ): LeafNode {
         return LeafNode(
@@ -221,14 +254,19 @@ object FigmaIrTransformer {
 
     /**
      * Maps a Figma node and its visible content to IR, skipping nodes that cannot be represented.
+     *
+     * @param node Source Figma AST node.
+     * @param parentLayoutMode Auto Layout direction of the enclosing parent container, or `null` at root.
+     * @param isRoot Whether [node] is the root screen node.
+     * @return Canonical [LayoutNode], or `null` if [node] is pruned (e.g., empty unstyled non-root container).
      */
     private fun mapNode(
         node: FigmaNode,
-        parentLayoutMode: String?,
+        parentLayoutMode: FigmaLayoutMode?,
         isRoot: Boolean = false
     ): LayoutNode? = when (node) {
         is FigmaFrameNode -> {
-            val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
+            val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE }
             when {
                 node.type == "BOOLEAN_OPERATION" -> mapBooleanOperation(node, parentLayoutMode, isRoot)
                 node.children.isEmpty() && hasImageFill -> mapLeafImage(node, parentLayoutMode, isRoot)
@@ -253,7 +291,7 @@ object FigmaIrTransformer {
         )
 
         is FigmaVectorNode -> {
-            val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == "IMAGE" }
+            val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE }
             val kind = when {
                 hasImageFill -> LeafKind.IMAGE
                 node.type == "VECTOR" -> LeafKind.ICON
@@ -296,27 +334,32 @@ object FigmaIrTransformer {
     /**
      * Builds a container from Figma layout data, style, and visible children.
      * Prunes empty, unstyled non-root containers (no visible children, background, or border).
+     *
+     * @param node Auto Layout container frame or component instance in Figma.
+     * @param parentLayoutMode Auto Layout direction of the enclosing parent container, or `null` at root.
+     * @param isRoot Whether [node] is the root screen container.
+     * @return Mapped [ContainerNode], or `null` when pruned.
      */
     private fun mapContainer(
         node: FigmaAutoLayoutNode,
-        parentLayoutMode: String?,
+        parentLayoutMode: FigmaLayoutMode?,
         isRoot: Boolean = false
     ): ContainerNode? {
         val direction: IrValue<LayoutDirection> = when (node.layoutMode) {
-            "VERTICAL" -> IrValue.Known(LayoutDirection.VERTICAL)
-            "HORIZONTAL" -> IrValue.Known(LayoutDirection.HORIZONTAL)
+            FigmaLayoutMode.VERTICAL -> IrValue.Known(LayoutDirection.VERTICAL)
+            FigmaLayoutMode.HORIZONTAL -> IrValue.Known(LayoutDirection.HORIZONTAL)
             else -> IrValue.Unknown("Figma container lacks Auto Layout direction")
         }
 
         val spacing = when {
-            node.layoutMode == null || node.layoutMode == "NONE" || direction is IrValue.Unknown -> IrValue.Absent
+            node.layoutMode == null || node.layoutMode == FigmaLayoutMode.NONE || direction is IrValue.Unknown -> IrValue.Absent
             direction == IrValue.Known(LayoutDirection.STACK) -> IrValue.Unknown("Figma layout mode is unsupported")
-            node.primaryAxisAlignItems == "SPACE_BETWEEN" -> IrValue.Absent
+            node.primaryAxisAlignItems == FigmaPrimaryAxisAlign.SPACE_BETWEEN -> IrValue.Absent
             else -> mapItemSpacing(node.itemSpacing)
         }
 
         val padding = when {
-            node.layoutMode == null || node.layoutMode == "NONE" || direction is IrValue.Unknown -> IrValue.Absent
+            node.layoutMode == null || node.layoutMode == FigmaLayoutMode.NONE || direction is IrValue.Unknown -> IrValue.Absent
             direction == IrValue.Known(LayoutDirection.STACK) -> IrValue.Unknown("Figma layout mode is unsupported")
             else -> IrValue.Known(PaddingValues()
                 .withContribution(PaddingEdge.TOP, mapPaddingDimension(node.paddingTop))
@@ -328,7 +371,7 @@ object FigmaIrTransformer {
         val alignment = FigmaConstraintNormalizer.normalizeAlignment(
             primaryAxisAlignItems = node.primaryAxisAlignItems,
             counterAxisAlignItems = node.counterAxisAlignItems,
-            hasLayout = node.layoutMode != null && node.layoutMode != "NONE" && direction is IrValue.Known
+            hasLayout = node.layoutMode != null && node.layoutMode != FigmaLayoutMode.NONE && direction is IrValue.Known
         )
 
         // Filter out hidden elements (visible = false) promptly during ingestion (A.21)
@@ -356,23 +399,34 @@ object FigmaIrTransformer {
     }
 
     /**
-     * Returns true when [node] uses `layoutPositioning = "ABSOLUTE"` inside an Auto Layout parent,
+     * Returns true when [node] uses [FigmaLayoutPositioning.ABSOLUTE] inside an Auto Layout parent,
      * indicating an overlay child stacked out of main-axis flow order (RC-16).
+     *
+     * @param node Sized Figma child node to inspect.
+     * @param parentLayoutMode Auto Layout mode of the enclosing parent container.
+     * @param isRoot Whether [node] is the root node (root nodes are never overlays).
+     * @return `true` when [node] is an absolute overlay inside a `VERTICAL` or `HORIZONTAL` parent.
      */
     private fun isAbsoluteOverlayInAutoLayout(
         node: FigmaSizedNode,
-        parentLayoutMode: String?,
+        parentLayoutMode: FigmaLayoutMode?,
         isRoot: Boolean
     ): Boolean = !isRoot &&
-        node.layoutPositioning == "ABSOLUTE" &&
-        (parentLayoutMode == "VERTICAL" || parentLayoutMode == "HORIZONTAL")
+        node.layoutPositioning == FigmaLayoutPositioning.ABSOLUTE &&
+        (parentLayoutMode == FigmaLayoutMode.VERTICAL || parentLayoutMode == FigmaLayoutMode.HORIZONTAL)
 
-    private fun mapTextAlign(align: String?): IrValue<TextAlign> = when (align) {
-        "LEFT" -> TextAlign.LEFT
-        "CENTER" -> TextAlign.CENTER
-        "RIGHT" -> TextAlign.RIGHT
-        "JUSTIFIED" -> TextAlign.JUSTIFY
-        else -> null
+    /**
+     * Maps Figma [FigmaTextAlignHorizontal] enum values to canonical [TextAlign].
+     *
+     * @param align Horizontal text alignment token from `FigmaTextStyle`.
+     * @return [IrValue.Known] holding the mapped [TextAlign], or [IrValue.Unknown] when missing or unsupported.
+     */
+    private fun mapTextAlign(align: FigmaTextAlignHorizontal?): IrValue<TextAlign> = when (align) {
+        FigmaTextAlignHorizontal.LEFT -> TextAlign.LEFT
+        FigmaTextAlignHorizontal.CENTER -> TextAlign.CENTER
+        FigmaTextAlignHorizontal.RIGHT -> TextAlign.RIGHT
+        FigmaTextAlignHorizontal.JUSTIFIED -> TextAlign.JUSTIFY
+        FigmaTextAlignHorizontal.UNKNOWN, null -> null
     }.knownOrUnknown("Figma text alignment is missing or unsupported")
 
     private fun toPositiveFloatIrValue(value: Float?, label: String): IrValue<Float> = when {
@@ -458,8 +512,14 @@ object FigmaIrTransformer {
         return extractFirstSolidColor(visible).knownOrUnknown("Figma $kind is not a readable solid color")
     }
 
+    /**
+     * Extracts the first visible solid fill color in normalized `#AARRGGBB` format from [paints].
+     *
+     * @param paints List of Figma paint layers attached to a node.
+     * @return Normalized [ColorValue.Literal] for the first visible solid color, or `null` if none applies.
+     */
     private fun extractFirstSolidColor(paints: List<FigmaPaint>): ColorValue.Literal? {
-        val solidPaint = paints.firstOrNull { it.visible && it.type == "SOLID" && it.color != null }
+        val solidPaint = paints.firstOrNull { it.visible && it.type == FigmaPaintType.SOLID && it.color != null }
             ?: return null
         return solidPaint.color?.toArgbHex(solidPaint.opacity)?.let { ColorValue.Literal(it) }
     }

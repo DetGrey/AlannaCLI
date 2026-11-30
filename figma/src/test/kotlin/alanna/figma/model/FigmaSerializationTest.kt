@@ -69,18 +69,18 @@ class FigmaSerializationTest {
         assertEquals("HeaderFrame", frame.name)
         assertEquals("FRAME", frame.type)
         assertTrue(frame.hasAutoLayout)
-        assertEquals("HORIZONTAL", frame.layoutMode)
+        assertEquals(FigmaLayoutMode.HORIZONTAL, frame.layoutMode)
         assertEquals(16f, frame.itemSpacing)
         assertEquals(20f, frame.paddingLeft)
         assertEquals(20f, frame.paddingRight)
         assertEquals(12f, frame.paddingTop)
         assertEquals(12f, frame.paddingBottom)
-        assertEquals("CENTER", frame.primaryAxisAlignItems)
-        assertEquals("MIN", frame.counterAxisAlignItems)
-        assertEquals("FILL", frame.layoutSizingHorizontal)
-        assertEquals("HUG", frame.layoutSizingVertical)
+        assertEquals(FigmaPrimaryAxisAlign.CENTER, frame.primaryAxisAlignItems)
+        assertEquals(FigmaCounterAxisAlign.MIN, frame.counterAxisAlignItems)
+        assertEquals(FigmaLayoutSizing.FILL, frame.layoutSizingHorizontal)
+        assertEquals(FigmaLayoutSizing.HUG, frame.layoutSizingVertical)
         assertEquals(1f, frame.layoutGrow)
-        assertEquals("STRETCH", frame.layoutAlign)
+        assertEquals(FigmaLayoutAlign.STRETCH, frame.layoutAlign)
         assertEquals(8f, frame.cornerRadius)
 
         assertEquals(1, frame.children.size)
@@ -132,21 +132,21 @@ class FigmaSerializationTest {
         assertEquals("20:5", text.id)
         assertEquals("PriceTag", text.name)
         assertEquals("$99.99", text.characters)
-        assertEquals("HUG", text.layoutSizingHorizontal)
-        assertEquals("HUG", text.layoutSizingVertical)
+        assertEquals(FigmaLayoutSizing.HUG, text.layoutSizingHorizontal)
+        assertEquals(FigmaLayoutSizing.HUG, text.layoutSizingVertical)
 
         val style = checkNotNull(text.style) { "Expected text style to be present" }
         assertEquals("Inter", style.fontFamily)
         assertEquals(700f, style.fontWeight)
         assertEquals(24f, style.fontSize)
-        assertEquals("CENTER", style.textAlignHorizontal)
-        assertEquals("TOP", style.textAlignVertical)
+        assertEquals(FigmaTextAlignHorizontal.CENTER, style.textAlignHorizontal)
+        assertEquals(FigmaTextAlignVertical.TOP, style.textAlignVertical)
         assertEquals(0.5f, style.letterSpacing)
         assertEquals(32f, style.lineHeightPx)
 
         assertEquals(1, text.fills.orEmpty().size)
         val fill = text.fills.orEmpty().single()
-        assertEquals("SOLID", fill.type)
+        assertEquals(FigmaPaintType.SOLID, fill.type)
         assertEquals(0.9f, fill.opacity)
         val color = checkNotNull(fill.color) { "Expected solid fill to have a color" }
         assertEquals(0.2f, color.r)
@@ -232,7 +232,7 @@ class FigmaSerializationTest {
         assertEquals("INSTANCE", instance.type)
         assertEquals("100:200", instance.componentId)
         assertTrue(instance.hasAutoLayout)
-        assertEquals("HORIZONTAL", instance.layoutMode)
+        assertEquals(FigmaLayoutMode.HORIZONTAL, instance.layoutMode)
         assertEquals(8f, instance.itemSpacing)
 
         assertEquals(1, instance.overrides.size)
@@ -323,16 +323,16 @@ class FigmaSerializationTest {
         val frame3659 = checkNotNull(autoLayoutNodes.firstOrNull { it.id == "1:188" }) {
             "Expected Frame 3659 (1:188) with AutoLayout"
         }
-        assertEquals("HORIZONTAL", frame3659.layoutMode)
+        assertEquals(FigmaLayoutMode.HORIZONTAL, frame3659.layoutMode)
         assertEquals(10f, frame3659.itemSpacing)
         assertEquals(20f, frame3659.paddingLeft)
         assertEquals(20f, frame3659.paddingRight)
         assertEquals(10f, frame3659.paddingTop)
         assertEquals(10f, frame3659.paddingBottom)
-        assertEquals("HUG", frame3659.layoutSizingHorizontal)
-        assertEquals("HUG", frame3659.layoutSizingVertical)
-        assertEquals("CENTER", frame3659.primaryAxisAlignItems)
-        assertEquals("CENTER", frame3659.counterAxisAlignItems)
+        assertEquals(FigmaLayoutSizing.HUG, frame3659.layoutSizingHorizontal)
+        assertEquals(FigmaLayoutSizing.HUG, frame3659.layoutSizingVertical)
+        assertEquals(FigmaPrimaryAxisAlign.CENTER, frame3659.primaryAxisAlignItems)
+        assertEquals(FigmaCounterAxisAlign.CENTER, frame3659.counterAxisAlignItems)
     }
 
     /**
@@ -345,7 +345,7 @@ class FigmaSerializationTest {
         val parentFrame = checkNotNull(autoLayoutNodes.firstOrNull { it.id == "1:187" }) {
             "Expected parent Frame (1:187)"
         }
-        assertEquals("HORIZONTAL", parentFrame.layoutMode)
+        assertEquals(FigmaLayoutMode.HORIZONTAL, parentFrame.layoutMode)
         assertEquals(30f, parentFrame.itemSpacing)
     }
 
@@ -424,5 +424,61 @@ class FigmaSerializationTest {
         assertFalse(calendarScreen.hasAutoLayout)
         assertNull(calendarScreen.layoutMode)
         assertTrue(calendarScreen.children.isNotEmpty())
+    }
+
+    /**
+     * Checks that unrecognized future Figma API enum strings decode to each enum's UNKNOWN constant
+     * while omitted properties remain null.
+     */
+    @Test
+    fun `unrecognized Figma enum strings decode to UNKNOWN while omitted properties stay null`() {
+        val json = """
+            {
+              "id": "55:1",
+              "name": "FutureGrid",
+              "type": "FRAME",
+              "layoutMode": "GRID",
+              "layoutSizingHorizontal": "CUSTOM",
+              "layoutPositioning": "STICKY",
+              "primaryAxisAlignItems": "DISTRIBUTE",
+              "counterAxisAlignItems": "STRETCH_TEXT",
+              "layoutAlign": "CUSTOM_ALIGN",
+              "layoutWrap": "BALANCE",
+              "fills": [
+                {
+                  "type": "MESH_GRADIENT",
+                  "visible": true
+                }
+              ],
+              "children": [
+                {
+                  "id": "55:2",
+                  "name": "Label",
+                  "type": "TEXT",
+                  "characters": "Future",
+                  "style": {
+                    "textAlignHorizontal": "AUTO",
+                    "textAlignVertical": "BASELINE"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val frame = assertIs<FigmaFrameNode>(FigmaJsonParser.parseNode(json))
+        assertEquals(FigmaLayoutMode.UNKNOWN, frame.layoutMode)
+        assertFalse(frame.hasAutoLayout)
+        assertEquals(FigmaLayoutSizing.UNKNOWN, frame.layoutSizingHorizontal)
+        assertNull(frame.layoutSizingVertical)
+        assertEquals(FigmaLayoutPositioning.UNKNOWN, frame.layoutPositioning)
+        assertEquals(FigmaPrimaryAxisAlign.UNKNOWN, frame.primaryAxisAlignItems)
+        assertEquals(FigmaCounterAxisAlign.UNKNOWN, frame.counterAxisAlignItems)
+        assertEquals(FigmaLayoutAlign.UNKNOWN, frame.layoutAlign)
+        assertEquals(FigmaLayoutWrap.UNKNOWN, frame.layoutWrap)
+        assertEquals(FigmaPaintType.UNKNOWN, frame.fills.orEmpty().single().type)
+
+        val text = assertIs<FigmaTextNode>(frame.children.single())
+        assertEquals(FigmaTextAlignHorizontal.UNKNOWN, text.style?.textAlignHorizontal)
+        assertEquals(FigmaTextAlignVertical.UNKNOWN, text.style?.textAlignVertical)
     }
 }

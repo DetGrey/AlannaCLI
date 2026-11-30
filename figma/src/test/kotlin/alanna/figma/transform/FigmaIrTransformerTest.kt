@@ -23,10 +23,17 @@ import alanna.core.ir.knownValue
 import alanna.core.ir.transform.RoundingGranularity
 import alanna.figma.model.FigmaBoundingBox
 import alanna.figma.model.FigmaColor
+import alanna.figma.model.FigmaCounterAxisAlign
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
 import alanna.figma.model.FigmaJsonParser
+import alanna.figma.model.FigmaLayoutMode
+import alanna.figma.model.FigmaLayoutPositioning
+import alanna.figma.model.FigmaLayoutSizing
 import alanna.figma.model.FigmaPaint
+import alanna.figma.model.FigmaPaintType
+import alanna.figma.model.FigmaPrimaryAxisAlign
+import alanna.figma.model.FigmaTextAlignHorizontal
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaTextStyle
 import alanna.figma.model.FigmaUnknownNode
@@ -59,7 +66,7 @@ class FigmaIrTransformerTest {
         fills: List<FigmaPaint>?,
         expected: IrValue<BackgroundStyle>
     ) {
-        val frame = FigmaFrameNode(id = "1:24", name = "Card", layoutMode = "VERTICAL", fills = fills)
+        val frame = FigmaFrameNode(id = "1:24", name = "Card", layoutMode = FigmaLayoutMode.VERTICAL, fills = fills)
 
         assertEquals(expected, FigmaIrTransformer.transform(frame).style.background)
     }
@@ -73,7 +80,7 @@ class FigmaIrTransformerTest {
             Arguments.of(null, IrValue.Unknown("Figma did not provide fills")),
             Arguments.of(emptyList<FigmaPaint>(), IrValue.Absent),
             Arguments.of(
-                listOf(FigmaPaint(type = "SOLID", color = FigmaColor(r = 1f, a = 1f))),
+                listOf(FigmaPaint(type = FigmaPaintType.SOLID, color = FigmaColor(r = 1f, a = 1f))),
                 IrValue.Unknown("Figma fill is not a readable solid color")
             )
         )
@@ -87,21 +94,21 @@ class FigmaIrTransformerTest {
         val figmaRoot = FigmaFrameNode(
             id = "1:1",
             name = "ProfileCard",
-            layoutMode = "VERTICAL",
+            layoutMode = FigmaLayoutMode.VERTICAL,
             itemSpacing = 12f,
             paddingTop = 16f,
             paddingRight = 20f,
             paddingBottom = 16f,
             paddingLeft = 20f,
-            primaryAxisAlignItems = "MIN",
-            counterAxisAlignItems = "CENTER",
-            layoutSizingHorizontal = "FILL",
-            layoutSizingVertical = "HUG",
+            primaryAxisAlignItems = FigmaPrimaryAxisAlign.MIN,
+            counterAxisAlignItems = FigmaCounterAxisAlign.CENTER,
+            layoutSizingHorizontal = FigmaLayoutSizing.FILL,
+            layoutSizingVertical = FigmaLayoutSizing.HUG,
             children = listOf(
                 FigmaFrameNode(
                     id = "1:2",
                     name = "NestedRow",
-                    layoutMode = "HORIZONTAL",
+                    layoutMode = FigmaLayoutMode.HORIZONTAL,
                     itemSpacing = 8f
                 )
             )
@@ -128,7 +135,7 @@ class FigmaIrTransformerTest {
         val frame = FigmaFrameNode(
             id = "1:10",
             name = "VisibilityContainer",
-            layoutMode = "VERTICAL",
+            layoutMode = FigmaLayoutMode.VERTICAL,
             children = listOf(
                 FigmaTextNode(id = "1:11", name = "VisibleItem", visible = true, characters = "Shown"),
                 FigmaTextNode(id = "1:12", name = "HiddenItem", visible = false, characters = "Hidden")
@@ -149,7 +156,7 @@ class FigmaIrTransformerTest {
         val emptyUnstyled = FigmaFrameNode(
             id = "1:232",
             name = "Subtotal Total",
-            layoutMode = "HORIZONTAL",
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
             fills = emptyList(),
             strokes = emptyList(),
             children = emptyList()
@@ -157,15 +164,15 @@ class FigmaIrTransformerTest {
         val styledEmpty = FigmaFrameNode(
             id = "1:233",
             name = "ColorSwatch",
-            layoutMode = "HORIZONTAL",
-            fills = listOf(FigmaPaint(type = "SOLID", visible = true, color = FigmaColor(r = 1f, a = 1f))),
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
+            fills = listOf(FigmaPaint(type = FigmaPaintType.SOLID, visible = true, color = FigmaColor(r = 1f, a = 1f))),
             strokes = emptyList(),
             children = emptyList()
         )
         val rootFrame = FigmaFrameNode(
             id = "1:200",
             name = "Screen",
-            layoutMode = "VERTICAL",
+            layoutMode = FigmaLayoutMode.VERTICAL,
             fills = emptyList(),
             strokes = emptyList(),
             children = listOf(emptyUnstyled, styledEmpty)
@@ -184,11 +191,11 @@ class FigmaIrTransformerTest {
         val frame = FigmaFrameNode(
             id = "1:20",
             name = "StyledCard",
-            layoutMode = "VERTICAL",
+            layoutMode = FigmaLayoutMode.VERTICAL,
             cornerRadius = 12f,
             fills = listOf(
                 FigmaPaint(
-                    type = "SOLID",
+                    type = FigmaPaintType.SOLID,
                     visible = true,
                     opacity = 1f,
                     color = FigmaColor(r = 1f, g = 1f, b = 1f, a = 1f)
@@ -196,7 +203,7 @@ class FigmaIrTransformerTest {
             ),
             strokes = listOf(
                 FigmaPaint(
-                    type = "SOLID",
+                    type = FigmaPaintType.SOLID,
                     visible = true,
                     opacity = 1f,
                     color = FigmaColor(r = 0f, g = 0f, b = 0f, a = 1f)
@@ -220,7 +227,7 @@ class FigmaIrTransformerTest {
         val bottomSheet = FigmaFrameNode(
             id = "1:25",
             name = "BottomSheet",
-            layoutMode = "VERTICAL",
+            layoutMode = FigmaLayoutMode.VERTICAL,
             cornerRadius = 0f,
             rectangleCornerRadii = listOf(16.4f, 15.6f, 0f, 2.2f)
         )
@@ -241,14 +248,14 @@ class FigmaIrTransformerTest {
         val card = FigmaFrameNode(
             id = "1:28",
             name = "FilteredPaintsCard",
-            layoutMode = "VERTICAL",
+            layoutMode = FigmaLayoutMode.VERTICAL,
             fills = listOf(
-                FigmaPaint(type = "SOLID", visible = false, color = FigmaColor(r = 1f, g = 0f, b = 0f, a = 1f)),
-                FigmaPaint(type = "GRADIENT_LINEAR", visible = true, color = FigmaColor(r = 0f, g = 1f, b = 0f, a = 1f)),
-                FigmaPaint(type = "SOLID", visible = true, opacity = 1f, color = FigmaColor(r = 0f, g = 0f, b = 1f, a = 1f))
+                FigmaPaint(type = FigmaPaintType.SOLID, visible = false, color = FigmaColor(r = 1f, g = 0f, b = 0f, a = 1f)),
+                FigmaPaint(type = FigmaPaintType.GRADIENT_LINEAR, visible = true, color = FigmaColor(r = 0f, g = 1f, b = 0f, a = 1f)),
+                FigmaPaint(type = FigmaPaintType.SOLID, visible = true, opacity = 1f, color = FigmaColor(r = 0f, g = 0f, b = 1f, a = 1f))
             ),
             strokes = listOf(
-                FigmaPaint(type = "SOLID", visible = false, color = FigmaColor(r = 0f, g = 0f, b = 0f, a = 1f))
+                FigmaPaint(type = FigmaPaintType.SOLID, visible = false, color = FigmaColor(r = 0f, g = 0f, b = 0f, a = 1f))
             ),
             strokeWeight = 2f
         )
@@ -273,7 +280,7 @@ class FigmaIrTransformerTest {
             ),
             fills = listOf(
                 FigmaPaint(
-                    type = "SOLID",
+                    type = FigmaPaintType.SOLID,
                     opacity = 0.5f,
                     color = FigmaColor(r = 1f, g = 1f, b = 1f, a = 1f)
                 )
@@ -316,7 +323,7 @@ class FigmaIrTransformerTest {
         nullValues = ["NULL"]
     )
     fun `transform maps Figma textAlignHorizontal values to TextAlign`(
-        figmaAlign: String?,
+        figmaAlign: FigmaTextAlignHorizontal?,
         expectedAlign: TextAlign?
     ) {
         val textNode = FigmaTextNode(
@@ -360,7 +367,7 @@ class FigmaIrTransformerTest {
      */
     @Test
     fun `transform maps Figma node with visible IMAGE fill to LeafNode with LeafKind IMAGE`() {
-        val imagePaint = FigmaPaint(type = "IMAGE", visible = true)
+        val imagePaint = FigmaPaint(type = FigmaPaintType.IMAGE, visible = true)
         val imageFrame = FigmaFrameNode(
             id = "1:50",
             name = "HeroImage",
@@ -392,7 +399,7 @@ class FigmaIrTransformerTest {
         val pillFrame = FigmaFrameNode(
             id = "1:60",
             name = "PillButton",
-            layoutMode = "HORIZONTAL",
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
             cornerRadius = 9999f,
             children = listOf(
                 FigmaTextNode(id = "1:61", name = "Label", characters = "Click")
@@ -412,23 +419,23 @@ class FigmaIrTransformerTest {
             id = "2:1",
             name = "PillButton",
             componentId = "10:99",
-            layoutMode = "HORIZONTAL",
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
             itemSpacing = 10f,
             paddingTop = 10f,
             paddingRight = 16f,
             paddingBottom = 10f,
             paddingLeft = 16f,
             cornerRadius = 8f,
-            layoutSizingHorizontal = "FIXED",
-            layoutSizingVertical = "HUG",
+            layoutSizingHorizontal = FigmaLayoutSizing.FIXED,
+            layoutSizingVertical = FigmaLayoutSizing.HUG,
             absoluteBoundingBox = FigmaBoundingBox(width = 148f, height = 40f),
             children = listOf(
                 FigmaVectorNode(
                     id = "2:2",
                     name = "BadgeDot",
                     type = "ELLIPSE",
-                    layoutSizingHorizontal = "FIXED",
-                    layoutSizingVertical = "FIXED",
+                    layoutSizingHorizontal = FigmaLayoutSizing.FIXED,
+                    layoutSizingVertical = FigmaLayoutSizing.FIXED,
                     absoluteBoundingBox = FigmaBoundingBox(width = 8f, height = 8f)
                 )
             )
@@ -452,10 +459,10 @@ class FigmaIrTransformerTest {
         val rawFrame = FigmaFrameNode(
             id = "2:10",
             name = "SubpixelContainer",
-            layoutMode = "HORIZONTAL",
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
             itemSpacing = 9.6f,
-            layoutSizingHorizontal = "FIXED",
-            layoutSizingVertical = "HUG",
+            layoutSizingHorizontal = FigmaLayoutSizing.FIXED,
+            layoutSizingVertical = FigmaLayoutSizing.HUG,
             absoluteBoundingBox = FigmaBoundingBox(width = 148.4f, height = 40.2f)
         )
 
@@ -481,10 +488,10 @@ class FigmaIrTransformerTest {
         val rawFrame = FigmaFrameNode(
             id = "2:11",
             name = "SubpixelContainer",
-            layoutMode = "HORIZONTAL",
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
             itemSpacing = 9.6f,
-            layoutSizingHorizontal = "FIXED",
-            layoutSizingVertical = "HUG",
+            layoutSizingHorizontal = FigmaLayoutSizing.FIXED,
+            layoutSizingVertical = FigmaLayoutSizing.HUG,
             absoluteBoundingBox = FigmaBoundingBox(width = 148.4f, height = 40.2f)
         )
 
@@ -504,13 +511,13 @@ class FigmaIrTransformerTest {
         val rootWithHiddenAutoLayout = FigmaFrameNode(
             id = "4:1",
             name = "RootWithoutVisibleAutoLayout",
-            layoutMode = "NONE",
+            layoutMode = FigmaLayoutMode.NONE,
             children = listOf(
                 FigmaFrameNode(
                     id = "4:2",
                     name = "HiddenAutoLayoutFrame",
                     visible = false,
-                    layoutMode = "VERTICAL"
+                    layoutMode = FigmaLayoutMode.VERTICAL
                 )
             )
         )
@@ -528,7 +535,7 @@ class FigmaIrTransformerTest {
         val stackWithStaleSpacing = FigmaFrameNode(
             id = "4:10",
             name = "StaleSpacingBox",
-            layoutMode = "NONE",
+            layoutMode = FigmaLayoutMode.NONE,
             itemSpacing = 14f
         )
 
@@ -548,7 +555,7 @@ class FigmaIrTransformerTest {
         val root = FigmaFrameNode(
             id = "4:20",
             name = "Root",
-            layoutMode = "VERTICAL",
+            layoutMode = FigmaLayoutMode.VERTICAL,
             children = listOf(
                 FigmaUnknownNode(
                     id = "4:21",
@@ -579,7 +586,7 @@ class FigmaIrTransformerTest {
         val root = FigmaFrameNode(
             id = "4:25",
             name = "Root",
-            layoutMode = "VERTICAL",
+            layoutMode = FigmaLayoutMode.VERTICAL,
             children = listOf(
                 FigmaUnknownNode(
                     id = "4:23",
@@ -783,7 +790,7 @@ class FigmaIrTransformerTest {
         val root = FigmaFrameNode(
             id = "5:20",
             name = "AutoLayoutRoot",
-            layoutMode = "VERTICAL",
+            layoutMode = FigmaLayoutMode.VERTICAL,
             children = listOf(
                 FigmaUnknownNode(
                     id = "5:21",
@@ -845,7 +852,7 @@ class FigmaIrTransformerTest {
             name = "Path",
             fills = listOf(
                 FigmaPaint(
-                    type = "SOLID",
+                    type = FigmaPaintType.SOLID,
                     color = FigmaColor(r = 0.8f, g = 0.2f, b = 0.2f, a = 1.0f)
                 )
             )
@@ -854,15 +861,15 @@ class FigmaIrTransformerTest {
             id = "bool:1",
             name = "SearchIconUnion",
             type = "BOOLEAN_OPERATION",
-            layoutSizingHorizontal = "FIXED",
-            layoutSizingVertical = "FIXED",
+            layoutSizingHorizontal = FigmaLayoutSizing.FIXED,
+            layoutSizingVertical = FigmaLayoutSizing.FIXED,
             absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 24f, height = 24f),
             children = listOf(childPath)
         )
         val root = FigmaFrameNode(
             id = "root:1",
             name = "Toolbar",
-            layoutMode = "HORIZONTAL",
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
             children = listOf(booleanOp)
         )
 
@@ -894,7 +901,7 @@ class FigmaIrTransformerTest {
             type = "VECTOR",
             fills = listOf(
                 FigmaPaint(
-                    type = "SOLID",
+                    type = FigmaPaintType.SOLID,
                     opacity = 0.5f,
                     color = FigmaColor(r = 1f, g = 0f, b = 0f, a = 1f)
                 )
@@ -909,7 +916,7 @@ class FigmaIrTransformerTest {
     }
 
     /**
-     * Checks that `layoutPositioning = "ABSOLUTE"` inside an Auto Layout parent sets `isOverlay = true`,
+     * Checks that `layoutPositioning = ABSOLUTE` inside an Auto Layout parent sets `isOverlay = true`,
      * while `AUTO`, root frames, and non-AutoLayout parents keep `isOverlay = false`.
      */
     @Test
@@ -917,18 +924,18 @@ class FigmaIrTransformerTest {
         val figmaRoot = FigmaFrameNode(
             id = "screen:1",
             name = "Screen",
-            layoutMode = "VERTICAL",
-            layoutPositioning = "ABSOLUTE",
+            layoutMode = FigmaLayoutMode.VERTICAL,
+            layoutPositioning = FigmaLayoutPositioning.ABSOLUTE,
             children = listOf(
-                FigmaFrameNode(id = "main:1", name = "Main", layoutMode = "VERTICAL", layoutPositioning = "AUTO"),
-                FigmaFrameNode(id = "header:1", name = "Header", layoutMode = "HORIZONTAL", layoutPositioning = "ABSOLUTE"),
-                FigmaTextNode(id = "badge:1", name = "Badge", characters = "New", layoutPositioning = "ABSOLUTE"),
+                FigmaFrameNode(id = "main:1", name = "Main", layoutMode = FigmaLayoutMode.VERTICAL, layoutPositioning = FigmaLayoutPositioning.AUTO),
+                FigmaFrameNode(id = "header:1", name = "Header", layoutMode = FigmaLayoutMode.HORIZONTAL, layoutPositioning = FigmaLayoutPositioning.ABSOLUTE),
+                FigmaTextNode(id = "badge:1", name = "Badge", characters = "New", layoutPositioning = FigmaLayoutPositioning.ABSOLUTE),
                 FigmaFrameNode(
                     id = "nonAl:1",
                     name = "Freeform",
                     layoutMode = null,
                     children = listOf(
-                        FigmaVectorNode(id = "vec:1", name = "Glow", layoutPositioning = "ABSOLUTE")
+                        FigmaVectorNode(id = "vec:1", name = "Glow", layoutPositioning = FigmaLayoutPositioning.ABSOLUTE)
                     )
                 )
             )

@@ -9,9 +9,14 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.knownOrUnknown
 import alanna.figma.model.FigmaBoundingBox
+import alanna.figma.model.FigmaCounterAxisAlign
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
+import alanna.figma.model.FigmaLayoutAlign
+import alanna.figma.model.FigmaLayoutMode
+import alanna.figma.model.FigmaLayoutSizing
 import alanna.figma.model.FigmaNode
+import alanna.figma.model.FigmaPrimaryAxisAlign
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaVectorNode
 import org.junit.jupiter.params.ParameterizedTest
@@ -33,7 +38,7 @@ class FigmaConstraintNormalizerTest {
     fun `normalizeConstraints resolves explicit layoutSizing rules`(
         @Suppress("UNUSED_PARAMETER") scenario: String,
         node: FigmaNode,
-        parentLayoutMode: String?,
+        parentLayoutMode: FigmaLayoutMode?,
         expected: SizingConstraints
     ) {
         assertEquals(expected, FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode))
@@ -47,7 +52,7 @@ class FigmaConstraintNormalizerTest {
     fun `normalizeConstraints maps legacy layoutGrow and STRETCH according to parent layoutMode`(
         @Suppress("UNUSED_PARAMETER") scenario: String,
         node: FigmaNode,
-        parentLayoutMode: String?,
+        parentLayoutMode: FigmaLayoutMode?,
         expected: SizingConstraints
     ) {
         assertEquals(expected, FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode))
@@ -61,7 +66,7 @@ class FigmaConstraintNormalizerTest {
     fun `normalizeConstraints leaves sizing unknown when only bounds are available`(
         @Suppress("UNUSED_PARAMETER") scenario: String,
         node: FigmaNode,
-        parentLayoutMode: String?,
+        parentLayoutMode: FigmaLayoutMode?,
         expected: SizingConstraints
     ) {
         assertEquals(expected, FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode))
@@ -80,8 +85,8 @@ class FigmaConstraintNormalizerTest {
         nullValues = ["NULL"]
     )
     fun `normalizeAlignment maps Figma primary and counter axis alignment tokens`(
-        primaryToken: String?,
-        counterToken: String?,
+        primaryToken: FigmaPrimaryAxisAlign?,
+        counterToken: FigmaCounterAxisAlign?,
         expectedPrimary: PrimaryAlignment?,
         expectedCounter: CounterAlignment?
     ) {
@@ -102,12 +107,12 @@ class FigmaConstraintNormalizerTest {
                 FigmaFrameNode(
                     id = "1:10",
                     name = "Card",
-                    layoutMode = "VERTICAL",
-                    layoutSizingHorizontal = "FILL",
-                    layoutSizingVertical = "HUG",
+                    layoutMode = FigmaLayoutMode.VERTICAL,
+                    layoutSizingHorizontal = FigmaLayoutSizing.FILL,
+                    layoutSizingVertical = FigmaLayoutSizing.HUG,
                     absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 320f, height = 140f)
                 ),
-                "VERTICAL",
+                FigmaLayoutMode.VERTICAL,
                 SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), vertical = IrValue.Known(SizingRule.HUG))
             ),
             Arguments.of(
@@ -115,9 +120,9 @@ class FigmaConstraintNormalizerTest {
                 FigmaFrameNode(
                     id = "1:11",
                     name = "FixedCard",
-                    layoutMode = "VERTICAL",
-                    layoutSizingHorizontal = "FIXED",
-                    layoutSizingVertical = "FIXED",
+                    layoutMode = FigmaLayoutMode.VERTICAL,
+                    layoutSizingHorizontal = FigmaLayoutSizing.FIXED,
+                    layoutSizingVertical = FigmaLayoutSizing.FIXED,
                     absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 320f, height = 140f)
                 ),
                 null,
@@ -128,11 +133,11 @@ class FigmaConstraintNormalizerTest {
                 FigmaFrameNode(
                     id = "1:50",
                     name = "MissingBoundsFixed",
-                    layoutSizingHorizontal = "FIXED",
-                    layoutSizingVertical = "FIXED",
+                    layoutSizingHorizontal = FigmaLayoutSizing.FIXED,
+                    layoutSizingVertical = FigmaLayoutSizing.FIXED,
                     absoluteBoundingBox = null
                 ),
-                "VERTICAL",
+                FigmaLayoutMode.VERTICAL,
                 SizingConstraints(
                     horizontal = IrValue.Known(SizingRule.FIXED(IrValue.Unknown("Figma fixed dimension is missing"))),
                     vertical = IrValue.Known(SizingRule.FIXED(IrValue.Unknown("Figma fixed dimension is missing")))
@@ -143,11 +148,11 @@ class FigmaConstraintNormalizerTest {
                 FigmaFrameNode(
                     id = "1:40",
                     name = "WeightedModern",
-                    layoutSizingHorizontal = "FILL",
-                    layoutSizingVertical = "HUG",
+                    layoutSizingHorizontal = FigmaLayoutSizing.FILL,
+                    layoutSizingVertical = FigmaLayoutSizing.HUG,
                     layoutGrow = 2.0f
                 ),
-                "HORIZONTAL",
+                FigmaLayoutMode.HORIZONTAL,
                 SizingConstraints(
                     horizontal = IrValue.Known(SizingRule.FILL()),
                     vertical = IrValue.Known(SizingRule.HUG),
@@ -159,11 +164,11 @@ class FigmaConstraintNormalizerTest {
                 FigmaInstanceNode(
                     id = "1:60",
                     name = "ChipInstance",
-                    layoutSizingHorizontal = "HUG",
-                    layoutSizingVertical = "FIXED",
+                    layoutSizingHorizontal = FigmaLayoutSizing.HUG,
+                    layoutSizingVertical = FigmaLayoutSizing.FIXED,
                     absoluteBoundingBox = FigmaBoundingBox(width = 90f, height = 32f)
                 ),
-                "HORIZONTAL",
+                FigmaLayoutMode.HORIZONTAL,
                 SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(SizingRule.FIXED(32f)))
             )
         )
@@ -179,10 +184,10 @@ class FigmaConstraintNormalizerTest {
                     id = "1:11",
                     name = "LegacyRowChild",
                     layoutGrow = 1f,
-                    layoutAlign = "STRETCH",
+                    layoutAlign = FigmaLayoutAlign.STRETCH,
                     absoluteBoundingBox = FigmaBoundingBox(width = 100f, height = 48f)
                 ),
-                "HORIZONTAL",
+                FigmaLayoutMode.HORIZONTAL,
                 SizingConstraints(
                     horizontal = IrValue.Known(SizingRule.FILL()),
                     vertical = IrValue.Known(SizingRule.FILL()),
@@ -195,10 +200,10 @@ class FigmaConstraintNormalizerTest {
                     id = "1:12",
                     name = "LegacyColumnChild",
                     layoutGrow = 1f,
-                    layoutAlign = "INHERIT",
+                    layoutAlign = FigmaLayoutAlign.INHERIT,
                     absoluteBoundingBox = FigmaBoundingBox(width = 200f, height = 80f)
                 ),
-                "VERTICAL",
+                FigmaLayoutMode.VERTICAL,
                 SizingConstraints(
                     horizontal = IrValue.Unknown("Figma sizing rule could not be established"),
                     vertical = IrValue.Known(SizingRule.FILL()),
@@ -211,10 +216,10 @@ class FigmaConstraintNormalizerTest {
                     id = "1:13",
                     name = "LegacyStretchedColumnChild",
                     layoutGrow = 0f,
-                    layoutAlign = "STRETCH",
+                    layoutAlign = FigmaLayoutAlign.STRETCH,
                     absoluteBoundingBox = FigmaBoundingBox(width = 200f, height = 80f)
                 ),
-                "VERTICAL",
+                FigmaLayoutMode.VERTICAL,
                 SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), vertical = IrValue.Known(SizingRule.FIXED(80f)))
             ),
             Arguments.of(
@@ -225,7 +230,7 @@ class FigmaConstraintNormalizerTest {
                     layoutGrow = 2.5f,
                     absoluteBoundingBox = FigmaBoundingBox(width = 120f, height = 40f)
                 ),
-                "VERTICAL",
+                FigmaLayoutMode.VERTICAL,
                 SizingConstraints(
                     horizontal = IrValue.Unknown("Figma sizing rule could not be established"),
                     vertical = IrValue.Known(SizingRule.FILL()),
@@ -238,7 +243,7 @@ class FigmaConstraintNormalizerTest {
                     id = "1:51",
                     name = "StackChild",
                     layoutGrow = 1f,
-                    layoutAlign = "STRETCH",
+                    layoutAlign = FigmaLayoutAlign.STRETCH,
                     absoluteBoundingBox = FigmaBoundingBox(width = 180f, height = 64f)
                 ),
                 null,
@@ -269,7 +274,7 @@ class FigmaConstraintNormalizerTest {
                     name = "UnconstrainedInstance",
                     absoluteBoundingBox = FigmaBoundingBox(width = 90f, height = 32f)
                 ),
-                "HORIZONTAL",
+                FigmaLayoutMode.HORIZONTAL,
                 SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Unknown("Figma sizing rule could not be established"))
             ),
             Arguments.of(
@@ -291,7 +296,7 @@ class FigmaConstraintNormalizerTest {
                     characters = "Hello",
                     absoluteBoundingBox = FigmaBoundingBox(width = 64f, height = 20f)
                 ),
-                "VERTICAL",
+                FigmaLayoutMode.VERTICAL,
                 SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Unknown("Figma sizing rule could not be established"))
             )
         )
