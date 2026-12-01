@@ -34,6 +34,30 @@ class ScaffoldContentAlignmentTest {
         assertEquals(composeName, diff(fixture).pairs[figmaId])
     }
 
+    /** Keeps the grouped content projection when the summary is visible in a conditional item. */
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `matches a visible optional summary using the same evidence as a required summary`(usePrefixes: Boolean) {
+        val fixture = createScreen(
+            designButton = if (usePrefixes) "Begin" else "Continue",
+            usePricePrefixes = usePrefixes,
+            optionalSummary = true
+        )
+
+        val pairs = diff(fixture).pairs
+        assertEquals(mapOf("summary" to "Summary", "item-1" to "Item", "action-panel" to "Panel"),
+            pairs.filterKeys { it in setOf("summary", "item-1", "action-panel") })
+    }
+
+    /** Keeps the grouped list and footer paired when the conditional summary is absent from the design. */
+    @Test
+    fun `matches the repeated section and footer when the summary is hidden`() {
+        val result = diff(createScreen(optionalSummary = true, hideSummary = true))
+
+        assertEquals(mapOf("item-1" to "Item", "action-panel" to "Panel"),
+            result.pairs.filterKeys { it == "item-1" || it == "action-panel" })
+    }
+
     /**
      * Verifies that moving the summary after the list produces an order-related mismatch.
      */
@@ -128,7 +152,9 @@ class ScaffoldContentAlignmentTest {
         openGrouping: Boolean = true,
         designButton: String = "Continue",
         usePricePrefixes: Boolean = false,
-        duplicateSummary: Boolean = false
+        duplicateSummary: Boolean = false,
+        optionalSummary: Boolean = false,
+        hideSummary: Boolean = false
     ): ScreenFixture {
         val composeHints = ComposeMatchHintsBuilder()
         val designPrices = if (usePricePrefixes) listOf(text("Expected total: 180"), text("Potential deals: 32")) else emptyList()
@@ -141,7 +167,7 @@ class ScaffoldContentAlignmentTest {
         val panel = section("action-panel", "Actions", text("Add"), text("Amount"))
         val panelMargin = frame("panel-margin", panel)
         val scaffoldHeader = section("header", "Header", text("Heading"))
-        val sections = listOf(items, summary, panelMargin) +
+        val sections = (if (hideSummary) listOf(items, panelMargin) else listOf(items, summary, panelMargin)) +
             if (duplicateSummary) listOf(summary.copy(id = "duplicate-summary")) else emptyList()
         val design = section("screen", "Screen", scaffoldHeader, section("main", "Main",
             frame("shell", *sections.toTypedArray())
@@ -151,6 +177,7 @@ class ScaffoldContentAlignmentTest {
             listOf(template("Expected total: ", composeHints), template("Potential deals: ", composeHints))
         } else emptyList()
         val summaryItem = section(null, "Summary", text("Continue"), *composePrices.toTypedArray())
+            .copy(isOptional = optionalSummary)
         val repeatingItem = RepeatNode(nodes = listOf(section(null, "Item", text("Item label"))))
         val content = if (summaryAfterItems) listOf(repeatingItem, summaryItem) else listOf(summaryItem, repeatingItem)
         val composeChildren = buildList {

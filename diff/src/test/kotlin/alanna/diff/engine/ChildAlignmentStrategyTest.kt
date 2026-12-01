@@ -39,6 +39,27 @@ import kotlin.test.assertTrue
 class ChildAlignmentStrategyTest {
     private val strategy = SequentialChildAlignmentStrategy()
 
+    /** Keeps differently oriented groups paired only when their fixed label and icon identify the pair. */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `uses a template prefix and graphic to identify a direction change`(sharedLabel: Boolean) {
+        val label = if (sharedLabel) "Potential deals: 35" else "Current balance: 35"
+        val template = TextNode("Potential deals: \$amount", IrValue.Absent, textSourceKind = TextSourceKind.EXPRESSION)
+        val icon = LeafNode(kind = LeafKind.ICON)
+        val figma = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(icon, TextNode(label, IrValue.Absent)))
+        val compose = ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), children = listOf(icon, template))
+        val hints = ComposeMatchHintsBuilder().apply { recordTextPrefix(template.text, "Potential deals: ") }
+
+        val result = strategy.alignWithMetadata(
+            figmaChildren = listOf(figma),
+            composeChildren = listOf(compose),
+            figmaDirection = IrValue.Known(LayoutDirection.VERTICAL),
+            matchHints = LayoutMatchHints(compose = hints.build())
+        )
+
+        assertEquals(sharedLabel, result.steps.any { it is ChildAlignmentStep.MatchedPair })
+    }
+
     /** Fixed words anchor the deals label after a leading icon-to-text difference. */
     @ParameterizedTest
     @ValueSource(strings = ["4", "12"])

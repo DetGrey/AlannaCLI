@@ -49,7 +49,7 @@ class FigmaGroupingWrapperFoldingTest {
     )
 
     private fun fold(figma: ContainerNode, compose: ContainerNode): ContainerNode =
-        foldFigmaGroupingWrappers(figma, compose, LayoutMatchHints())
+        foldFigmaGroupingWrappers(figma, compose, LayoutMatchHints()).container
 
     /** A top margin on a later child becomes a larger gap that is compared with Compose spacing. */
     @Test
@@ -138,6 +138,21 @@ class FigmaGroupingWrapperFoldingTest {
         val folded = fold(figma, compose)
 
         assertEquals(listOf<LayoutNode>(a, b, c), folded.children)
+    }
+
+    /** Exposes a missing interior label when the surrounding children establish the order. */
+    @Test
+    fun `exposes a missing interior label in neutral groups`() {
+        val first = text("Offer")
+        val preceding = text("Deals found")
+        val missing = text("Review")
+        val following = text("Expand")
+        val figma = row(row(first, preceding), row(missing, following))
+        val compose = row(first, preceding, following)
+
+        val result = foldFigmaGroupingWrappers(figma, compose, LayoutMatchHints())
+
+        assertSame(missing, result.missingLabel)
     }
 
     /** Opens the matched group and leaves spacing in a separate price frame available for checking. */

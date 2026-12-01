@@ -3,12 +3,14 @@ package alanna.diff.engine
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
 import alanna.diff.engine.NodeSimilarityScorer.SiblingMatchEvidence
 import java.util.Locale
 import java.util.RandomAccess
@@ -411,7 +413,7 @@ internal class SequentialChildAligner(
             isTopAppBarSlot = isTopAppBarParent
         )
         val effectiveFigma = unwrapOrFoldFigmaWrapper(figmaNode, effectiveCompose, matchHints)
-        val currentMatch = scorer.compareSiblings(effectiveFigma, effectiveCompose, matchHints.compose)
+        val currentMatch = comparePreparedSiblings(effectiveFigma, effectiveCompose, matchHints)
         val matchAfterSkippingCompose = compareCandidates(figmaNode, nextCompose, matchHints, isTopAppBarParent)
         val matchAfterSkippingFigma = compareCandidates(nextFigma, composeNode, matchHints, isTopAppBarParent)
 
@@ -580,9 +582,45 @@ internal class SequentialChildAligner(
             matchHints = matchHints,
             isTopAppBarSlot = isTopAppBarParent
         )
-        return scorer.compareSiblings(
-            unwrapOrFoldFigmaWrapper(figma, effectiveCompose, matchHints), effectiveCompose, matchHints.compose
-        )
+        return comparePreparedSiblings(unwrapOrFoldFigmaWrapper(figma, effectiveCompose, matchHints), effectiveCompose, matchHints)
+    }
+
+    /** Retains a pair with different directions when its ordered content identifies the same component. */
+    private fun comparePreparedSiblings(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        hints: LayoutMatchHints
+    ): SiblingMatchEvidence {
+        val evidence = scorer.compareSiblings(figma, compose, hints.compose)
+        if (evidence != SiblingMatchEvidence.INCOMPATIBLE_TYPES) return evidence
+        if (figma !is ContainerNode || compose !is ContainerNode) return evidence
+        if (matchesContentAcrossDirections(figma, compose, hints)) return SiblingMatchEvidence.ORDERED_CONTENT_MATCH
+        return evidence
+    }
+
+    /** Requires a fixed text label and a compatible graphic in the same child order. */
+    private fun matchesContentAcrossDirections(figma: ContainerNode, compose: ContainerNode, hints: LayoutMatchHints): Boolean {
+        val designDirection = figma.direction.knownValue() ?: return false
+        val composeDirection = compose.direction.knownValue() ?: return false
+        if (designDirection == composeDirection || designDirection == LayoutDirection.STACK ||
+            composeDirection == LayoutDirection.STACK
+        ) return false
+        val designChildren = figma.children
+        val composeChildren = filterVisualComposeNodes(compose.children)
+        if (designChildren.size != composeChildren.size || designChildren.size !in 2..MAX_DIRECTION_MATCH_CHILDREN) return false
+
+        var matchesLabel = false
+        var matchesGraphic = false
+        for (index in designChildren.indices) {
+            val actual = composeChildren[index]
+            val expected = unwrapUnstyledFigmaLeafWrapper(designChildren[index], actual, hints)
+            if (expected is TextNode && actual is TextNode && scorer.hasSharedTemplatePrefix(expected, actual, hints.compose)) {
+                matchesLabel = true
+            } else if (expected is LeafNode && actual is LeafNode && scorer.isStructurallyCompatible(expected, actual)) {
+                matchesGraphic = true
+            } else if (!scorer.compareSiblings(expected, actual, hints.compose).isCompatibleWithoutConflict) return false
+        }
+        return matchesLabel && matchesGraphic
     }
 
     /**
@@ -668,6 +706,7 @@ internal class SequentialChildAligner(
 
     private companion object {
         private const val MAX_GENERIC_CONTAINER_CHILD_DELTA: Int = 2
+        private const val MAX_DIRECTION_MATCH_CHILDREN: Int = 4
         private const val MAX_OVERLAY_CHOICE_EXPANSIONS: Int = 32
         private val GENERIC_AND_SURFACE_CONTAINER_NAMES: Set<String> =
             GENERIC_COMPOSE_CONTAINER_NAMES + setOf("surface", "card", "elevatedcard", "outlinedcard", "iconbutton", "icontogglebutton")

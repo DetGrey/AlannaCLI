@@ -10,10 +10,14 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import kotlin.math.abs
 
 private const val GAP_EQUALITY_EPSILON_DP: Float = 0.001f
+
+/** A comparison-only Figma container, with the specific missing label if folding exposed one. */
+internal data class FigmaGroupingFold(val container: ContainerNode, val missingLabel: TextNode? = null)
 
 /**
  * Normalizes Figma grouping wrappers of [figma] against the Compose container [compose] during diffing,
@@ -23,7 +27,7 @@ private const val GAP_EQUALITY_EPSILON_DP: Float = 0.001f
  *    compared with the Compose `spacing` instead of being matched as a separate layer.
  * 2. **Same-direction groups:** an undecorated, unpadded child container with the parent's direction
  *    (for example two sub-rows inside a `Row`) is flattened into the parent when Compose declares a
- *    loop (`RepeatNode`) or more flat children than the Figma container has.
+ *    loop (`RepeatNode`) or enough flat children to align the groups, including a single missing child.
  *
  * Margin wrappers are kept when a Compose child already carries a known one-sided main-axis inset, since
  * the margin may then be expressed as child padding rather than as spacing.
@@ -31,31 +35,40 @@ private const val GAP_EQUALITY_EPSILON_DP: Float = 0.001f
  * @param figma Figma container prepared for alignment.
  * @param compose Compose container (after Compose folding) it will be aligned with.
  * @param matchHints Design hints confirming undecorated Figma frames.
- * @return [figma] with folded children and gap-aware spacing, or [figma] unchanged.
+ * @return The container with folded children and gap-aware spacing, or its original form.
  */
 internal fun foldFigmaGroupingWrappers(
     figma: ContainerNode,
     compose: ContainerNode,
     matchHints: LayoutMatchHints
-): ContainerNode {
-    val direction = figma.direction.knownValue() ?: return figma
-    if (direction == LayoutDirection.STACK || direction != compose.direction.knownValue() || figma.children.isEmpty()) return figma
+): FigmaGroupingFold {
+    val original = FigmaGroupingFold(figma)
+    val direction = figma.direction.knownValue() ?: return original
+    if (direction == LayoutDirection.STACK || direction != compose.direction.knownValue() || figma.children.isEmpty()) return original
     // Scaffold sections are projected by ScaffoldContentAlignment, which needs the original wrappers.
-    if (compose.name == "Scaffold") return figma
+    if (compose.name == "Scaffold") return original
     val composeChildren = filterVisualComposeNodes(compose.children)
     val hasRepeat = composeChildren.any { it is RepeatNode }
-    val flattenAllowed = hasRepeat || composeChildren.size > figma.children.size
+    val flattenAllowed = hasRepeat || (composeChildren.size >= 2 && composeChildren.size >= figma.children.size)
     val marginsAllowed = !composeChildrenHaveMainAxisPadding(composeChildren, direction)
 
     fun run(flatten: Boolean): FlatResult? =
         GroupingFolder(direction, matchHints, marginsAllowed, flatten, hasRepeat).process(figma, allowEdgeMargins = false)
 
     val flattened = if (flattenAllowed) run(true)?.takeIf {
-        (hasRepeat || fitsChildSequence(it, composeChildren, figma, matchHints)) &&
-            it.pieces.first().lead == 0f && it.pieces.last().trail == 0f
+        it.pieces.first().lead == 0f && it.pieces.last().trail == 0f
+    }?.let { candidate ->
+        when {
+            hasRepeat -> candidate
+            candidate.pieces.size == composeChildren.size + 1 ->
+                exposeSingleMissingText(candidate, composeChildren, figma, matchHints)
+            composeChildren.size > figma.children.size &&
+                fitsChildSequence(candidate, composeChildren, figma, matchHints) -> candidate
+            else -> null
+        }
     } else null
-    val result = flattened ?: run(false) ?: return figma
-    if (!result.changed) return figma
+    val result = flattened ?: run(false) ?: return original
+    if (!result.changed) return original
 
     val gaps = result.gaps
     val firstGap = gaps.firstOrNull()
@@ -65,7 +78,46 @@ internal fun foldFigmaGroupingWrappers(
             IrValue.Known(Spacing.Uniform(firstGap))
         else -> IrValue.Known(Spacing.Variable(gaps))
     }
-    return figma.copy(children = result.pieces.map { it.node }, spacing = spacing)
+    return FigmaGroupingFold(figma.copy(children = result.pieces.map { it.node }, spacing = spacing), result.missingLabel)
+}
+
+/** Opens a group around one missing label when its neighboring elements establish the alignment. */
+private fun exposeSingleMissingText(
+    candidate: FlatResult,
+    compose: List<LayoutNode>,
+    original: ContainerNode,
+    hints: LayoutMatchHints
+): FlatResult? {
+    val steps = SequentialChildAlignmentStrategy().alignWithMetadata(
+        figmaChildren = candidate.pieces.map { it.node },
+        composeChildren = compose,
+        figmaDirection = original.direction,
+        matchHints = hints
+    ).steps
+    val missing = steps.filterIsInstance<ChildAlignmentStep.UnmatchedFigma>().singleOrNull() ?: return null
+    if (steps.count { it is ChildAlignmentStep.MatchedPair } != compose.size) return null
+    val index = steps.indexOf(missing)
+    val before = steps.getOrNull(index - 1) as? ChildAlignmentStep.MatchedPair ?: return null
+    val after = steps.getOrNull(index + 1) as? ChildAlignmentStep.MatchedPair ?: return null
+    val scorer = NodeSimilarityScorer
+    val left = scorer.compareSiblings(before.figma, before.compose, hints.compose)
+    val right = scorer.compareSiblings(after.figma, after.compose, hints.compose)
+    if (!left.isCompatibleWithoutConflict || !right.isCompatibleWithoutConflict ||
+        (!left.hasSemanticMatch && !right.hasSemanticMatch)
+    ) return null
+
+    val text = singleWrappedText(missing.figma, hints) ?: return null
+    return FlatResult(candidate.pieces.map { piece ->
+        if (piece.node === missing.figma) Piece(text, piece.lead, piece.trail) else piece
+    }, candidate.gaps, candidate.changed, missingLabel = text)
+}
+
+/** Exposes the label only when the normal single-child wrapper checks allow it. */
+private fun singleWrappedText(node: LayoutNode, hints: LayoutMatchHints): TextNode? {
+    var child = node
+    repeat(2) { child = (child as? ContainerNode)?.children?.singleOrNull() ?: child }
+    val text = child as? TextNode ?: return null
+    return unwrapUnstyledFigmaLeafWrapper(node, text, hints) as? TextNode
 }
 
 /** Accepts a shorter sequence when only optional Compose nodes or untouched design siblings remain. */
@@ -114,7 +166,12 @@ private fun composeChildrenHaveMainAxisPadding(
 private class Piece(val node: LayoutNode, var lead: Float, var trail: Float)
 
 /** Folded children with the gaps between them. */
-private class FlatResult(val pieces: List<Piece>, val gaps: List<Float?>, val changed: Boolean)
+private class FlatResult(
+    val pieces: List<Piece>,
+    val gaps: List<Float?>,
+    val changed: Boolean,
+    val missingLabel: TextNode? = null
+)
 
 /** A single-child margin frame: [start]/[end] main-axis margins around [inner]. */
 internal class MarginWrapper(val start: Float, val end: Float, val inner: LayoutNode)

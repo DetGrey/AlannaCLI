@@ -109,8 +109,9 @@ class ExternalComposableLookupSession(
 ) {
 
     private val parsedFileCache: MutableMap<Path, ParsedKotlinFile?> = HashMap()
-    private val composableDirFilesCache: MutableMap<Path, List<ComposableFileEntry>> = HashMap()
+    private val kotlinDirFilesCache: MutableMap<Path, List<KotlinFileEntry>> = HashMap()
     private val resolutionCache: MutableMap<ResolutionCacheKey, ExternalComposableResolution?> = HashMap()
+    private val modifierExtensions: MutableMap<Pair<Path, String>, KtNamedFunction?> = HashMap()
 
     private val packageDirsCache: MutableMap<Pair<List<Path>, String>, List<Path>> =
         sharedPackageDirsCache ?: HashMap()
@@ -150,6 +151,32 @@ class ExternalComposableLookupSession(
 
         resolutionCache[cacheKey] = resolved
         return resolved
+    }
+
+    /** Resolves a unique top-level Modifier extension in the caller's package. */
+    internal fun resolveModifierExtension(name: String, callingFile: ParsedKotlinFile): KtNamedFunction? {
+        val caller = callingFile.filePath.toAbsolutePath().normalize()
+        val key = caller to name
+        if (modifierExtensions.containsKey(key)) return modifierExtensions[key]
+        val resolved = findModifierExtension(name, caller, callingFile.ktFile)
+        modifierExtensions[key] = resolved
+        return resolved
+    }
+
+    /** Searches the calling file and its direct Kotlin siblings without guessing between overloads. */
+    private fun findModifierExtension(name: String, caller: Path, file: KtFile): KtNamedFunction? {
+        if (findExplicitImport(file, name) != null) return null
+        val directory = caller.parent ?: return null
+        val candidates = readKotlinDirectoryFiles(directory).asSequence()
+            .filter { it.path != caller && it.lines.any { line -> line.contains(name) } }
+            .mapNotNull { parseFileSafely(it.path)?.ktFile }
+            .filter { it.packageFqName == file.packageFqName }
+        return (sequenceOf(file) + candidates).flatMap { candidate ->
+            candidate.declarations.asSequence().filterIsInstance<KtNamedFunction>().filter { function ->
+                function.name == name && function.receiverTypeReference != null &&
+                    (candidate === file || !isPrivateDeclaration(function))
+            }
+        }.take(2).toList().singleOrNull()
     }
 
     /**
@@ -448,7 +475,8 @@ class ExternalComposableLookupSession(
         declarationKeyword: String,
         symbolName: String
     ): List<Path> =
-        readComposableDirectoryFiles(directory).mapNotNull { entry ->
+        readKotlinDirectoryFiles(directory).mapNotNull { entry ->
+            if (!entry.containsComposable) return@mapNotNull null
             val matchesLine = entry.lines.any { line ->
                 line.contains(declarationKeyword) && line.contains(symbolName)
             }
@@ -456,15 +484,15 @@ class ExternalComposableLookupSession(
         }
 
     /**
-     * Reads and caches all `.kt` files directly inside [directory] that contain `@Composable`.
+     * Reads and caches all `.kt` files directly inside [directory].
      * Performs a single non-recursive directory listing per directory per lookup session.
      */
-    private fun readComposableDirectoryFiles(directory: Path): List<ComposableFileEntry> {
+    private fun readKotlinDirectoryFiles(directory: Path): List<KotlinFileEntry> {
         val normalizedDir = directory.toAbsolutePath().normalize()
-        val cached = composableDirFilesCache[normalizedDir]
+        val cached = kotlinDirFilesCache[normalizedDir]
         if (cached != null) return cached
 
-        val entries = mutableListOf<ComposableFileEntry>()
+        val entries = mutableListOf<KotlinFileEntry>()
         try {
             Files.list(normalizedDir).use { stream ->
                 val kotlinFiles = stream.filter { it.isRegularFile() && it.extension.equals("kt", ignoreCase = true) }
@@ -472,16 +500,14 @@ class ExternalComposableLookupSession(
                 for (file in kotlinFiles) {
                     val normalizedFile = file.toAbsolutePath().normalize()
                     val text = readFileTextSafely(normalizedFile) ?: continue
-                    if (text.contains("@Composable")) {
-                        entries.add(ComposableFileEntry(path = normalizedFile, lines = text.lines()))
-                    }
+                    entries.add(KotlinFileEntry(normalizedFile, text.lines(), text.contains("@Composable")))
                 }
             }
         } catch (_: IOException) {
             // Safe fallback when directory cannot be listed
         }
 
-        composableDirFilesCache[normalizedDir] = entries
+        kotlinDirFilesCache[normalizedDir] = entries
         return entries
     }
 
@@ -594,8 +620,9 @@ class ExternalComposableLookupSession(
         val namedArguments: Set<String>
     )
 
-    private data class ComposableFileEntry(
+    private data class KotlinFileEntry(
         val path: Path,
-        val lines: List<String>
+        val lines: List<String>,
+        val containsComposable: Boolean
     )
 }

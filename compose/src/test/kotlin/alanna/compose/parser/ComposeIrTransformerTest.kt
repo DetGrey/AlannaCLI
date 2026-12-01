@@ -45,6 +45,35 @@ import kotlin.test.assertTrue
 @ExtendWith(PsiTestExtension::class)
 class ComposeIrTransformerTest {
 
+    /** Preserves a width only when the sibling extension is verified to leave layout unchanged. */
+    @ParameterizedTest
+    @CsvSource("toggleable(true, onValueChange = {}); true", "width(200.dp); false", delimiter = ';')
+    fun `retains sizing through a sibling modifier extension only when layout neutral`(
+        extensionBody: String,
+        neutral: Boolean,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        Files.writeString(tempDir.resolve("OfferModifiers.kt"), """
+            package test
+            import androidx.compose.ui.Modifier
+            import androidx.compose.foundation.selection.toggleable
+            fun Modifier.offerModifier(): Modifier = $extensionBody
+        """.trimIndent())
+        val parsed = psi.createAndParse(tempDir, "OfferScreen.kt", """
+            package test
+            @Composable
+            fun OfferScreen() {
+                Box(modifier = Modifier.width(120.dp).offerModifier()) {}
+            }
+        """)
+        val transformer = ComposeIrTransformer(externalComposableResolver = ExternalComposableResolver(psi.parser))
+        val width = transformer.transform(parsed, psi.resolver.resolve(parsed)).constraints.horizontal
+
+        if (neutral) assertEquals(SizingRule.FIXED(120f), width.knownValue())
+        else assertIs<IrValue.Unknown>(width)
+    }
+
     /**
      * Checks that the transformer transforms container primitives into ContainerNode with corresponding direction.
      */

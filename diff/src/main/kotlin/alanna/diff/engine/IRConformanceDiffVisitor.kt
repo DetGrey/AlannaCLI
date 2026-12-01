@@ -318,9 +318,10 @@ class IRConformanceDiffVisitor(
                     effectiveCompose,
                     context.matchHints
                 )
+                val groupedFigma = if (keepWrappedMargin) FigmaGroupingFold(unfoldedFigma)
+                    else foldFigmaGroupingWrappers(unfoldedFigma, effectiveCompose, context.matchHints)
                 val foldedFigma = normalizeFigmaIconBoxContainer(
-                    figma = if (keepWrappedMargin) unfoldedFigma
-                    else foldFigmaGroupingWrappers(unfoldedFigma, effectiveCompose, context.matchHints),
+                    figma = groupedFigma.container,
                     compose = effectiveCompose,
                     matchHints = context.matchHints
                 )
@@ -338,7 +339,10 @@ class IRConformanceDiffVisitor(
                 val steps = siblingMargins?.steps ?: if (effectiveCompose.name == "Scaffold")
                     ScaffoldContentAlignment.align(alignment.steps, effectiveCompose, context.matchHints)
                     else alignment.steps
-                val evaluationContext = if (alignment.unwrappedComposeWrappers ||
+                val reportsMissingLabel = groupedFigma.missingLabel != null && steps.any {
+                    it is ChildAlignmentStep.UnmatchedFigma && it.figma === groupedFigma.missingLabel
+                }
+                val evaluationContext = if (alignment.unwrappedComposeWrappers || reportsMissingLabel ||
                     hasNestedBottomBar(contentFigma, steps, alignment, context.matchHints.compose)
                 ) {
                     context.copy(skipChildCountCheck = true)

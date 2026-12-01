@@ -23,6 +23,7 @@ import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtPsiUtil
+import org.jetbrains.kotlin.psi.KtThisExpression
 
 /**
  * Parser for Jetpack Compose modifier chains (`Modifier.*`).
@@ -60,6 +61,20 @@ object ComposeModifierParser {
         modifierExpr: KtExpression?,
         localDeclarations: Map<String, KtExpression> = emptyMap(),
         themeTokens: ThemeTokensMap = ThemeTokensMap()
+    ): ModifierValues = parseExpression(modifierExpr, localDeclarations, themeTokens, null)
+
+    /** Parses a composable's modifier using the active project's source lookup, when available. */
+    internal fun parse(call: KtCallExpression, context: TransformContext): ModifierValues {
+        val declarations = context.effectiveDeclarations
+        return parseExpression(findModifierExpression(call, declarations), declarations, context.themeTokens, context)
+    }
+
+    /** Reads built-in operations and preserves constraints through verified neutral extensions. */
+    private fun parseExpression(
+        modifierExpr: KtExpression?,
+        localDeclarations: Map<String, KtExpression>,
+        themeTokens: ThemeTokensMap,
+        context: TransformContext?
     ): ModifierValues {
         if (modifierExpr == null) return ModifierValues()
 
@@ -199,7 +214,7 @@ object ComposeModifierParser {
             }
         }
 
-        val unreadable = if (hasUnreadableModifier(modifierExpr, localDeclarations, mutableSetOf())) {
+        val unreadable = if (hasUnreadableModifier(modifierExpr, localDeclarations, mutableSetOf(), context)) {
             IrValue.Unknown("Modifier chain could not be fully read")
         } else null
         return ModifierValues(
@@ -490,7 +505,8 @@ object ComposeModifierParser {
     private fun hasUnreadableModifier(
         expression: KtExpression,
         locals: Map<String, KtExpression>,
-        visited: MutableSet<KtExpression>
+        visited: MutableSet<KtExpression>,
+        context: TransformContext?
     ): Boolean {
         if (expression in visited) return true
         val unwrapped = unwrapBranchExpression(expression) ?: expression
@@ -518,19 +534,47 @@ object ComposeModifierParser {
                 val name = PsiExpressionUtils.extractIdentifierName(call)
                 if (name == "then") {
                     val other = PsiExpressionUtils.findArgumentExpression(call, "other", 0) ?: return true
-                    if (hasUnreadableModifier(other, locals, visited)) return true
-                } else if (name !in KNOWN_MODIFIER_METHODS) {
+                    if (hasUnreadableModifier(other, locals, visited, context)) return true
+                } else if (name !in KNOWN_MODIFIER_METHODS && !isNeutralProjectExtension(call, name, context)) {
                     return true
                 }
-                return hasUnreadableModifier(unwrapped.receiverExpression, locals, visited)
+                return hasUnreadableModifier(unwrapped.receiverExpression, locals, visited, context)
             }
             val refName = (unwrapped as? KtNameReferenceExpression)?.getReferencedName()
             val initializer = (if (refName != null) locals[refName] else null)
                 ?: PsiExpressionUtils.resolveLocalValInitializer(unwrapped)
-            return initializer == null || initializer == unwrapped || hasUnreadableModifier(initializer, locals, visited)
+            return initializer == null || initializer == unwrapped ||
+                hasUnreadableModifier(initializer, locals, visited, context)
         } finally {
             if (addedUnwrapped) visited.remove(unwrapped)
             if (addedExpr) visited.remove(expression)
+        }
+    }
+
+    /** Checks whether a project extension returns its receiver with a known Compose interaction modifier. */
+    private fun isNeutralProjectExtension(call: KtCallExpression, name: String?, context: TransformContext?): Boolean {
+        if (name == null || context == null) return false
+        val caller = context.parsedFile ?: return false
+        if (call.containingKtFile !== caller.ktFile) return false
+        val extension = context.externalLookupSession?.resolveModifierExtension(name, caller) ?: return false
+        val file = extension.containingKtFile
+        val receiver = extension.receiverTypeReference?.text
+        if (receiver != "androidx.compose.ui.Modifier" &&
+            (receiver != "Modifier" || file.importDirectives.none { it.importedFqName?.asString() == "androidx.compose.ui.Modifier" })
+        ) return false
+        val body = extension.bodyExpression ?: return false
+        val operation = when (body) {
+            is KtCallExpression -> body
+            is KtDotQualifiedExpression if body.receiverExpression is KtThisExpression ->
+                body.selectorExpression as? KtCallExpression
+            else -> null
+        } ?: return false
+        val operationName = PsiExpressionUtils.extractIdentifierName(operation) ?: return false
+        if (operationName !in LAYOUT_NEUTRAL_MODIFIERS) return false
+        return file.importDirectives.any { directive ->
+            val imported = directive.importedFqName ?: return@any false
+            directive.aliasName == null && imported.shortName().asString() == operationName &&
+                imported.asString().startsWith("androidx.compose.")
         }
     }
 

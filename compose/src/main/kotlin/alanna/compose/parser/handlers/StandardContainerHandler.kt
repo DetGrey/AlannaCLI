@@ -192,7 +192,7 @@ class StandardContainerHandler : ComposableCallHandler {
         if (alignment != Alignment() || children.size != 1) return false
         if (!containsClosedPopupCall(call, context)) return false
 
-        val modifiers = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
+        val modifiers = ComposeModifierParser.parse(call, context)
         if (hasAnchorBoxDisqualifyingModifier(modifiers)) return false
 
         return !hasConflictingFixedAxis(modifiers, children.single())

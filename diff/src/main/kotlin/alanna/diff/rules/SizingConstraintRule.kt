@@ -95,6 +95,8 @@ class SizingConstraintRule(
         ) return
         val figmaAxis = axis.select(figma)
         val composeAxis = axis.select(compose)
+        // A direction change can invalidate inferred sizing. Explicit constraints stay comparable.
+        if (composeAxis == IrValue.Absent && hasDifferentAutoLayoutDirection(figma, compose)) return
         if (isRootViewportSizingMatch(figma, compose, figmaAxis, composeAxis, context)) return
         val effectiveComposeAxis = resolveEffectiveComposeSizing(compose, composeAxis, axis, context)
 
@@ -143,6 +145,14 @@ class SizingConstraintRule(
                 )
             }
         }
+    }
+
+    /** Checks whether both containers use known horizontal or vertical flows that disagree. */
+    private fun hasDifferentAutoLayoutDirection(figma: LayoutNode, compose: LayoutNode): Boolean {
+        if (figma !is ContainerNode || compose !is ContainerNode) return false
+        val expected = figma.direction.knownValue() ?: return false
+        val actual = compose.direction.knownValue() ?: return false
+        return expected != actual && expected != LayoutDirection.STACK && actual != LayoutDirection.STACK
     }
 
     /**

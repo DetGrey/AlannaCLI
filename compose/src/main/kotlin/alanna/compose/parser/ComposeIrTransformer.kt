@@ -464,7 +464,7 @@ class ComposeIrTransformer(
         val handler = handlerRegistry[calleeName]
         if (handler != null) {
             val nodes = handler.handle(call, location, context)
-            val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
+            val modifierValues = ComposeModifierParser.parse(call, context)
             return applyModifierToNodes(nodes, modifierValues, location)
         }
 
@@ -486,7 +486,7 @@ class ComposeIrTransformer(
         ) {
             return emptyList()
         }
-        val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
+        val modifierValues = ComposeModifierParser.parse(call, context)
         val visibleNodes = unwrapTransparentWrapper(calleeName, children, modifierValues, location)
         if (visibility != null || visibleNodes.isEmpty()) return visibleNodes
         return listOf(
@@ -637,7 +637,7 @@ class ComposeIrTransformer(
             return fallbackNonPrimitiveCall(target.calleeName, call, location, callerContext)
         }
 
-        val modifierValues = ComposeModifierParser.parse(call, callerContext.effectiveDeclarations, callerContext.themeTokens)
+        val modifierValues = ComposeModifierParser.parse(call, callerContext)
         return applyModifierToNodes(inlinedNodes, modifierValues, location)
     }
 
@@ -776,7 +776,7 @@ class ComposeIrTransformer(
                     extractNodesFromBlock(forwardedSlot.body, forwardedSlot.callerContext)
                 }
 
-                val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
+                val modifierValues = ComposeModifierParser.parse(call, context)
 
                 // Keep unknown wrappers when they carry visual styling, weight, or concrete dp/token padding.
                 // Unstyled wrappers with only unresolved runtime padding (e.g. Scaffold innerPadding) unwrap transparently (RC-21).
@@ -798,7 +798,7 @@ class ComposeIrTransformer(
                 name = calleeName,
                 sourceLocation = location
             )
-            val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
+            val modifierValues = ComposeModifierParser.parse(call, context)
             return applyModifierToNodes(listOf(leaf), modifierValues, location)
         }
 

@@ -31,6 +31,7 @@ object NodeSimilarityScorer {
         INCOMPATIBLE_TYPES,
         SEMANTIC_CONFLICT,
         TYPE_ONLY,
+        ORDERED_CONTENT_MATCH(hasSemanticMatch = true),
         NAME_MATCH(hasSemanticMatch = true),
         TEMPLATE_SUFFIX_MATCH(hasSemanticMatch = true),
         TEXT_OR_KIND_MATCH(hasSemanticMatch = true),
@@ -264,15 +265,26 @@ object NodeSimilarityScorer {
         return false
     }
 
-    /**
-     * Reads known literal prefixes while leaving the dynamic values unevaluated.
-     */
+    /** Matches the fixed beginning of a dynamic Compose label against a concrete design label. */
+    internal fun hasSharedTemplatePrefix(figma: TextNode, compose: TextNode, hints: ComposeMatchHints): Boolean {
+        if (!hasKnownText(figma) || compose.textSourceKind != TextSourceKind.EXPRESSION) return false
+        val prefix = templatePrefix(compose, hints) ?: return false
+        return figma.text.trimStart().startsWith(prefix, ignoreCase = true)
+    }
+
+    /** Extracts a literal prefix long enough to act as a matching signal. */
+    private fun templatePrefix(node: TextNode, hints: ComposeMatchHints): String? {
+        val prefix = hints.findTextPrefix(node.text)?.trim()?.lowercase(Locale.ROOT) ?: return null
+        return if (prefix.length >= MIN_TEMPLATE_TEXT_LENGTH) prefix else null
+    }
+
+    /** Reads known literal prefixes while leaving the dynamic values unevaluated. */
     private fun collectTemplatePrefixes(root: ContainerNode, hints: ComposeMatchHints): Set<String> {
         val prefixes = LinkedHashSet<String>()
         forEachBoundedNode(listOf(root), MAX_TEMPLATE_LABEL_DEPTH, { prefixes.size < MAX_COLLECTED_TEXTS }) { node ->
             if (node is TextNode && node.textSourceKind == TextSourceKind.EXPRESSION) {
-                val prefix = hints.findTextPrefix(node.text)?.trim()?.lowercase(Locale.ROOT)
-                if (prefix != null && prefix.length >= MIN_TEMPLATE_TEXT_LENGTH) prefixes.add(prefix)
+                val prefix = templatePrefix(node, hints)
+                if (prefix != null) prefixes.add(prefix)
             }
         }
         return prefixes
