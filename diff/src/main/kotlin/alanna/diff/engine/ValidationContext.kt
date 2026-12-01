@@ -1,7 +1,14 @@
 package alanna.diff.engine
 
+import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
+import alanna.core.ir.PaddingEdge
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingRule
+import alanna.core.ir.knownValue
 import alanna.core.ir.transform.PreDiffWarning
 import kotlin.math.abs
 
@@ -19,6 +26,13 @@ import kotlin.math.abs
  * @property nodePath Ordered ancestor path labels from the tree root to the current node for diagnostic context.
  * @property parentSiblingCount Visible child count of the enclosing parent container, or `null` at the tree root.
  * @property skipChildCountCheck Suppresses `CHILD_COUNT_MISMATCH` on the current non-AutoLayout parent when Compose wrappers were unwrapped (automatically reset on [withParent]).
+ * @property matchHints Optional information used to find corresponding sections in the two layouts.
+ * @property rootWidthDp Fixed screen root width in dp from Figma, or `null` when unavailable.
+ * @property rootHeightDp Fixed screen root height in dp from Figma, or `null` when unavailable.
+ * @property sectionSpacing Sibling gaps carried through an opened design group.
+ * @property composeMaxWidthDp The proven upper width bound at the current Compose node.
+ * @property parentIsVerticalLazyList Whether the node is an item in a vertical single-column lazy list.
+ * @property parentIsTopAppBar True when the enclosing container is a Material 3 top app bar whose direct children represent top-bar slots.
  */
 data class ValidationContext(
     val toleranceDp: Float = DEFAULT_TOLERANCE_DP,
@@ -26,7 +40,17 @@ data class ValidationContext(
     val parentDirection: IrValue<LayoutDirection> = IrValue.Absent,
     val nodePath: List<String> = emptyList(),
     val parentSiblingCount: Int? = null,
-    val skipChildCountCheck: Boolean = false
+    val skipChildCountCheck: Boolean = false,
+    val matchHints: LayoutMatchHints = LayoutMatchHints(),
+    val rootWidthDp: Float? = null,
+    val rootHeightDp: Float? = null,
+    val parentIsTopAppBar: Boolean = false,
+    val sectionSpacing: ProjectedSectionSpacing? = null,
+    val composeMaxWidthDp: Float? = null,
+    val parentIsVerticalLazyList: Boolean = false,
+    val parentComposeCentersTextVertically: Boolean = false,
+    val compareTextInSharedSlot: Boolean = false,
+    val parentFigmaPrimaryAlignment: IrValue<PrimaryAlignment> = IrValue.Absent
 ) {
     init {
         require(toleranceDp.isFinite() && toleranceDp >= 0f) {
@@ -34,6 +58,12 @@ data class ValidationContext(
         }
         require(parentSiblingCount == null || parentSiblingCount >= 0) {
             "Parent sibling count must be non-negative, but was $parentSiblingCount."
+        }
+        require(rootWidthDp == null || (rootWidthDp.isFinite() && rootWidthDp >= 0f)) {
+            "Root width must be a finite non-negative dp value, but was $rootWidthDp."
+        }
+        require(rootHeightDp == null || (rootHeightDp.isFinite() && rootHeightDp >= 0f)) {
+            "Root height must be a finite non-negative dp value, but was $rootHeightDp."
         }
     }
 
@@ -52,7 +82,9 @@ data class ValidationContext(
     fun withParent(
         direction: IrValue<LayoutDirection>,
         containerLabel: String? = null,
-        siblingCount: Int? = null
+        siblingCount: Int? = null,
+        isTopAppBar: Boolean = false,
+        parentFigmaPrimaryAlignment: IrValue<PrimaryAlignment> = IrValue.Absent
     ): ValidationContext {
         val nextPath = if (!containerLabel.isNullOrBlank()) {
             val parent = nodePath as? AncestorPath ?: nodePath.toList()
@@ -64,10 +96,56 @@ data class ValidationContext(
             parentDirection = direction,
             nodePath = nextPath,
             parentSiblingCount = siblingCount,
-            skipChildCountCheck = false
+            skipChildCountCheck = false,
+            parentIsTopAppBar = isTopAppBar,
+            compareTextInSharedSlot = false,
+            parentFigmaPrimaryAlignment = parentFigmaPrimaryAlignment
         )
     }
 
+    /**
+     * Carries the available width through vertical and stacked Compose containers.
+     * A horizontal layout divides its width between children, whose budgets are not known here.
+     */
+    internal fun withComposeWidthForChildren(container: ContainerNode): ValidationContext {
+        val direction = container.direction.knownValue()
+        val isVerticalList = container.name == "LazyColumn" && container.isLazyContainer && direction == LayoutDirection.VERTICAL
+        val canPassWidth = (direction == LayoutDirection.VERTICAL || direction == LayoutDirection.STACK) &&
+            (!container.isScrollable || isVerticalList)
+        val width = if (canPassWidth) {
+            resolveInnerWidth(container)
+        } else null
+        return copy(composeMaxWidthDp = width, parentIsVerticalLazyList = isVerticalList)
+    }
+
+    /** Resolves the width available to children after explicit sizing and horizontal insets. */
+    private fun resolveInnerWidth(container: ContainerNode): Float? {
+        val sizing = container.constraints.horizontal
+        if (sizing is IrValue.Unknown) return null
+        val width = when (val rule = sizing.knownValue()) {
+            is SizingRule.FIXED -> {
+                val fixed = rule.measure.knownValue()?.valueDp?.knownValue() ?: return null
+                composeMaxWidthDp?.let { minOf(it, fixed) } ?: fixed
+            }
+            is SizingRule.FILL -> {
+                val fraction = if (rule.fraction == IrValue.Absent) 1f else rule.fraction.knownValue() ?: return null
+                composeMaxWidthDp?.times(fraction)
+            }
+            else -> composeMaxWidthDp
+        } ?: return null
+        val padding = horizontalInsets(container.padding) ?: return null
+        val scrollInsets = horizontalInsets(container.scrollContentInsets) ?: return null
+        return (width - padding - scrollInsets).coerceAtLeast(0f)
+    }
+
+    /** Returns the sum only when both horizontal edges are known. */
+    private fun horizontalInsets(insets: IrValue<PaddingValues>): Float? {
+        if (insets == IrValue.Absent) return 0f
+        val padding = insets.knownValue() ?: return null
+        val start = padding.effectiveDp(PaddingEdge.START).knownValue() ?: return null
+        val end = padding.effectiveDp(PaddingEdge.END).knownValue() ?: return null
+        return start + end
+    }
     /**
      * Evaluates the local numerical tolerance predicate `|actualDp - expectedDp| <= toleranceDp` (FR-08, A.21 §7).
      *
@@ -128,3 +206,11 @@ data class ValidationContext(
         const val DEFAULT_TOLERANCE_DP: Float = 1.0f
     }
 }
+
+/**
+ * Gap measurements for wrapped sections exposed by a projected list.
+ *
+ * @property designGapById Expected sibling gap, including the wrapper margin, by layer ID.
+ * @property composeListGapDp Fixed space added between items by the Compose list itself.
+ */
+data class ProjectedSectionSpacing(val designGapById: Map<String, Float>, val composeListGapDp: Float)

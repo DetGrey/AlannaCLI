@@ -31,35 +31,44 @@ import alanna.core.ir.TextNode
  *    is recorded in the returned [IrPassResult] for non-blocking diagnostic reporting (FR-13),
  *    and its single child replaces it in the hierarchy.
  *
+ * @param onNodeReplaced Optional observer for an element copied or replaced by its single child.
  * @return An [IrPassResult] containing the flattened [LayoutNode] and collected warnings in post-order.
  */
-fun LayoutNode.flattenRedundantBoxes(): IrPassResult {
+fun LayoutNode.flattenRedundantBoxes(onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)? = null): IrPassResult {
     val warnings = mutableListOf<PreDiffWarning>()
-    val flattened = flattenNode(warnings)
+    val flattened = flattenNode(warnings, onNodeReplaced)
     return IrPassResult(node = flattened, warnings = warnings)
 }
 
 /**
  * Recursively flattens this node and records any pruned redundant wrapper boxes into [warnings].
  */
-private fun LayoutNode.flattenNode(warnings: MutableList<PreDiffWarning>): LayoutNode = when (this) {
-    is ContainerNode -> flattenContainer(warnings)
-    is TextNode -> this
-    is LeafNode -> this
-    is ChoiceNode -> copy(branches = branches.map { branch ->
-        branch.copy(nodes = branch.nodes.map { it.flattenNode(warnings) })
-    })
-    is RepeatNode -> copy(nodes = nodes.map { it.flattenNode(warnings) })
+private fun LayoutNode.flattenNode(
+    warnings: MutableList<PreDiffWarning>,
+    onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)?
+): LayoutNode {
+    val replacement = when (this) {
+        is ContainerNode -> flattenContainer(warnings, onNodeReplaced)
+        is TextNode -> this
+        is LeafNode -> this
+        is ChoiceNode -> copy(branches = branches.map { branch ->
+            branch.copy(nodes = branch.nodes.map { it.flattenNode(warnings, onNodeReplaced) })
+        })
+        is RepeatNode -> copy(nodes = nodes.map { it.flattenNode(warnings, onNodeReplaced) })
+    }
+    if (replacement !== this) onNodeReplaced?.invoke(this, replacement)
+    return replacement
 }
 
 /**
  * Flattens the children first, then replaces a redundant stack with its single child.
  */
 private fun ContainerNode.flattenContainer(
-    warnings: MutableList<PreDiffWarning>
+    warnings: MutableList<PreDiffWarning>,
+    onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)?
 ): LayoutNode {
     // 1. Recursively flatten all child subtrees bottom-up
-    val flattenedChildren = children.map { it.flattenNode(warnings) }
+    val flattenedChildren = children.map { it.flattenNode(warnings, onNodeReplaced) }
 
     // 2. Check if this container is a redundant Box wrapper
     if (isRedundantBox(flattenedChildren)) {

@@ -72,6 +72,13 @@ class ButtonHandlerTest {
             "OutlinedButton",
             "TextButton",
             "IconButton",
+            "IconToggleButton",
+            "FilledIconButton",
+            "FilledTonalIconButton",
+            "OutlinedIconButton",
+            "FilledIconToggleButton",
+            "FilledTonalIconToggleButton",
+            "OutlinedIconToggleButton",
             "FloatingActionButton",
             "SmallFloatingActionButton",
             "LargeFloatingActionButton",
@@ -82,7 +89,12 @@ class ButtonHandlerTest {
         calleeName: String,
         psi: PsiTestEnvironment
     ) {
-        val button = handleButton(psi, "$calleeName(onClick = {}) { Text(\"Action\") }")
+        val callArgs = if (calleeName.contains("ToggleButton")) {
+            "checked = true, onCheckedChange = {}"
+        } else {
+            "onClick = {}"
+        }
+        val button = handleButton(psi, "$calleeName($callArgs) { Text(\"Action\") }")
 
         assertEquals(calleeName, button.name)
         assertEquals(LayoutDirection.HORIZONTAL, button.direction.knownValue())
@@ -99,16 +111,55 @@ class ButtonHandlerTest {
     }
 
     /**
-     * Checks that the handler transforms OutlinedButton with default 1dp outline border.
+     * Checks that Outlined button variants supply default 1dp outline border.
      */
-    @Test
-    fun `transforms OutlinedButton with default 1dp outline border`(psi: PsiTestEnvironment) {
-        val button = handleButton(psi, "OutlinedButton(onClick = {}) { Text(\"Cancel\") }")
+    @ParameterizedTest(name = "transforms {0} with default 1dp outline border")
+    @ValueSource(strings = ["OutlinedButton", "OutlinedIconButton", "OutlinedIconToggleButton"])
+    fun `transforms OutlinedButton with default 1dp outline border`(
+        calleeName: String,
+        psi: PsiTestEnvironment
+    ) {
+        val args = if (calleeName.contains("ToggleButton")) "checked = true, onCheckedChange = {}" else "onClick = {}"
+        val button = handleButton(psi, "$calleeName($args) { Text(\"Cancel\") }")
 
         val border = button.style.border.knownValue()
         assertNotNull(border)
         assertEquals(1f, border.widthDp.knownValue())
         assertEquals(ColorValue.TokenRef("outline"), border.color.knownValue())
+    }
+
+    /**
+     * Checks that transparent icon buttons emit Absent background when colors are omitted while
+     * extracting explicit containerColor when supplied.
+     */
+    @ParameterizedTest(name = "{0} omits default background unless colors provided")
+    @ValueSource(strings = ["IconButton", "IconToggleButton"])
+    fun `transparent icon buttons emit Absent background when colors omitted`(
+        calleeName: String,
+        psi: PsiTestEnvironment
+    ) {
+        val args = if (calleeName.contains("ToggleButton")) "checked = false, onCheckedChange = {}" else "onClick = {}"
+        val defaultBtn = handleButton(psi, "$calleeName($args) { Text(\"Action\") }")
+        assertEquals(IrValue.Absent, defaultBtn.style.background)
+
+        val coloredBtn = handleButton(
+            psi,
+            "$calleeName($args, colors = IconButtonDefaults.iconButtonColors(containerColor = Color.Blue)) { Text(\"Action\") }"
+        )
+        assertIs<BackgroundStyle.Solid>((coloredBtn.style.background as IrValue.Known).value)
+    }
+
+    /**
+     * Checks that painted icon button variants emit Unknown default background when colors are omitted.
+     */
+    @ParameterizedTest(name = "{0} emits Unknown background when colors omitted")
+    @ValueSource(strings = ["FilledIconButton", "FilledTonalIconButton"])
+    fun `filled icon buttons keep Unknown default background when colors omitted`(
+        calleeName: String,
+        psi: PsiTestEnvironment
+    ) {
+        val button = handleButton(psi, "$calleeName(onClick = {}) { Text(\"Action\") }")
+        assertIs<IrValue.Unknown>(button.style.background)
     }
 
     /**

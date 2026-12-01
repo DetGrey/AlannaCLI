@@ -90,7 +90,7 @@ data class FigmaTextStyle(
 @Serializable
 data class FigmaBoundingBox(
     val x: Float = 0f,
-    val y: Float = 0f,
+    val y: Float? = null,
     val width: Float? = null,
     val height: Float? = null
 )

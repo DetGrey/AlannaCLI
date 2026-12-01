@@ -6,6 +6,7 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
@@ -37,6 +38,21 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
 
 class RedundantBoxFlatteningPassTest {
+
+    /**
+     * Preserves the bottom-bar role through copies and onto the child of a removed Box.
+     */
+    @Test
+    fun `transfers the bottom bar role onto the replacement for a redundant box`() {
+        val panel = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), id = "panel")
+        val box = ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), children = listOf(panel))
+        val hints = ComposeMatchHintsBuilder()
+        hints.markBottomBar(box)
+
+        val flattened = box.desugarSpacers(hints::replaceNode).flattenRedundantBoxes(hints::replaceNode).node
+
+        assertEquals("panel", flattened.id?.takeIf { hints.build().isBottomBar(flattened) })
+    }
 
     /**
      * Checks that the flattening pass keeps a box that carries weight for its parent.

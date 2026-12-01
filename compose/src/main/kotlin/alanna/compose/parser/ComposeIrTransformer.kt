@@ -1,11 +1,13 @@
 package alanna.compose.parser
 
 import alanna.compose.parser.handlers.ComposableHandlerRegistry
+import alanna.compose.parser.handlers.HandlerExtractionUtils
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.TargetComposableResolution
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.FlowLayout
@@ -85,7 +87,7 @@ class ComposeIrTransformer(
         private val LAZY_ITEM_CALLEE_NAMES: Set<String> = setOf("item", "items", "itemsIndexed")
         private val SAFE_LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed")
         private val TRANSPARENT_RUNTIME_WRAPPERS: Set<String> = setOf("key")
-        private val TRANSPARENT_ANIMATION_WRAPPERS: Set<String> = setOf("AnimatedContent", "Crossfade")
+        private val TRANSPARENT_ANIMATION_WRAPPERS: Set<String> = setOf("AnimatedContent", "Crossfade", "AnimatedVisibility")
 
         /**
          * Material Design components (buttons and chips) that are structurally rendered with two nested layers:
@@ -135,6 +137,7 @@ class ComposeIrTransformer(
      * @param projectRoot Optional root directory for theme discovery scanning.
      * @param nanoTimeProvider High-resolution clock provider used when [onThemeResolved] is set.
      * @param onThemeResolved Optional callback receiving elapsed nanoseconds spent on theme discovery and parsing.
+     * @param matchHints Optional collector for information used to match the extracted layout.
      * @return The root [LayoutNode] of the extracted layout tree.
      */
     fun transform(
@@ -143,7 +146,8 @@ class ComposeIrTransformer(
         themeTokens: ThemeTokensMap? = null,
         projectRoot: Path? = null,
         nanoTimeProvider: () -> Long = System::nanoTime,
-        onThemeResolved: ((Long) -> Unit)? = null
+        onThemeResolved: ((Long) -> Unit)? = null,
+        matchHints: ComposeMatchHintsBuilder? = null
     ): LayoutNode {
         // Look for colors and text styles in discovered theme files, memoized by KtFile identity.
         val themeStart = if (onThemeResolved != null) nanoTimeProvider() else 0L
@@ -181,7 +185,8 @@ class ComposeIrTransformer(
             parsedFile = parsedFile,
             crossFileDepth = 0,
             externalLookupSession = externalLookupSession,
-            stringResources = stringResources
+            stringResources = stringResources,
+            matchHints = matchHints
         )
 
         val targetFunction = resolution.target
@@ -208,7 +213,7 @@ class ComposeIrTransformer(
             effectiveTokens.palette.isNotEmpty() ||
             effectiveTokens.dimensions.isNotEmpty()
         ) {
-            foldThemeTokens(rootNode, effectiveTokens)
+            foldThemeTokens(rootNode, effectiveTokens, matchHints)
         } else {
             rootNode
         }
@@ -445,19 +450,14 @@ class ComposeIrTransformer(
 
         // Transparently unwrap Compose runtime wrappers such as `key(item.id) { ... }` (RC-17)
         if (calleeName in TRANSPARENT_RUNTIME_WRAPPERS) {
-            val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
-            return extractNodesFromBlock(body, context)
+            return extractCallContentNodes(call, context)
         }
 
         // Extract 1-based source code location (line, column) for precise diagnostics
         val location = extractSourceLocation(call, context.filePath, context.document)
 
-        // Transparently unwrap Compose animation wrappers (AnimatedContent, Crossfade) and forward modifiers (RC-21).
         if (calleeName in TRANSPARENT_ANIMATION_WRAPPERS) {
-            val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
-            val children = extractNodesFromBlock(body, context)
-            val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
-            return unwrapTransparentWrapper(calleeName, children, modifierValues, location)
+            return parseAnimationWrapper(calleeName, call, location, context)
         }
 
         // Dispatch registered composable handlers via O(1) registry lookup (OCP)
@@ -469,6 +469,39 @@ class ComposeIrTransformer(
         }
 
         return handleNonPrimitiveCall(calleeName, receiverName, call, location, context)
+    }
+
+    /** Extracts animation content once, retaining an empty alternative for dynamic visibility. */
+    private fun parseAnimationWrapper(
+        calleeName: String,
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val visibility = if (calleeName == "AnimatedVisibility") resolveAnimationVisibility(call, context) else true
+        if (visibility == false) return emptyList()
+        val children = extractCallContentNodes(call, context)
+        if (children.isEmpty() && PsiExpressionUtils.findLambda(call) == null &&
+            HandlerExtractionUtils.resolveForwardedSlot(call, "content", context) == null
+        ) {
+            return emptyList()
+        }
+        val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
+        val visibleNodes = unwrapTransparentWrapper(calleeName, children, modifierValues, location)
+        if (visibility != null || visibleNodes.isEmpty()) return visibleNodes
+        return listOf(
+            ChoiceNode(
+                branches = listOf(ChoiceBranch(visibleNodes), ChoiceBranch(emptyList())),
+                sourceLocation = location
+            )
+        )
+    }
+
+    /** Reads a fixed Boolean for AnimatedVisibility; runtime values leave both states possible. */
+    private fun resolveAnimationVisibility(call: KtCallExpression, context: TransformContext): Boolean? {
+        val visible = PsiExpressionUtils.findArgumentExpression(call, "visible", positionalIndex = 0) ?: return null
+        val resolved = resolveBoundArgumentExpression(visible, context.effectiveDeclarations) as? KtConstantExpression
+        return resolved?.text?.toBooleanStrictOrNull()
     }
 
     /**
@@ -729,12 +762,18 @@ class ComposeIrTransformer(
     ): List<LayoutNode> {
         if (calleeName.firstOrNull()?.isUpperCase() == true) {
             val lambda = PsiExpressionUtils.findLambda(call)
-            if (lambda != null) {
-                val body = lambda.bodyExpression
-                val children = if (body != null) {
-                    extractNodesFromBlock(body, context)
+            val forwardedSlot = if (lambda == null) {
+                HandlerExtractionUtils.resolveForwardedSlot(call, "content", context)
+            } else {
+                null
+            }
+            if (lambda != null || forwardedSlot != null) {
+                val children = if (lambda != null) {
+                    val body = lambda.bodyExpression
+                    if (body != null) extractNodesFromBlock(body, context) else emptyList()
                 } else {
-                    emptyList()
+                    forwardedSlot!!.markConsumed()
+                    extractNodesFromBlock(forwardedSlot.body, forwardedSlot.callerContext)
                 }
 
                 val modifierValues = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
@@ -765,6 +804,26 @@ class ComposeIrTransformer(
 
         // Lowercase non-UI function call (e.g. println, remember, Log.d) -> ignore
         return emptyList()
+    }
+
+    /**
+     * Extracts content child nodes from an inline trailing/named lambda or a forwarded `content` slot.
+     *
+     * @param call Composable call expression whose content block or forwarded slot is evaluated.
+     * @param context Active transformation context.
+     * @return Parsed [LayoutNode] children, or an empty list if neither lambda nor slot is present.
+     */
+    private fun extractCallContentNodes(
+        call: KtCallExpression,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val inlineBody = PsiExpressionUtils.findLambda(call)?.bodyExpression
+        if (inlineBody != null) {
+            return extractNodesFromBlock(inlineBody, context)
+        }
+        val slot = HandlerExtractionUtils.resolveForwardedSlot(call, "content", context) ?: return emptyList()
+        slot.markConsumed()
+        return extractNodesFromBlock(slot.body, slot.callerContext)
     }
 
     /**
@@ -865,11 +924,23 @@ class ComposeIrTransformer(
         val typeRef = parameter.typeReference
         if (typeRef != null) {
             return typeRef.annotationEntries.any { it.shortName?.asString() == "Composable" } ||
-                typeRef.text.contains("@Composable")
+                typeRef.text.contains("@Composable") ||
+                isLazyDslScopeType(typeRef.text)
         }
         val name = parameter.name.orEmpty()
         return !(name.startsWith("on") && name.length > 2 && name[2].isUpperCase())
     }
+
+    /**
+     * Returns `true` when [typeText] declares a Compose lazy list/grid DSL receiver block
+     * (`LazyListScope.() -> Unit` or `LazyGridScope.() -> Unit`), which accepts item templates
+     * without requiring a `@Composable` annotation on the lambda parameter itself.
+     *
+     * @param typeText Rendered Kotlin parameter type text.
+     * @return `true` if [typeText] represents a lazy scope builder lambda.
+     */
+    private fun isLazyDslScopeType(typeText: String): Boolean =
+        typeText.contains("LazyListScope.") || typeText.contains("LazyGridScope.")
 
     /**
      * Extracts a [LambdaSlot] from an argument expression, supporting inline lambdas and forwarded slot references.
@@ -882,7 +953,8 @@ class ComposeIrTransformer(
         if (lambdaBody != null) {
             return LambdaSlot(body = lambdaBody, callerContext = callerContext)
         }
-        val refName = (expression as? KtNameReferenceExpression)?.getReferencedName() ?: return null
+        val unwrapped = expression?.let { KtPsiUtil.deparenthesize(it) }
+        val refName = (unwrapped as? KtNameReferenceExpression)?.getReferencedName() ?: return null
         return callerContext.lambdaSlots[refName]
     }
 
@@ -1067,9 +1139,13 @@ class ComposeIrTransformer(
     /**
      * Walks the IR tree, including each choice branch, and resolves theme colors and dimension tokens.
      */
-    private fun foldThemeTokens(node: LayoutNode, themeTokens: ThemeTokensMap): LayoutNode {
+    private fun foldThemeTokens(
+        node: LayoutNode,
+        themeTokens: ThemeTokensMap,
+        matchHints: ComposeMatchHintsBuilder?
+    ): LayoutNode {
         val resolvedConstraints = foldConstraints(node.constraints, themeTokens)
-        return when (node) {
+        val replacement = when (node) {
             is ContainerNode -> node.copy(
                 constraints = resolvedConstraints,
                 style = foldStyle(node.style, themeTokens),
@@ -1077,7 +1153,7 @@ class ComposeIrTransformer(
                 padding = foldPadding(node.padding, themeTokens),
                 scrollContentInsets = foldPadding(node.scrollContentInsets, themeTokens),
                 flow = node.flow?.let { foldFlow(it, themeTokens) },
-                children = node.children.map { foldThemeTokens(it, themeTokens) }
+                children = node.children.map { foldThemeTokens(it, themeTokens, matchHints) }
             )
             is TextNode -> node.copy(
                 constraints = resolvedConstraints,
@@ -1091,15 +1167,17 @@ class ComposeIrTransformer(
                 constraints = resolvedConstraints,
                 style = foldStyle(node.style, themeTokens),
                 branches = node.branches.map { branch ->
-                    branch.copy(nodes = branch.nodes.map { foldThemeTokens(it, themeTokens) })
+                    branch.copy(nodes = branch.nodes.map { foldThemeTokens(it, themeTokens, matchHints) })
                 }
             )
             is RepeatNode -> node.copy(
                 constraints = resolvedConstraints,
                 style = foldStyle(node.style, themeTokens),
-                nodes = node.nodes.map { foldThemeTokens(it, themeTokens) }
+                nodes = node.nodes.map { foldThemeTokens(it, themeTokens, matchHints) }
             )
         }
+        matchHints?.replaceNode(node, replacement)
+        return replacement
     }
 
     /**

@@ -1,17 +1,25 @@
 package alanna.diff.engine
 
+import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
@@ -22,6 +30,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -30,6 +39,52 @@ import kotlin.test.assertTrue
 class ChildAlignmentStrategyTest {
     private val strategy = SequentialChildAlignmentStrategy()
 
+    /** Fixed words anchor the deals label after a leading icon-to-text difference. */
+    @ParameterizedTest
+    @ValueSource(strings = ["4", "12"])
+    fun `aligns an interpolated label without pulling in the preceding icon`(count: String) {
+        val symbol = TextNode("🏷️", IrValue.Known(14f))
+        val symbolFrame = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(symbol))
+        val label = TextNode("$count deals found", IrValue.Known(14f))
+        val icon = LeafNode(kind = LeafKind.ICON)
+        val template = TextNode("\$deals deals found", IrValue.Known(14f), textSourceKind = TextSourceKind.EXPRESSION)
+        val review = TextNode("Review", IrValue.Known(14f))
+        val hints = ComposeMatchHintsBuilder().apply { recordTextSuffix(template.text, " deals found") }
+
+        val aligned = strategy.alignWithMetadata(
+            figmaChildren = listOf(symbolFrame, label, review),
+            composeChildren = listOf(icon, template, review),
+            figmaDirection = IrValue.Known(LayoutDirection.HORIZONTAL),
+            matchHints = LayoutMatchHints(compose = hints.build())
+        )
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.UnmatchedFigma(symbol),
+                ChildAlignmentStep.UnmatchedCompose(icon),
+                ChildAlignmentStep.MatchedPair(label, template),
+                ChildAlignmentStep.MatchedPair(review, review)
+            ),
+            aligned.steps
+        )
+    }
+
+    /** Treats the centered Box as the content layout of the Material surface. */
+    @Test
+    fun `folds centered Box inside a Surface without losing its icon placement`() {
+        val icon = LeafNode(kind = LeafKind.ICON)
+        val box = ContainerNode(
+            name = "Box",
+            direction = IrValue.Known(LayoutDirection.STACK),
+            alignment = Alignment(IrValue.Known(PrimaryAlignment.CENTER), IrValue.Known(CounterAlignment.CENTER)),
+            children = listOf(icon)
+        )
+        val surface = ContainerNode(name = "Surface", direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(box))
+
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(surface))
+
+        assertEquals(box.copy(name = "Surface"), folded)
+    }
     /**
      * Verifies that one extra sibling does not shift subsequent same-type pairs.
      */
@@ -828,6 +883,208 @@ class ChildAlignmentStrategyTest {
         assertEquals(unstyledTextWrapper, unwrapUnstyledFigmaLeafWrapper(unstyledTextWrapper, composeContainer))
         assertEquals(styledTextWrapper, unwrapUnstyledFigmaLeafWrapper(styledTextWrapper, TextNode("PillLabel", IrValue.Known(14f))))
         assertEquals(paddedTextWrapper, unwrapUnstyledFigmaLeafWrapper(paddedTextWrapper, TextNode("PaddedLabel", IrValue.Known(14f))))
+    }
+
+    /**
+     * Verifies that [unwrapUnstyledFigmaLeafWrapper] unwraps a Figma leaf wrapper with unknown
+     * corner radius and elevation when [DesignSectionHints.isUndecoratedFrame] is true, while
+     * leaving clipping or decorated frames (`isUndecoratedFrame == false`) intact.
+     */
+    @Test
+    fun `unwraps Figma leaf wrapper with unknown corner and elevation only when DesignSectionHints confirms undecorated frame`() {
+        val innerIcon = LeafNode(LeafKind.ICON, id = "1:380", name = "Icon")
+        val undecoratedWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            id = "1:379",
+            name = "Container",
+            style = StyleProperties(
+                cornerRadius = IrValue.Unknown("Figma corner radius is missing"),
+                elevationDp = IrValue.Unknown("Figma effects do not specify Compose elevation")
+            ),
+            children = listOf(innerIcon)
+        )
+        val clippingWrapper = undecoratedWrapper.copy(id = "1:375")
+        val composeImage = LeafNode(LeafKind.IMAGE, name = "Image")
+        val hints = LayoutMatchHints(
+            designSections = mapOf(
+                "1:379" to DesignSectionHints(verticalBounds = null, isUndecoratedFrame = true),
+                "1:375" to DesignSectionHints(verticalBounds = null, isUndecoratedFrame = false)
+            )
+        )
+
+        assertEquals(innerIcon, unwrapUnstyledFigmaLeafWrapper(undecoratedWrapper, composeImage, hints))
+        assertEquals(clippingWrapper, unwrapUnstyledFigmaLeafWrapper(clippingWrapper, composeImage, hints))
+    }
+
+    /**
+     * Verifies that single-child Figma HORIZONTAL and VERTICAL containers pair with a single-child
+     * Compose STACK (`Box`), while multi-child containers still fail alignment on direction mismatch.
+     */
+    @ParameterizedTest(name = "pairs single-child {0} Figma container with single-child STACK Box")
+    @ValueSource(strings = ["HORIZONTAL", "VERTICAL"])
+    fun `pairs single-child Auto Layout container with single-child Compose Box`(
+        figmaDirectionName: String
+    ) {
+        val figmaDir = LayoutDirection.valueOf(figmaDirectionName)
+        val figmaButton = ContainerNode(
+            direction = IrValue.Known(figmaDir),
+            name = "Button - Add Item",
+            children = listOf(LeafNode(LeafKind.ICON))
+        )
+        val composeBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            children = listOf(LeafNode(LeafKind.IMAGE))
+        )
+
+        val steps = strategy.align(listOf(figmaButton), listOf(composeBox))
+
+        assertEquals(listOf(ChildAlignmentStep.MatchedPair(figmaButton, composeBox)), steps)
+    }
+
+    /**
+     * Verifies that a multi-child HORIZONTAL Figma container without shared text is never paired
+     * with a Compose STACK Box.
+     */
+    @Test
+    fun `rejects pairing multi-child HORIZONTAL container with Compose STACK Box`() {
+        val figmaRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "ButtonGroup",
+            children = listOf(LeafNode(LeafKind.ICON), LeafNode(LeafKind.IMAGE))
+        )
+        val composeBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            children = listOf(LeafNode(LeafKind.ICON), LeafNode(LeafKind.IMAGE))
+        )
+
+        val steps = strategy.align(listOf(figmaRow), listOf(composeBox))
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.UnmatchedFigma(figmaRow),
+                ChildAlignmentStep.UnmatchedCompose(composeBox)
+            ),
+            steps
+        )
+    }
+
+    /**
+     * Verifies asymmetric leaf compatibility: Figma ICON matches Compose IMAGE, while Figma IMAGE
+     * remains incompatible with Compose ICON and exact ICON-to-ICON pairs win lookahead.
+     */
+    @Test
+    fun `pairs Figma ICON with Compose IMAGE asymmetrically while prioritizing exact ICON matches`() {
+        val figmaIcon = LeafNode(LeafKind.ICON)
+        val figmaImage = LeafNode(LeafKind.IMAGE)
+        val composeImage = LeafNode(LeafKind.IMAGE)
+        val composeIcon = LeafNode(LeafKind.ICON)
+
+        assertEquals(
+            listOf(ChildAlignmentStep.MatchedPair(figmaIcon, composeImage)),
+            strategy.align(listOf(figmaIcon), listOf(composeImage))
+        )
+        assertEquals(
+            listOf(ChildAlignmentStep.TypeMismatch(figmaImage, composeIcon)),
+            strategy.align(listOf(figmaImage), listOf(composeIcon))
+        )
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.UnmatchedCompose(composeImage),
+                ChildAlignmentStep.MatchedPair(figmaIcon, composeIcon)
+            ),
+            strategy.align(listOf(figmaIcon), listOf(composeImage, composeIcon))
+        )
+    }
+
+    /**
+     * Verifies that an undecorated single-child icon frame with small optical padding (<= 6dp)
+     * unwraps to the inner icon and adopts the outer icon box size, whereas larger padding stays wrapped.
+     */
+    @Test
+    fun `unwraps icon frame with small optical padding and preserves outer icon box dimensions`() {
+        val innerIcon = LeafNode(LeafKind.ICON, name = "Calendar")
+        val opticalWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "icon:outer",
+            padding = IrValue.Known(PaddingValues.symmetric(horizontalDp = 3f, verticalDp = 2f)),
+            children = listOf(innerIcon)
+        )
+        val largePaddingWrapper = opticalWrapper.copy(
+            id = "icon:padded",
+            padding = IrValue.Known(PaddingValues.symmetric(horizontalDp = 12f, verticalDp = 2f))
+        )
+        val composeIcon = LeafNode(
+            kind = LeafKind.ICON,
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(24f)),
+                vertical = IrValue.Known(SizingRule.FIXED(24f))
+            )
+        )
+        val hints = LayoutMatchHints(
+            designSections = mapOf(
+                "icon:outer" to DesignSectionHints(null, isUndecoratedFrame = true, widthDp = 24f, heightDp = 24f),
+                "icon:padded" to DesignSectionHints(null, isUndecoratedFrame = true, widthDp = 40f, heightDp = 24f)
+            )
+        )
+
+        val unwrapped = unwrapUnstyledFigmaLeafWrapper(opticalWrapper, composeIcon, hints)
+        assertEquals(IrValue.Known(SizingRule.FIXED(24f)), unwrapped.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(24f)), unwrapped.constraints.vertical)
+
+        val kept = unwrapUnstyledFigmaLeafWrapper(largePaddingWrapper, composeIcon, hints)
+        assertEquals(largePaddingWrapper, kept)
+    }
+
+    /**
+     * Verifies that an undecorated HUG Figma icon frame with optical padding normalizes to a
+     * zero-padded FIXED container when paired with a Compose `Box(FIXED) { Image }`, and that a
+     * non-AutoLayout GENERIC track container unwraps to its GENERIC child for a generic leaf.
+     */
+    @Test
+    fun `normalizes Figma optical-padding icon box for Compose Box and unwraps generic track wrapper`() {
+        val figmaIconFrame = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "icon:box",
+            padding = IrValue.Known(PaddingValues.symmetric(horizontalDp = 3f, verticalDp = 2f)),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.HUG),
+                vertical = IrValue.Known(SizingRule.HUG)
+            ),
+            children = listOf(LeafNode(LeafKind.ICON, name = "Calendar"))
+        )
+        val composeIconBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(24f)),
+                vertical = IrValue.Known(SizingRule.FIXED(24f))
+            ),
+            children = listOf(LeafNode(LeafKind.IMAGE, name = "Image"))
+        )
+        val hints = LayoutMatchHints(
+            designSections = mapOf(
+                "icon:box" to DesignSectionHints(null, isUndecoratedFrame = true, widthDp = 24f, heightDp = 24f)
+            )
+        )
+
+        val normalized = normalizeFigmaIconBoxContainer(figmaIconFrame, composeIconBox, hints)
+        assertEquals(IrValue.Known(PaddingValues()), normalized.padding)
+        assertEquals(IrValue.Known(SizingRule.FIXED(24f)), normalized.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(24f)), normalized.constraints.vertical)
+
+        val figmaTrack = ContainerNode(
+            direction = IrValue.Unknown("No Auto Layout"),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                vertical = IrValue.Known(SizingRule.FIXED(6f))
+            ),
+            children = listOf(LeafNode(LeafKind.GENERIC, name = "Fill"))
+        )
+        val composeProgress = LeafNode(LeafKind.GENERIC, name = "LinearProgressIndicator")
+        val unwrappedTrack = unwrapUnstyledFigmaLeafWrapper(figmaTrack, composeProgress, hints)
+        assertEquals(IrValue.Known(SizingRule.FILL()), unwrappedTrack.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(6f)), unwrappedTrack.constraints.vertical)
     }
 
     companion object {

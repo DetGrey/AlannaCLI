@@ -1,6 +1,7 @@
 package alanna.compose.parser
 
 import alanna.compose.psi.ParsedKotlinFile
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.ThemeTokensMap
@@ -70,7 +71,8 @@ data class TransformContext(
     val lambdaSlots: Map<String, LambdaSlot> = emptyMap(),
     val externalLookupSession: ExternalComposableLookupSession? = null,
     val stringResources: Map<String, String> = emptyMap(),
-    val boundParameters: Map<String, KtExpression> = emptyMap()
+    val boundParameters: Map<String, KtExpression> = emptyMap(),
+    val matchHints: ComposeMatchHintsBuilder? = null
 ) {
     /**
      * Combined declaration map visible inside the current scope, merging inlined call-site

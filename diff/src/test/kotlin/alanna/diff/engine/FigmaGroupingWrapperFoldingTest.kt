@@ -1,0 +1,274 @@
+package alanna.diff.engine
+
+import alanna.core.ir.Alignment
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.DesignSectionHints
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.RepeatNode
+import alanna.core.ir.Spacing
+import alanna.core.ir.TextNode
+import alanna.diff.rules.SpacingToleranceRule
+import alanna.diff.rules.TopologyRule
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * Unit tests for [foldFigmaGroupingWrappers]: margin-frame folding into sibling gaps and
+ * same-direction group flattening, both applied at diff time only.
+ */
+class FigmaGroupingWrapperFoldingTest {
+
+    private fun text(value: String): TextNode = TextNode(value, IrValue.Known(14f))
+
+    private fun column(
+        vararg children: LayoutNode,
+        spacing: Float = 0f,
+        padding: PaddingValues = PaddingValues()
+    ): ContainerNode = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.VERTICAL),
+        spacing = IrValue.Known(Spacing.Uniform(spacing)),
+        padding = IrValue.Known(padding),
+        children = children.toList()
+    )
+
+    private fun row(vararg children: LayoutNode, spacing: Float = 0f): ContainerNode = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        spacing = IrValue.Known(Spacing.Uniform(spacing)),
+        children = children.toList()
+    )
+
+    private fun fold(figma: ContainerNode, compose: ContainerNode): ContainerNode =
+        foldFigmaGroupingWrappers(figma, compose, LayoutMatchHints())
+
+    /** A top margin on a later child becomes a larger gap that is compared with Compose spacing. */
+    @Test
+    fun `folds main-axis margin wrapper into the gap before the child`() {
+        val a = text("A")
+        val b = text("B")
+        val figma = column(a, column(b, padding = PaddingValues(topDp = 8f)))
+        val compose = column(text("A"), text("B"), spacing = 8f)
+
+        val folded = fold(figma, compose)
+
+        assertEquals(listOf<LayoutNode>(a, b), folded.children)
+        assertEquals(IrValue.Known(Spacing.Uniform(8f)), folded.spacing)
+    }
+
+    /** Different margins yield one gap per sibling pair. */
+    @Test
+    fun `builds variable spacing when margins differ`() {
+        val figma = column(
+            text("A"),
+            column(text("B"), padding = PaddingValues(topDp = 8f)),
+            column(text("C"), padding = PaddingValues(topDp = 16f))
+        )
+
+        val folded = fold(figma, column(text("A"), text("B"), text("C")))
+
+        assertEquals(IrValue.Known(Spacing.Variable(listOf(8f, 16f))), folded.spacing)
+    }
+
+    /** A margin before the first child has no gap to join and stays a wrapper. */
+    @Test
+    fun `keeps start margin on the first child`() {
+        val figma = column(column(text("A"), padding = PaddingValues(topDp = 8f)), text("B"))
+
+        assertSame(figma, fold(figma, column(text("A"), text("B"), spacing = 8f)))
+    }
+
+    /** Padding on the cross axis is real padding, not a margin. */
+    @ParameterizedTest(name = "keeps wrapper with cross-axis padding {0}dp")
+    @ValueSource(floats = [4f, 12f])
+    fun `keeps wrapper with cross-axis padding`(startDp: Float) {
+        val figma = column(text("A"), column(text("B"), padding = PaddingValues(topDp = 8f, startDp = startDp)))
+
+        assertSame(figma, fold(figma, column(text("A"), text("B"), spacing = 8f)))
+    }
+
+    /** Compose child padding on the main axis may already express the margin. */
+    @Test
+    fun `keeps margin wrapper when a Compose child pads the main axis`() {
+        val figma = column(text("A"), column(text("B"), padding = PaddingValues(topDp = 8f)))
+        val compose = column(text("A"), column(text("B"), padding = PaddingValues(topDp = 8f)))
+
+        assertSame(figma, fold(figma, compose))
+    }
+
+    /** Margin wrappers inside a list container are folded and the list is flattened for a loop. */
+    @Test
+    fun `flattens neutral list container into parent when Compose has a loop`() {
+        val heading = text("Heading")
+        val item1 = text("Item 1")
+        val item2 = text("Item 2")
+        val figma = column(
+            heading,
+            column(
+                column(item1, column(item2, padding = PaddingValues(topDp = 8f))),
+                padding = PaddingValues(topDp = 8f)
+            )
+        )
+        val compose = column(text("Heading"), RepeatNode(nodes = listOf(text("Row"))), spacing = 8f)
+
+        val folded = fold(figma, compose)
+
+        assertEquals(listOf<LayoutNode>(heading, item1, item2), folded.children)
+        assertEquals(IrValue.Known(Spacing.Uniform(8f)), folded.spacing)
+    }
+
+    /** Two same-direction sub-rows are flattened when Compose has a flat row with more children. */
+    @Test
+    fun `flattens same-direction groups when Compose is flat`() {
+        val a = text("A")
+        val b = text("B")
+        val c = text("C")
+        val figma = row(row(a, b, spacing = 8f), row(c))
+        val compose = row(text("A"), text("B"), text("C"), spacing = 8f)
+
+        val folded = fold(figma, compose)
+
+        assertEquals(listOf<LayoutNode>(a, b, c), folded.children)
+    }
+
+    /** Opens the matched group and leaves spacing in a separate price frame available for checking. */
+    @Test
+    fun `opens a group beside a flexible gap with optional Compose children`() {
+        val checkbox = LeafNode(kind = LeafKind.ICON)
+        val label = text("Name")
+        val price = column(text("15 kr."), padding = PaddingValues(startDp = 8f))
+        val figma = row(row(checkbox, label, spacing = 12f), price).copy(
+            spacing = IrValue.Absent,
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN))
+        )
+        val compose = row(checkbox, column(text("Store")).copy(isOptional = true), label, text("15 kr.").copy(isOptional = true))
+
+        assertEquals(listOf(checkbox, label, price), fold(figma, compose).children)
+    }
+    /** A group is left alone when Compose has as many children as the Figma parent. */
+    @Test
+    fun `keeps groups when Compose has the same child count`() {
+        val figma = row(row(text("A"), text("B")), row(text("C")))
+
+        assertSame(figma, fold(figma, row(text("X"), text("Y"))))
+    }
+
+    /** A margin on a group's first child contributes to the preceding gap in its parent. */
+    @Test
+    fun `carries the first child margin across an opened group boundary`() {
+        val a = text("A")
+        val b = text("B")
+        val c = text("C")
+        val figma = column(a, column(column(b, padding = PaddingValues(topDp = 8f)), c), spacing = 4f)
+        val compose = column(a, b, c)
+
+        assertEquals(IrValue.Known(Spacing.Variable(listOf(12f, 0f))), fold(figma, compose).spacing)
+    }
+    /** A folded margin still produces a spacing diagnostic when Compose uses a different gap. */
+    @Test
+    fun `reports a different gap after folding a margin`() {
+        val figma = column(text("A"), column(text("B"), padding = PaddingValues(topDp = 8f)))
+        val compose = column(text("A"), text("B"), spacing = 12f)
+
+        val diagnostics = SpacingToleranceRule().evaluate(fold(figma, compose), compose, ValidationContext())
+
+        assertEquals("SPACING_MISMATCH", diagnostics.single().ruleId)
+    }
+
+    /** Fixed inner gaps survive while the space between groups is left unknown. */
+    @Test
+    fun `keeps fixed gaps on both sides of flexible space`() {
+        val figma = row(row(text("A"), text("B"), spacing = 8f), row(text("C"), text("D"), spacing = 4f))
+            .copy(spacing = IrValue.Absent, alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)))
+        val compose = row(text("A"), text("B"), text("C"), text("D"))
+
+        assertEquals(IrValue.Known(Spacing.Variable(listOf(8f, null, 4f))), fold(figma, compose).spacing)
+    }
+
+    /** A margin remains visible when the gap it would join is flexible. */
+    @Test
+    fun `keeps an explicit margin beside flexible space`() {
+        val figma = column(text("A"), column(text("B"), padding = PaddingValues(topDp = 8f)))
+            .copy(spacing = IrValue.Absent, alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)))
+
+        assertSame(figma, fold(figma, column(text("A"), text("B"))))
+    }
+    /** Flattening keeps the parent alignment available to the topology rule. */
+    @Test
+    fun `reports flexible distribution versus start after grouping is removed`() {
+        val figma = row(row(text("A"), text("B")), row(text("C"), text("D")))
+            .copy(spacing = IrValue.Absent, alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)))
+        val compose = row(text("A"), text("B"), text("C"), text("D"))
+
+        val diagnostics = TopologyRule().evaluate(fold(figma, compose), compose, ValidationContext())
+
+        assertTrue(diagnostics.any { it.ruleId == "ALIGNMENT_PRIMARY_MISMATCH" })
+    }
+
+    /** A fixed list with an unmatched child keeps the original groups. */
+    @Test
+    fun `keeps groups when the flattened count falls short`() {
+        val figma = row(row(text("A"), text("B")), row(text("C")))
+
+        assertSame(figma, fold(figma, row(text("A"), text("B"), text("C"), text("D"))))
+    }
+
+    /** Separates a 2-child undecorated trailing group into direct children with preserved gap. */
+    @Test
+    fun `separates two-child trailing group regardless of text content`() {
+        val status = text("Online")
+        val badge = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("3")))
+        val group = row(status, badge, spacing = 6f).copy(id = "trailing:2", padding = PaddingValues(startDp = 8f).let { IrValue.Known(it) })
+        val figma = row(text("Title"), group)
+            .copy(spacing = IrValue.Absent, alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)))
+        val compose = row(text("Title"), text("Status"), ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Count"))))
+        val hints = LayoutMatchHints(mapOf("trailing:2" to DesignSectionHints(null, isUndecoratedFrame = true)))
+
+        val separated = separateTrailingGroup(figma, compose, hints)
+
+        assertEquals(listOf<LayoutNode>(figma.children[0], status, badge), separated.children)
+        assertEquals(IrValue.Known(Spacing.Variable(listOf(null, 6f))), separated.spacing)
+    }
+
+    /** Separates a flat 3+-child trailing group into lead + tail container for RepeatNode tails. */
+    @Test
+    fun `separates flat multi-child trailing group when Compose nests tail repeat`() {
+        val lead = text("12:30")
+        val tagA = text("VIP")
+        val tagB = text("HD")
+        val group = row(lead, tagA, tagB, spacing = 4f).copy(id = "trailing:3")
+        val figma = row(text("Movie"), group)
+            .copy(spacing = IrValue.Absent, alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)))
+        val composeTail = row(RepeatNode(nodes = listOf(text("Tag"))))
+        val compose = row(text("Movie"), text("Time"), composeTail)
+        val hints = LayoutMatchHints(mapOf("trailing:3" to DesignSectionHints(null, isUndecoratedFrame = true)))
+
+        val separated = separateTrailingGroup(figma, compose, hints)
+
+        assertEquals(3, separated.children.size)
+        assertEquals(lead, separated.children[1])
+        val tailContainer = separated.children[2] as ContainerNode
+        assertEquals(listOf<LayoutNode>(tagA, tagB), tailContainer.children)
+    }
+
+    /** Leaves a trailing group intact when Compose's trailing types are structurally incompatible. */
+    @Test
+    fun `keeps trailing group when Compose trailing child types do not match`() {
+        val group = row(text("Left"), text("Right"), spacing = 6f).copy(id = "trailing:bad")
+        val figma = row(text("Title"), group)
+            .copy(spacing = IrValue.Absent, alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)))
+        val compose = row(text("Title"), LeafNode(LeafKind.ICON), LeafNode(LeafKind.ICON))
+        val hints = LayoutMatchHints(mapOf("trailing:bad" to DesignSectionHints(null, isUndecoratedFrame = true)))
+
+        assertSame(figma, separateTrailingGroup(figma, compose, hints))
+    }
+}

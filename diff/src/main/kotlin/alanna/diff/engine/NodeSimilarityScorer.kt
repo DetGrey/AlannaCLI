@@ -1,13 +1,16 @@
 package alanna.diff.engine
 
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ComposeMatchHints
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
+import alanna.core.ir.knownValue
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
@@ -29,6 +32,7 @@ object NodeSimilarityScorer {
         SEMANTIC_CONFLICT,
         TYPE_ONLY,
         NAME_MATCH(hasSemanticMatch = true),
+        TEMPLATE_SUFFIX_MATCH(hasSemanticMatch = true),
         TEXT_OR_KIND_MATCH(hasSemanticMatch = true),
         TEXT_OR_KIND_MATCH_WITH_NAME(hasSemanticMatch = true);
 
@@ -53,9 +57,11 @@ object NodeSimilarityScorer {
 
     private const val MAX_SCORING_DEPTH: Int = 2
     private const val MAX_SAMPLED_CHILDREN: Int = 4
-    private const val MAX_TEXT_SCAN_DEPTH: Int = 5
+    private const val MAX_TEXT_SCAN_DEPTH: Int = 8
+    private const val MAX_TEMPLATE_LABEL_DEPTH: Int = 7
+    private const val MIN_TEMPLATE_TEXT_LENGTH: Int = 6
     private const val MAX_COLLECTED_TEXTS: Int = 24
-    private const val MAX_OVERLAP_DEPTH: Int = 5
+    private const val MAX_OVERLAP_DEPTH: Int = 7
     private const val MAX_OVERLAP_TEXTS: Int = 24
     private const val MAX_OVERLAP_NAMES: Int = 24
     private const val MIN_MULTI_CHILD_VS_SINGLE_LEAF: Int = 3
@@ -99,9 +105,13 @@ object NodeSimilarityScorer {
      * Compares concrete siblings by kind, labels, layout direction, and bounded descendant text overlap.
      * Prevents incompatible containers from triggering blind cascading matches.
      */
-    internal fun compareSiblings(figma: LayoutNode, compose: LayoutNode): SiblingMatchEvidence {
+    internal fun compareSiblings(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        hints: ComposeMatchHints = ComposeMatchHints.EMPTY
+    ): SiblingMatchEvidence {
         return when (figma) {
-            is TextNode if compose is TextNode -> compareTextSiblings(figma, compose)
+            is TextNode if compose is TextNode -> compareTextSiblings(figma, compose, hints)
             is ContainerNode if compose is ContainerNode -> compareContainers(figma, compose)
             is LeafNode if compose is LeafNode -> compareLeaves(figma, compose)
             else -> SiblingMatchEvidence.INCOMPATIBLE_TYPES
@@ -117,13 +127,41 @@ object NodeSimilarityScorer {
             return SiblingMatchEvidence.TEXT_OR_KIND_MATCH
         }
         val dir = compareIrValue(figma.direction, compose.direction)
-        if (dir is IrValueComparison.BothKnown && dir.figma != dir.compose) {
+        if (dir is IrValueComparison.BothKnown &&
+            dir.figma != dir.compose &&
+            !isSingleChildStackEquivalent(figma, compose)
+        ) {
             return SiblingMatchEvidence.INCOMPATIBLE_TYPES
         }
         if (isSingleLeafWrapperMismatch(figma, compose)) {
             return SiblingMatchEvidence.INCOMPATIBLE_TYPES
         }
         return compareNames(figma.name, compose.name)
+    }
+
+    /**
+     * Returns `true` when one container is `STACK` (`Box`) and the other is `HORIZONTAL` or `VERTICAL`
+     * (Figma Auto Layout has no stack mode), and both contain exactly one concrete visible child
+     * (excluding residual `Spacer` leaves, `RepeatNode`, and `ChoiceNode`).
+     *
+     * @param figma Concrete Figma [ContainerNode].
+     * @param compose Concrete Compose [ContainerNode].
+     * @return `true` when the single-child direction difference reflects platform modeling rather than a layout error.
+     */
+    internal fun isSingleChildStackEquivalent(
+        figma: ContainerNode,
+        compose: ContainerNode
+    ): Boolean {
+        val figmaDir = figma.direction.knownValue() ?: return false
+        val composeDir = compose.direction.knownValue() ?: return false
+        val isStackPair = (figmaDir == LayoutDirection.STACK && composeDir != LayoutDirection.STACK) ||
+            (composeDir == LayoutDirection.STACK && figmaDir != LayoutDirection.STACK)
+        if (!isStackPair || figma.children.size != 1) return false
+
+        val visualCompose = filterVisualComposeNodes(compose.children)
+        if (visualCompose.size != 1) return false
+        val singleCompose = visualCompose.single()
+        return singleCompose !is RepeatNode && singleCompose !is ChoiceNode
     }
 
     /**
@@ -140,7 +178,14 @@ object NodeSimilarityScorer {
     /**
      * Compares displayed text first and uses layer names as evidence when text is unavailable.
      */
-    private fun compareTextSiblings(figma: TextNode, compose: TextNode): SiblingMatchEvidence {
+    private fun compareTextSiblings(
+        figma: TextNode,
+        compose: TextNode,
+        hints: ComposeMatchHints
+    ): SiblingMatchEvidence {
+        if (hasKnownText(figma) && matchesTemplateEnding(figma.text, compose, hints)) {
+            return SiblingMatchEvidence.TEMPLATE_SUFFIX_MATCH
+        }
         val sameName = hasMatchingLabel(figma.name, compose.name)
         if (!hasKnownText(figma) || !hasKnownText(compose)) {
             return if (sameName) SiblingMatchEvidence.NAME_MATCH else SiblingMatchEvidence.TYPE_ONLY
@@ -153,6 +198,16 @@ object NodeSimilarityScorer {
         }
     }
 
+    /** Matches fixed words at the end of an interpolated string without guessing its runtime value. */
+    private fun matchesTemplateEnding(figmaText: String, compose: TextNode, hints: ComposeMatchHints): Boolean {
+        if (compose.textSourceKind != TextSourceKind.EXPRESSION) return false
+        val suffix = hints.findTextSuffix(compose.text)?.trimEnd() ?: return false
+        if (suffix.count(Char::isLetter) < MIN_TEMPLATE_TEXT_LENGTH) return false
+        val prefix = hints.findTextPrefix(compose.text)?.trimStart().orEmpty()
+        val design = figmaText.trim()
+        return design.length >= prefix.length + suffix.length &&
+            design.startsWith(prefix, ignoreCase = true) && design.endsWith(suffix, ignoreCase = true)
+    }
     private fun hasKnownText(node: TextNode): Boolean =
         node.text.isNotBlank() &&
             node.textSourceKind != TextSourceKind.EXPRESSION &&
@@ -168,7 +223,8 @@ object NodeSimilarityScorer {
         if (!isCompatibleLeafKind(figma.kind, compose.kind)) return SiblingMatchEvidence.INCOMPATIBLE_TYPES
         val nameMatch = compareNames(figma.name, compose.name)
         if (nameMatch == SiblingMatchEvidence.SEMANTIC_CONFLICT) return nameMatch
-        if (figma.kind == LeafKind.GENERIC || compose.kind == LeafKind.GENERIC) return nameMatch
+        // Keep cross-kind leaf pairs (GENERIC or ICON->IMAGE) below exact same-kind matches in lookahead.
+        if (figma.kind != compose.kind || figma.kind == LeafKind.GENERIC) return nameMatch
         return if (nameMatch == SiblingMatchEvidence.NAME_MATCH) {
             SiblingMatchEvidence.TEXT_OR_KIND_MATCH_WITH_NAME
         } else {
@@ -185,6 +241,41 @@ object NodeSimilarityScorer {
         if (figmaTexts.isEmpty()) return 0
         val composeTexts = collectKnownTexts(compose)
         return composeTexts.count { it in figmaTexts }
+    }
+
+    /**
+     * Looks for two distinct design labels explained by two distinct literal beginnings of Compose templates.
+     * Used only when a grouped screen section has no unique exact text match.
+     */
+    internal fun hasTwoSharedTemplatePrefixes(
+        design: ContainerNode,
+        compose: ContainerNode,
+        hints: ComposeMatchHints
+    ): Boolean {
+        val prefixes = collectTemplatePrefixes(compose, hints)
+        if (prefixes.size < 2) return false
+        val labels = collectKnownTexts(design, maxDepth = MAX_TEMPLATE_LABEL_DEPTH)
+        for (prefix in prefixes) {
+            val firstLabel = labels.firstOrNull { it.startsWith(prefix) } ?: continue
+            if (prefixes.any { other ->
+                other != prefix && labels.any { it != firstLabel && it.startsWith(other) }
+            }) return true
+        }
+        return false
+    }
+
+    /**
+     * Reads known literal prefixes while leaving the dynamic values unevaluated.
+     */
+    private fun collectTemplatePrefixes(root: ContainerNode, hints: ComposeMatchHints): Set<String> {
+        val prefixes = LinkedHashSet<String>()
+        forEachBoundedNode(listOf(root), MAX_TEMPLATE_LABEL_DEPTH, { prefixes.size < MAX_COLLECTED_TEXTS }) { node ->
+            if (node is TextNode && node.textSourceKind == TextSourceKind.EXPRESSION) {
+                val prefix = hints.findTextPrefix(node.text)?.trim()?.lowercase(Locale.ROOT)
+                if (prefix != null && prefix.length >= MIN_TEMPLATE_TEXT_LENGTH) prefixes.add(prefix)
+            }
+        }
+        return prefixes
     }
 
     /**
@@ -287,11 +378,11 @@ object NodeSimilarityScorer {
         return overlap
     }
 
-    private fun collectKnownTexts(root: ContainerNode): Set<String> {
+    private fun collectKnownTexts(root: ContainerNode, maxDepth: Int = MAX_TEXT_SCAN_DEPTH): Set<String> {
         val texts = LinkedHashSet<String>()
         forEachBoundedNode(
             roots = listOf(root),
-            maxDepth = MAX_TEXT_SCAN_DEPTH,
+            maxDepth = maxDepth,
             shouldContinue = { texts.size < MAX_COLLECTED_TEXTS }
         ) { node ->
             if (node is TextNode && hasKnownText(node)) {
@@ -730,7 +821,10 @@ object NodeSimilarityScorer {
     }
 
     private fun isCompatibleLeafKind(figmaKind: LeafKind, composeKind: LeafKind): Boolean =
-        figmaKind == composeKind || figmaKind == LeafKind.GENERIC || composeKind == LeafKind.GENERIC
+        figmaKind == composeKind ||
+            figmaKind == LeafKind.GENERIC ||
+            composeKind == LeafKind.GENERIC ||
+            (figmaKind == LeafKind.ICON && composeKind == LeafKind.IMAGE)
 
     /**
      * Returns `true` when [figmaLabel] and [composeLabel] match case-insensitively after trimming.

@@ -1,12 +1,15 @@
 package alanna.diff.engine
 
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
@@ -17,6 +20,7 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.rules.CompositeRuleEngine
@@ -45,6 +49,25 @@ class ConformanceDiffEngineTest {
             isOptional = optional
         )
 
+    /** Validates the contents of the selected settled visibility state. */
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `compares details only when visible in the design`(expanded: Boolean) {
+        val heading = text("Bought")
+        val item = text("Bread").copy(color = IrValue.Known(ColorValue.Literal("#FF222222")))
+        val composeItem = item.copy(color = IrValue.Known(ColorValue.Literal("#FF444444")))
+        val container = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL))
+        val figma = container.copy(children = if (expanded) listOf(heading, item) else listOf(heading))
+        val compose = container.copy(children = listOf(
+            heading,
+            ChoiceNode(listOf(ChoiceBranch(listOf(composeItem)), ChoiceBranch(emptyList())))
+        ))
+        val engine = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule(), StyleTokenRule()))
+
+        val diagnostics = engine.diff(figma, compose)
+
+        assertEquals(if (expanded) listOf("TEXT_COLOR_MISMATCH") else emptyList(), diagnostics.map { it.ruleId })
+    }
     /**
      * Verifies that a Figma container lacking Auto Layout (direction = Unknown) does not block
      * traversal into its AutoLayout children and allows rules to skip the Unknown direction field.
@@ -1398,5 +1421,625 @@ class ConformanceDiffEngineTest {
         val mismatchDiagnostics = engine.diff(figmaBar, composeBarColorMismatch)
         assertEquals(1, mismatchDiagnostics.size)
         assertEquals(StyleTokenRule.TEXT_COLOR_MISMATCH, mismatchDiagnostics.single().ruleId)
+    }
+
+    /**
+     * Verifies that confirmed surface shadow layers (`shadowLayerIds`) are excluded from child
+     * alignment and child counts on any container (such as a single-child icon button), while an
+     * unconfirmed visible layer is still reported missing.
+     */
+    @Test
+    fun `excludes confirmed shadowLayerIds from single-child button alignment while reporting unconfirmed layers`() {
+        val shadowRect = LeafNode(LeafKind.GENERIC, id = "1:378", name = "Button:shadow", isOverlay = true)
+        val iconWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            id = "1:379",
+            name = "Container",
+            children = listOf(LeafNode(LeafKind.ICON, id = "1:380", name = "Icon"))
+        )
+        val figmaButton = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "1:377",
+            name = "Button - Add Item",
+            children = listOf(shadowRect, iconWrapper)
+        )
+        val figmaRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "1:370",
+            name = "Row",
+            children = listOf(figmaButton)
+        )
+        val composeBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            children = listOf(LeafNode(LeafKind.IMAGE, name = "Image"))
+        )
+        val composeRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            children = listOf(composeBox)
+        )
+
+        val rules = CompositeRuleEngine(TopologyRule(), StyleTokenRule())
+        val engine = ConformanceDiffEngine(
+            IRConformanceDiffVisitor(nodePairEvaluator = { figma, compose, ctx -> rules.evaluate(figma, compose, ctx) })
+        )
+        val confirmedHints = LayoutMatchHints(
+            designSections = mapOf(
+                "1:377" to DesignSectionHints(null, isUndecoratedFrame = false, shadowLayerIds = setOf("1:378")),
+                "1:379" to DesignSectionHints(null, isUndecoratedFrame = true)
+            )
+        )
+
+        assertTrue(engine.diff(figmaRow, composeRow, ValidationContext(matchHints = confirmedHints)).isEmpty())
+
+        val unconfirmedHints = LayoutMatchHints(
+            designSections = mapOf("1:379" to DesignSectionHints(null, isUndecoratedFrame = true))
+        )
+        val unconfirmedDiagnostics = engine.diff(figmaButton, composeBox, ValidationContext(matchHints = unconfirmedHints))
+        assertTrue(unconfirmedDiagnostics.any {
+            it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "1:378"
+        })
+    }
+
+    /**
+     * Verifies that a styled outer Figma container wrapping a single undecorated zero-padded inner
+     * container folds cleanly against a flat Compose container while preserving outer padding, style,
+     * and mismatch detection, and leaving 2-layer Compose containers (e.g. Card { Row { ... } }) unfolded.
+     */
+    @Test
+    fun `folds single-child structural Figma Container wrapper only when matching flat Compose container`() {
+        val engine = ConformanceDiffEngine(
+            CompositeRuleEngine(TopologyRule(), SpacingToleranceRule(), SizingConstraintRule(), StyleTokenRule())
+        )
+        val bg = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF")))
+        val figmaOuter = ContainerNode(
+            id = "1:340",
+            name = "Section",
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            padding = IrValue.Known(PaddingValues.all(16f)),
+            style = StyleProperties(background = bg),
+            children = listOf(
+                ContainerNode(
+                    id = "1:341",
+                    name = "Container",
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    spacing = IrValue.Known(Spacing.Uniform(12f)),
+                    padding = IrValue.Known(PaddingValues()),
+                    children = listOf(text("Total"), text("$20"))
+                )
+            )
+        )
+        val flatComposeRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            spacing = IrValue.Known(Spacing.Uniform(12f)),
+            padding = IrValue.Known(PaddingValues.all(16f)),
+            style = StyleProperties(background = bg),
+            children = listOf(text("Total"), text("$20")),
+            sourceLocation = SourceLocation("Screen.kt", 10, 5)
+        )
+
+        assertTrue(engine.diff(figmaOuter, flatComposeRow).isEmpty())
+
+        val mismatchedFlatCompose = flatComposeRow.copy(padding = IrValue.Known(PaddingValues.all(8f)))
+        val paddingErrors = engine.diff(figmaOuter, mismatchedFlatCompose)
+        assertTrue(paddingErrors.any { it.ruleId == SpacingToleranceRule.PADDING_START_MISMATCH })
+
+        val twoLayerCompose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Card",
+            padding = IrValue.Known(PaddingValues.all(16f)),
+            style = StyleProperties(background = bg),
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "Row",
+                    spacing = IrValue.Known(Spacing.Uniform(12f)),
+                    children = listOf(text("Total"), text("$20"))
+                )
+            )
+        )
+        assertTrue(engine.diff(figmaOuter, twoLayerCompose).isEmpty())
+    }
+
+    /**
+     * Verifies that a single-child inner Figma container carrying real padding or background is
+     * never folded silently into its parent.
+     */
+    @Test
+    fun `does not fold inner Figma container with non-zero padding or background`() {
+        val engine = ConformanceDiffEngine(
+            CompositeRuleEngine(TopologyRule(), SpacingToleranceRule(), SizingConstraintRule(), StyleTokenRule())
+        )
+        val figmaOuter = ContainerNode(
+            id = "outer:1",
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            padding = IrValue.Known(PaddingValues.all(8f)),
+            children = listOf(
+                ContainerNode(
+                    id = "inner:1",
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    padding = IrValue.Known(PaddingValues.all(12f)),
+                    children = listOf(text("A"), text("B"))
+                )
+            )
+        )
+        val flatComposeRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            padding = IrValue.Known(PaddingValues.all(8f)),
+            children = listOf(text("A"), text("B")),
+            sourceLocation = SourceLocation("Screen.kt", 10, 5)
+        )
+
+        val diagnostics = engine.diff(figmaOuter, flatComposeRow)
+        assertTrue(diagnostics.any { it.ruleId == TopologyRule.TOPOLOGY_DIRECTION_MISMATCH })
+    }
+
+    /**
+     * Verifies that an unstyled zero-padded outer Figma container folds cleanly into its styled inner
+     * container when matching a flat Compose container, preserving inner styling checks.
+     */
+    @Test
+    fun `folds unstyled zero-padded outer Figma wrapper into styled inner container`() {
+        val engine = ConformanceDiffEngine(
+            CompositeRuleEngine(TopologyRule(), SpacingToleranceRule(), SizingConstraintRule(), StyleTokenRule())
+        )
+        val innerBg = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFEEDDCC")))
+        val figmaWrapper = ContainerNode(
+            id = "outer:wrap",
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            padding = IrValue.Known(PaddingValues()),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG)),
+            children = listOf(
+                ContainerNode(
+                    id = "inner:card",
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    spacing = IrValue.Known(Spacing.Uniform(8f)),
+                    padding = IrValue.Known(PaddingValues.all(10f)),
+                    style = StyleProperties(background = innerBg),
+                    constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(200f))),
+                    children = listOf(text("A"), text("B"))
+                )
+            )
+        )
+        val composeRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            spacing = IrValue.Known(Spacing.Uniform(8f)),
+            padding = IrValue.Known(PaddingValues.all(10f)),
+            style = StyleProperties(background = innerBg),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(200f))),
+            children = listOf(text("A"), text("B"))
+        )
+
+        assertTrue(engine.diff(figmaWrapper, composeRow).isEmpty())
+    }
+
+    /**
+     * Verifies end-to-end that [IRConformanceDiffVisitor] extracts root viewport width from Figma
+     * and propagates it to nested scrollable containers, accepting 390dp FIXED while rejecting 200dp FIXED.
+     */
+    @Test
+    fun `propagates root viewport dimensions to nested scrollable sizing evaluation`() {
+        val engine = ConformanceDiffEngine(CompositeRuleEngine(listOf(SizingConstraintRule())))
+        val figmaRoot = ContainerNode(
+            id = "root:1",
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(390f)),
+                vertical = IrValue.Known(SizingRule.HUG)
+            ),
+            children = listOf(
+                ContainerNode(
+                    id = "main:390",
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    constraints = SizingConstraints(
+                        horizontal = IrValue.Known(SizingRule.FIXED(390f)),
+                        vertical = IrValue.Known(SizingRule.HUG)
+                    ),
+                    children = listOf(text("Top"))
+                ),
+                ContainerNode(
+                    id = "narrow:200",
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    constraints = SizingConstraints(
+                        horizontal = IrValue.Known(SizingRule.FIXED(200f)),
+                        vertical = IrValue.Known(SizingRule.HUG)
+                    ),
+                    children = listOf(text("Bottom"))
+                )
+            )
+        )
+        val composeRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(1f))),
+                vertical = IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))
+            ),
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    name = "LazyColumn",
+                    isScrollable = true,
+                    isLazyContainer = true,
+                    constraints = SizingConstraints(
+                        horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(1f))),
+                        vertical = IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))
+                    ),
+                    children = listOf(text("Top"))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    name = "LazyColumn",
+                    isScrollable = true,
+                    isLazyContainer = true,
+                    constraints = SizingConstraints(
+                        horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(1f))),
+                        vertical = IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))
+                    ),
+                    children = listOf(text("Bottom"))
+                )
+            )
+        )
+
+        val diagnostics = engine.diff(figmaRoot, composeRoot)
+        assertEquals(1, diagnostics.size)
+        assertEquals(SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH, diagnostics.single().ruleId)
+        assertEquals("narrow:200", diagnostics.single().figmaNodeId)
+    }
+
+    /**
+     * Verifies that a centered ABSOLUTE Figma overlay wrapping an undecorated frame and title Text
+     * pairs cleanly against CenterAlignedTopAppBar's Text title while still reporting R4 text color
+     * or vertical padding mismatches, and without unwrapping styled overlay pills.
+     */
+    @Test
+    fun `matches undecorated ABSOLUTE title overlay wrapper in TopAppBar while rejecting styled pills`() {
+        val engine = ConformanceDiffEngine(
+            CompositeRuleEngine(TopologyRule(), SpacingToleranceRule(), SizingConstraintRule(), StyleTokenRule())
+        )
+        val expectedColor = IrValue.Known(ColorValue.Literal("#FF111111"))
+        val wrongColor = IrValue.Known(ColorValue.Literal("#FF990000"))
+        val titleOverlay = ContainerNode(
+            id = "1:414",
+            name = "TitleOverlay",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            isOverlay = true,
+            children = listOf(
+                ContainerNode(
+                    id = "1:415",
+                    name = "HeadingFrame",
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    children = listOf(
+                        TextNode(text = "Grocery List", fontSizeSp = IrValue.Known(22f), color = expectedColor)
+                    )
+                )
+            )
+        )
+        val figmaTopBar = ContainerNode(
+            id = "1:402",
+            name = "TopBar",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = IrValue.Known(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 0f)),
+            children = listOf(
+                LeafNode(LeafKind.ICON, id = "1:403", name = "Back"),
+                titleOverlay
+            )
+        )
+        val unknownInset = IrValue.Unknown("Material TopAppBar horizontal inset is managed by Material 3")
+        val composeTopBar = ContainerNode(
+            name = "CenterAlignedTopAppBar",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = IrValue.Known(
+                PaddingValues()
+                    .withContribution(PaddingEdge.START, unknownInset)
+                    .withContribution(PaddingEdge.END, unknownInset)
+            ),
+            children = listOf(
+                LeafNode(LeafKind.ICON, name = "Back"),
+                TextNode(text = "Grocery List", fontSizeSp = IrValue.Known(22f), color = expectedColor)
+            )
+        )
+        val hints = LayoutMatchHints(
+            designSections = mapOf(
+                "1:414" to DesignSectionHints(null, isUndecoratedFrame = true),
+                "1:415" to DesignSectionHints(null, isUndecoratedFrame = true)
+            )
+        )
+
+        assertTrue(engine.diff(figmaTopBar, composeTopBar, ValidationContext(matchHints = hints)).isEmpty())
+
+        val wrongColorComposeBar = composeTopBar.copy(
+            children = listOf(
+                LeafNode(LeafKind.ICON, name = "Back"),
+                TextNode(text = "Grocery List", fontSizeSp = IrValue.Known(22f), color = wrongColor)
+            )
+        )
+        val colorErrors = engine.diff(figmaTopBar, wrongColorComposeBar, ValidationContext(matchHints = hints))
+        assertTrue(colorErrors.any { it.ruleId == StyleTokenRule.TEXT_COLOR_MISMATCH })
+
+        val styledOverlay = titleOverlay.copy(
+            id = "1:999",
+            style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFEEDDFF"))))
+        )
+        val styledFigmaBar = figmaTopBar.copy(children = listOf(LeafNode(LeafKind.ICON), styledOverlay))
+        val styledErrors = engine.diff(styledFigmaBar, composeTopBar, ValidationContext(matchHints = hints))
+        assertTrue(styledErrors.any { it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR || it.ruleId == IRConformanceDiffVisitor.RULE_NODE_TYPE_MISMATCH })
+    }
+
+    /**
+     * Verifies that a Figma root with HUG sizing falls back to `DesignSectionHints.widthDp`/`heightDp`
+     * from `absoluteBoundingBox` when validating nested full-FILL scrollable containers.
+     */
+    @Test
+    fun `falls back to root bounding-box hints when Figma root uses HUG sizing`() {
+        val engine = ConformanceDiffEngine(CompositeRuleEngine(listOf(SizingConstraintRule())))
+        val figmaRoot = ContainerNode(
+            id = "1:231",
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.HUG),
+                vertical = IrValue.Known(SizingRule.HUG)
+            ),
+            children = listOf(
+                ContainerNode(
+                    id = "1:232",
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    constraints = SizingConstraints(
+                        horizontal = IrValue.Known(SizingRule.FIXED(390f)),
+                        vertical = IrValue.Known(SizingRule.HUG)
+                    ),
+                    children = listOf(text("Row"))
+                )
+            )
+        )
+        val composeRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(1f))),
+                vertical = IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))
+            ),
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    name = "LazyColumn",
+                    isScrollable = true,
+                    isLazyContainer = true,
+                    constraints = SizingConstraints(
+                        horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(1f))),
+                        vertical = IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))
+                    ),
+                    children = listOf(text("Row"))
+                )
+            )
+        )
+        val hints = LayoutMatchHints(
+            designSections = mapOf("1:231" to DesignSectionHints(null, false, widthDp = 390f, heightDp = 844f))
+        )
+
+        assertTrue(engine.diff(figmaRoot, composeRoot, ValidationContext(matchHints = hints)).isEmpty())
+    }
+
+    /**
+     * Verifies that Compose `Card`/`Surface` wrapping an unstyled `Row`/`Column` folds in diffing
+     * against a flat Figma surface with combined padding, while preserving 2-to-2 matching when Figma
+     * also uses a styled inner container.
+     */
+    @Test
+    fun `folds Card wrapping unstyled Row in diffing while keeping 2-layer styled Figma pairs intact`() {
+        val engine = ConformanceDiffEngine(
+            CompositeRuleEngine(TopologyRule(), SpacingToleranceRule(), SizingConstraintRule(), StyleTokenRule())
+        )
+        val bg1 = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF1E1822")))
+        val bg2 = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF2B2233")))
+        val figmaFlat = ContainerNode(
+            id = "summary:flat",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            spacing = IrValue.Known(Spacing.Uniform(12f)),
+            padding = IrValue.Known(PaddingValues.all(16f)),
+            style = StyleProperties(background = bg1),
+            children = listOf(text("Expected"), text("Start"))
+        )
+        val composeCard = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Card",
+            style = StyleProperties(background = bg1),
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "Row",
+                    spacing = IrValue.Known(Spacing.Uniform(12f)),
+                    padding = IrValue.Known(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 8f)),
+                    children = listOf(text("Expected"), text("Start"))
+                )
+            )
+        )
+
+        val foldedDiagnostics = engine.diff(figmaFlat, composeCard)
+        assertEquals(
+            setOf(SpacingToleranceRule.PADDING_TOP_MISMATCH, SpacingToleranceRule.PADDING_BOTTOM_MISMATCH),
+            foldedDiagnostics.map { it.ruleId }.toSet()
+        )
+
+        val figmaTwoLayer = ContainerNode(
+            id = "outer:2",
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            style = StyleProperties(background = bg1),
+            children = listOf(
+                ContainerNode(
+                    id = "inner:2",
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    style = StyleProperties(background = bg2),
+                    children = listOf(text("A"))
+                )
+            )
+        )
+        val composeTwoLayer = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Card",
+            style = StyleProperties(background = bg1),
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "Row",
+                    style = StyleProperties(background = bg2),
+                    children = listOf(text("A"))
+                )
+            )
+        )
+
+        assertTrue(engine.diff(figmaTwoLayer, composeTwoLayer).isEmpty())
+    }
+
+    /**
+     * Verifies that transparent TopAppBar icon buttons (`Box(padding) -> IconButton/IconToggleButton -> Box(bg, size)`)
+     * unwrap in diffing to match Figma visual buttons, skip cleanly when optional and absent, and keep
+     * bare `IconButton { Icon }` unfolded.
+     */
+    @Test
+    fun `folds TopAppBar inset Box and transparent IconButton around visual control and skips optional absent slot`() {
+        val engine = ConformanceDiffEngine(
+            CompositeRuleEngine(TopologyRule(), SpacingToleranceRule(), SizingConstraintRule(), StyleTokenRule())
+        )
+        val backBg = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF221E25")))
+        val favBg = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#3332A097")))
+        val figmaBack = ContainerNode(
+            id = "1:403",
+            name = "Button - Back to Home",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            style = StyleProperties(background = backBg),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(40f)),
+                vertical = IrValue.Known(SizingRule.FIXED(40f))
+            ),
+            children = listOf(LeafNode(LeafKind.ICON))
+        )
+        val figmaFav = ContainerNode(
+            id = "1:629",
+            name = "Overlay",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            style = StyleProperties(background = favBg),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(32f)),
+                vertical = IrValue.Known(SizingRule.FIXED(32f))
+            ),
+            children = listOf(LeafNode(LeafKind.ICON))
+        )
+        val figmaTopBar = ContainerNode(
+            id = "1:402",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(figmaBack, text("Grocery List"), figmaFav)
+        )
+
+        val composeBackSlot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            padding = IrValue.Known(PaddingValues(startDp = 12f)),
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "IconButton",
+                    children = listOf(
+                        ContainerNode(
+                            direction = IrValue.Known(LayoutDirection.STACK),
+                            name = "Box",
+                            style = StyleProperties(background = backBg),
+                            constraints = SizingConstraints(
+                                horizontal = IrValue.Known(SizingRule.FIXED(40f)),
+                                vertical = IrValue.Known(SizingRule.FIXED(40f))
+                            ),
+                            children = listOf(LeafNode(LeafKind.ICON))
+                        )
+                    )
+                )
+            )
+        )
+        val composeFavSlot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            isOptional = true,
+            padding = IrValue.Known(PaddingValues(endDp = 8f)),
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "IconToggleButton",
+                    children = listOf(
+                        ContainerNode(
+                            direction = IrValue.Known(LayoutDirection.STACK),
+                            name = "Box",
+                            style = StyleProperties(background = favBg),
+                            constraints = SizingConstraints(
+                                horizontal = IrValue.Known(SizingRule.FIXED(32f)),
+                                vertical = IrValue.Known(SizingRule.FIXED(32f))
+                            ),
+                            children = listOf(LeafNode(LeafKind.ICON))
+                        )
+                    )
+                )
+            )
+        )
+        val composeTopBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "CenterAlignedTopAppBar",
+            children = listOf(composeBackSlot, text("Grocery List"), composeFavSlot)
+        )
+
+        assertTrue(engine.diff(figmaTopBar, composeTopBar).isEmpty())
+
+        val figmaWithoutFav = figmaTopBar.copy(children = listOf(figmaBack, text("Shopping Mode")))
+        val composeShoppingBar = composeTopBar.copy(children = listOf(composeBackSlot, text("Shopping Mode"), composeFavSlot))
+        assertTrue(engine.diff(figmaWithoutFav, composeShoppingBar).isEmpty())
+    }
+
+    /**
+     * Verifies that [NodeSimilarityScorer.countSharedKnownTexts] finds matching labels up to depth 6–8
+     * (e.g. inside `Column -> Card -> Column -> Row -> Row -> Box -> Text`).
+     */
+    @Test
+    fun `countSharedKnownTexts scans nested Material hierarchies up to depth 8`() {
+        val deepCompose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    name = "Card",
+                    children = listOf(
+                        ContainerNode(
+                            direction = IrValue.Known(LayoutDirection.VERTICAL),
+                            name = "Column",
+                            children = listOf(
+                                ContainerNode(
+                                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                                    name = "Row",
+                                    children = listOf(
+                                        ContainerNode(
+                                            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                                            name = "Row",
+                                            children = listOf(
+                                                ContainerNode(
+                                                    direction = IrValue.Known(LayoutDirection.STACK),
+                                                    name = "Box",
+                                                    children = listOf(text("Add item..."))
+                                                )
+                                            )
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        val shallowFigma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("Add item..."))
+        )
+
+        assertEquals(1, NodeSimilarityScorer.countSharedKnownTexts(shallowFigma, deepCompose))
     }
 }

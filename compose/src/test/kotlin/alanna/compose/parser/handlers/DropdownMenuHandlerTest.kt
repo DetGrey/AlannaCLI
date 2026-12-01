@@ -1,0 +1,129 @@
+package alanna.compose.parser.handlers
+
+import alanna.compose.parser.TransformContext
+import alanna.compose.testutils.PsiTestEnvironment
+import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.SourceLocation
+import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/**
+ * Unit tests for [DropdownMenuHandler], verifying popup suppression when closed or dynamic
+ * and vertical item extraction when explicitly fixed open.
+ */
+@ExtendWith(PsiTestExtension::class)
+class DropdownMenuHandlerTest {
+
+    private val handler = DropdownMenuHandler()
+    private val dummyLocation = SourceLocation("Test.kt", 1, 1)
+
+    /**
+     * Checks that supportedCallees includes DropdownMenu and ExposedDropdownMenu.
+     */
+    @Test
+    fun `supportedCallees includes DropdownMenu and ExposedDropdownMenu`() {
+        assertEquals(setOf("DropdownMenu", "ExposedDropdownMenu"), handler.supportedCallees)
+    }
+
+    /**
+     * Verifies that closed, omitted, or dynamically controlled dropdown popups emit no inline layout nodes.
+     */
+    @ParameterizedTest(name = "{0} omits inline children")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "DropdownMenu(expanded = false, onDismissRequest = {}) { Text(\"Item\") }",
+            "DropdownMenu(expanded = expanded, onDismissRequest = {}) { Text(\"Item\") }",
+            "DropdownMenu(onDismissRequest = {}) { Text(\"Item\") }",
+            "ExposedDropdownMenu(expanded = false, onDismissRequest = {}) { Text(\"Item\") }",
+            "ExposedDropdownMenu(expanded = isOpen, onDismissRequest = {}) { Text(\"Item\") }"
+        ]
+    )
+    fun `returns empty list when dropdown is closed, dynamic, or omits expanded`(
+        callCode: String,
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall(callCode)
+
+        val nodes = handler.handle(call, dummyLocation, emptyContext())
+
+        assertTrue(nodes.isEmpty())
+    }
+
+    /**
+     * Verifies that DropdownMenu and ExposedDropdownMenu extract menu items into a vertical container
+     * when expanded is statically fixed to true.
+     */
+    @ParameterizedTest(name = "{0}(expanded = true) extracts vertical container")
+    @ValueSource(strings = ["DropdownMenu", "ExposedDropdownMenu"])
+    fun `extracts vertical container when expanded is literal true`(
+        calleeName: String,
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall("$calleeName(expanded = true, onDismissRequest = {}) { Text(\"Fruit\") }")
+        val context = emptyContext(
+            extractBlock = { _, _ -> listOf(TextNode(text = "Fruit", fontSizeSp = IrValue.Absent)) }
+        )
+
+        val nodes = handler.handle(call, dummyLocation, context)
+
+        assertEquals(1, nodes.size)
+        val container = assertIs<ContainerNode>(nodes.single())
+        assertEquals(LayoutDirection.VERTICAL, container.direction.knownValue())
+        assertEquals(calleeName, container.name)
+        assertEquals(1, container.children.size)
+    }
+
+    /**
+     * Verifies that an explicitly open popup with an empty lambda body emits an empty vertical container.
+     */
+    @Test
+    fun `extracts empty vertical container when expanded is true and lambda is empty`(
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall("DropdownMenu(expanded = true, onDismissRequest = {}) {}")
+
+        val nodes = handler.handle(call, dummyLocation, emptyContext())
+
+        val container = assertIs<ContainerNode>(nodes.single())
+        assertTrue(container.children.isEmpty())
+    }
+
+    /**
+     * Verifies that unsupported callee names return an empty list without throwing.
+     */
+    @Test
+    fun `returns empty list for unsupported callee`(
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall("Box {}")
+
+        val nodes = handler.handle(call, dummyLocation, emptyContext())
+
+        assertTrue(nodes.isEmpty())
+    }
+
+    private fun emptyContext(
+        extractBlock: (org.jetbrains.kotlin.psi.KtBlockExpression, TransformContext) -> List<alanna.core.ir.LayoutNode> = { _, _ -> emptyList() }
+    ): TransformContext = TransformContext(
+        filePath = Path.of("Test.kt"),
+        document = null,
+        intraFileComposables = emptyMap(),
+        inliningStack = mutableSetOf(),
+        extractNodesFromBlock = extractBlock,
+        parseExpression = { _, _ -> emptyList() },
+        extractSourceLocation = { _, _ -> dummyLocation }
+    )
+}

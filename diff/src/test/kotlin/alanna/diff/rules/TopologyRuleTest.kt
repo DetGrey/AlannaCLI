@@ -10,10 +10,13 @@ import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
@@ -24,6 +27,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -597,5 +601,238 @@ class TopologyRuleTest {
 
         assertTrue(skippedDiagnostics.isEmpty())
         assertEquals(listOf(TopologyRule.CHILD_COUNT_MISMATCH), childDiagnostics.map { it.ruleId })
+    }
+
+    /**
+     * Verifies that single-child HORIZONTAL and VERTICAL Figma containers do not emit
+     * TOPOLOGY_DIRECTION_MISMATCH when paired with a single-child Compose STACK (`Box`).
+     */
+    @ParameterizedTest(name = "skips direction mismatch for single-child {0} vs STACK")
+    @CsvSource("HORIZONTAL, STACK", "VERTICAL, STACK", "STACK, HORIZONTAL", "STACK, VERTICAL")
+    fun `skips TOPOLOGY_DIRECTION_MISMATCH for single-child STACK equivalent containers`(
+        figmaDir: LayoutDirection,
+        composeDir: LayoutDirection
+    ) {
+        val figma = figmaContainer(
+            direction = IrValue.Known(figmaDir),
+            children = listOf(LeafNode(kind = LeafKind.ICON))
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(composeDir),
+            children = listOf(LeafNode(kind = LeafKind.IMAGE))
+        )
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertTrue(diagnostics.isEmpty())
+    }
+
+    /**
+     * Verifies that multi-child HORIZONTAL or VERTICAL containers still report
+     * TOPOLOGY_DIRECTION_MISMATCH when paired with a Compose STACK (`Box`).
+     */
+    @ParameterizedTest(name = "reports direction mismatch for multi-child {0} vs STACK")
+    @ValueSource(strings = ["HORIZONTAL", "VERTICAL"])
+    fun `reports TOPOLOGY_DIRECTION_MISMATCH for multi-child non-STACK container vs STACK`(
+        figmaDirName: String
+    ) {
+        val figmaDir = LayoutDirection.valueOf(figmaDirName)
+        val figma = figmaContainer(
+            direction = IrValue.Known(figmaDir),
+            children = listOf(text("First"), text("Second"))
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            children = listOf(text("First"), text("Second"))
+        )
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(listOf(TopologyRule.TOPOLOGY_DIRECTION_MISMATCH), diagnostics.map { it.ruleId })
+    }
+
+    /**
+     * Verifies that alignment validation swaps physical horizontal and vertical axes when pairing
+     * a single-child HORIZONTAL Figma container with a single-child Compose STACK (`Box`).
+     */
+    @ParameterizedTest(name = "HORIZONTAL({0},{1}) vs Box({2},{3}) -> {4}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "END | START | START | END | ",
+            "CENTER | CENTER | CENTER | CENTER | ",
+            "START | END | START | CENTER | ALIGNMENT_PRIMARY_MISMATCH,ALIGNMENT_COUNTER_MISMATCH"
+        ]
+    )
+    fun `compares physical axes when pairing single-child HORIZONTAL container with STACK Box`(
+        figmaPrimary: PrimaryAlignment,
+        figmaCounter: CounterAlignment,
+        composePrimaryVertical: PrimaryAlignment,
+        composeCounterHorizontal: CounterAlignment,
+        expectedRules: String?
+    ) {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(IrValue.Known(figmaPrimary), IrValue.Known(figmaCounter)),
+            children = listOf(LeafNode(kind = LeafKind.ICON))
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            alignment = Alignment(IrValue.Known(composePrimaryVertical), IrValue.Known(composeCounterHorizontal)),
+            children = listOf(LeafNode(kind = LeafKind.IMAGE))
+        )
+
+        val actualRules = rule.evaluate(figma, compose, defaultContext).map { it.ruleId }
+        val expected = expectedRules?.split(",")?.filter { it.isNotBlank() }.orEmpty()
+
+        assertEquals(expected, actualRules)
+    }
+
+    /**
+     * Verifies that Compose `START` with a weighted push child matches Figma `SPACE_BETWEEN`
+     * when at least two visible children exist, and still flags `START` without weight.
+     */
+    @ParameterizedTest(name = "weighted push={0} in multi-child Row vs SPACE_BETWEEN -> {1} alignment mismatches")
+    @CsvSource("true, 0", "false, 1")
+    fun `treats START container with weighted push child as equivalent to Figma SPACE_BETWEEN`(
+        hasWeight: Boolean,
+        expectedMismatches: Int
+    ) {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)),
+            children = listOf(text("Left"), text("Right"))
+        )
+        val leftChild = if (hasWeight) {
+            TextNode(
+                text = "Left",
+                fontSizeSp = IrValue.Known(14f),
+                constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))))
+            )
+        } else {
+            text("Left")
+        }
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.START)),
+            children = listOf(leftChild, text("Right"))
+        )
+
+        val mismatches = rule.evaluate(figma, compose, defaultContext)
+            .count { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+
+        assertEquals(expectedMismatches, mismatches)
+    }
+
+    /**
+     * Verifies that `SPACE_BETWEEN` on a single-child container is treated as equivalent to `START`,
+     * whereas a two-child container without weight still flags the mismatch.
+     */
+    @ParameterizedTest(name = "{0} child(ren) with SPACE_BETWEEN vs START -> {1} alignment mismatches")
+    @CsvSource("1, 0", "2, 1")
+    fun `treats single-child SPACE_BETWEEN as equivalent to START`(
+        childCount: Int,
+        expectedMismatches: Int
+    ) {
+        val children = List(childCount) { index -> text("Item $index") }
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)),
+            children = children
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.START)),
+            children = children
+        )
+
+        val mismatches = rule.evaluate(figma, compose, defaultContext)
+            .count { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+
+        assertEquals(expectedMismatches, mismatches)
+    }
+
+    /**
+     * Verifies that primary alignment mismatches are skipped when both containers hug their
+     * content on the primary axis, and still reported when they fill the primary axis.
+     */
+    @ParameterizedTest(name = "primary HUG={0} with END vs START -> {1} mismatches")
+    @CsvSource("true, 0", "false, 1")
+    fun `skips primary alignment mismatch when both containers hug the primary axis`(
+        hugPrimary: Boolean,
+        expectedMismatches: Int
+    ) {
+        val sizing = if (hugPrimary) IrValue.Known(SizingRule.HUG) else IrValue.Known(SizingRule.FILL())
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.END)),
+            children = listOf(text("A"), text("B"))
+        ).copy(constraints = SizingConstraints(horizontal = sizing))
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.START)),
+            children = listOf(text("A"), text("B"))
+        ).copy(constraints = SizingConstraints(horizontal = sizing))
+
+        val mismatches = rule.evaluate(figma, compose, defaultContext)
+            .count { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+
+        assertEquals(expectedMismatches, mismatches)
+    }
+
+    /**
+     * Verifies that counter alignment is skipped on a counter-HUG Row when all visible children
+     * share the same fixed height, and flagged when child heights differ.
+     */
+    @ParameterizedTest(name = "second child height {0}dp in HUG Row -> {1} counter mismatches")
+    @CsvSource("36, 0", "24, 1")
+    fun `skips counter alignment mismatch when counter-HUG children have identical fixed sizes`(
+        secondHeightDp: Float,
+        expectedMismatches: Int
+    ) {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(counter = IrValue.Known(CounterAlignment.CENTER)),
+            children = listOf(text("A"), text("B"))
+        ).copy(constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.HUG)))
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(counter = IrValue.Known(CounterAlignment.START)),
+            children = listOf(
+                LeafNode(LeafKind.GENERIC, constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(36f)))),
+                LeafNode(LeafKind.GENERIC, constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(secondHeightDp))))
+            )
+        )
+
+        val mismatches = rule.evaluate(figma, compose, defaultContext)
+            .count { it.ruleId == TopologyRule.ALIGNMENT_COUNTER_MISMATCH }
+
+        assertEquals(expectedMismatches, mismatches)
+    }
+
+    /**
+     * Verifies that a single-child HORIZONTAL SPACE_BETWEEN+CENTER container matches a STACK Box
+     * with START+START without alignment mismatches.
+     */
+    @Test
+    fun `treats single-child HORIZONTAL SPACE_BETWEEN and CENTER as equivalent to STACK START`() {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(
+                primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN),
+                counter = IrValue.Known(CounterAlignment.CENTER)
+            ),
+            children = listOf(text("HEADING"))
+        ).copy(constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.HUG)))
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            alignment = Alignment(
+                primary = IrValue.Known(PrimaryAlignment.START),
+                counter = IrValue.Known(CounterAlignment.START)
+            ),
+            children = listOf(text("HEADING"))
+        )
+
+        assertTrue(rule.evaluate(figma, compose, defaultContext).isEmpty())
     }
 }

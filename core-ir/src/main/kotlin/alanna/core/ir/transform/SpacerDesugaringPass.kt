@@ -35,26 +35,32 @@ import alanna.core.ir.map
  *    - Dynamic/flexible spacers (such as `Modifier.weight(...)`) remain in
  *      [ContainerNode.children] as flex elements.
  * 3. Recursively desugars child containers and choice branches immutably.
+ *
+ * @param onNodeReplaced Optional observer for nodes recreated by this pass.
  */
-fun LayoutNode.desugarSpacers(): LayoutNode = when (this) {
-    is ContainerNode -> desugarContainer()
-    is TextNode -> this
-    is LeafNode -> this
-    is ChoiceNode -> copy(branches = branches.map { branch ->
-        branch.copy(nodes = branch.nodes.map { it.desugarSpacers() })
-    })
-    is RepeatNode -> copy(nodes = nodes.map { it.desugarSpacers() })
+fun LayoutNode.desugarSpacers(onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)? = null): LayoutNode {
+    val replacement = when (this) {
+        is ContainerNode -> desugarContainer(onNodeReplaced)
+        is TextNode -> this
+        is LeafNode -> this
+        is ChoiceNode -> copy(branches = branches.map { branch ->
+            branch.copy(nodes = branch.nodes.map { it.desugarSpacers(onNodeReplaced) })
+        })
+        is RepeatNode -> copy(nodes = nodes.map { it.desugarSpacers(onNodeReplaced) })
+    }
+    if (replacement !== this) onNodeReplaced?.invoke(this, replacement)
+    return replacement
 }
 
 /**
  * Turns fixed spacers into padding or gaps when the container layout permits it.
  * Keeps spacers that cannot be represented by those measurements.
  */
-private fun ContainerNode.desugarContainer(): ContainerNode {
+private fun ContainerNode.desugarContainer(onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)?): ContainerNode {
     val dir = direction.knownValue()
     if (dir == null || dir == LayoutDirection.STACK || flow != null || children.isEmpty() ||
         spacing == IrValue.Absent || isLazyContainer || scrollContentInsets != IrValue.Absent) {
-        return copy(children = children.map { it.desugarSpacers() })
+        return copy(children = children.map { it.desugarSpacers(onNodeReplaced) })
     }
 
     val canMoveEdges = spacing == IrValue.Known(Spacing.Uniform()) && padding is IrValue.Known
@@ -80,7 +86,7 @@ private fun ContainerNode.desugarContainer(): ContainerNode {
                 children = emptyList()
             )
         } else {
-            copy(children = children.map { it.desugarSpacers() })
+            copy(children = children.map { it.desugarSpacers(onNodeReplaced) })
         }
     }
 
@@ -90,7 +96,7 @@ private fun ContainerNode.desugarContainer(): ContainerNode {
     val middleNodes = remaining.subList(0, remaining.size - trailing.count)
 
     // 3. Process intermediate spacers between content items (middleNodes is guaranteed free of edge spacers)
-    val intermediate = foldIntermediateSpacers(middleNodes, dir)
+    val intermediate = foldIntermediateSpacers(middleNodes, dir, onNodeReplaced)
 
     // 4. Assemble final children and gaps depending on whether edge spacers can move to padding
     val finalChildren: List<LayoutNode>
@@ -99,8 +105,8 @@ private fun ContainerNode.desugarContainer(): ContainerNode {
         finalChildren = intermediate.children
         allGaps = intermediate.gaps
     } else {
-        val leadingChildren = children.take(leading.count).map { it.desugarSpacers() }
-        val trailingChildren = children.takeLast(trailing.count).map { it.desugarSpacers() }
+        val leadingChildren = children.take(leading.count).map { it.desugarSpacers(onNodeReplaced) }
+        val trailingChildren = children.takeLast(trailing.count).map { it.desugarSpacers(onNodeReplaced) }
         finalChildren = leadingChildren + intermediate.children + trailingChildren
         allGaps = List(leading.count) { emptyList<SpacerContribution>() } +
             intermediate.gaps +
@@ -209,7 +215,8 @@ private data class IntermediateSpacersResult(
  */
 private fun foldIntermediateSpacers(
     nodes: List<LayoutNode>,
-    direction: LayoutDirection
+    direction: LayoutDirection,
+    onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)?
 ): IntermediateSpacersResult {
     val newChildren = mutableListOf<LayoutNode>()
     val gaps = mutableListOf<List<SpacerContribution>>()
@@ -226,7 +233,7 @@ private fun foldIntermediateSpacers(
                 gaps.add(currentGap)
                 currentGap = mutableListOf()
             }
-            newChildren.add(node.desugarSpacers())
+            newChildren.add(node.desugarSpacers(onNodeReplaced))
         }
     }
 

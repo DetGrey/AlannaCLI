@@ -1,11 +1,19 @@
 package alanna.diff.rules
 
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
+import alanna.core.ir.TextAlign
+import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
@@ -79,12 +87,38 @@ class SizingConstraintRule(
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
+        if (compareVectorIconBounds(figma, compose, axis, context, diagnostics)) return
+        if (context.compareTextInSharedSlot && axis == SizingAxis.HORIZONTAL &&
+            figma is TextNode && compose is TextNode &&
+            figma.constraints.horizontal.knownValue() is SizingRule.FILL &&
+            compose.constraints.horizontal == IrValue.Absent
+        ) return
         val figmaAxis = axis.select(figma)
         val composeAxis = axis.select(compose)
         if (isRootViewportSizingMatch(figma, compose, figmaAxis, composeAxis, context)) return
         val effectiveComposeAxis = resolveEffectiveComposeSizing(compose, composeAxis, axis, context)
 
         val (figmaRule, composeRule) = compareKnown(figmaAxis, effectiveComposeAxis) ?: return
+        val availableWidth = context.composeMaxWidthDp
+        val isBoundedPlacement = context.parentIsVerticalLazyList || context.matchHints.compose.isBottomBar(compose)
+        if (axis == SizingAxis.HORIZONTAL && isBoundedPlacement && availableWidth != null &&
+            figmaRule is SizingRule.FIXED && composeRule is SizingRule.FILL &&
+            composeRule.fraction !is IrValue.Unknown && isFullFill(composeRule)
+        ) {
+            compareFixedMeasures(figma, compose, axis, figmaRule, SizingRule.FIXED(availableWidth), context, diagnostics)
+            return
+        }
+        if (isScrollableViewportSizingMatch(compose, axis, figmaRule, composeRule, context)) return
+        if (figmaRule == SizingRule.HUG &&
+            composeRule is SizingRule.FILL &&
+            axis.isPrimaryIn(context.parentDirection) &&
+            compose.constraints.weight is IrValue.Known &&
+            context.parentFigmaPrimaryAlignment.knownValue() == PrimaryAlignment.SPACE_BETWEEN
+        ) {
+            return
+        }
+        if (isImplicitHorizontalFillMatch(figma, compose, axis, figmaRule, composeRule, context.matchHints)) return
+        if (isSimulatedSpaceBetweenHugVsFill(figma, compose, axis, figmaRule, composeRule)) return
         when (figmaRule) {
             is SizingRule.FIXED if composeRule is SizingRule.FIXED ->
                 compareFixedMeasures(figma, compose, axis, figmaRule, composeRule, context, diagnostics)
@@ -111,6 +145,158 @@ class SizingConstraintRule(
         }
     }
 
+    /**
+     * Checks raw Figma vector icon glyphs against a standard Compose icon box size using a simple
+     * bounding-box range rather than pixel rendering.
+     */
+    private fun compareVectorIconBounds(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        axis: SizingAxis,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ): Boolean {
+        if (figma !is LeafNode || compose !is LeafNode || figma.kind != LeafKind.ICON || compose.kind != LeafKind.ICON) {
+            return false
+        }
+        val design = context.matchHints.findDesignSection(figma) ?: return false
+        if (!design.isVectorDrawing) return false
+        val designWidth = design.widthDp ?: return false
+        val designHeight = design.heightDp ?: return false
+        val composeAxis = axis.select(compose)
+        val composeDp = when (composeAxis) {
+            IrValue.Absent -> DEFAULT_MATERIAL_ICON_BOX_DP
+            else -> (composeAxis.knownValue() as? SizingRule.FIXED)?.measure?.resolveDp()?.knownValue() ?: return false
+        }
+
+        val figmaMax = maxOf(designWidth, designHeight)
+        val minBoxDp = (figmaMax - context.toleranceDp).coerceAtLeast(0f)
+        val maxBoxDp = maxOf(
+            figmaMax * VECTOR_ICON_BOX_MAX_RATIO + context.toleranceDp,
+            MIN_STANDARD_ICON_BOX_DP + context.toleranceDp
+        )
+        if (composeDp in minBoxDp..maxBoxDp) {
+            return true
+        }
+
+        val figmaAxisDp = if (axis == SizingAxis.HORIZONTAL) designWidth else designHeight
+        compareFixedMeasures(figma, compose, axis, SizingRule.FIXED(figmaAxisDp), SizingRule.FIXED(composeDp), context, diagnostics)
+        return true
+    }
+
+    /**
+     * Allows undecorated `HUG` Compose containers and `START`-aligned texts/rows to match Figma
+     * `FILL` when their width is visually identical: an undecorated `Column` stretched by a
+     * full-width child, an undecorated `START`-aligned `Text`, or an undecorated `START`-aligned `Row`.
+     */
+    private fun isImplicitHorizontalFillMatch(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        axis: SizingAxis,
+        figmaRule: SizingRule,
+        composeRule: SizingRule,
+        matchHints: LayoutMatchHints
+    ): Boolean {
+        if (axis != SizingAxis.HORIZONTAL || figmaRule !is SizingRule.FILL || composeRule != SizingRule.HUG) {
+            return false
+        }
+        return when (compose) {
+            is ContainerNode if compose.direction.knownValue() == LayoutDirection.VERTICAL &&
+                !compose.isScrollable &&
+                isUndecoratedNode(compose, matchHints) -> hasFullWidthChild(compose.children)
+
+            is TextNode if figma is TextNode &&
+                isUndecoratedNode(compose, matchHints) &&
+                isUndecoratedNode(figma, matchHints) -> {
+                val align = compose.textAlign.knownValue()
+                align == null || align == TextAlign.LEFT || align == TextAlign.START
+            }
+
+            is ContainerNode if figma is ContainerNode &&
+                compose.direction.knownValue() == LayoutDirection.STACK &&
+                !compose.isScrollable &&
+                isUndecoratedNode(compose, matchHints) &&
+                isUndecoratedNode(figma, matchHints) &&
+                compose.children.singleOrNull() is TextNode -> {
+                val text = compose.children.single() as TextNode
+                val align = text.textAlign.knownValue()
+                isUndecoratedNode(text, matchHints) &&
+                    (align == null || align == TextAlign.LEFT || align == TextAlign.START)
+            }
+
+            is ContainerNode if figma is ContainerNode &&
+                compose.direction.knownValue() == LayoutDirection.HORIZONTAL &&
+                !compose.isScrollable &&
+                isUndecoratedNode(compose, matchHints) &&
+                isUndecoratedNode(figma, matchHints) &&
+                compose.children.none { it.constraints.weight != IrValue.Absent } -> {
+                val figmaPrimary = figma.alignment.primary.knownValue()
+                val composePrimary = compose.alignment.primary.knownValue()
+                (figmaPrimary == null || figmaPrimary == PrimaryAlignment.START) &&
+                    (composePrimary == null || composePrimary == PrimaryAlignment.START)
+            }
+
+            else -> false
+        }
+    }
+
+    /**
+     * Allows a Compose container with `FILL` and `SPACE_BETWEEN` (or a weighted push child) to
+     * match a Figma `HUG` container that simulates `SPACE_BETWEEN` using a large (`>= 24dp`)
+     * uniform `itemSpacing`.
+     */
+    private fun isSimulatedSpaceBetweenHugVsFill(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        axis: SizingAxis,
+        figmaRule: SizingRule,
+        composeRule: SizingRule
+    ): Boolean {
+        if (figma !is ContainerNode || compose !is ContainerNode) return false
+        if (!axis.isPrimaryIn(figma.direction) || figmaRule != SizingRule.HUG || composeRule !is SizingRule.FILL) {
+            return false
+        }
+        val gapDp = figma.spacing.knownValue()?.gapDp(0)?.knownValue() ?: return false
+        if (!gapDp.isFinite() || gapDp < LARGE_SIMULATED_SPACE_BETWEEN_DP) return false
+        if (compose.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN) return true
+        val visualChildren = compose.children.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
+        return visualChildren.size >= 2 && visualChildren.any { child ->
+            val weight = child.constraints.weight.knownValue()?.value?.knownValue()
+            weight != null && weight.isFinite() && weight > 0f
+        }
+    }
+
+    /**
+     * Returns `true` when [node] carries no visual surface decoration (using `DesignSectionHints`
+     * for Figma frames when available, and otherwise checking for absent background, border, and
+     * known corner radius).
+     */
+    private fun isUndecoratedNode(node: LayoutNode, matchHints: LayoutMatchHints): Boolean {
+        val hint = matchHints.findDesignSection(node)
+        if (hint != null) return hint.isUndecoratedFrame
+        return node.style.background == IrValue.Absent &&
+            node.style.border == IrValue.Absent &&
+            node.style.cornerRadius !is IrValue.Known
+    }
+
+    /**
+     * Returns `true` when [children] (or any nested `RepeatNode` template) includes a full-width
+     * `FILL` child that stretches an undecorated vertical `Column`.
+     */
+    private fun hasFullWidthChild(children: List<LayoutNode>): Boolean = children.any { child ->
+        when (child) {
+            is RepeatNode -> hasFullWidthChild(child.nodes)
+            else -> {
+                val horizontal = child.constraints.horizontal
+                if (horizontal is IrValue.Unknown) {
+                    true
+                } else {
+                    val fill = horizontal.knownValue() as? SizingRule.FILL
+                    fill != null && fill.fraction !is IrValue.Unknown && isFullFill(fill)
+                }
+            }
+        }
+    }
     /**
      * Allows screen-root Compose containers to conform to root viewport artboards:
      * - Figma `FIXED` viewport bounds accept Compose `FILL` or omitted axis sizing (`RC-16`).
@@ -152,6 +338,61 @@ class SizingConstraintRule(
             compose.constraints.vertical.knownValue() is SizingRule.FILL
 
     /**
+     * Allows a full-viewport (`FILL` with fraction absent or >= 1) scrollable or lazy Compose container
+     * to match Figma's content-sized `HUG` on the scroll axis and Figma's screen-width/height `FIXED`
+     * viewport dimension on the cross-axis within [ValidationContext.toleranceDp].
+     *
+     * @param compose Matched Compose node being evaluated.
+     * @param axis Axis currently under evaluation.
+     * @param figmaRule Resolved Figma sizing rule on [axis].
+     * @param composeRule Effective Compose sizing rule on [axis].
+     * @param context Validation context carrying screen root viewport bounds and dp tolerance.
+     * @return `true` when the difference represents standard scrollable viewport sizing.
+     */
+    private fun isScrollableViewportSizingMatch(
+        compose: LayoutNode,
+        axis: SizingAxis,
+        figmaRule: SizingRule,
+        composeRule: SizingRule,
+        context: ValidationContext
+    ): Boolean {
+        if (compose !is ContainerNode || (!compose.isScrollable && !compose.isLazyContainer)) return false
+        if (composeRule !is SizingRule.FILL || !isFullFill(composeRule)) return false
+        val scrollAxis = scrollAxisFor(compose) ?: return false
+
+        if (axis == scrollAxis) {
+            return figmaRule == SizingRule.HUG
+        }
+        val fixed = figmaRule as? SizingRule.FIXED ?: return false
+        val fixedDp = fixed.measure.resolveDp().knownValue() ?: return false
+        val viewportDp = axis.selectViewportDp(context) ?: return false
+        return context.isWithinTolerance(viewportDp, fixedDp)
+    }
+
+    /**
+     * Returns `true` when [fill] requests the full available space on its axis (omitted fraction or >= 1.0).
+     *
+     * @param fill Compose `SizingRule.FILL` constraint.
+     * @return `true` when [fill] is un-fractioned or >= 1f.
+     */
+    private fun isFullFill(fill: SizingRule.FILL): Boolean {
+        val fraction = fill.fraction.knownValue() ?: return true
+        return fraction >= 1f
+    }
+
+    /**
+     * Resolves the scrolling axis of [compose] from its layout direction.
+     *
+     * @param compose Scrollable or lazy Compose container.
+     * @return Scrolling [SizingAxis], or `null` when non-linear or unknown.
+     */
+    private fun scrollAxisFor(compose: ContainerNode): SizingAxis? = when (compose.direction.knownValue()) {
+        LayoutDirection.VERTICAL -> SizingAxis.VERTICAL
+        LayoutDirection.HORIZONTAL -> SizingAxis.HORIZONTAL
+        else -> null
+    }
+
+    /**
      * Interprets omitted Compose axis sizing (`Absent`) using canonical IR semantics: `FILL` when
      * `constraints.weight` applies along the parent's primary axis, and implicit `HUG` otherwise.
      */
@@ -164,6 +405,11 @@ class SizingConstraintRule(
         if (composeAxis != IrValue.Absent) {
             return composeAxis
         }
+        if (axis == SizingAxis.HORIZONTAL && compose is ContainerNode &&
+            (hasFillingRowWeights(compose, context) || hasFullWidthFooterChild(compose, context))
+        ) {
+            return IrValue.Known(SizingRule.FILL())
+        }
         // TODO: Built-in Material 3 full-width components (e.g. TopAppBar, Scaffold, HorizontalDivider) should emit explicit sizing in :compose handlers rather than special-casing component names in :diff (ADR-05).
         return if (axis.isPrimaryIn(context.parentDirection) && compose.constraints.weight is IrValue.Known) {
             IrValue.Known(SizingRule.FILL())
@@ -172,6 +418,34 @@ class SizingConstraintRule(
         }
     }
 
+    /** A bounded Row fills when all participating weights require their allocated width. */
+    private fun hasFillingRowWeights(row: ContainerNode, context: ValidationContext): Boolean {
+        if (context.composeMaxWidthDp == null || row.name != "Row" || row.isScrollable ||
+            row.direction.knownValue() != LayoutDirection.HORIZONTAL
+        ) return false
+        var hasRequiredWeight = false
+        for (child in row.children) {
+            if (child is ChoiceNode || child is RepeatNode) return false
+            val value = child.constraints.weight
+            if (value == IrValue.Absent) continue
+            val weight = value.knownValue() ?: return false
+            val amount = weight.value.knownValue() ?: return false
+            if (!amount.isFinite() || amount <= 0f || weight.fill.knownValue() != true) return false
+            if (!child.isOptional) hasRequiredWeight = true
+        }
+        return hasRequiredWeight
+    }
+    /** A required full-width child gives a bounded footer the viewport width, including its insets. */
+    private fun hasFullWidthFooterChild(footer: ContainerNode, context: ValidationContext): Boolean {
+        if (context.composeMaxWidthDp == null || footer.direction.knownValue() != LayoutDirection.VERTICAL ||
+            footer.isScrollable || !context.matchHints.compose.isBottomBar(footer)
+        ) return false
+        return footer.children.any { child ->
+            if (child.isOptional) return@any false
+            val fill = child.constraints.horizontal.knownValue() as? SizingRule.FILL ?: return@any false
+            fill.fraction !is IrValue.Unknown && isFullFill(fill)
+        }
+    }
     /**
      * Compares fixed dp measurements on both sides within [ValidationContext.toleranceDp],
      * skipping unresolved [IrValue.Unknown] measures or tokens (FR-08, NFR-07).
@@ -375,6 +649,17 @@ class SizingConstraintRule(
             VERTICAL -> node.constraints.vertical
         }
 
+        /**
+         * Returns the screen root's known fixed viewport dimension in dp along this axis, if available.
+         *
+         * @param context Active validation context.
+         * @return Root width or height in dp, or `null` when unavailable.
+         */
+        fun selectViewportDp(context: ValidationContext): Float? = when (this) {
+            HORIZONTAL -> context.rootWidthDp
+            VERTICAL -> context.rootHeightDp
+        }
+
         fun isPrimaryIn(parentDirection: IrValue<LayoutDirection>): Boolean =
             parentDirection.knownValue() == primaryDirection
     }
@@ -402,5 +687,9 @@ class SizingConstraintRule(
         const val DEFAULT_ASPECT_RATIO_TOLERANCE: Float = 0.02f
 
         private const val WEIGHT_TOLERANCE: Float = 0.01f
+        private const val VECTOR_ICON_BOX_MAX_RATIO: Float = 1.6f
+        private const val MIN_STANDARD_ICON_BOX_DP: Float = 16f
+        private const val DEFAULT_MATERIAL_ICON_BOX_DP: Float = 24f
+        private const val LARGE_SIMULATED_SPACE_BETWEEN_DP: Float = 24f
     }
 }

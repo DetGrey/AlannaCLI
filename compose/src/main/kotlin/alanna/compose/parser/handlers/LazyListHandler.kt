@@ -146,8 +146,9 @@ class LazyListHandler : ComposableCallHandler {
     }
 
     /**
-     * Inspects the `LazyListScope` / `LazyGridScope` lambda block and extracts child item templates
-     * by delegating to [TransformContext.extractNodesFromBlock] under [TransformContext.inLazyListScope].
+     * Inspects the `LazyListScope` / `LazyGridScope` lambda block—or a forwarded `content` slot—and
+     * extracts child item templates by delegating to [TransformContext.extractNodesFromBlock] under
+     * [TransformContext.inLazyListScope].
      *
      * @param call The scrollable lazy list or grid call expression.
      * @param context Active transformation context.
@@ -157,9 +158,13 @@ class LazyListHandler : ComposableCallHandler {
         call: KtCallExpression,
         context: TransformContext
     ): List<LayoutNode> {
-        val lambda = PsiExpressionUtils.findLambda(call, "content")
-        val block = lambda?.bodyExpression ?: return emptyList()
-        return context.extractNodesFromBlock(block, context.copy(inLazyListScope = true))
+        val inlineBlock = PsiExpressionUtils.findLambda(call, "content")?.bodyExpression
+        if (inlineBlock != null) {
+            return context.extractNodesFromBlock(inlineBlock, context.copy(inLazyListScope = true))
+        }
+        val slot = HandlerExtractionUtils.resolveForwardedSlot(call, "content", context) ?: return emptyList()
+        slot.markConsumed()
+        return context.extractNodesFromBlock(slot.body, slot.callerContext.copy(inLazyListScope = true))
     }
 
     private companion object {

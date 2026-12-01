@@ -76,6 +76,7 @@ object ComposeModifierParser {
         var aspectRatio: IrValue<Float>? = null
         var offset: IrValue<LayoutOffset>? = null
         var hasSelfAlignment = false
+        var hasHorizontalScroll = false
         var matchHeightConstraintsFirst = false
 
         for (call in calls) {
@@ -98,6 +99,9 @@ object ComposeModifierParser {
                     val h = parseSingleDimension(call, "height", localDeclarations)
                     if (h != null) verticalSizing = IrValue.Known(h)
                 }
+                "heightIn" -> {
+                    if (verticalSizing == null) verticalSizing = IrValue.Unknown("Height depends on heightIn bounds")
+                }
                 "fillMaxWidth" -> {
                     val fraction = parseFraction(call)
                     horizontalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
@@ -111,17 +115,18 @@ object ComposeModifierParser {
                     horizontalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
                     verticalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
                 }
+                "horizontalScroll" -> hasHorizontalScroll = true
                 "weight" -> {
                     if (weight == null) weight = parseWeight(call)
                 }
                 "wrapContentWidth" -> {
-                    horizontalSizing = IrValue.Known(SizingRule.HUG)
+                    horizontalSizing = parseWrappingWidth(call)
                 }
                 "wrapContentHeight" -> {
                     verticalSizing = IrValue.Known(SizingRule.HUG)
                 }
                 "wrapContentSize" -> {
-                    horizontalSizing = IrValue.Known(SizingRule.HUG)
+                    horizontalSizing = parseWrappingWidth(call)
                     verticalSizing = IrValue.Known(SizingRule.HUG)
                 }
                 "background" -> {
@@ -212,6 +217,7 @@ object ComposeModifierParser {
             aspectRatio = aspectRatio,
             offset = offset,
             hasSelfAlignment = hasSelfAlignment,
+            hasHorizontalScroll = hasHorizontalScroll,
             unreadableChain = unreadable
         )
     }
@@ -279,6 +285,7 @@ object ComposeModifierParser {
         "size",
         "width",
         "height",
+        "heightIn",
         "fillMaxWidth",
         "fillMaxHeight",
         "fillMaxSize",
@@ -585,6 +592,12 @@ object ComposeModifierParser {
         return calls.asReversed()
     }
 
+    /** Marks a wrapping modifier that can remove the finite horizontal constraint. */
+    private fun parseWrappingWidth(call: KtCallExpression): IrValue<SizingRule> {
+        val unbounded = PsiExpressionUtils.findArgumentExpression(call, "unbounded", 1) ?: return IrValue.Known(SizingRule.HUG)
+        if (unbounded.text == "false") return IrValue.Known(SizingRule.HUG)
+        return IrValue.Unknown("Wrapping modifier can allow unbounded width")
+    }
     /**
      * Parses padding directly from a KtCallExpression (e.g. contentPadding = PaddingValues(...)).
      */
@@ -606,7 +619,8 @@ object ComposeModifierParser {
         val argument = call.valueArguments.singleOrNull()
         val uniform = all ?: argument?.takeIf { PsiExpressionUtils.extractArgumentName(it) == null }?.getArgumentExpression()
         if (uniform != null) {
-            val source = PsiExpressionUtils.resolveLocalValInitializer(uniform) ?: uniform
+            val bound = (uniform as? KtNameReferenceExpression)?.getReferencedName()?.let(localDeclarations::get)
+            val source = bound ?: PsiExpressionUtils.resolveLocalValInitializer(uniform) ?: uniform
             val constructor = PsiExpressionUtils.extractCallExpression(source)
             if (constructor != null && PsiExpressionUtils.extractIdentifierName(constructor) == "PaddingValues") {
                 return parsePadding(constructor, localDeclarations, visited + call)

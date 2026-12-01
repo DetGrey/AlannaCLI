@@ -5,9 +5,12 @@ import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.PaddingEdge
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
@@ -89,6 +92,7 @@ class AppBarHandler : ComposableCallHandler {
         return listOf(
             ContainerNode(
                 direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                padding = TOP_APP_BAR_DEFAULT_PADDING,
                 alignment = Alignment(primary = IrValue.Known(primaryAlign), counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
                 sourceLocation = location,
@@ -99,7 +103,14 @@ class AppBarHandler : ComposableCallHandler {
     }
 
     /**
-     * Reads the visible content of a bottom bar and lays it out horizontally.
+     * Reads the visible content of a bottom bar from an inline or forwarded `content` slot and
+     * lays it out horizontally.
+     *
+     * @param calleeName Name of the bottom bar composable (`BottomAppBar` or `NavigationBar`).
+     * @param call Bottom bar call expression.
+     * @param location 1-based source location of [call].
+     * @param context Active transformation context.
+     * @return Single-element list containing the mapped bottom bar [ContainerNode].
      */
     private fun handleBottomBar(
         calleeName: String,
@@ -107,8 +118,14 @@ class AppBarHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val lambda = PsiExpressionUtils.findLambda(call, "content")
-        val block = lambda?.bodyExpression
+        val inlineBlock = PsiExpressionUtils.findLambda(call, "content")?.bodyExpression
+        val (block, blockContext) = if (inlineBlock != null) {
+            inlineBlock to context
+        } else {
+            val slot = HandlerExtractionUtils.resolveForwardedSlot(call, "content", context)
+            slot?.markConsumed()
+            slot?.body to (slot?.callerContext ?: context)
+        }
         val children = mutableListOf<LayoutNode>()
 
         if (block != null) {
@@ -116,9 +133,9 @@ class AppBarHandler : ComposableCallHandler {
                 val itemCall = PsiExpressionUtils.extractCallExpression(statement)
                 val callee = PsiExpressionUtils.extractIdentifierName(itemCall)
                 if (itemCall != null && callee == "NavigationBarItem") {
-                    val itemLoc = context.extractSourceLocation(itemCall, context)
-                    val iconNodes = HandlerExtractionUtils.extractSlot(itemCall, "icon", context)
-                    val labelNodes = HandlerExtractionUtils.extractSlot(itemCall, "label", context)
+                    val itemLoc = blockContext.extractSourceLocation(itemCall, blockContext)
+                    val iconNodes = HandlerExtractionUtils.extractSlot(itemCall, "icon", blockContext)
+                    val labelNodes = HandlerExtractionUtils.extractSlot(itemCall, "label", blockContext)
 
                     children.add(
                         ContainerNode(
@@ -130,7 +147,7 @@ class AppBarHandler : ComposableCallHandler {
                         )
                     )
                 } else {
-                    children.addAll(context.parseExpression(statement, context))
+                    children.addAll(blockContext.parseExpression(statement, blockContext))
                 }
             }
         }
@@ -152,6 +169,14 @@ class AppBarHandler : ComposableCallHandler {
         val SMALL_TOP_APP_BAR_CONSTRAINTS = SizingConstraints(
             horizontal = IrValue.Known(SizingRule.FILL()),
             vertical = IrValue.Known(SizingRule.FIXED(64f))
+        )
+        // Material 3 distributes top bar horizontal edge insets across bar padding, IconButton touch targets, and title inset.
+        val MATERIAL_HORIZONTAL_INSET_UNKNOWN: IrValue<DimensionValue> =
+            IrValue.Unknown("Material TopAppBar horizontal inset is managed by Material 3")
+        val TOP_APP_BAR_DEFAULT_PADDING: IrValue<PaddingValues> = IrValue.Known(
+            PaddingValues()
+                .withContribution(PaddingEdge.START, MATERIAL_HORIZONTAL_INSET_UNKNOWN)
+                .withContribution(PaddingEdge.END, MATERIAL_HORIZONTAL_INSET_UNKNOWN)
         )
     }
 }

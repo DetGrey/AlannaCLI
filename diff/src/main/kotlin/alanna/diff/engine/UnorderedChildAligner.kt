@@ -2,6 +2,7 @@ package alanna.diff.engine
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
 import java.util.Locale
@@ -33,27 +34,38 @@ internal class UnorderedChildAligner(
      */
     fun align(
         figmaChildren: List<LayoutNode>,
-        visualCompose: List<LayoutNode>
+        visualCompose: List<LayoutNode>,
+        matchHints: LayoutMatchHints = LayoutMatchHints(),
+        isTopAppBarParent: Boolean = false
     ): ChildAlignmentResult {
         val figma = if (figmaChildren is RandomAccess) figmaChildren else figmaChildren.toList()
 
         // Step A: Expand ChoiceNodes and pre-unwrap qualifying Compose wrappers (up to depth 2).
         val expandedCompose = expandUnorderedChoices(figma, visualCompose)
-        val (resolvedCompose, preUnwrapped) = unwrapMultiSectionWrappers(expandedCompose, figma, depth = 0)
+        val (resolvedCompose, preUnwrapped) = unwrapMultiSectionWrappers(expandedCompose, figma, depth = 0, matchHints)
         var didUnwrap = preUnwrapped
 
         val matchedFigma = BooleanArray(figma.size)
         val matchedStepsByComposeIndex = arrayOfNulls<ChildAlignmentStep>(resolvedCompose.size)
 
         // Step B: Pair concrete siblings greedily by score, then pair RepeatNodes.
-        pairConcreteAndRepeatNodes(figma, resolvedCompose, matchedFigma, matchedStepsByComposeIndex)
+        pairConcreteAndRepeatNodes(
+            figma = figma,
+            compose = resolvedCompose,
+            matchedFigma = matchedFigma,
+            matchedStepsByComposeIndex = matchedStepsByComposeIndex,
+            matchHints = matchHints,
+            isTopAppBarParent = isTopAppBarParent
+        )
 
         // Step C: Fallback-unwrap still-unmatched wrappers if any inner child matches leftover Figma siblings.
         val unwrappedStepsByComposeIndex = unwrapRemainingSingleWrappers(
             resolvedCompose = resolvedCompose,
             figma = figma,
             matchedFigma = matchedFigma,
-            matchedStepsByComposeIndex = matchedStepsByComposeIndex
+            matchedStepsByComposeIndex = matchedStepsByComposeIndex,
+            matchHints = matchHints,
+            isTopAppBarParent = isTopAppBarParent
         )
         if (unwrappedStepsByComposeIndex.any { it != null }) {
             didUnwrap = true
@@ -111,7 +123,8 @@ internal class UnorderedChildAligner(
     private fun unwrapMultiSectionWrappers(
         nodes: List<LayoutNode>,
         figma: List<LayoutNode>,
-        depth: Int
+        depth: Int,
+        matchHints: LayoutMatchHints
     ): Pair<List<LayoutNode>, Boolean> {
         if (depth >= MAX_UNORDERED_WRAPPER_UNWRAP_DEPTH || figma.size < 2) {
             return nodes to false
@@ -119,10 +132,10 @@ internal class UnorderedChildAligner(
         var anyUnwrapped = false
         val result = mutableListOf<LayoutNode>()
         for (node in nodes) {
-            if (node is ContainerNode && shouldPreUnwrapMultiSectionWrapper(node, figma, depth)) {
+            if (node is ContainerNode && shouldPreUnwrapMultiSectionWrapper(node, figma, depth, matchHints)) {
                 anyUnwrapped = true
                 val innerVisual = expandUnorderedChoices(figma, filterVisualComposeNodes(node.children))
-                val (deeplyUnwrapped, _) = unwrapMultiSectionWrappers(innerVisual, figma, depth + 1)
+                val (deeplyUnwrapped, _) = unwrapMultiSectionWrappers(innerVisual, figma, depth + 1, matchHints)
                 result.addAll(deeplyUnwrapped)
             } else {
                 result.add(node)
@@ -139,7 +152,8 @@ internal class UnorderedChildAligner(
     private fun shouldPreUnwrapMultiSectionWrapper(
         wrapper: ContainerNode,
         figma: List<LayoutNode>,
-        depth: Int
+        depth: Int,
+        matchHints: LayoutMatchHints
     ): Boolean {
         val wrapperName = wrapper.name?.trim()?.lowercase(Locale.ROOT)
         // Never unwrap a named domain component when a Figma sibling carries that same non-generic name.
@@ -158,7 +172,8 @@ internal class UnorderedChildAligner(
             nodes = innerVisual,
             figma = figma,
             remainingDepth = MAX_UNORDERED_WRAPPER_UNWRAP_DEPTH - depth,
-            matchedIndices = matchedIndices
+            matchedIndices = matchedIndices,
+            matchHints = matchHints
         )
         return matchedIndices.size >= 2
     }
@@ -216,7 +231,8 @@ internal class UnorderedChildAligner(
         nodes: List<LayoutNode>,
         figma: List<LayoutNode>,
         remainingDepth: Int,
-        matchedIndices: MutableSet<Int>
+        matchedIndices: MutableSet<Int>,
+        matchHints: LayoutMatchHints
     ) {
         if (remainingDepth <= 0) return
         for (node in nodes) {
@@ -224,7 +240,7 @@ internal class UnorderedChildAligner(
                 is RepeatNode -> {
                     for (figmaIndex in figma.indices) {
                         val figmaContainer = figma[figmaIndex] as? ContainerNode ?: continue
-                        if (scoreWrappedRepeatCandidate(node, figmaContainer, figmaIndex) != null) {
+                        if (scoreWrappedRepeatCandidate(node, figmaContainer, figmaIndex, matchHints) != null) {
                             matchedIndices.add(figmaIndex)
                         }
                     }
@@ -232,7 +248,9 @@ internal class UnorderedChildAligner(
                 is ContainerNode -> {
                     var matchedDirectly = false
                     for (figmaIndex in figma.indices) {
-                        if (scorer.scoreForUnorderedMatch(figma[figmaIndex], node) > 0) {
+                        val effectiveCompose = foldSingleChildComposeContainer(node, figma[figmaIndex], matchHints)
+                        val effectiveFigma = unwrapOrFoldFigmaWrapper(figma[figmaIndex], effectiveCompose, matchHints)
+                        if (scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose) > 0) {
                             matchedIndices.add(figmaIndex)
                             matchedDirectly = true
                         }
@@ -243,14 +261,15 @@ internal class UnorderedChildAligner(
                             nodes = expandUnorderedChoices(figma, filterVisualComposeNodes(node.children)),
                             figma = figma,
                             remainingDepth = remainingDepth - 1,
-                            matchedIndices = matchedIndices
+                            matchedIndices = matchedIndices,
+                            matchHints = matchHints
                         )
                     }
                 }
                 is ChoiceNode -> Unit
                 else -> {
                     for (figmaIndex in figma.indices) {
-                        val effectiveFigma = unwrapUnstyledFigmaLeafWrapper(figma[figmaIndex], node)
+                        val effectiveFigma = unwrapOrFoldFigmaWrapper(figma[figmaIndex], node, matchHints)
                         if (scorer.scoreForUnorderedMatch(effectiveFigma, node) > 0) {
                             matchedIndices.add(figmaIndex)
                         }
@@ -272,10 +291,19 @@ internal class UnorderedChildAligner(
         figma: List<LayoutNode>,
         compose: List<LayoutNode>,
         matchedFigma: BooleanArray,
-        matchedStepsByComposeIndex: Array<ChildAlignmentStep?>
+        matchedStepsByComposeIndex: Array<ChildAlignmentStep?>,
+        matchHints: LayoutMatchHints,
+        isTopAppBarParent: Boolean
     ): Int {
-        val concreteMatches = pairConcreteNodes(figma, compose, matchedFigma, matchedStepsByComposeIndex)
-        val repeatMatches = pairRepeatNodes(figma, compose, matchedFigma, matchedStepsByComposeIndex)
+        val concreteMatches = pairConcreteNodes(
+            figma = figma,
+            compose = compose,
+            matchedFigma = matchedFigma,
+            matchedStepsByComposeIndex = matchedStepsByComposeIndex,
+            matchHints = matchHints,
+            isTopAppBarParent = isTopAppBarParent
+        )
+        val repeatMatches = pairRepeatNodes(figma, compose, matchedFigma, matchedStepsByComposeIndex, matchHints)
         return concreteMatches + repeatMatches
     }
 
@@ -286,19 +314,27 @@ internal class UnorderedChildAligner(
         figma: List<LayoutNode>,
         compose: List<LayoutNode>,
         matchedFigma: BooleanArray,
-        matchedStepsByComposeIndex: Array<ChildAlignmentStep?>
+        matchedStepsByComposeIndex: Array<ChildAlignmentStep?>,
+        matchHints: LayoutMatchHints,
+        isTopAppBarParent: Boolean
     ): Int {
         var matchedCount = 0
-        val candidates = collectUnorderedCandidates(figma, compose, matchedFigma)
+        val candidates = collectUnorderedCandidates(figma, compose, matchedFigma, matchHints, isTopAppBarParent)
         for (candidate in candidates) {
             if (matchedFigma[candidate.figmaIndex] || matchedStepsByComposeIndex[candidate.composeIndex] != null) {
                 continue
             }
             matchedFigma[candidate.figmaIndex] = true
-            val composeNode = compose[candidate.composeIndex]
-            val targetFigma = unwrapUnstyledFigmaLeafWrapper(figma[candidate.figmaIndex], composeNode)
+            val rawFigma = figma[candidate.figmaIndex]
+            val effectiveCompose = foldSingleChildComposeContainer(
+                compose = compose[candidate.composeIndex],
+                figma = rawFigma,
+                matchHints = matchHints,
+                isTopAppBarSlot = isTopAppBarParent
+            )
+            val targetFigma = unwrapOrFoldFigmaWrapper(rawFigma, effectiveCompose, matchHints)
             matchedStepsByComposeIndex[candidate.composeIndex] =
-                ChildAlignmentStep.MatchedPair(targetFigma, composeNode)
+                ChildAlignmentStep.MatchedPair(targetFigma, effectiveCompose)
             matchedCount++
         }
         return matchedCount
@@ -311,7 +347,9 @@ internal class UnorderedChildAligner(
     private fun collectUnorderedCandidates(
         figma: List<LayoutNode>,
         compose: List<LayoutNode>,
-        matchedFigma: BooleanArray
+        matchedFigma: BooleanArray,
+        matchHints: LayoutMatchHints,
+        isTopAppBarParent: Boolean
     ): List<UnorderedPairCandidate> {
         val candidates = mutableListOf<UnorderedPairCandidate>()
         for (composeIndex in compose.indices) {
@@ -319,8 +357,14 @@ internal class UnorderedChildAligner(
             if (composeNode is RepeatNode || composeNode is ChoiceNode) continue
             for (figmaIndex in figma.indices) {
                 if (matchedFigma[figmaIndex]) continue
-                val effectiveFigma = unwrapUnstyledFigmaLeafWrapper(figma[figmaIndex], composeNode)
-                val score = scorer.scoreForUnorderedMatch(effectiveFigma, composeNode)
+                val effectiveCompose = foldSingleChildComposeContainer(
+                    compose = composeNode,
+                    figma = figma[figmaIndex],
+                    matchHints = matchHints,
+                    isTopAppBarSlot = isTopAppBarParent
+                )
+                val effectiveFigma = unwrapOrFoldFigmaWrapper(figma[figmaIndex], effectiveCompose, matchHints)
+                val score = scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose)
                 if (score > 0) {
                     candidates.add(UnorderedPairCandidate(figmaIndex, composeIndex, score))
                 }
@@ -342,14 +386,15 @@ internal class UnorderedChildAligner(
         figma: List<LayoutNode>,
         compose: List<LayoutNode>,
         matchedFigma: BooleanArray,
-        matchedStepsByComposeIndex: Array<ChildAlignmentStep?>
+        matchedStepsByComposeIndex: Array<ChildAlignmentStep?>,
+        matchHints: LayoutMatchHints
     ): Int {
         var matchedCount = 0
         for (composeIndex in compose.indices) {
             val node = compose[composeIndex]
             if (node !is RepeatNode || matchedStepsByComposeIndex[composeIndex] != null) continue
 
-            val wrappedListMatchIndex = findBestWrappedRepeatContainerIndex(node, figma, matchedFigma)
+            val wrappedListMatchIndex = findBestWrappedRepeatContainerIndex(node, figma, matchedFigma, matchHints)
             if (wrappedListMatchIndex != null) {
                 matchedFigma[wrappedListMatchIndex] = true
                 // MatchedPair delegates the RepeatNode against figmaContainer.children in IRConformanceDiffVisitor.
@@ -366,7 +411,8 @@ internal class UnorderedChildAligner(
                 repeat = node,
                 remainingFigma = remainingFigmaNodes,
                 requiredTrailingSlots = 0L,
-                nextRequiredSibling = null
+                nextRequiredSibling = null,
+                matchHints = matchHints
             )
             val qualifiedMatch = filterQualifyingRepeatGroups(node, rawMatch.matchedGroups)
             for (consumedOffset in 0 until qualifiedMatch.consumedFigmaCount) {
@@ -408,13 +454,14 @@ internal class UnorderedChildAligner(
     private fun findBestWrappedRepeatContainerIndex(
         repeat: RepeatNode,
         figma: List<LayoutNode>,
-        matchedFigma: BooleanArray
+        matchedFigma: BooleanArray,
+        matchHints: LayoutMatchHints
     ): Int? {
         var bestCandidate: WrappedRepeatCandidate? = null
         for (figmaIndex in figma.indices) {
             if (matchedFigma[figmaIndex]) continue
             val figmaContainer = figma[figmaIndex] as? ContainerNode ?: continue
-            val candidate = scoreWrappedRepeatCandidate(repeat, figmaContainer, figmaIndex) ?: continue
+            val candidate = scoreWrappedRepeatCandidate(repeat, figmaContainer, figmaIndex, matchHints) ?: continue
             if (bestCandidate == null || isBetterWrappedRepeatCandidate(candidate, bestCandidate)) {
                 bestCandidate = candidate
             }
@@ -429,7 +476,8 @@ internal class UnorderedChildAligner(
     private fun scoreWrappedRepeatCandidate(
         repeat: RepeatNode,
         figmaContainer: ContainerNode,
-        figmaIndex: Int
+        figmaIndex: Int,
+        matchHints: LayoutMatchHints
     ): WrappedRepeatCandidate? {
         val totalChildren = figmaContainer.children.size
         if (totalChildren < 2) return null
@@ -438,7 +486,8 @@ internal class UnorderedChildAligner(
             repeat = repeat,
             remainingFigma = figmaContainer.children,
             requiredTrailingSlots = 0L,
-            nextRequiredSibling = null
+            nextRequiredSibling = null,
+            matchHints = matchHints
         )
         if (match.matchedGroups.size < 2 || match.consumedFigmaCount * 2 < totalChildren) {
             return null
@@ -491,7 +540,9 @@ internal class UnorderedChildAligner(
         resolvedCompose: List<LayoutNode>,
         figma: List<LayoutNode>,
         matchedFigma: BooleanArray,
-        matchedStepsByComposeIndex: Array<ChildAlignmentStep?>
+        matchedStepsByComposeIndex: Array<ChildAlignmentStep?>,
+        matchHints: LayoutMatchHints,
+        isTopAppBarParent: Boolean
     ): Array<List<ChildAlignmentStep>?> {
         val unwrappedStepsByComposeIndex = arrayOfNulls<List<ChildAlignmentStep>>(resolvedCompose.size)
         if (matchedFigma.all { it }) return unwrappedStepsByComposeIndex
@@ -503,7 +554,9 @@ internal class UnorderedChildAligner(
                 wrapper = wrapper,
                 figma = figma,
                 matchedFigma = matchedFigma,
-                remainingDepth = MAX_UNORDERED_WRAPPER_UNWRAP_DEPTH
+                remainingDepth = MAX_UNORDERED_WRAPPER_UNWRAP_DEPTH,
+                matchHints = matchHints,
+                isTopAppBarParent = isTopAppBarParent
             )
         }
         return unwrappedStepsByComposeIndex
@@ -517,7 +570,9 @@ internal class UnorderedChildAligner(
         wrapper: ContainerNode,
         figma: List<LayoutNode>,
         matchedFigma: BooleanArray,
-        remainingDepth: Int
+        remainingDepth: Int,
+        matchHints: LayoutMatchHints,
+        isTopAppBarParent: Boolean
     ): List<ChildAlignmentStep>? {
         if (remainingDepth <= 0 || matchedFigma.all { it }) return null
 
@@ -526,7 +581,14 @@ internal class UnorderedChildAligner(
         if (innerCompose.isEmpty()) return null
 
         val innerMatchedSteps = arrayOfNulls<ChildAlignmentStep>(innerCompose.size)
-        val matchedCount = pairConcreteAndRepeatNodes(figma, innerCompose, matchedFigma, innerMatchedSteps)
+        val matchedCount = pairConcreteAndRepeatNodes(
+            figma = figma,
+            compose = innerCompose,
+            matchedFigma = matchedFigma,
+            matchedStepsByComposeIndex = innerMatchedSteps,
+            matchHints = matchHints,
+            isTopAppBarParent = isTopAppBarParent
+        )
         val nestedUnwrappedSteps = arrayOfNulls<List<ChildAlignmentStep>>(innerCompose.size)
         var nestedMatches = 0
 
@@ -534,7 +596,14 @@ internal class UnorderedChildAligner(
             for (i in innerCompose.indices) {
                 if (innerMatchedSteps[i] != null) continue
                 val childContainer = innerCompose[i] as? ContainerNode ?: continue
-                val childSteps = tryMatchRemainingWrapper(childContainer, figma, matchedFigma, remainingDepth - 1)
+                val childSteps = tryMatchRemainingWrapper(
+                    childContainer,
+                    figma,
+                    matchedFigma,
+                    remainingDepth - 1,
+                    matchHints,
+                    isTopAppBarParent = false
+                )
                 if (childSteps != null) {
                     nestedUnwrappedSteps[i] = childSteps
                     nestedMatches++

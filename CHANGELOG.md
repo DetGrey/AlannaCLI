@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compose IR now identifies wrapping layouts from `FlowRow` and `FlowColumn` and reports line spacing, line placement, and declared limits in JSON and ASCII.
 
 ### Fixed
+- Match the two rows of a footer form inside a design margin. Keep confirmed shadow layers out of the content count and compare the external gap to the preceding control independently of the form's padding.
+- Keep grouped-list matching when an action label changes, using two distinct literal prefixes from interpolated text as evidence when they identify a unique section.
+- Match separately positioned Scaffold bottom bars with nested Figma sections on the supported grouped-list layout. When the fixed section and repeated items visibly change order, report `CHILD_ORDER_MISMATCH` and continue checking the matched sections.
 - Fixed issue where Figma `BOOLEAN_OPERATION` nodes (and compound vector icons with nested paths and unions) were mapped to nested `STACK` containers, now collapsing them directly into a single canonical `LeafNode(kind = LeafKind.ICON)` with outer bounding constraints and inherited fills.
 - Conditional modifier branches containing exclusively layout-neutral modifiers (such as `.then(if (condition) Modifier.clickable { } else Modifier)`) are now recognized as layout-neutral in `ComposeModifierParser`, preserving preceding sizing constraints (such as `fillMaxWidth()`) and container padding instead of invalidating them.
 - Fixed issue where `MaterialTheme.shapes.*` tokens in `.clip()`, `Card(shape = ...)`, buttons, chips, and text fields fell back to `Unknown("Clip shape could not be read")` instead of resolving to concrete corner radius values.
@@ -48,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed regression where `Modifier.aspectRatio` triggered fail-safe checks in `hasUnreadableModifier`, invalidating valid sizing constraints (e.g. `width(100.dp)`) across modifier chains.
 
 ### Changed
+- Layout comparison hints travel alongside the layout trees. The Kotlin `LayoutNode` API no longer exposes the Scaffold slot or design-frame hints. Serialized layout dumps retain their existing fields.
+- Internal diff traversal can emit a `GroupedContent` alignment step for a Figma frame grouping a Scaffold's list and bottom bar. The layout dumps retain their existing format.
 - Breaking internal `:cli` orchestrator API change: `PipelineOrchestrator` and `ValidationPipelineOrchestrator` now separate `validate(ValidateRequest): ValidationResult` from `dumpIr(DumpIrRequest): DumpIrResult` over shared `IngestionOptions` and `PipelineFailure`, and `AlannaCommand` now exits with code `2` (instead of `1`) on fatal syntax, Figma, configuration, or CLI usage errors while reserving exit code `1` for layout validation failures.
 - Breaking internal `:diff` API change. `ChildAlignmentStep` includes `TypeMismatch`. The default diff engine aligns concrete children with one-element lookahead and reports `MISSING_NODE_ERROR`, `EXTRA_NODE_WARNING`, and `NODE_TYPE_MISMATCH`.
 - Breaking IR output change. Figma `LeafKind.ICON` nodes (`VECTOR` and collapsed `BOOLEAN_OPERATION`) now map their solid vector fill to `LeafNode.tint` instead of `StyleProperties.background` (leaving `style.background` `Absent`), aligning 1:1 with Compose `Icon(..., tint = ...)` and mirroring `TextNode.color`.

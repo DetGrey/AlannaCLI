@@ -3,12 +3,19 @@ package alanna.core.ir.transform
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DesignSectionHints
+import alanna.core.ir.DesignVerticalBounds
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
@@ -113,5 +120,90 @@ class SystemUiPruningPassTest {
         assertEquals(listOf(content), prunedChoice.branches.single().nodes)
         val prunedRepeat = assertIs<RepeatNode>(pruned.children[1])
         assertEquals(listOf(content), prunedRepeat.nodes)
+    }
+
+    /**
+     * Builds a root with one top-level container of [heightDp] holding the given [texts] and an icon.
+     */
+    private fun rootWithTopBar(heightDp: Float, texts: List<String>): ContainerNode {
+        val bar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Container",
+            constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(heightDp))),
+            children = texts.map { TextNode(it, IrValue.Known(12f)) } + LeafNode(kind = LeafKind.ICON)
+        )
+        val body = TextNode("Body", IrValue.Known(14f))
+        return ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Screen",
+            children = listOf(bar, body)
+        )
+    }
+
+    /**
+     * Verifies that a generic-named, short top container with one clock text and icons is pruned.
+     */
+    @Test
+    fun `prunes generic-named status bar with clock text and icons`() {
+        val pruned = assertIs<ContainerNode>(rootWithTopBar(24f, listOf("09:41")).pruneSystemUiNodes())
+        assertEquals(listOf("Body"), pruned.children.map { (it as TextNode).text })
+    }
+
+    /**
+     * Verifies that tall containers, extra texts, or non-clock texts are kept.
+     */
+    @ParameterizedTest(name = "keeps top container with height {0} and texts {1}")
+    @MethodSource("keptTopBars")
+    fun `keeps top container that is not a status bar`(heightDp: Float, texts: List<String>) {
+        val pruned = assertIs<ContainerNode>(rootWithTopBar(heightDp, texts).pruneSystemUiNodes())
+        assertEquals(2, pruned.children.size)
+    }
+
+    /** Original bounds locate an unnamed bar inside a top-screen overlay. */
+    @ParameterizedTest
+    @ValueSource(floats = [0f, 60f])
+    fun `prunes the generic bar only at the screen top`(barTop: Float) {
+        val root = rootWithTopBar(24f, listOf("09:41")).copy(id = "screen")
+        val bar = assertIs<ContainerNode>(root.children.first()).copy(
+            id = "bar",
+            constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.HUG))
+        )
+        val header = root.copy(id = "header", isOverlay = true, children = listOf(bar))
+        val screen = root.copy(children = listOf(header, root.children.last()))
+        val hints = LayoutMatchHints(
+            designSections = mapOf(
+                "screen" to DesignSectionHints(DesignVerticalBounds(0f, 800f), false),
+                "header" to DesignSectionHints(DesignVerticalBounds(0f, 100f), false),
+                "bar" to DesignSectionHints(DesignVerticalBounds(barTop, barTop + 24f), false, heightDp = 24f)
+            )
+        )
+
+        val pruned = assertIs<ContainerNode>(screen.pruneSystemUiNodes(matchHints = hints))
+        val prunedHeader = assertIs<ContainerNode>(pruned.children.first())
+
+        assertEquals(if (barTop == 0f) emptyList() else listOf(bar), prunedHeader.children)
+    }
+
+    /** A clock by itself or alongside a non-icon leaf is ordinary content. */
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `keeps clock with no status icons`(addGenericLeaf: Boolean) {
+        val root = rootWithTopBar(24f, listOf("09:41"))
+        val bar = assertIs<ContainerNode>(root.children.first())
+        val leaves = bar.children.filterIsInstance<TextNode>()
+        val changedBar = bar.copy(children = if (addGenericLeaf) leaves + LeafNode(kind = LeafKind.GENERIC) else leaves)
+        val screen = root.copy(children = listOf(changedBar, root.children.last()))
+
+        assertEquals(screen, screen.pruneSystemUiNodes())
+    }
+    companion object {
+        /** Top-bar variants that must not be treated as an OS status bar. */
+        @JvmStatic
+        fun keptTopBars(): List<Arguments> = listOf(
+            Arguments.of(56f, listOf("09:41")),
+            Arguments.of(24f, listOf("09:41", "Inbox")),
+            Arguments.of(24f, listOf("Title")),
+            Arguments.of(24f, emptyList<String>())
+        )
     }
 }

@@ -19,7 +19,10 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
  * Call handler for button primitives in Jetpack Compose:
- * `Button`, `ElevatedButton`, `FilledTonalButton`, `OutlinedButton`, `TextButton`, and `IconButton`.
+ * `Button`, `ElevatedButton`, `FilledTonalButton`, `OutlinedButton`, `TextButton`,
+ * `IconButton`, `IconToggleButton`, `FilledIconButton`, `FilledTonalIconButton`,
+ * `OutlinedIconButton`, `FilledIconToggleButton`, `FilledTonalIconToggleButton`,
+ * `OutlinedIconToggleButton`, and FloatingActionButton variants.
  *
  * Maps buttons into canonical [ContainerNode] instances with [LayoutDirection.HORIZONTAL],
  * centered alignment, visual styling (shape, border, background), and extracted child elements.
@@ -33,6 +36,13 @@ class ButtonHandler : ComposableCallHandler {
         "OutlinedButton",
         "TextButton",
         "IconButton",
+        "IconToggleButton",
+        "FilledIconButton",
+        "FilledTonalIconButton",
+        "OutlinedIconButton",
+        "FilledIconToggleButton",
+        "FilledTonalIconToggleButton",
+        "OutlinedIconToggleButton",
         "FloatingActionButton",
         "SmallFloatingActionButton",
         "LargeFloatingActionButton",
@@ -90,17 +100,24 @@ class ButtonHandler : ComposableCallHandler {
             defaultRadius = defaultButtonCornerRadius
         )
 
-        val defaultBorder = if (calleeName == "OutlinedButton") {
+        val defaultBorder = if (calleeName in OUTLINED_BUTTONS) {
             IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outline")))
         } else {
             IrValue.Absent
         }
         val border = HandlerExtractionUtils.extractBorder(call, defaultBorder)
 
-        val background = HandlerExtractionUtils.extractContainerColor(
-            call = call,
-            defaultReason = "Button color comes from the component"
-        )
+        val background = if (calleeName in TRANSPARENT_ICON_BUTTONS &&
+            PsiExpressionUtils.findArgumentExpression(call, "colors") == null
+        ) {
+            // Standard IconButton / IconToggleButton render a transparent 48dp touch target by default.
+            IrValue.Absent
+        } else {
+            HandlerExtractionUtils.extractContainerColor(
+                call = call,
+                defaultReason = "Button color comes from the component"
+            )
+        }
 
         return StyleProperties(
             background = background,
@@ -111,4 +128,16 @@ class ButtonHandler : ComposableCallHandler {
 
     // Material 3 standard buttons default to stadium/circle shape (CircleShape)
     val defaultButtonCornerRadius: CornerRadius = CornerRadius.Circular
+
+    private companion object {
+        val TRANSPARENT_ICON_BUTTONS: Set<String> = setOf(
+            "IconButton",
+            "IconToggleButton"
+        )
+        val OUTLINED_BUTTONS: Set<String> = setOf(
+            "OutlinedButton",
+            "OutlinedIconButton",
+            "OutlinedIconToggleButton"
+        )
+    }
 }

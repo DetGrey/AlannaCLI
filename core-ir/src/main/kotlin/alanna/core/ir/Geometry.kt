@@ -128,9 +128,10 @@ sealed interface Spacing {
         override fun gapDp(index: Int): IrValue<Float> = IrValue.Known(valueDp)
     }
 
+    /** Holds one distance per gap. A null value means that gap has no fixed distance. */
     @Serializable
     @SerialName("variable")
-    data class Variable(val valuesDp: List<Float>) : Spacing {
+    data class Variable(val valuesDp: List<Float?>) : Spacing {
         /**
          * Returns the distance at this gap when present.
          */

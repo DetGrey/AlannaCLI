@@ -102,7 +102,8 @@ data class FigmaFrameNode(
     override val strokeWeight: Float? = null,
     override val cornerRadius: Float? = null,
     override val rectangleCornerRadii: List<Float?> = emptyList(),
-    val clipsContent: Boolean = false
+    val clipsContent: Boolean = false,
+    val effects: List<JsonElement> = emptyList()
 ) : FigmaAutoLayoutNode
 
 /**
@@ -152,7 +153,9 @@ data class FigmaVectorNode(
     override val strokes: List<FigmaPaint>? = emptyList(),
     override val strokeWeight: Float? = null,
     override val cornerRadius: Float? = null,
-    override val rectangleCornerRadii: List<Float?> = emptyList()
+    override val rectangleCornerRadii: List<Float?> = emptyList(),
+    val effects: List<JsonElement> = emptyList(),
+    val absoluteRenderBounds: FigmaBoundingBox? = null
 ) : FigmaSizedNode, FigmaStyledNode
 
 /**

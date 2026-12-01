@@ -651,6 +651,53 @@ class ComposeIrTransformerTest {
         assertEquals("Unwrapped text", textNode.text)
     }
 
+    /** A fixed false flag removes the hidden child and leaves the next sibling in place. */
+    @ParameterizedTest
+    @ValueSource(strings = ["false", "hidden"])
+    fun `omits AnimatedVisibility content when the flag is false`(
+        argument: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "VisibilityScreen.kt",
+            """
+            package test
+
+            @Composable
+            fun VisibilityScreen() {
+                val hidden = false
+                AnimatedVisibility(visible = $argument) { Text("Hidden") }
+                Text("Still here")
+            }
+            """.trimIndent()
+        )
+
+        assertEquals("Still here", assertIs<TextNode>(root).text)
+    }
+
+    /** Retains both settled states when visibility is supplied by the app at runtime. */
+    @Test
+    fun `keeps both alternatives for runtime AnimatedVisibility`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "VisibilityScreen.kt",
+            """
+            package test
+
+            @Composable
+            fun VisibilityScreen(expanded: Boolean) {
+                AnimatedVisibility(expanded) { Text("Details") }
+            }
+            """.trimIndent()
+        )
+
+        val alternatives = assertIs<ChoiceNode>(root).branches.map { branch ->
+            branch.nodes.map { assertIs<TextNode>(it).text }
+        }
+        assertEquals(listOf(listOf("Details"), emptyList()), alternatives)
+    }
     /**
      * Checks that the transformer wraps styled custom wrapper in ContainerNode with stack direction.
      */
@@ -2070,5 +2117,341 @@ class ComposeIrTransformerTest {
         assertEquals("Column", firstChild.name)
         assertEquals("CustomFrame", secondChild.name)
         assertEquals(IrValue.Known(PaddingValues.all(16f)), secondChild.padding)
+    }
+
+    /**
+     * Verifies that an inlined dropdown-picker helper hosting a neutral anchor Box with a
+     * fillMaxSize Row and a closed DropdownMenu collapses the Box into the Row, propagates
+     * call-site weight and height onto the Row, and emits no REDUNDANT_BOX_WRAPPER warning.
+     */
+    @Test
+    fun `unwraps neutral dropdown anchor Box and forwards helper weight and height to trigger Row`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "CategoryPickerScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.Row
+            import androidx.compose.foundation.layout.fillMaxSize
+            import androidx.compose.foundation.layout.height
+            import androidx.compose.foundation.shape.RoundedCornerShape
+            import androidx.compose.material3.DropdownMenu
+            import androidx.compose.material3.DropdownMenuItem
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.runtime.getValue
+            import androidx.compose.runtime.mutableStateOf
+            import androidx.compose.runtime.remember
+            import androidx.compose.runtime.setValue
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun CategoryPickerScreen() {
+                Row {
+                    CategoryPicker(Modifier.weight(1f).height(36.dp))
+                }
+            }
+
+            @Composable
+            private fun CategoryPicker(modifier: Modifier) {
+                var expanded by remember { mutableStateOf(false) }
+                Box(modifier) {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color(0xFF3A233D), RoundedCornerShape(12.dp))
+                    ) {
+                        Text("Category")
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        DropdownMenuItem(text = { Text("Dairy") }, onClick = {})
+                    }
+                }
+            }
+            """
+        )
+
+        val outerRow = assertIs<ContainerNode>(root)
+        val trigger = assertIs<ContainerNode>(outerRow.children.single())
+        assertEquals("Row", trigger.name)
+        assertEquals(LayoutDirection.HORIZONTAL, trigger.direction.knownValue())
+        assertEquals(SizingRule.FILL(IrValue.Known(1f)), trigger.constraints.horizontal.knownValue())
+        assertEquals(SizingRule.FIXED(36f), trigger.constraints.vertical.knownValue())
+        assertEquals(
+            LayoutWeight(IrValue.Known(1f), IrValue.Known(true)),
+            trigger.constraints.weight.knownValue()
+        )
+        assertEquals(1, trigger.children.size)
+        assertIs<TextNode>(trigger.children.single())
+    }
+
+    /**
+     * Verifies that a styled anchor Box or an anchor Box whose child defines a conflicting FIXED
+     * dimension keeps its Box container when hosting a closed DropdownMenu.
+     */
+    @ParameterizedTest(name = "keeps Box when {0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "anchor Box has visual styling | Box(Modifier.background(Color.Red)) { Row(Modifier.fillMaxSize()) { Text(\"Pick\") }; DropdownMenu(expanded = open, onDismissRequest = {}) {} }",
+            "child defines conflicting FIXED height | Box(Modifier.height(36.dp)) { Row(Modifier.height(24.dp)) { Text(\"Pick\") }; DropdownMenu(expanded = open, onDismissRequest = {}) {} }"
+        ]
+    )
+    fun `preserves dropdown anchor Box when styled or when child defines conflicting fixed size`(
+        scenario: String,
+        bodyCode: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "PreservedBoxScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.Row
+            import androidx.compose.foundation.layout.fillMaxSize
+            import androidx.compose.foundation.layout.height
+            import androidx.compose.material3.DropdownMenu
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun PreservedBoxScreen(open: Boolean) {
+                $bodyCode
+            }
+            """
+        )
+
+        val box = assertIs<ContainerNode>(root)
+        assertEquals("Box", box.name)
+        assertEquals(LayoutDirection.STACK, box.direction.knownValue())
+    }
+
+    /**
+     * Checks that forwarding a `@Composable` lambda parameter by identifier name to `Row(content = content)`
+     * preserves the inner container direction, styling, and caller children instead of falling back to STACK.
+     */
+    @Test
+    fun `resolves forwarded content slot on Row inside custom composable wrapper`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ForwardedRowScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.Row
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun ForwardedRowScreen() {
+                PillRow {
+                    Text("Deals")
+                    Text("Review")
+                }
+            }
+
+            @Composable
+            private fun PillRow(content: @Composable () -> Unit) {
+                Row(
+                    modifier = Modifier.background(Color(0xFF112233)).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    content = content
+                )
+            }
+            """
+        )
+
+        val row = assertIs<ContainerNode>(root)
+        assertEquals("Row", row.name)
+        assertEquals(LayoutDirection.HORIZONTAL, row.direction.knownValue())
+        assertEquals(16f, row.padding.knownValue()?.startDp)
+        assertEquals(2, row.children.size)
+        assertEquals("Deals", assertIs<TextNode>(row.children[0]).text)
+        assertEquals("Review", assertIs<TextNode>(row.children[1]).text)
+    }
+
+    /**
+     * Checks that forwarding named `@Composable` slot parameters to `CenterAlignedTopAppBar`
+     * resolves both `navigationIcon` and `title` inside the caller's context.
+     */
+    @Test
+    fun `resolves forwarded named slots on CenterAlignedTopAppBar`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ForwardedTopBarScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.CenterAlignedTopAppBar
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ForwardedTopBarScreen() {
+                CustomTopBar(
+                    nav = { Icon() },
+                    heading = { Text("Grocery List") }
+                )
+            }
+
+            @Composable
+            private fun CustomTopBar(
+                nav: @Composable () -> Unit,
+                heading: @Composable () -> Unit
+            ) {
+                CenterAlignedTopAppBar(
+                    navigationIcon = nav,
+                    title = heading
+                )
+            }
+            """
+        )
+
+        val bar = assertIs<ContainerNode>(root)
+        assertEquals("CenterAlignedTopAppBar", bar.name)
+        assertEquals(2, bar.children.size)
+        assertIs<LeafNode>(bar.children[0])
+        assertEquals("Grocery List", assertIs<TextNode>(bar.children[1]).text)
+    }
+
+    /**
+     * Checks that forwarding a `@Composable` content slot to `LazyColumn(content = body)` preserves
+     * lazy container flags and extracts `RepeatNode` item templates from the caller lambda.
+     */
+    @Test
+    fun `resolves forwarded content slot on LazyColumn`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ForwardedLazyScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.lazy.LazyColumn
+            import androidx.compose.foundation.lazy.LazyListScope
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ForwardedLazyScreen(itemsList: List<String>) {
+                CustomLazyList {
+                    items(itemsList) {
+                        Text("Item")
+                    }
+                }
+            }
+
+            @Composable
+            private fun CustomLazyList(body: LazyListScope.() -> Unit) {
+                LazyColumn(content = body)
+            }
+            """
+        )
+
+        val lazyColumn = assertIs<ContainerNode>(root)
+        assertEquals("LazyColumn", lazyColumn.name)
+        assertTrue(lazyColumn.isLazyContainer)
+        val repeat = assertIs<RepeatNode>(lazyColumn.children.single())
+        assertEquals("Item", assertIs<TextNode>(repeat.nodes.single()).text)
+    }
+
+    /**
+     * Checks that forwarding a content slot to `NavigationBar(content = content)` extracts
+     * nested `NavigationBarItem` nodes cleanly.
+     */
+    @Test
+    fun `resolves forwarded content slot on NavigationBar`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ForwardedNavBarScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.NavigationBar
+            import androidx.compose.material3.NavigationBarItem
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ForwardedNavBarScreen() {
+                AppBottomNav {
+                    NavigationBarItem(
+                        icon = { Icon() },
+                        label = { Text("Home") },
+                        selected = true,
+                        onClick = {}
+                    )
+                }
+            }
+
+            @Composable
+            private fun AppBottomNav(content: @Composable () -> Unit) {
+                NavigationBar(content = content)
+            }
+            """
+        )
+
+        val navBar = assertIs<ContainerNode>(root)
+        assertEquals("NavigationBar", navBar.name)
+        val navItem = assertIs<ContainerNode>(navBar.children.single())
+        assertEquals("NavigationBarItem", navItem.name)
+        assertEquals("Home", assertIs<TextNode>(navItem.children[1]).text)
+    }
+
+    /**
+     * Checks that forwarding an unbound content slot reference on `Row(content = externalSlot)` safely
+     * yields empty children without throwing.
+     */
+    @Test
+    fun `ignores unbound forwarded slot reference safely`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "UnboundForwardedSlotScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Row
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun UnboundForwardedSlotScreen(externalSlot: @Composable () -> Unit) {
+                Row(content = externalSlot)
+            }
+            """
+        )
+
+        val row = assertIs<ContainerNode>(root)
+        assertEquals("Row", row.name)
+        assertTrue(row.children.isEmpty())
     }
 }

@@ -99,7 +99,7 @@ fun LayoutNode.roundSubpixels(
 
 private fun Spacing.roundSubpixels(stepDp: Float): Spacing = when (this) {
     is Spacing.Uniform -> Spacing.Uniform(valueDp.roundToDp(stepDp))
-    is Spacing.Variable -> Spacing.Variable(valuesDp.map { it.roundToDp(stepDp) })
+    is Spacing.Variable -> Spacing.Variable(valuesDp.map { it?.roundToDp(stepDp) })
     is Spacing.Token -> Spacing.Token(token.roundSubpixels(stepDp))
     is Spacing.WithSpacers -> copy(
         base = base.map { it.roundSubpixels(stepDp) },

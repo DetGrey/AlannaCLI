@@ -33,7 +33,8 @@ data class ModifierValues(
     val aspectRatio: IrValue<Float>? = null,
     val offset: IrValue<LayoutOffset>? = null,
     val hasSelfAlignment: Boolean = false,
-    val unreadableChain: IrValue.Unknown? = null
+    val unreadableChain: IrValue.Unknown? = null,
+    val hasHorizontalScroll: Boolean = false
 ) {
     val hasPadding: Boolean
         get() = !padding.isZero
@@ -54,7 +55,7 @@ data class ModifierValues(
             horizontalSizing == null && verticalSizing == null &&
             background == null && cornerRadius == null && border == null &&
             elevationDp == null && weight == null && aspectRatio == null &&
-            offset == null && !hasSelfAlignment
+            offset == null && !hasSelfAlignment && !hasHorizontalScroll
 
     /**
      * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
@@ -97,6 +98,7 @@ data class ModifierValues(
                 }
                 node.copy(
                     padding = mergedPadding,
+                    isScrollable = node.isScrollable || hasHorizontalScroll,
                     constraints = mergedConstraints,
                     style = mergedStyle
                 )

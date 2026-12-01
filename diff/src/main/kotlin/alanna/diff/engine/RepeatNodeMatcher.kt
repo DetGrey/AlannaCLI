@@ -1,7 +1,10 @@
 package alanna.diff.engine
 
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.knownValue
@@ -47,7 +50,8 @@ class RepeatNodeMatcher(
         repeat = repeat,
         remainingFigma = if (remainingFigma is RandomAccess) remainingFigma else remainingFigma.toList(),
         requiredTrailingSlots = followingCompose.sumOf(::minimumRequiredSlots),
-        nextRequiredSibling = followingCompose.firstOrNull { !it.isOptional }
+        nextRequiredSibling = followingCompose.firstOrNull { !it.isOptional },
+        nextOptionalSibling = followingCompose.firstOrNull()?.takeIf { it.isOptional }
     )
 
     /**
@@ -57,13 +61,16 @@ class RepeatNodeMatcher(
      * @param remainingFigma Unconsumed Figma siblings in a random-access list.
      * @param requiredTrailingSlots Minimum Figma slots reserved for subsequent Compose siblings.
      * @param nextRequiredSibling First required Compose sibling after the repeat, if any.
+     * @param nextOptionalSibling Adjacent optional sibling that can own a wrapped section.
      * @return Matched iteration groups and the number of Figma nodes they consume.
      */
     internal fun match(
         repeat: RepeatNode,
         remainingFigma: List<LayoutNode>,
         requiredTrailingSlots: Long,
-        nextRequiredSibling: LayoutNode?
+        nextRequiredSibling: LayoutNode?,
+        matchHints: LayoutMatchHints = LayoutMatchHints(),
+        nextOptionalSibling: LayoutNode? = null
     ): RepeatMatchResult {
         val template = repeat.nodes
         if (template.isEmpty() || remainingFigma.isEmpty()) {
@@ -86,20 +93,24 @@ class RepeatNodeMatcher(
             if (remainingCount < templateSize + requiredTrailingSlots) break
 
             val candidateGroup = remainingFigma.subList(cursor, cursor + templateSize)
-            if (!isCompatibleGroup(candidateGroup, template)) break
+            if (!isCompatibleGroup(candidateGroup, template, matchHints)) break
+            if (isMarginWrappedOptionalSection(candidateGroup.first(), template.first(), nextOptionalSibling, matchHints)) break
 
             // Stop when the next trailing sibling matches this position strictly better than the loop template
             if (nextRequiredSibling != null
                 && matchesFollowingSiblingBetter(
                     candidateGroup.first(),
-                    template.first(), nextRequiredSibling
+                    template.first(),
+                    nextRequiredSibling,
+                    matchHints
                 )
             ) {
                 break
             }
 
             val normalizedGroup = candidateGroup.mapIndexed { index, figmaNode ->
-                unwrapUnstyledFigmaLeafWrapper(figmaNode, template[index])
+                val effectiveTemplate = foldSingleChildComposeContainer(template[index], figmaNode, matchHints)
+                unwrapOrFoldFigmaWrapper(figmaNode, effectiveTemplate, matchHints)
             }
             matchedGroups.add(normalizedGroup)
             cursor += templateSize
@@ -111,6 +122,24 @@ class RepeatNodeMatcher(
         )
     }
 
+    /**
+     * Leaves a wrapped section for the adjacent optional container when its header direction
+     * matches the wrapped design and differs from the repeat template.
+     */
+    private fun isMarginWrappedOptionalSection(
+        figma: LayoutNode,
+        template: LayoutNode,
+        following: LayoutNode?,
+        hints: LayoutMatchHints
+    ): Boolean {
+        if (template !is ContainerNode || following !is ContainerNode) return false
+        val wrapped = findFigmaMarginWrapper(figma, LayoutDirection.VERTICAL, hints)?.inner as? ContainerNode
+            ?: return false
+        val heading = filterVisualComposeNodes(following.children).firstOrNull() as? ContainerNode ?: return false
+        val direction = wrapped.direction.knownValue() ?: return false
+        val templateDirection = template.direction.knownValue() ?: return false
+        return direction != templateDirection && direction == heading.direction.knownValue()
+    }
     private fun resolveMaxIterations(count: IrValue<Int>): Int = when (count) {
         is IrValue.Known -> count.value.coerceAtLeast(0)
         is IrValue.Unknown, IrValue.Absent -> Int.MAX_VALUE
@@ -118,11 +147,13 @@ class RepeatNodeMatcher(
 
     private fun isCompatibleGroup(
         figmaGroup: List<LayoutNode>,
-        template: List<LayoutNode>
+        template: List<LayoutNode>,
+        matchHints: LayoutMatchHints
     ): Boolean {
         for ((i, templateNode) in template.withIndex()) {
-            val effectiveFigma = unwrapUnstyledFigmaLeafWrapper(figmaGroup[i], templateNode)
-            if (!scorer.isStructurallyCompatible(effectiveFigma, templateNode)) {
+            val effectiveTemplate = foldSingleChildComposeContainer(templateNode, figmaGroup[i], matchHints)
+            val effectiveFigma = unwrapOrFoldFigmaWrapper(figmaGroup[i], effectiveTemplate, matchHints)
+            if (!scorer.isStructurallyCompatible(effectiveFigma, effectiveTemplate)) {
                 return false
             }
         }
@@ -132,11 +163,20 @@ class RepeatNodeMatcher(
     private fun matchesFollowingSiblingBetter(
         figmaNode: LayoutNode,
         templateHead: LayoutNode,
-        nextFollowing: LayoutNode
+        nextFollowing: LayoutNode,
+        matchHints: LayoutMatchHints
     ): Boolean {
-        val followingScore = scorer.scoreNodePair(unwrapUnstyledFigmaLeafWrapper(figmaNode, nextFollowing), nextFollowing)
+        val effectiveFollowing = foldSingleChildComposeContainer(nextFollowing, figmaNode, matchHints)
+        val followingScore = scorer.scoreNodePair(
+            unwrapOrFoldFigmaWrapper(figmaNode, effectiveFollowing, matchHints),
+            effectiveFollowing
+        )
         if (followingScore <= 0) return false
-        val templateScore = scorer.scoreNodePair(unwrapUnstyledFigmaLeafWrapper(figmaNode, templateHead), templateHead)
+        val effectiveTemplate = foldSingleChildComposeContainer(templateHead, figmaNode, matchHints)
+        val templateScore = scorer.scoreNodePair(
+            unwrapOrFoldFigmaWrapper(figmaNode, effectiveTemplate, matchHints),
+            effectiveTemplate
+        )
         return followingScore > templateScore
     }
 

@@ -2,6 +2,7 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeModifierParser
 import alanna.compose.parser.ComposeValueParser
+import alanna.compose.parser.LambdaSlot
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractBackgroundPaint
@@ -15,6 +16,8 @@ import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtPsiUtil
 
 /**
  * Utility functions for composable call handlers: extracting child [LayoutNode] declarations,
@@ -23,8 +26,9 @@ import org.jetbrains.kotlin.psi.KtExpression
 object HandlerExtractionUtils {
 
     /**
-     * Resolves and parses child declarations from a standard trailing lambda `Container { ... }`
-     * or a named content parameter `Container(content = { ... })`.
+     * Resolves and parses child declarations from a standard trailing lambda `Container { ... }`,
+     * a named inline content lambda `Container(content = { ... })`, or a forwarded composable slot
+     * identifier `Container(content = content)`.
      *
      * @param call The container call expression.
      * @param context Active transformation context.
@@ -34,16 +38,23 @@ object HandlerExtractionUtils {
         call: KtCallExpression,
         context: TransformContext
     ): List<LayoutNode> {
-        val lambda = PsiExpressionUtils.findLambda(call, "content")
-        val block = lambda?.bodyExpression ?: return emptyList()
-        return context.extractNodesFromBlock(block, context)
+        val block = PsiExpressionUtils.findLambda(call, "content")?.bodyExpression
+        if (block != null) {
+            return context.extractNodesFromBlock(block, context)
+        }
+        val slot = resolveForwardedSlot(call, "content", context)
+            ?: resolveForwardedSlot(call, "itemContent", context)
+            ?: return emptyList()
+        slot.markConsumed()
+        return context.extractNodesFromBlock(slot.body, slot.callerContext)
     }
 
     /**
-     * Resolves and parses child declarations from an explicitly named slot lambda (e.g. `topBar = { ... }`).
+     * Resolves and parses child declarations from an explicitly named slot lambda (e.g. `topBar = { ... }`)
+     * or a forwarded composable slot reference (e.g. `title = titleContent`).
      *
      * @param call The caller expression.
-     * @param paramName The named parameter holding the slot lambda.
+     * @param paramName The named parameter holding the slot lambda or forwarded slot reference.
      * @param context Active transformation context.
      * @return List of parsed child [LayoutNode] instances from the slot.
      */
@@ -52,9 +63,34 @@ object HandlerExtractionUtils {
         paramName: String,
         context: TransformContext
     ): List<LayoutNode> {
-        val lambda = PsiExpressionUtils.findNamedLambda(call, paramName)
-        val block = lambda?.bodyExpression ?: return emptyList()
-        return context.extractNodesFromBlock(block, context)
+        val block = PsiExpressionUtils.findNamedLambda(call, paramName)?.bodyExpression
+        if (block != null) {
+            return context.extractNodesFromBlock(block, context)
+        }
+        val slot = resolveForwardedSlot(call, paramName, context) ?: return emptyList()
+        slot.markConsumed()
+        return context.extractNodesFromBlock(slot.body, slot.callerContext)
+    }
+
+    /**
+     * Resolves a bound [LambdaSlot] when [call] forwards a `@Composable` lambda parameter by identifier
+     * name (for example `Row(content = content)` or `TopAppBar(title = titleContent)`).
+     *
+     * @param call The composable call expression being inspected.
+     * @param paramName Named slot parameter on [call].
+     * @param context Active transformation context containing bound [LambdaSlot] entries.
+     * @return Matching [LambdaSlot] from [TransformContext.lambdaSlots], or `null` if absent or unbound.
+     */
+    internal fun resolveForwardedSlot(
+        call: KtCallExpression,
+        paramName: String,
+        context: TransformContext
+    ): LambdaSlot? {
+        if (context.lambdaSlots.isEmpty()) return null
+        val argExpr = PsiExpressionUtils.findArgumentExpression(call, paramName) ?: return null
+        val unwrapped = KtPsiUtil.deparenthesize(argExpr) ?: argExpr
+        val refName = (unwrapped as? KtNameReferenceExpression)?.getReferencedName() ?: return null
+        return context.lambdaSlots[refName]
     }
 
     /**

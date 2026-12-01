@@ -1,16 +1,23 @@
 package alanna.diff.rules
 
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.DiagnosticSeverity
@@ -55,6 +62,115 @@ class SizingConstraintRuleTest {
         sourceLocation = SourceLocation("Card.kt", line, 9)
     )
 
+    /** Row weights determine the width only when the children must fill a finite allocation. */
+    @ParameterizedTest
+    @CsvSource("true, true, false, 0", "false, true, false, 1", "true, false, false, 1", "true, true, true, 1")
+    fun `recognizes full width in rows with filling weighted children`(bounded: Boolean, fill: Boolean, scrollable: Boolean, findings: Int) {
+        val expected = ContainerNode(
+            IrValue.Known(LayoutDirection.HORIZONTAL),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+        )
+        val weighted = composeLeaf(SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(fill)))))
+        val actual = expected.copy(
+            name = "Row", constraints = SizingConstraints(), children = listOf(weighted), isScrollable = scrollable
+        )
+        val context = ValidationContext(composeMaxWidthDp = if (bounded) 320f else null)
+
+        assertEquals(findings, rule.evaluate(expected, actual, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
+    }
+
+    /** Resolves a full-width list item to the available dp and preserves a real width difference. */
+    @ParameterizedTest
+    @CsvSource("358, 0", "300, 1")
+    fun `compares a fixed design width to the available list item width`(designWidth: Float, findings: Int) {
+        val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(designWidth))))
+        val compose = composeLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
+        val context = ValidationContext(composeMaxWidthDp = 358f, parentIsVerticalLazyList = true)
+
+        assertEquals(findings, rule.evaluate(figma, compose, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
+    }
+    /**
+     * Verifies that raw Figma vector icon glyphs accept standard Compose icon boxes within the
+     * bounding-box range and flag boxes that are clearly too small or too large.
+     */
+    @ParameterizedTest(name = "vector icon ({0}x{1}) in Compose box {2}dp -> {3} mismatches")
+    @CsvSource(
+        "13.33, 13.33, 16, 0",
+        "6.67, 3.33, 16, 0",
+        "18.0, 18.0, 24, 0",
+        "13.33, 13.33, 32, 1",
+        "13.33, 13.33, 8, 1",
+        "6.67, 3.33, 24, 1"
+    )
+    fun `validates raw vector icon against standard Compose box bounds`(
+        designWidth: Float,
+        designHeight: Float,
+        composeBoxDp: Float,
+        findings: Int
+    ) {
+        val fixedSlot = IrValue.Known(SizingRule.FIXED(composeBoxDp))
+        val icon = LeafNode(
+            kind = LeafKind.ICON,
+            sourceLocation = SourceLocation("Screen.kt", 6, 5),
+            constraints = SizingConstraints(horizontal = fixedSlot, vertical = fixedSlot)
+        )
+        val design = icon.copy(id = "vector")
+        val context = ValidationContext(
+            matchHints = LayoutMatchHints(
+                designSections = mapOf(
+                    "vector" to DesignSectionHints(
+                        verticalBounds = null,
+                        isUndecoratedFrame = false,
+                        widthDp = designWidth,
+                        heightDp = designHeight,
+                        isVectorDrawing = true
+                    )
+                )
+            )
+        )
+
+        assertEquals(findings, rule.evaluate(design, icon, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
+    }
+
+    /**
+     * Verifies that an Icon without explicit Modifier.size (using Material's 24dp intrinsic box)
+     * passes for a 15dp Figma vector glyph and flags a tiny 6.67dp glyph.
+     */
+    @ParameterizedTest(name = "unsized Icon vs ({0}x{1}) vector -> {2} mismatches")
+    @CsvSource("15.0, 15.0, 0", "6.67, 3.33, 1")
+    fun `validates unsized Material Icon against default 24dp box`(
+        designWidth: Float,
+        designHeight: Float,
+        findings: Int
+    ) {
+        val icon = LeafNode(
+            kind = LeafKind.ICON,
+            sourceLocation = SourceLocation("AddButton.kt", 47, 13),
+            constraints = SizingConstraints()
+        )
+        val design = icon.copy(
+            id = "vector-unsized",
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(designWidth)),
+                vertical = IrValue.Known(SizingRule.FIXED(designHeight))
+            )
+        )
+        val context = ValidationContext(
+            matchHints = LayoutMatchHints(
+                designSections = mapOf(
+                    "vector-unsized" to DesignSectionHints(
+                        verticalBounds = null,
+                        isUndecoratedFrame = false,
+                        widthDp = designWidth,
+                        heightDp = designHeight,
+                        isVectorDrawing = true
+                    )
+                )
+            )
+        )
+
+        assertEquals(findings, rule.evaluate(design, icon, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
+    }
     /**
      * Verifies that SizingConstraintRule rejects negative and non-finite aspectRatioTolerance values.
      */
@@ -696,5 +812,280 @@ class SizingConstraintRuleTest {
         "HUG" -> IrValue.Known(SizingRule.HUG)
         "FIXED_200" -> IrValue.Known(SizingRule.FIXED(200f))
         else -> error("Unknown sizing kind: $kind")
+    }
+
+    /**
+     * Verifies scrollable viewport sizing conformance: full FILL scrollable/lazy containers accept
+     * Figma HUG on the scroll axis and root-matching FIXED on the cross-axis, while narrower fixed
+     * widths, fixed scroll-axis lengths, fractional fills, and non-scrollable containers fail.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "vertical lazy container matches FIXED(390) x HUG | VERTICAL | true | FILL_FULL | FILL_FULL | FIXED_390 | HUG | 0",
+            "horizontal lazy container matches HUG x FIXED(844) | HORIZONTAL | true | FILL_FULL | FILL_FULL | HUG | FIXED_844 | 0",
+            "rejects narrower FIXED(200) cross-axis on vertical lazy | VERTICAL | true | FILL_FULL | FILL_FULL | FIXED_200 | HUG | 1",
+            "rejects fractional FILL(0.5) on lazy cross-axis | VERTICAL | true | FILL_HALF | FILL_FULL | FIXED_390 | HUG | 1",
+            "rejects FIXED scroll-axis against FILL | VERTICAL | true | FILL_FULL | FILL_FULL | FIXED_390 | FIXED_400 | 1",
+            "rejects non-scrollable Column against FIXED(390) x HUG | VERTICAL | false | FILL_FULL | FILL_FULL | FIXED_390 | HUG | 2",
+            "rejects Compose FIXED(200) against FIXED(390) on lazy | VERTICAL | true | FIXED_200 | FILL_FULL | FIXED_390 | HUG | 1"
+        ]
+    )
+    fun `evaluates scrollable viewport sizing against root viewport bounds`(
+        scenario: String,
+        direction: LayoutDirection,
+        isScrollable: Boolean,
+        composeHKind: String,
+        composeVKind: String,
+        figmaHKind: String,
+        figmaVKind: String,
+        expectedMismatches: Int
+    ) {
+        val figma = ContainerNode(
+            direction = IrValue.Known(direction),
+            id = "main:1",
+            name = "Main",
+            constraints = SizingConstraints(
+                horizontal = parseViewportSizingRule(figmaHKind),
+                vertical = parseViewportSizingRule(figmaVKind)
+            )
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(direction),
+            name = if (isScrollable) "LazyColumn" else "Column",
+            isScrollable = isScrollable,
+            isLazyContainer = isScrollable,
+            sourceLocation = SourceLocation("Screen.kt", 12, 5),
+            constraints = SizingConstraints(
+                horizontal = parseViewportSizingRule(composeHKind),
+                vertical = parseViewportSizingRule(composeVKind)
+            )
+        )
+        val context = ValidationContext(rootWidthDp = 390f, rootHeightDp = 844f)
+            .withParent(IrValue.Known(LayoutDirection.VERTICAL))
+
+        val diagnostics = rule.evaluate(figma, compose, context).filter {
+            it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH ||
+                it.ruleId == SizingConstraintRule.SIZING_VERTICAL_MISMATCH
+        }
+
+        assertEquals(expectedMismatches, diagnostics.size, scenario)
+    }
+
+    /**
+     * Resolves parameterized sizing rule labels used in scrollable viewport tests.
+     *
+     * @param kind Symbolic sizing token from the CSV table.
+     * @return Corresponding [IrValue] sizing rule.
+     */
+    private fun parseViewportSizingRule(kind: String): IrValue<SizingRule> = when (kind) {
+        "FILL_FULL" -> IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))
+        "FILL_HALF" -> IrValue.Known(SizingRule.FILL(IrValue.Known(0.5f)))
+        "HUG" -> IrValue.Known(SizingRule.HUG)
+        "FIXED_200" -> IrValue.Known(SizingRule.FIXED(200f))
+        "FIXED_390" -> IrValue.Known(SizingRule.FIXED(390f))
+        "FIXED_400" -> IrValue.Known(SizingRule.FIXED(400f))
+        "FIXED_844" -> IrValue.Known(SizingRule.FIXED(844f))
+        else -> error("Unknown viewport sizing kind: $kind")
+    }
+
+    /**
+     * Verifies that a weighted Compose child with omitted horizontal sizing (resolved to `FILL`)
+     * matches Figma `HUG` when the parent Figma container uses `SPACE_BETWEEN`, while still failing
+     * when the parent uses `START`.
+     */
+    @ParameterizedTest(name = "weighted child in {0} parent -> {1} horizontal mismatches")
+    @CsvSource("SPACE_BETWEEN, 0", "START, 1")
+    fun `allows weighted child to match Figma HUG inside SPACE_BETWEEN parent`(
+        parentPrimary: PrimaryAlignment,
+        expectedMismatches: Int
+    ) {
+        val figma = TextNode(
+            text = "Deals",
+            fontSizeSp = IrValue.Known(14f),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG))
+        )
+        val compose = TextNode(
+            text = "Deals",
+            fontSizeSp = IrValue.Known(14f),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Absent,
+                weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
+            )
+        )
+        val context = ValidationContext().withParent(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            parentFigmaPrimaryAlignment = IrValue.Known(parentPrimary)
+        )
+
+        val mismatches = rule.evaluate(figma, compose, context)
+            .count { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
+
+        assertEquals(expectedMismatches, mismatches)
+    }
+
+    /**
+     * Verifies that undecorated `HUG` Compose containers (a `Column` stretched by a `FILL` child,
+     * a `START`-aligned `Row`, and a `START`-aligned `Text`) match Figma `FILL` horizontally,
+     * whereas a decorated container still reports a sizing mismatch.
+     */
+    @ParameterizedTest(name = "{0} -> {1} horizontal mismatches")
+    @CsvSource(
+        "UNDECORATED_COLUMN_WITH_FILL_CHILD, 0",
+        "UNDECORATED_COLUMN_WITH_UNKNOWN_CHILD, 0",
+        "UNDECORATED_STACK_WRAPPING_START_TEXT, 0",
+        "UNDECORATED_START_ROW, 0",
+        "UNDECORATED_START_TEXT, 0",
+        "DECORATED_COLUMN_WITH_FILL_CHILD, 1"
+    )
+    fun `accepts implicit horizontal FILL on undecorated Compose nodes and rejects decorated ones`(
+        scenario: String,
+        expectedMismatches: Int
+    ) {
+        val fillChild = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+        )
+        val (figma, compose) = when (scenario) {
+            "UNDECORATED_COLUMN_WITH_FILL_CHILD" -> Pair(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    constraints = SizingConstraints(horizontal = IrValue.Absent),
+                    children = listOf(fillChild)
+                )
+            )
+            "UNDECORATED_COLUMN_WITH_UNKNOWN_CHILD" -> Pair(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    constraints = SizingConstraints(horizontal = IrValue.Absent),
+                    children = listOf(
+                        ContainerNode(
+                            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                            constraints = SizingConstraints(horizontal = IrValue.Unknown("Custom modifier"))
+                        )
+                    )
+                )
+            )
+            "UNDECORATED_STACK_WRAPPING_START_TEXT" -> Pair(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.STACK),
+                    constraints = SizingConstraints(horizontal = IrValue.Absent),
+                    children = listOf(
+                        TextNode(
+                            text = "Heading",
+                            fontSizeSp = IrValue.Known(14f),
+                            textAlign = IrValue.Known(TextAlign.START)
+                        )
+                    )
+                )
+            )
+            "UNDECORATED_START_ROW" -> Pair(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    constraints = SizingConstraints(horizontal = IrValue.Absent)
+                )
+            )
+            "UNDECORATED_START_TEXT" -> Pair(
+                TextNode(
+                    text = "Title",
+                    fontSizeSp = IrValue.Known(14f),
+                    textAlign = IrValue.Known(TextAlign.LEFT),
+                    constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+                ),
+                TextNode(
+                    text = "Title",
+                    fontSizeSp = IrValue.Known(14f),
+                    textAlign = IrValue.Known(TextAlign.START),
+                    constraints = SizingConstraints(horizontal = IrValue.Absent)
+                )
+            )
+            "DECORATED_COLUMN_WITH_FILL_CHILD" -> Pair(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF1E1822")))),
+                    constraints = SizingConstraints(horizontal = IrValue.Absent),
+                    children = listOf(fillChild)
+                )
+            )
+            else -> error("Unknown scenario: $scenario")
+        }
+
+        val mismatches = rule.evaluate(figma, compose, ValidationContext())
+            .count { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
+
+        assertEquals(expectedMismatches, mismatches)
+    }
+
+    /**
+     * Verifies that Figma containers whose cornerRadius/elevationDp are Unknown (without DesignSectionHints)
+     * still qualify as undecorated for implicit horizontal FILL matching.
+     */
+    @Test
+    fun `treats Figma node with Unknown cornerRadius and elevation as undecorated for implicit FILL`() {
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            style = StyleProperties(
+                cornerRadius = IrValue.Unknown("Figma corner radius is missing"),
+                elevationDp = IrValue.Unknown("Figma effects do not specify Compose elevation")
+            ),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            constraints = SizingConstraints(horizontal = IrValue.Absent)
+        )
+
+        val mismatches = rule.evaluate(figma, compose, ValidationContext())
+            .count { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
+
+        assertEquals(0, mismatches)
+    }
+
+    /**
+     * Verifies that a Compose container with `FILL` + `SPACE_BETWEEN` matches a Figma `HUG`
+     * container whose uniform `itemSpacing >= 24dp` simulates `SPACE_BETWEEN`.
+     */
+    @ParameterizedTest(name = "figmaGap={0}dp vs FILL+SPACE_BETWEEN -> {1} horizontal mismatches")
+    @CsvSource("61, 0", "12, 1")
+    fun `allows FILL plus SPACE_BETWEEN against Figma HUG with large simulated spacing`(
+        figmaGapDp: Float,
+        expectedMismatches: Int
+    ) {
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            spacing = IrValue.Known(alanna.core.ir.Spacing.Uniform(figmaGapDp)),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG))
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = alanna.core.ir.Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+        )
+
+        val mismatches = rule.evaluate(figma, compose, ValidationContext())
+            .count { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
+
+        assertEquals(expectedMismatches, mismatches)
     }
 }

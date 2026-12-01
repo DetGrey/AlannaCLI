@@ -8,6 +8,8 @@ junit-platform = "1.11.3"
 slf4j = "2.0.20"
 
 [libraries]
+
+
 # Core Kotlin
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5", version.ref = "kotlin" }
 

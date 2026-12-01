@@ -8,6 +8,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PaddingEdge
@@ -355,6 +356,16 @@ class ComposeModifierParserTest {
         }
     }
 
+    /** Marks a horizontal scrolling modifier on the layout that owns it. */
+    @Test
+    fun `marks a Row with a horizontal scroll modifier as scrollable`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val call = parseFirstCall(psi, tempDir, "fun Screen() { Row(Modifier.horizontalScroll(state)) {} }")
+        val row = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL))
+
+        val actual = ComposeModifierParser.parse(call).applyTo(row)
+
+        assertTrue(assertIs<ContainerNode>(actual).isScrollable)
+    }
     /**
      * Checks that the modifier parser extracts fill sizing rules from fillMax modifiers.
      */
@@ -1631,7 +1642,7 @@ class ComposeModifierParserTest {
         val values = ComposeModifierParser.parse(call)
 
         assertTrue(values.hasSelfAlignment)
-        val applied = values.applyTo(ContainerNode(direction = IrValue.Known(alanna.core.ir.LayoutDirection.STACK)))
+        val applied = values.applyTo(ContainerNode(direction = IrValue.Known(LayoutDirection.STACK)))
         assertTrue(applied.constraints.hasSelfAlignment)
     }
 

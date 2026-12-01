@@ -2,7 +2,9 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeAlignmentParser
 import alanna.compose.parser.ComposeArrangementParser
+import alanna.compose.parser.ComposeModifierParser
 import alanna.compose.parser.ComposeValueParser
+import alanna.compose.parser.ModifierValues
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -10,7 +12,9 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 
@@ -43,7 +47,7 @@ class StandardContainerHandler : ComposableCallHandler {
             "Column" -> listOf(parseColumn(call, calleeName, location, context))
             "Row" -> listOf(parseRow(call, calleeName, location, context))
             "FlowRow", "FlowColumn" -> listOf(parseFlow(call, calleeName, location, context))
-            "Box" -> listOf(parseBox(call, location, context))
+            "Box" -> parseBox(call, location, context)
             else -> emptyList()
         }
     }
@@ -148,21 +152,100 @@ class StandardContainerHandler : ComposableCallHandler {
 
     /**
      * Reads a box's children and their two-axis content alignment.
+     * Unwraps an unstyled, default-aligned dropdown anchor `Box` that hosts a single visible
+     * trigger node alongside a closed popup call so the trigger inherits the box's layout sizing.
      */
     private fun parseBox(
         call: KtCallExpression,
         location: SourceLocation,
         context: TransformContext
-    ): ContainerNode {
+    ): List<LayoutNode> {
         val alignment = ComposeAlignmentParser.parseBoxContentAlignment(call)
         val children = HandlerExtractionUtils.extractChildren(call, context)
 
-        return ContainerNode(
-            direction = IrValue.Known(LayoutDirection.STACK),
-            alignment = alignment,
-            children = children,
-            sourceLocation = location,
-            name = "Box"
+        if (isTransparentDropdownAnchorBox(call, children, alignment, context)) {
+            return children
+        }
+
+        return listOf(
+            ContainerNode(
+                direction = IrValue.Known(LayoutDirection.STACK),
+                alignment = alignment,
+                children = children,
+                sourceLocation = location,
+                name = "Box"
+            )
         )
+    }
+
+    /**
+     * Returns `true` when [call] represents a neutral anchor `Box` wrapping one visible child
+     * together with a closed `DropdownMenu`/`ExposedDropdownMenu`, without styling, padding, or
+     * conflicting fixed sizing on the child.
+     */
+    private fun isTransparentDropdownAnchorBox(
+        call: KtCallExpression,
+        children: List<LayoutNode>,
+        alignment: Alignment,
+        context: TransformContext
+    ): Boolean {
+        if (alignment != Alignment() || children.size != 1) return false
+        if (!containsClosedPopupCall(call, context)) return false
+
+        val modifiers = ComposeModifierParser.parse(call, context.effectiveDeclarations, context.themeTokens)
+        if (hasAnchorBoxDisqualifyingModifier(modifiers)) return false
+
+        return !hasConflictingFixedAxis(modifiers, children.single())
+    }
+
+    /**
+     * Checks whether the direct statements inside [call]'s inline content lambda or forwarded
+     * `content` slot include a closed or dynamically toggled dropdown popup call.
+     */
+    private fun containsClosedPopupCall(
+        call: KtCallExpression,
+        context: TransformContext
+    ): Boolean {
+        val inlineBlock = PsiExpressionUtils.findLambda(call, "content")?.bodyExpression
+        val (block, blockContext) = if (inlineBlock != null) {
+            inlineBlock to context
+        } else {
+            // Do not consume the slot here; extractChildren marks consumption when parsing children.
+            val slot = HandlerExtractionUtils.resolveForwardedSlot(call, "content", context) ?: return false
+            slot.body to slot.callerContext
+        }
+        return block.statements.any { statement ->
+            val childCall = PsiExpressionUtils.extractCallExpression(statement) ?: return@any false
+            DropdownMenuHandler.isClosedPopupCall(childCall, blockContext)
+        }
+    }
+
+    /**
+     * Returns `true` when [modifiers] carries visual styling, padding, offset, aspect ratio, or
+     * unreadable modifier state that requires preserving the `Box` container.
+     */
+    private fun hasAnchorBoxDisqualifyingModifier(modifiers: ModifierValues): Boolean =
+        modifiers.background != null ||
+            modifiers.border != null ||
+            modifiers.cornerRadius != null ||
+            modifiers.elevationDp != null ||
+            modifiers.hasPadding ||
+            modifiers.offset != null ||
+            modifiers.aspectRatio != null ||
+            modifiers.unreadableChain != null
+
+    /**
+     * Prevents overwriting an inner child's explicit `FIXED` width or height when the anchor `Box`
+     * declares its own sizing rule on that same axis.
+     */
+    private fun hasConflictingFixedAxis(
+        modifiers: ModifierValues,
+        child: LayoutNode
+    ): Boolean {
+        val horizontalConflict = modifiers.horizontalSizing != null &&
+            child.constraints.horizontal.knownValue() is SizingRule.FIXED
+        val verticalConflict = modifiers.verticalSizing != null &&
+            child.constraints.vertical.knownValue() is SizingRule.FIXED
+        return horizontalConflict || verticalConflict
     }
 }

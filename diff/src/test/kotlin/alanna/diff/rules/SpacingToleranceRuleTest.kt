@@ -1,24 +1,32 @@
 package alanna.diff.rules
 
+import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.SpacerContribution
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.ProjectedSectionSpacing
 import alanna.diff.engine.ValidationContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import kotlin.test.assertEquals
@@ -79,6 +87,18 @@ class SpacingToleranceRuleTest {
         sourceLocation = SourceLocation("Screen.kt", line, 5)
     )
 
+    /** A projected section compares the complete sibling gap, including the list's own spacing. */
+    @ParameterizedTest
+    @ValueSource(floats = [20f, 28f])
+    fun `checks the projected gap before a section`(composeTop: Float) {
+        val figma = figmaContainer(id = "5:1", padding = IrValue.Known(PaddingValues(topDp = 16f)))
+        val compose = composeContainer(padding = IrValue.Known(PaddingValues(topDp = composeTop)))
+        val context = ValidationContext(sectionSpacing = ProjectedSectionSpacing(mapOf("5:1" to 24f), 4f))
+
+        val diagnostics = rule.evaluate(figma, compose, context)
+
+        assertEquals(if (composeTop == 20f) emptyList() else listOf("SPACING_MISMATCH"), diagnostics.map { it.ruleId })
+    }
     /**
      * Verifies that non-container node pairs produce no spacing or padding diagnostics.
      */
@@ -449,6 +469,25 @@ class SpacingToleranceRuleTest {
         assertEquals("8dp", diagnostics.single().actual)
     }
 
+    /** Keeps an outer viewport's padding separate from the insets of its grouped content. */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `compares only outer padding on a viewport with a separate design content frame`(autoLayout: Boolean) {
+        val direction = if (autoLayout) IrValue.Known(LayoutDirection.VERTICAL) else IrValue.Unknown("No Auto Layout")
+        val content = ContainerNode(direction = direction, id = "content")
+        val figma = figmaContainer(children = listOf(content), id = "viewport")
+        val compose = composeContainer(
+            scrollContentInsets = IrValue.Known(PaddingValues.symmetric(horizontalDp = 16f)),
+            isScrollable = true
+        )
+        val context = ValidationContext(matchHints = LayoutMatchHints(designSections = mapOf(
+            "viewport" to DesignSectionHints(null, false, widthDp = 390f),
+            "content" to DesignSectionHints(null, true, widthDp = 390f)
+        )))
+
+        assertEquals(emptyList(), rule.evaluate(figma, compose, context))
+    }
+
     /**
      * Verifies that scrollable Compose containers with Unknown `scrollContentInsets` skip
      * combined padding checks cleanly without false positives (NFR-07).
@@ -559,5 +598,47 @@ class SpacingToleranceRuleTest {
 
         assertEquals(1, diagnostics.size)
         assertEquals(SpacingToleranceRule.PADDING_BOTTOM_MISMATCH, diagnostics.single().ruleId)
+    }
+
+    /**
+     * Verifies that large uniform Figma spacing (>= 24dp) simulating `SPACE_BETWEEN` is accepted
+     * when Compose uses `SPACE_BETWEEN` or a weighted push child, while smaller gaps or non-flex
+     * Compose rows still emit `SPACING_MISMATCH`.
+     */
+    @ParameterizedTest(name = "figmaGap={0}dp, composePrimary={1}, weighted={2} -> {3} spacing mismatches")
+    @CsvSource(
+        "61, SPACE_BETWEEN, false, 0",
+        "48, START, true, 0",
+        "16, SPACE_BETWEEN, false, 1",
+        "61, START, false, 1"
+    )
+    fun `allows large Figma itemSpacing simulating SPACE_BETWEEN when Compose distributes children`(
+        figmaGapDp: Float,
+        composePrimary: PrimaryAlignment,
+        weighted: Boolean,
+        expectedMismatches: Int
+    ) {
+        val figma = figmaContainer(
+            spacing = IrValue.Known(Spacing.Uniform(figmaGapDp)),
+            children = twoItems()
+        )
+        val firstChild = if (weighted) {
+            TextNode(
+                text = "Left",
+                fontSizeSp = IrValue.Known(14f),
+                constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))))
+            )
+        } else {
+            twoItems()[0]
+        }
+        val compose = composeContainer(
+            spacing = IrValue.Known(Spacing.Uniform(0f)),
+            children = listOf(firstChild, twoItems()[1])
+        ).copy(alignment = Alignment(primary = IrValue.Known(composePrimary)))
+
+        val mismatches = rule.evaluate(figma, compose, defaultContext)
+            .count { it.ruleId == SpacingToleranceRule.SPACING_MISMATCH }
+
+        assertEquals(expectedMismatches, mismatches)
     }
 }

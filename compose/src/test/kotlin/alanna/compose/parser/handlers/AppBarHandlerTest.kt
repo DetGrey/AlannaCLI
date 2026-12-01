@@ -8,6 +8,7 @@ import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
@@ -20,6 +21,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
  * Unit tests for [AppBarHandler], verifying slot unpacking for top app bars and item container extraction
@@ -130,6 +132,8 @@ class AppBarHandlerTest {
         assertEquals("NavigationBar", navBar.name)
         assertEquals(LayoutDirection.HORIZONTAL, navBar.direction.knownValue())
         assertEquals(IrValue.Known(SizingRule.FILL()), navBar.constraints.horizontal)
+        assertEquals(0f, navBar.padding.knownValue()?.effectiveDp(PaddingEdge.START)?.knownValue())
+        assertEquals(0f, navBar.padding.knownValue()?.effectiveDp(PaddingEdge.END)?.knownValue())
         assertEquals(2, navBar.children.size)
 
         val homeItem = assertIs<ContainerNode>(navBar.children[0])
@@ -214,5 +218,67 @@ class AppBarHandlerTest {
 
         val bar = assertIs<ContainerNode>(root)
         assertEquals(IrValue.Known(SizingRule.FIXED(72f)), bar.constraints.vertical)
+    }
+
+    /**
+     * Checks that TopAppBar variants mark Material-managed horizontal padding (START/END) as Unknown
+     * while keeping TOP/BOTTOM concrete 0dp, and combine cleanly with explicit vertical Modifier.padding.
+     */
+    @Test
+    fun `marks TopAppBar horizontal padding Unknown while preserving concrete vertical padding`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val defaultBarRoot = psi.createAndTransform(
+            tempDir,
+            "DefaultPaddingTopBarScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.CenterAlignedTopAppBar
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun DefaultPaddingTopBarScreen() {
+                CenterAlignedTopAppBar(title = { Text("Title") })
+            }
+            """
+        )
+
+        val defaultBar = assertIs<ContainerNode>(defaultBarRoot)
+        val defaultPadding = assertIs<alanna.core.ir.PaddingValues>(defaultBar.padding.knownValue())
+        assertEquals(IrValue.Known(0f), defaultPadding.effectiveDp(PaddingEdge.TOP))
+        assertEquals(IrValue.Known(0f), defaultPadding.effectiveDp(PaddingEdge.BOTTOM))
+        assertTrue(defaultPadding.effectiveDp(PaddingEdge.START) is IrValue.Unknown)
+        assertTrue(defaultPadding.effectiveDp(PaddingEdge.END) is IrValue.Unknown)
+
+        val paddedBarRoot = psi.createAndTransform(
+            tempDir,
+            "VerticalPaddingTopBarScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.TopAppBar
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun VerticalPaddingTopBarScreen() {
+                TopAppBar(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    title = { Text("Title") }
+                )
+            }
+            """
+        )
+
+        val paddedBar = assertIs<ContainerNode>(paddedBarRoot)
+        val padded = assertIs<alanna.core.ir.PaddingValues>(paddedBar.padding.knownValue())
+        assertEquals(IrValue.Known(8f), padded.effectiveDp(PaddingEdge.TOP))
+        assertEquals(IrValue.Known(8f), padded.effectiveDp(PaddingEdge.BOTTOM))
+        assertTrue(padded.effectiveDp(PaddingEdge.START) is IrValue.Unknown)
+        assertTrue(padded.effectiveDp(PaddingEdge.END) is IrValue.Unknown)
     }
 }

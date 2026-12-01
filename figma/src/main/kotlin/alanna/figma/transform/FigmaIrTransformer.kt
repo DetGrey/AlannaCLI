@@ -5,6 +5,8 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DesignVerticalBounds
+import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
@@ -23,6 +25,7 @@ import alanna.core.ir.map
 import alanna.core.ir.transform.RoundingGranularity
 import alanna.core.ir.transform.roundSubpixels
 import alanna.figma.model.FigmaAutoLayoutNode
+import alanna.figma.model.FigmaBoundingBox
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
 import alanna.figma.model.FigmaLayoutMode
@@ -31,12 +34,16 @@ import alanna.figma.model.FigmaNode
 import alanna.figma.model.FigmaPaint
 import alanna.figma.model.FigmaPaintType
 import alanna.figma.model.FigmaPrimaryAxisAlign
+import kotlin.math.abs
 import alanna.figma.model.FigmaSizedNode
 import alanna.figma.model.FigmaStyledNode
 import alanna.figma.model.FigmaTextAlignHorizontal
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaUnknownNode
 import alanna.figma.model.FigmaVectorNode
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlin.math.roundToInt
 
 /**
@@ -44,6 +51,11 @@ import kotlin.math.roundToInt
  * in accordance with Parr Pattern 10 & Pattern 15 (FR-06, FR-07, FR-08, A.21).
  */
 object FigmaIrTransformer {
+    // Figma exports a faint paint beneath some shadows so the effect has a shape to follow.
+    private const val MAX_SHADOW_FILL_ALPHA = 0.005f
+    private const val CLIP_OVERFLOW_TOLERANCE_PX = 1.0f
+    private const val COEXTENSIVE_BOUNDS_TOLERANCE_PX = 0.9f
+    private val SURFACE_BACKGROUND_SHAPE_TYPES = setOf("RECTANGLE", "ELLIPSE")
 
     /**
      * Full transformation pipeline:
@@ -65,6 +77,119 @@ object FigmaIrTransformer {
     ): LayoutNode {
         val preliminaryIr = toPreliminaryIr(root, requireAutoLayout = requireAutoLayout)
         return preliminaryIr.roundSubpixels(granularity)
+    }
+
+    /**
+     * Collects original section measurements and frame information by layer ID.
+     */
+    fun collectDesignSectionHints(root: FigmaNode): Map<String, DesignSectionHints> = buildMap {
+        val pending = ArrayDeque<FigmaNode>()
+        pending.add(root)
+        while (pending.isNotEmpty()) {
+            val source = pending.removeLast()
+            if (source is FigmaVectorNode && source.visible && source.type == "VECTOR" && source.effects.isEmpty()) {
+                val width = extractValidDimensionDp(source.absoluteRenderBounds?.width)
+                val height = extractValidDimensionDp(source.absoluteRenderBounds?.height)
+                if (width != null && height != null) {
+                    put(source.id, DesignSectionHints(null, false, widthDp = width, heightDp = height, isVectorDrawing = true))
+                }
+            }
+            val node = source as? FigmaAutoLayoutNode ?: continue
+            if (!node.visible) continue
+            val bounds = mapVerticalBounds(node)
+            val isUndecorated = node is FigmaFrameNode && isUnstyledFrame(node)
+            val shadowIds = collectShadowLayerIds(node)
+            val widthDp = extractValidDimensionDp(node.absoluteBoundingBox?.width)
+            val heightDp = extractValidDimensionDp(node.absoluteBoundingBox?.height)
+            if (node.id.isNotBlank() &&
+                (bounds != null || isUndecorated || shadowIds.isNotEmpty() || widthDp != null || heightDp != null)
+            ) {
+                put(node.id, DesignSectionHints(bounds, isUndecorated, shadowIds, widthDp, heightDp))
+            }
+            pending.addAll(node.children.asReversed())
+        }
+    }
+
+    /**
+     * Returns [value] when it is finite and non-negative, or `null` otherwise.
+     *
+     * @param value Raw bounding-box dimension from Figma JSON.
+     * @return Valid non-negative dp dimension or `null`.
+     */
+    private fun extractValidDimensionDp(value: Float?): Float? {
+        if (value == null || !value.isFinite() || value < 0f) return null
+        return value
+    }
+
+    /**
+     * Finds absolute shadow rectangles and full-bleed first-child surface shapes (such as button
+     * background circles/rectangles on an unfilled parent frame) that belong to the enclosing surface.
+     */
+    private fun collectShadowLayerIds(parent: FigmaAutoLayoutNode): Set<String> {
+        val bounds = parent.absoluteBoundingBox ?: return emptySet()
+        if (bounds.width == null || bounds.height == null || bounds.y == null) return emptySet()
+        val parentHasVisibleFill = parent.fills?.any { it.visible } == true
+        return buildSet {
+            parent.children.forEachIndexed { index, child ->
+                if (child !is FigmaVectorNode || !isCoextensiveBounds(child.absoluteBoundingBox, bounds)) {
+                    return@forEachIndexed
+                }
+                val isShadow = isShadowRectangle(child) && (
+                    child.name.endsWith(":shadow") ||
+                        (child.cornerRadius == parent.cornerRadius &&
+                            child.rectangleCornerRadii == parent.rectangleCornerRadii)
+                    )
+                val isSurfaceBackgroundShape = index == 0 &&
+                    parent.children.size >= 2 &&
+                    !parentHasVisibleFill &&
+                    child.id.isNotBlank() &&
+                    child.visible &&
+                    child.type in SURFACE_BACKGROUND_SHAPE_TYPES
+                if (isShadow || isSurfaceBackgroundShape) {
+                    add(child.id)
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns `true` when [child] and [parent] share the same bounding box within [tolerancePx]
+     * on all four coordinates (`x`, `y`, `width`, `height`).
+     */
+    private fun isCoextensiveBounds(
+        child: FigmaBoundingBox?,
+        parent: FigmaBoundingBox?,
+        tolerancePx: Float = COEXTENSIVE_BOUNDS_TOLERANCE_PX
+    ): Boolean {
+        if (child == null || parent == null) return false
+        val cy = child.y ?: return false
+        val py = parent.y ?: return false
+        val cw = child.width ?: return false
+        val ch = child.height ?: return false
+        val pw = parent.width ?: return false
+        val ph = parent.height ?: return false
+        return abs(child.x - parent.x) <= tolerancePx &&
+            abs(cy - py) <= tolerancePx &&
+            abs(cw - pw) <= tolerancePx &&
+            abs(ch - ph) <= tolerancePx
+    }
+
+    /**
+     * Confirms that the rectangle is an overlay with drop shadows and no appreciable visible paint.
+     */
+    private fun isShadowRectangle(node: FigmaVectorNode): Boolean {
+        if (node.id.isBlank() || !node.visible || node.type != "RECTANGLE" ||
+            node.layoutPositioning != FigmaLayoutPositioning.ABSOLUTE
+        ) return false
+        if (node.strokes?.none { it.visible } != true) return false
+        val fills = node.fills ?: return false
+        if (fills.any { fill -> fill.visible && (fill.type != FigmaPaintType.SOLID ||
+                (fill.color?.a ?: 1f) * fill.opacity !in 0f..MAX_SHADOW_FILL_ALPHA)
+        }) return false
+        val visibleEffects = node.effects.map { it as? JsonObject ?: return false }
+            .filter { (it["visible"] as? JsonPrimitive)?.booleanOrNull != false }
+        return visibleEffects.isNotEmpty() &&
+            visibleEffects.all { (it["type"] as? JsonPrimitive)?.content == "DROP_SHADOW" }
     }
 
     /**
@@ -396,6 +521,73 @@ object FigmaIrTransformer {
             style = style,
             isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
         )
+    }
+
+    /**
+     * Keeps the original top and bottom edges when both can be used to order sections.
+     */
+    private fun mapVerticalBounds(node: FigmaSizedNode): DesignVerticalBounds? {
+        val box = node.absoluteBoundingBox ?: return null
+        val top = box.y ?: return null
+        val bottom = top + (box.height ?: return null)
+        if (!top.isFinite() || !bottom.isFinite() || bottom <= top) return null
+        return DesignVerticalBounds(top, bottom)
+    }
+
+    /**
+     * Checks visible styling and clipping before a frame can be opened during matching.
+     *
+     * @param node Figma frame node inspected for decoration or clipping behavior.
+     * @return `true` when [node] carries no fill, stroke, corner radius, effect, or effective clipping.
+     */
+    private fun isUnstyledFrame(node: FigmaFrameNode): Boolean =
+        !hasEffectiveClipping(node) && node.effects.isEmpty() &&
+            node.fills?.none { it.visible } == true && node.strokes?.none { it.visible } == true &&
+            (node.cornerRadius == null || node.cornerRadius == 0f) &&
+            node.rectangleCornerRadii.all { it == 0f }
+
+    /**
+     * Determines whether `clipsContent = true` on [node] actually crops any visible descendant.
+     * Returns `true` conservatively when bounds are missing or invalid, when there are no visible
+     * sized children, or when any visible child extends beyond the frame's `absoluteBoundingBox`
+     * by more than [CLIP_OVERFLOW_TOLERANCE_PX].
+     *
+     * @param node Figma frame node declaring clipping metadata.
+     * @return `true` if clipping is active and potentially crops content, `false` otherwise.
+     */
+    private fun hasEffectiveClipping(node: FigmaFrameNode): Boolean {
+        if (!node.clipsContent) return false
+        val parentBox = node.absoluteBoundingBox ?: return true
+        val px = parentBox.x
+        val py = parentBox.y ?: return true
+        val pw = parentBox.width ?: return true
+        val ph = parentBox.height ?: return true
+        if (!px.isFinite() || !py.isFinite() || !pw.isFinite() || !ph.isFinite() || pw < 0f || ph < 0f) {
+            return true
+        }
+
+        val visibleChildren = node.children.filter { it.visible }
+        if (visibleChildren.isEmpty()) return true
+
+        for (child in visibleChildren) {
+            val sized = child as? FigmaSizedNode ?: return true
+            val childBox = sized.absoluteBoundingBox ?: return true
+            val cx = childBox.x
+            val cy = childBox.y ?: return true
+            val cw = childBox.width ?: return true
+            val ch = childBox.height ?: return true
+            if (!cx.isFinite() || !cy.isFinite() || !cw.isFinite() || !ch.isFinite() || cw < 0f || ch < 0f) {
+                return true
+            }
+            if (cx < px - CLIP_OVERFLOW_TOLERANCE_PX ||
+                cy < py - CLIP_OVERFLOW_TOLERANCE_PX ||
+                cx + cw > px + pw + CLIP_OVERFLOW_TOLERANCE_PX ||
+                cy + ch > py + ph + CLIP_OVERFLOW_TOLERANCE_PX
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     /**

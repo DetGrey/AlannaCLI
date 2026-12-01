@@ -32,6 +32,8 @@ class VisualLeafHandler : ComposableCallHandler {
         "VerticalDivider",
         "Image",
         "Canvas",
+        "LinearProgressIndicator",
+        "CircularProgressIndicator",
         "Checkbox",
         "TriStateCheckbox",
         "RadioButton",

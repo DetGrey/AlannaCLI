@@ -5,6 +5,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Test
@@ -26,6 +27,22 @@ class RepeatNodeMatcherTest {
         children = listOf(TextNode(text = label, fontSizeSp = IrValue.Known(14f)))
     )
 
+    /** A margin frame does not turn a horizontal optional section into another vertical item. */
+    @Test
+    fun `leaves wrapped section for its optional sibling`() {
+        val item = card("Item")
+        val heading = card("Completed").copy(direction = IrValue.Known(LayoutDirection.HORIZONTAL))
+        val wrapper = item.copy(children = listOf(heading), padding = IrValue.Known(PaddingValues(topDp = 24f)))
+        val following = item.copy(isOptional = true, children = listOf(heading))
+
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(item)),
+            remainingFigma = listOf(item, wrapper),
+            followingCompose = listOf(following)
+        )
+
+        assertEquals(1, result.consumedFigmaCount)
+    }
     /**
      * Verifies that a dynamic RepeatNode consumes all consecutive matching Figma items
      * and stops before a trailing non-matching sibling.

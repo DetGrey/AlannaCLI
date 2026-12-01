@@ -8,6 +8,7 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.knownValue
@@ -75,7 +76,7 @@ class SpacingToleranceRule : LayoutValidationRule {
         }
         val (figmaSpacing, composeSpacing) = compareKnown(figma.spacing, compose.spacing) ?: return
         if (isUniformSpacing(figmaSpacing) && isUniformSpacing(composeSpacing)) {
-            if (!hasVisibleGaps(figma, compose)) {
+            if (!hasVisibleGaps(figma, compose) || isSimulatedSpaceBetweenSpacing(figma, compose, figmaSpacing)) {
                 return
             }
             compareSpacingGap(
@@ -179,7 +180,9 @@ class SpacingToleranceRule : LayoutValidationRule {
             return
         }
 
-        if (compose.isScrollable && figma.scrollContentInsets is IrValue.Absent) {
+        if (compose.isScrollable && figma.scrollContentInsets is IrValue.Absent &&
+            !hasSeparateDesignContentFrame(figma, context)
+        ) {
             when (val composeScroll = compose.scrollContentInsets) {
                 is IrValue.Known -> {
                     val combinedComposePadding = combineComposePaddingWithScrollInsets(compose.padding, composeScroll)
@@ -243,22 +246,30 @@ class SpacingToleranceRule : LayoutValidationRule {
             if ((skipLeading && edge == leadingEdge) || (skipTrailing && edge == trailingEdge)) {
                 continue
             }
-            val mismatch = findDpMismatch(
-                expected = figmaKnownPadding.effectiveDp(edge),
-                actual = composeKnownPadding.effectiveDp(edge),
-                context = context
-            ) ?: continue
+            val actualPadding = composeKnownPadding.effectiveDp(edge)
+            val projectedSpacing = context.sectionSpacing
+            val expectedGap = figma.id?.let { projectedSpacing?.designGapById?.get(it) }?.takeIf {
+                !isScrollInset && edge == PaddingEdge.TOP &&
+                    PaddingEdge.entries.all { it == edge || composeKnownPadding.effectiveDp(it).knownValue() == 0f }
+            }
+            val mismatch = if (expectedGap != null && projectedSpacing != null) {
+                val actualGap = actualPadding.knownValue()?.plus(projectedSpacing.composeListGapDp) ?: continue
+                findDpMismatch(IrValue.Known(expectedGap), IrValue.Known(actualGap), context)
+            } else {
+                findDpMismatch(figmaKnownPadding.effectiveDp(edge), actualPadding, context)
+            } ?: continue
 
             val expectedDp = formatDp(mismatch.expectedDp)
             val actualDp = formatDp(mismatch.actualDp)
-            val edgeLabel = edge.name.lowercase(Locale.ROOT)
+            val measurement = if (expectedGap != null) "gap before this section"
+            else "${edge.name.lowercase(Locale.ROOT)} $kindLabel"
             val location = resolvePaddingLocation(compose, edge, isScrollInset)
 
             diagnostics.add(
                 LayoutDiagnostic(
-                    ruleId = paddingRuleId(edge, isScrollInset),
+                    ruleId = if (expectedGap != null) SPACING_MISMATCH else paddingRuleId(edge, isScrollInset),
                     severity = DiagnosticSeverity.ERROR,
-                    message = "Expected $expectedDp $edgeLabel $kindLabel, found $actualDp.",
+                    message = "Expected $expectedDp $measurement, found $actualDp.",
                     expected = expectedDp,
                     actual = actualDp,
                     sourceLocation = location
@@ -267,6 +278,17 @@ class SpacingToleranceRule : LayoutValidationRule {
         }
     }
 
+    /** Recognizes one plain grouping frame that carries content separately from the scroll viewport. */
+    private fun hasSeparateDesignContentFrame(figma: ContainerNode, context: ValidationContext): Boolean {
+        val content = figma.children.singleOrNull() as? ContainerNode ?: return false
+        if (content.isOverlay || content.isScrollable) return false
+        if (content.direction is IrValue.Unknown) return true
+        val contentHints = context.matchHints.findDesignSection(content) ?: return false
+        if (!contentHints.isUndecoratedFrame) return false
+        val outerWidth = context.matchHints.findDesignSection(figma)?.widthDp ?: return false
+        val innerWidth = contentHints.widthDp ?: return false
+        return context.isWithinTolerance(outerWidth, innerWidth)
+    }
     private fun combineComposePaddingWithScrollInsets(
         composePadding: IrValue<PaddingValues>,
         composeScroll: IrValue.Known<PaddingValues>
@@ -278,6 +300,26 @@ class SpacingToleranceRule : LayoutValidationRule {
 
     private fun isUniformSpacing(spacing: Spacing): Boolean =
         spacing is Spacing.Uniform || spacing is Spacing.Token
+
+    /**
+     * Returns `true` when Figma simulates `SPACE_BETWEEN` via a large fixed uniform `itemSpacing`
+     * (`>= 24dp`) while Compose uses `Arrangement.SpaceBetween` or a weighted push child.
+     */
+    private fun isSimulatedSpaceBetweenSpacing(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        figmaSpacing: Spacing
+    ): Boolean {
+        if (figma.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN) return false
+        val gapDp = figmaSpacing.gapDp(0).knownValue() ?: return false
+        if (!gapDp.isFinite() || gapDp < LARGE_SIMULATED_SPACE_BETWEEN_DP) return false
+        if (compose.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN) return true
+        val visualChildren = compose.children.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
+        return visualChildren.size >= 2 && visualChildren.any { child ->
+            val weight = child.constraints.weight.knownValue()?.value?.knownValue()
+            weight != null && weight.isFinite() && weight > 0f
+        }
+    }
 
     /**
      * Guards against false positives on 1-child Figma AutoLayout frames/buttons that retain default
@@ -399,5 +441,7 @@ class SpacingToleranceRule : LayoutValidationRule {
 
         /** Diagnostic ID emitted when end scroll content inset differs beyond dp tolerance. */
         const val SCROLL_INSET_END_MISMATCH: String = "SCROLL_INSET_END_MISMATCH"
+
+        private const val LARGE_SIMULATED_SPACE_BETWEEN_DP: Float = 24f
     }
 }

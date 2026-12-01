@@ -2,14 +2,20 @@ package alanna.diff.rules
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CounterAlignment
 import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingRule
+import alanna.core.ir.knownValue
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.NodeSimilarityScorer
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
 import alanna.diff.engine.formatDp
@@ -61,7 +67,7 @@ class TopologyRule : LayoutValidationRule {
                 add(directionMismatch)
             } else {
                 // Skip axis alignment when container directions disagree to avoid swapped-axis noise (NFR-07).
-                validateAlignment(figma, compose, this)
+                validateAlignment(figma, compose, context, this)
             }
             validateFlow(figma, compose, directionsCompatible, context, this)
             validateChildCount(figma, compose, context, this)
@@ -69,7 +75,8 @@ class TopologyRule : LayoutValidationRule {
     }
 
     /**
-     * Compares container layout directions when both sides are [IrValue.Known].
+     * Compares container layout directions when both sides are [IrValue.Known], allowing a single-child
+     * `STACK` (`Box`) to align with a single-child `HORIZONTAL` or `VERTICAL` Auto Layout container.
      *
      * @return A [TOPOLOGY_DIRECTION_MISMATCH] diagnostic when known directions disagree, or `null` otherwise.
      */
@@ -78,7 +85,7 @@ class TopologyRule : LayoutValidationRule {
         compose: ContainerNode
     ): LayoutDiagnostic? {
         val (expectedDir, actualDir) = compareKnown(figma.direction, compose.direction) ?: return null
-        if (expectedDir == actualDir) {
+        if (expectedDir == actualDir || NodeSimilarityScorer.isSingleChildStackEquivalent(figma, compose)) {
             return null
         }
 
@@ -93,15 +100,31 @@ class TopologyRule : LayoutValidationRule {
 
     /**
      * Validates `alignment.primary` and `alignment.counter` independently when both sides are
-     * [IrValue.Known]. Assumes container directions do not disagree so primary/counter axes align.
+     * [IrValue.Known]. Aligns physical horizontal/vertical axes when pairing `HORIZONTAL` with `STACK`,
+     * since `STACK` (`Box`) stores vertical placement in `primary` and horizontal placement in `counter`.
      */
     private fun validateAlignment(
         figma: ContainerNode,
         compose: ContainerNode,
+        context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
+        val figmaDir = figma.direction.knownValue()
+        val composeDir = compose.direction.knownValue()
+        val isHorizontalStackPair =
+            (figmaDir == LayoutDirection.HORIZONTAL && composeDir == LayoutDirection.STACK) ||
+                (figmaDir == LayoutDirection.STACK && composeDir == LayoutDirection.HORIZONTAL)
+
+        if (isHorizontalStackPair) {
+            validateSwappedHorizontalStackAlignment(figma, compose, context, diagnostics)
+            return
+        }
+
         val primary = compareKnown(figma.alignment.primary, compose.alignment.primary)
-        if (primary != null && primary.figma != primary.compose) {
+        if (primary != null &&
+            primary.figma != primary.compose &&
+            !isPrimaryAlignmentEquivalent(figma, compose, primary.figma, primary.compose)
+        ) {
             diagnostics.add(
                 LayoutDiagnostic(
                     ruleId = ALIGNMENT_PRIMARY_MISMATCH,
@@ -114,7 +137,10 @@ class TopologyRule : LayoutValidationRule {
         }
 
         val counter = compareKnown(figma.alignment.counter, compose.alignment.counter)
-        if (counter != null && counter.figma != counter.compose) {
+        if (counter != null &&
+            counter.figma != counter.compose &&
+            !isCounterAlignmentNoOp(figma, compose, context)
+        ) {
             diagnostics.add(
                 LayoutDiagnostic(
                     ruleId = ALIGNMENT_COUNTER_MISMATCH,
@@ -125,6 +151,176 @@ class TopologyRule : LayoutValidationRule {
                 ).withNodes(figma, compose)
             )
         }
+    }
+
+    /**
+     * Returns `true` when [figmaPrimary] and [composePrimary] produce equivalent visual placement:
+     * - Both containers hug their content on the primary axis (zero free space to distribute).
+     * - Figma uses `SPACE_BETWEEN` with `composePrimary == START` on a single-child container.
+     * - Figma uses `SPACE_BETWEEN` with `composePrimary == START` on a multi-child linear Compose
+     *   container that uses a positive `Modifier.weight(...)` child to push trailing siblings.
+     */
+    private fun isPrimaryAlignmentEquivalent(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        figmaPrimary: PrimaryAlignment,
+        composePrimary: PrimaryAlignment
+    ): Boolean {
+        if (isHugOnPrimaryAxis(figma, allowAbsent = false) && isHugOnPrimaryAxis(compose, allowAbsent = true)) {
+            return true
+        }
+        if (figmaPrimary != PrimaryAlignment.SPACE_BETWEEN || composePrimary != PrimaryAlignment.START) {
+            return false
+        }
+        if (figma.children.size == 1) {
+            return true
+        }
+        return hasWeightedPushChild(compose)
+    }
+
+    /**
+     * Returns `true` when [container] hugs its content along its own primary layout axis (`HUG` or,
+     * when [allowAbsent] is `true`, omitted `Absent` without weight).
+     */
+    private fun isHugOnPrimaryAxis(container: ContainerNode, allowAbsent: Boolean): Boolean {
+        val rule = when (container.direction.knownValue()) {
+            LayoutDirection.HORIZONTAL -> container.constraints.horizontal
+            LayoutDirection.VERTICAL -> container.constraints.vertical
+            else -> return false
+        }
+        return isHugOrImplicitHug(rule, allowAbsent = allowAbsent && container.constraints.weight == IrValue.Absent)
+    }
+
+    /**
+     * Returns `true` when [container] hugs its content along its counter axis (`HUG` or, when
+     * [allowAbsent] is `true`, omitted `Absent`).
+     */
+    private fun isHugOnCounterAxis(container: ContainerNode, allowAbsent: Boolean): Boolean {
+        val rule = when (container.direction.knownValue()) {
+            LayoutDirection.HORIZONTAL -> container.constraints.vertical
+            LayoutDirection.VERTICAL -> container.constraints.horizontal
+            LayoutDirection.STACK -> container.constraints.horizontal
+            null -> return false
+        }
+        return isHugOrImplicitHug(rule, allowAbsent = allowAbsent)
+    }
+
+    /**
+     * Returns `true` when [rule] resolves to `HUG` (explicit `HUG`, or `Absent` when [allowAbsent] holds).
+     */
+    private fun isHugOrImplicitHug(rule: IrValue<SizingRule>, allowAbsent: Boolean): Boolean = when (rule) {
+        IrValue.Absent -> allowAbsent
+        is IrValue.Known -> rule.value == SizingRule.HUG
+        is IrValue.Unknown -> false
+    }
+
+    /**
+     * Returns `true` when counter alignment has no visual effect because both containers hug their
+     * counter axis and either only one child exists or all visible Compose children share the same
+     * fixed counter-axis size within [ValidationContext.toleranceDp].
+     */
+    private fun isCounterAlignmentNoOp(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        context: ValidationContext
+    ): Boolean {
+        if (!isHugOnCounterAxis(figma, allowAbsent = false) || !isHugOnCounterAxis(compose, allowAbsent = true)) {
+            return false
+        }
+        if (figma.children.size == 1) {
+            return true
+        }
+        val composeDir = compose.direction.knownValue() ?: return false
+        val visualChildren = compose.children.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
+        if (visualChildren.size < 2) {
+            return false
+        }
+        val fixedSizes = visualChildren.map { child ->
+            if (child is ChoiceNode || child is RepeatNode) return false
+            val counterRule = when (composeDir) {
+                LayoutDirection.HORIZONTAL -> child.constraints.vertical
+                LayoutDirection.VERTICAL, LayoutDirection.STACK -> child.constraints.horizontal
+            }
+            val fixed = counterRule.knownValue() as? SizingRule.FIXED ?: return false
+            fixed.measure.knownValue()?.valueDp?.knownValue() ?: return false
+        }
+        val first = fixedSizes.first()
+        return fixedSizes.all { context.isWithinTolerance(first, it) }
+    }
+
+    /**
+     * Returns `true` when [compose] is a linear (`HORIZONTAL` or `VERTICAL`) container with at least
+     * two visible children and at least one direct visible child carrying a finite positive weight.
+     */
+    private fun hasWeightedPushChild(compose: ContainerNode): Boolean {
+        val direction = compose.direction.knownValue()
+        if (direction != LayoutDirection.HORIZONTAL && direction != LayoutDirection.VERTICAL) {
+            return false
+        }
+        val visualChildren = compose.children.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
+        if (visualChildren.size < 2) {
+            return false
+        }
+        return visualChildren.any { child ->
+            val weight = child.constraints.weight.knownValue()?.value?.knownValue()
+            weight != null && weight.isFinite() && weight > 0f
+        }
+    }
+
+    /**
+     * Compares physical axes between a `HORIZONTAL` container (`primary=horizontal, counter=vertical`)
+     * and a `STACK` container (`primary=vertical, counter=horizontal`).
+     */
+    private fun validateSwappedHorizontalStackAlignment(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        val figmaPrimary = figma.alignment.primary.knownValue()
+        val composeCounter = compose.alignment.counter.knownValue()
+        if (figmaPrimary != null &&
+            composeCounter != null &&
+            figmaPrimary != composeCounter.toPrimary() &&
+            !isPrimaryAlignmentEquivalent(figma, compose, figmaPrimary, composeCounter.toPrimary())
+        ) {
+            diagnostics.add(
+                LayoutDiagnostic(
+                    ruleId = ALIGNMENT_PRIMARY_MISMATCH,
+                    severity = DiagnosticSeverity.ERROR,
+                    message = "Expected primary alignment ${figmaPrimary.name}, found ${composeCounter.name}.",
+                    expected = figmaPrimary.name,
+                    actual = composeCounter.name
+                ).withNodes(figma, compose)
+            )
+        }
+
+        val figmaCounter = figma.alignment.counter.knownValue()
+        val composePrimary = compose.alignment.primary.knownValue()
+        if (figmaCounter != null &&
+            composePrimary != null &&
+            figmaCounter.toPrimary() != composePrimary &&
+            !isCounterAlignmentNoOp(figma, compose, context)
+        ) {
+            diagnostics.add(
+                LayoutDiagnostic(
+                    ruleId = ALIGNMENT_COUNTER_MISMATCH,
+                    severity = DiagnosticSeverity.ERROR,
+                    message = "Expected counter alignment ${figmaCounter.name}, found ${composePrimary.name}.",
+                    expected = figmaCounter.name,
+                    actual = composePrimary.name
+                ).withNodes(figma, compose)
+            )
+        }
+    }
+
+    /**
+     * Converts a 3-position [CounterAlignment] to its matching [PrimaryAlignment] for cross-axis checks.
+     */
+    private fun CounterAlignment.toPrimary(): PrimaryAlignment = when (this) {
+        CounterAlignment.START -> PrimaryAlignment.START
+        CounterAlignment.CENTER -> PrimaryAlignment.CENTER
+        CounterAlignment.END -> PrimaryAlignment.END
     }
 
     /**

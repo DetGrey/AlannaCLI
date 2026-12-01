@@ -1,14 +1,19 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
+import org.jetbrains.kotlin.psi.KtCallExpression
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -23,6 +28,62 @@ import kotlin.test.assertIs
 @ExtendWith(PsiTestExtension::class)
 class ScaffoldHandlerTest {
 
+    /**
+     * Verifies that only the children of the bottom bar slot carry its role.
+     */
+    @Test
+    fun `marks bottom bar children with their Scaffold role`(psi: PsiTestEnvironment) {
+        val call = psi.parseCall(
+            """Scaffold(topBar = { Text("Header") }, bottomBar = { Text("Footer") }) { Text("Body") }"""
+        )
+        val location = SourceLocation("Screen.kt", 1, 1)
+        val hints = ComposeMatchHintsBuilder()
+        val context = TransformContext(
+            filePath = Path.of("Screen.kt"),
+            document = null,
+            intraFileComposables = emptyMap(),
+            inliningStack = mutableSetOf(),
+            extractNodesFromBlock = { block, _ ->
+                block.statements.filterIsInstance<KtCallExpression>().map { text ->
+                    val label = text.valueArguments.single().getArgumentExpression()?.text.orEmpty().trim('"')
+                    TextNode(text = label, fontSizeSp = IrValue.Absent)
+                }
+            },
+            parseExpression = { _, _ -> emptyList() },
+            extractSourceLocation = { _, _ -> location },
+            matchHints = hints
+        )
+        val scaffold = assertIs<ContainerNode>(
+            ScaffoldHandler().handle(call, location, context).single()
+        )
+
+        val matchHints = hints.build()
+        assertEquals(listOf("Footer"), scaffold.children.filter(matchHints::isBottomBar).map { assertIs<TextNode>(it).text })
+    }
+
+    /** Resolves horizontal content padding when the Scaffold declares zero horizontal window insets. */
+    @Test
+    fun `reads zero Scaffold side insets through the content lambda`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "InsetScreen.kt",
+            """
+            package test
+
+            @Composable
+            fun InsetScreen() {
+                Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { innerPadding ->
+                    Column(Modifier.padding(innerPadding)) { Text("Body") }
+                }
+            }
+            """.trimIndent()
+        )
+        val column = assertIs<ContainerNode>(assertIs<ContainerNode>(root).children.single())
+        assertEquals(
+            listOf(0f, 0f),
+            listOf(PaddingEdge.START, PaddingEdge.END).map { column.padding.knownValue()?.effectiveDp(it)?.knownValue() }
+        )
+    }
     /**
      * Checks that the handler transforms Scaffold into a vertical container with topBar, content, and bottomBar.
      */

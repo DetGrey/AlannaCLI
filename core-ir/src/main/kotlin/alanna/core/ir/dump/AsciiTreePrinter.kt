@@ -222,7 +222,7 @@ object AsciiTreePrinter {
 
     private fun formatSpacingValue(spacing: Spacing): String = when (spacing) {
         is Spacing.Uniform -> "${spacing.valueDp.formatClean()}dp"
-        is Spacing.Variable -> "[${spacing.valuesDp.joinToString(", ") { "${it.formatClean()}dp" }}]"
+        is Spacing.Variable -> "[${spacing.valuesDp.joinToString(", ") { it?.let { gap -> "${gap.formatClean()}dp" } ?: "unknown" }}]"
         is Spacing.Token -> formatDimension(spacing.token)
         is Spacing.WithSpacers -> spacing.gaps.mapIndexed { index, contributions ->
             val distance = formatValue(spacing.gapDp(index), true) { "${it.formatClean()}dp" }

@@ -3,13 +3,11 @@ package alanna.diff.engine
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
-import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
-import alanna.core.ir.StyleProperties
-import alanna.core.ir.TextNode
 
 /**
  * Atomic alignment step produced when synchronizing a Figma container's children
@@ -21,6 +19,18 @@ sealed interface ChildAlignmentStep {
     data class MatchedPair(
         val figma: LayoutNode,
         val compose: LayoutNode
+    ) : ChildAlignmentStep
+
+    /** A scrollable content area whose Figma sections are grouped differently from Compose. */
+    data class GroupedContent(
+        val figma: ContainerNode,
+        val compose: ContainerNode,
+        val figmaChildren: List<LayoutNode>,
+        val unpairedSections: List<ContainerNode>,
+        val siblingDirection: IrValue<LayoutDirection>,
+        val orderMismatch: LayoutDiagnostic?,
+        val fixedPair: MatchedPair? = null,
+        val sectionSpacing: ProjectedSectionSpacing? = null
     ) : ChildAlignmentStep
 
     /**
@@ -103,12 +113,16 @@ fun interface ChildAlignmentStrategy {
      * @param figmaChildren Ordered visible children from a Figma [ContainerNode].
      * @param composeChildren Ordered children from a Compose [ContainerNode].
      * @param figmaDirection Layout direction of the parent Figma container.
+     * @param matchHints Optional design section hints for recognizing unstyled, non-clipping Figma leaf wrappers.
+     * @param isTopAppBarParent Whether the enclosing Compose parent is a Material 3 top app bar.
      * @return [ChildAlignmentResult] pairing ordered steps with wrapper-unwrapping metadata.
      */
     fun alignWithMetadata(
         figmaChildren: List<LayoutNode>,
         composeChildren: List<LayoutNode>,
-        figmaDirection: IrValue<LayoutDirection>
+        figmaDirection: IrValue<LayoutDirection>,
+        matchHints: LayoutMatchHints = LayoutMatchHints(),
+        isTopAppBarParent: Boolean = false
     ): ChildAlignmentResult = ChildAlignmentResult(align(figmaChildren, composeChildren, figmaDirection))
 }
 
@@ -165,17 +179,23 @@ class SequentialChildAlignmentStrategy(
      * @param figmaChildren Ordered visible children from a Figma [ContainerNode].
      * @param composeChildren Ordered children from a Compose [ContainerNode].
      * @param figmaDirection Layout direction of the parent Figma container.
+     * @param matchHints Optional design section hints for recognizing unstyled, non-clipping Figma leaf wrappers.
+     * @param isTopAppBarParent Whether the enclosing Compose parent is a Material 3 top app bar.
      * @return [ChildAlignmentResult] containing alignment steps and wrapper-unwrapping metadata.
      */
     override fun alignWithMetadata(
         figmaChildren: List<LayoutNode>,
         composeChildren: List<LayoutNode>,
-        figmaDirection: IrValue<LayoutDirection>
+        figmaDirection: IrValue<LayoutDirection>,
+        matchHints: LayoutMatchHints,
+        isTopAppBarParent: Boolean
     ): ChildAlignmentResult {
         val visualCompose = filterVisualComposeNodes(composeChildren)
         return when (figmaDirection) {
-            is IrValue.Unknown -> unorderedAligner.align(figmaChildren, visualCompose)
-            is IrValue.Known, IrValue.Absent -> ChildAlignmentResult(sequentialAligner.align(figmaChildren, visualCompose))
+            is IrValue.Unknown -> unorderedAligner.align(figmaChildren, visualCompose, matchHints, isTopAppBarParent)
+            is IrValue.Known, IrValue.Absent -> ChildAlignmentResult(
+                sequentialAligner.align(figmaChildren, visualCompose, matchHints, isTopAppBarParent)
+            )
         }
     }
 }
@@ -183,6 +203,10 @@ class SequentialChildAlignmentStrategy(
 /** Canonical lowercase names for standard structural Compose containers. */
 internal val GENERIC_COMPOSE_CONTAINER_NAMES: Set<String> =
     setOf("column", "row", "box", "flowrow", "flowcolumn")
+
+/** Material 3 top app bar container names whose direct children occupy navigation, title, or action slots. */
+internal val TOP_APP_BAR_CONTAINER_NAMES: Set<String> =
+    setOf("TopAppBar", "CenterAlignedTopAppBar", "MediumTopAppBar", "LargeTopAppBar")
 
 /**
  * Filters out non-visual residual `Spacer` leaves from [composeChildren] before sibling matching.
@@ -196,46 +220,3 @@ internal fun filterVisualComposeNodes(composeChildren: List<LayoutNode>): List<L
 internal fun unmatchedComposeStep(compose: LayoutNode): ChildAlignmentStep =
     if (compose.isOptional) ChildAlignmentStep.SkippedOptionalCompose(compose)
     else ChildAlignmentStep.UnmatchedCompose(compose)
-
-private const val MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH: Int = 2
-
-/**
- * Unwraps up to [MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH] unstyled, zero-padded, non-overlay
- * single-child Figma container wrappers when matching against a bare Compose [TextNode] or
- * [LeafNode], exposing the inner leaf or text directly for R4 evaluation while leaving valid
- * `Container ↔ Container` pairs and styled/padded wrappers untouched (RC-28).
- *
- * @param figma Candidate Figma [LayoutNode] from the enclosing container's children.
- * @param compose Candidate Compose [LayoutNode] being matched against [figma].
- * @return The unwrapped inner [TextNode] or [LeafNode] when compatible, or [figma] unchanged.
- */
-internal fun unwrapUnstyledFigmaLeafWrapper(figma: LayoutNode, compose: LayoutNode): LayoutNode {
-    if (compose !is TextNode && compose !is LeafNode) return figma
-    if (figma !is ContainerNode) return figma
-
-    var current: LayoutNode = figma
-    var depth = 0
-    while (depth < MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH &&
-        current is ContainerNode &&
-        isUnstyledSingleChildLeafWrapper(current)
-    ) {
-        current = current.children.single()
-        depth++
-    }
-    val matchesTargetKind = (compose is TextNode && current is TextNode) ||
-        (compose is LeafNode && current is LeafNode)
-    return if (matchesTargetKind) current else figma
-}
-
-/**
- * Returns `true` when [container] is a neutral single-child Figma wrapper with no overlay flag,
- * no scrollability, default visual style, and absent or zero edge padding.
- *
- * @param container Figma container node inspected for wrapper unwrapping.
- * @return `true` if [container] adds no styling, padding, or sibling structure.
- */
-private fun isUnstyledSingleChildLeafWrapper(container: ContainerNode): Boolean {
-    if (container.isOverlay || container.isScrollable || container.children.size != 1) return false
-    if (container.style != StyleProperties()) return false
-    return container.padding == IrValue.Absent || container.padding == IrValue.Known(PaddingValues())
-}

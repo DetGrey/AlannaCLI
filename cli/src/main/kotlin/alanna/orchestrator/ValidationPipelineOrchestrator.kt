@@ -12,6 +12,10 @@ import alanna.compose.psi.PsiEnvironmentManager
 import alanna.compose.psi.TargetComposableResolution
 import alanna.compose.psi.TargetComposableResolver
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.ComposeMatchHints
+import alanna.core.ir.ComposeMatchHintsBuilder
+import alanna.core.ir.DesignSectionHints
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectSuggestedTokenWarnings
 import alanna.core.ir.transform.desugarSpacers
@@ -73,7 +77,8 @@ open class ValidationPipelineOrchestrator(
 
     private data class CachedFigmaIr(
         val target: FigmaTarget,
-        val ir: LayoutNode,
+        val comparison: Boolean,
+        val result: IrResult.Success,
         val localFileModifiedTime: FileTime? = null,
         val localFileSize: Long? = null
     )
@@ -95,21 +100,23 @@ open class ValidationPipelineOrchestrator(
             sourcePath = request.sourcePath,
             options = request.options,
             profiler = profiler,
-            includeSuggestedTokenWarnings = false
+            includeSuggestedTokenWarnings = false,
+            collectMatchHints = true
         )) {
             is IrResult.Failure -> return result.error
             is IrResult.Success -> result
         }
         val watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles()
 
-        val figmaResult = when (val result = extractFigmaIr(request.target, request.options, profiler)) {
+        val figmaResult = when (val result = extractFigmaIr(request.target, request.options, profiler, comparison = true)) {
             is IrResult.Failure -> return result.error
             is IrResult.Success -> result
         }
 
         val context = ValidationContext(
             toleranceDp = request.toleranceDp,
-            preDiffWarnings = composeResult.warnings
+            preDiffWarnings = composeResult.warnings,
+            matchHints = LayoutMatchHints(figmaResult.designHints, composeResult.composeHints)
         )
         val diagnostics = measurePhase(profiler, PipelinePhase.DIFFING) {
             diffEngine.diff(
@@ -189,13 +196,15 @@ open class ValidationPipelineOrchestrator(
      * @param options Ingestion options specifying optional target Composable selection.
      * @param profiler Optional phase profiler; when null, timing instrumentation is skipped.
      * @param includeSuggestedTokenWarnings Whether to include tree-wide suggested token warnings in the result.
+     * @param collectMatchHints Whether to retain extra information for the comparison.
      * @return [IrResult.Success] containing normalized IR and warnings, or [IrResult.Failure] on the first error.
      */
     private fun extractComposeIr(
         sourcePath: Path,
         options: IngestionOptions,
         profiler: PipelineProfiler?,
-        includeSuggestedTokenWarnings: Boolean = true
+        includeSuggestedTokenWarnings: Boolean = true,
+        collectMatchHints: Boolean = false
     ): IrResult {
         if (!Files.exists(sourcePath) || !Files.isRegularFile(sourcePath)) {
             return IrResult.Failure(
@@ -213,11 +222,12 @@ open class ValidationPipelineOrchestrator(
         }
 
         return try {
-            val rawIr = transformComposeAst(parsedFile, resolution, profiler)
+            val hints = if (collectMatchHints) ComposeMatchHintsBuilder() else null
+            val rawIr = transformComposeAst(parsedFile, resolution, profiler, hints)
             val (ir, warnings) = measurePhase(profiler, PipelinePhase.COMPOSE_PASSES) {
-                normalizeComposeIr(rawIr, includeSuggestedTokenWarnings)
+                normalizeComposeIr(rawIr, includeSuggestedTokenWarnings, hints?.let { it::replaceNode })
             }
-            IrResult.Success(ir = ir, warnings = warnings)
+            IrResult.Success(ir = ir, warnings = warnings, composeHints = hints?.build() ?: ComposeMatchHints.EMPTY)
         } catch (e: Exception) {
             IrResult.Failure(
                 PipelineFailure.SourceError(
@@ -315,17 +325,20 @@ open class ValidationPipelineOrchestrator(
      * @param parsedFile Parsed PSI representation of the Kotlin source file.
      * @param resolution Target Composable resolution and intra-file function map.
      * @param profiler Optional phase profiler capturing `COMPOSE_THEME` and `COMPOSE_IR` durations separately.
+     * @param matchHints Collector for information used to match the extracted layout.
      * @return Unnormalized [LayoutNode] root produced by [composeTransformer].
      */
     private fun transformComposeAst(
         parsedFile: ParsedKotlinFile,
         resolution: TargetComposableResolution,
-        profiler: PipelineProfiler?
+        profiler: PipelineProfiler?,
+        matchHints: ComposeMatchHintsBuilder?
     ): LayoutNode {
         if (profiler == null) {
             return composeTransformer.transform(
                 parsedFile = parsedFile,
-                resolution = resolution
+                resolution = resolution,
+                matchHints = matchHints
             )
         }
 
@@ -335,7 +348,8 @@ open class ValidationPipelineOrchestrator(
             parsedFile = parsedFile,
             resolution = resolution,
             nanoTimeProvider = nanoTimeProvider,
-            onThemeResolved = { themeDurationNanos = it }
+            onThemeResolved = { themeDurationNanos = it },
+            matchHints = matchHints
         )
         val totalTransformNanos = (nanoTimeProvider() - transformStart).coerceAtLeast(0L)
         // Clamp theme lookup time to the total transform duration to avoid negative COMPOSE_IR remainder on clock jitter.
@@ -350,13 +364,15 @@ open class ValidationPipelineOrchestrator(
      *
      * @param rawIr Unnormalized root [LayoutNode] emitted by [composeTransformer].
      * @param includeSuggestedTokenWarnings Whether to append tree-wide suggested dimension token warnings.
+     * @param onNodeReplaced Optional observer for nodes replaced while normalizing the layout.
      * @return Pair of the normalized [LayoutNode] tree and collected [PreDiffWarning] list.
      */
     private fun normalizeComposeIr(
         rawIr: LayoutNode,
-        includeSuggestedTokenWarnings: Boolean
+        includeSuggestedTokenWarnings: Boolean,
+        onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)?
     ): Pair<LayoutNode, List<PreDiffWarning>> {
-        val flattened = rawIr.desugarSpacers().flattenRedundantBoxes()
+        val flattened = rawIr.desugarSpacers(onNodeReplaced).flattenRedundantBoxes(onNodeReplaced)
         val warnings = if (includeSuggestedTokenWarnings) {
             flattened.warnings + flattened.node.collectSuggestedTokenWarnings()
         } else {
@@ -367,16 +383,19 @@ open class ValidationPipelineOrchestrator(
 
     /**
      * Ingests a Figma design node and transforms it into canonical IR.
+     *
+     * @param comparison Whether to remove system chrome before comparing against Compose.
      */
     private fun extractFigmaIr(
         target: FigmaTarget,
         options: IngestionOptions,
-        profiler: PipelineProfiler?
+        profiler: PipelineProfiler?,
+        comparison: Boolean = false
     ): IrResult {
         if (enableInMemoryCache && !options.refresh) {
-            val cachedHit = lookupFreshFigmaIr(target, profiler)
+            val cachedHit = lookupFreshFigmaIr(target, profiler, comparison)
             if (cachedHit != null) {
-                return IrResult.Success(cachedHit)
+                return cachedHit
             }
         }
 
@@ -411,14 +430,16 @@ open class ValidationPipelineOrchestrator(
         profiler?.recordFigmaIngestion(ingestion.metrics)
 
         return try {
-            val ir = measurePhase(profiler, PipelinePhase.FIGMA_IR) {
+            val result = measurePhase(profiler, PipelinePhase.FIGMA_IR) {
                 val rawIr = figmaTransformer.transform(ingestion.document)
-                rawIr.pruneSystemUiNodes().flattenRedundantBoxes().node
+                val designHints = figmaTransformer.collectDesignSectionHints(ingestion.document)
+                val ir = if (comparison) rawIr.pruneSystemUiNodes(matchHints = LayoutMatchHints(designHints)) else rawIr
+                IrResult.Success(ir = ir.flattenRedundantBoxes().node, designHints = designHints)
             }
             if (enableInMemoryCache) {
-                storeFigmaIrInCache(target, ir)
+                storeFigmaIrInCache(target, result, comparison)
             }
-            IrResult.Success(ir)
+            result
         } catch (e: Exception) {
             IrResult.Failure(
                 PipelineFailure.FigmaError(
@@ -428,10 +449,10 @@ open class ValidationPipelineOrchestrator(
         }
     }
 
-    private fun lookupFreshFigmaIr(target: FigmaTarget, profiler: PipelineProfiler?): LayoutNode? {
+    private fun lookupFreshFigmaIr(target: FigmaTarget, profiler: PipelineProfiler?, comparison: Boolean): IrResult.Success? {
         val lookupStart = if (profiler != null) nanoTimeProvider() else 0L
         val cached = synchronized(figmaCacheLock) { cachedFigmaIr } ?: return null
-        if (cached.target != target) {
+        if (cached.target != target || cached.comparison != comparison) {
             return null
         }
 
@@ -458,25 +479,26 @@ open class ValidationPipelineOrchestrator(
             )
             profiler.record(PipelinePhase.FIGMA_IR, 0L)
         }
-        return cached.ir
+        return cached.result
     }
 
-    private fun storeFigmaIrInCache(target: FigmaTarget, ir: LayoutNode) {
+    private fun storeFigmaIrInCache(target: FigmaTarget, result: IrResult.Success, comparison: Boolean) {
         val entry = when (target) {
             is FigmaTarget.LocalFile -> {
                 if (!Files.isRegularFile(target.jsonPath)) {
-                    CachedFigmaIr(target = target, ir = ir)
+                    CachedFigmaIr(target = target, comparison = comparison, result = result)
                 } else {
                     val attrs = Files.readAttributes(target.jsonPath, BasicFileAttributes::class.java)
                     CachedFigmaIr(
                         target = target,
-                        ir = ir,
+                        comparison = comparison,
+                        result = result,
                         localFileModifiedTime = attrs.lastModifiedTime(),
                         localFileSize = attrs.size()
                     )
                 }
             }
-            is FigmaTarget.Remote -> CachedFigmaIr(target = target, ir = ir)
+            is FigmaTarget.Remote -> CachedFigmaIr(target = target, comparison = comparison, result = result)
         }
         synchronized(figmaCacheLock) {
             cachedFigmaIr = entry
@@ -505,7 +527,9 @@ open class ValidationPipelineOrchestrator(
     private sealed interface IrResult {
         data class Success(
             val ir: LayoutNode,
-            val warnings: List<PreDiffWarning> = emptyList()
+            val warnings: List<PreDiffWarning> = emptyList(),
+            val composeHints: ComposeMatchHints = ComposeMatchHints.EMPTY,
+            val designHints: Map<String, DesignSectionHints> = emptyMap()
         ) : IrResult
 
         data class Failure(val error: PipelineFailure) : IrResult

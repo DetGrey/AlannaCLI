@@ -23,6 +23,7 @@ import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtPsiUtil
+import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtWhenExpression
 
@@ -270,8 +271,16 @@ class TextHandler : ComposableCallHandler {
         val preview = resolveSingleHopLocalText(rawPreview, context.effectiveDeclarations)
 
         // For Text("Cancel"), show the words inside the quotes.
-        if (preview is KtStringTemplateExpression && !preview.hasInterpolation()) {
-            return preview.entries.joinToString("") { it.text } to TextSourceKind.LITERAL
+        if (preview is KtStringTemplateExpression) {
+            if (!preview.hasInterpolation()) {
+                return preview.entries.joinToString("") { it.text } to TextSourceKind.LITERAL
+            }
+            // In "Total: ${price()}", only "Total: " is known before running the app.
+            val prefix = preview.entries.firstOrNull() as? KtLiteralStringTemplateEntry
+            if (prefix != null) context.matchHints?.recordTextPrefix(preview.text, prefix.text)
+            val suffix = preview.entries.lastOrNull() as? KtLiteralStringTemplateEntry
+            if (suffix != null) context.matchHints?.recordTextSuffix(preview.text, suffix.text)
+            return preview.text to TextSourceKind.EXPRESSION
         }
 
         // For stringResource(R.string.cancel) or CoreR.string.cancel, look up static strings.xml first.

@@ -79,7 +79,7 @@ internal object AndroidStringResourceParser {
     /**
      * Builds a hardened [DocumentBuilderFactory] with DTDs and external entities disabled.
      */
-    private fun createSecureDocumentBuilderFactory(): DocumentBuilderFactory =
+    internal fun createSecureDocumentBuilderFactory(): DocumentBuilderFactory =
         DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = false
             isExpandEntityReferences = false

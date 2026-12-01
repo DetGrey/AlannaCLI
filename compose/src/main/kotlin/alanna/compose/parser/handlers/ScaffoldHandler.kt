@@ -10,6 +10,7 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtPsiFactory
 
 /**
  * Call handler for `Scaffold` layout containers in Jetpack Compose.
@@ -36,10 +37,12 @@ class ScaffoldHandler : ComposableCallHandler {
         children.addAll(HandlerExtractionUtils.extractSlot(call, "topBar", context))
 
         // 2. Primary screen content: { innerPadding -> ... } or content = { ... }
-        children.addAll(HandlerExtractionUtils.extractChildren(call, context))
+        children.addAll(extractContent(call, context))
 
         // 3. Bottom navigation slot: bottomBar = { ... }
-        children.addAll(HandlerExtractionUtils.extractSlot(call, "bottomBar", context))
+        val bottomBar = HandlerExtractionUtils.extractSlot(call, "bottomBar", context)
+        context.matchHints?.let { hints -> bottomBar.forEach(hints::markBottomBar) }
+        children.addAll(bottomBar)
 
         // 4. Floating action button slot: floatingActionButton = { ... }
         children.addAll(HandlerExtractionUtils.extractSlot(call, "floatingActionButton", context))
@@ -56,5 +59,32 @@ class ScaffoldHandler : ComposableCallHandler {
                 name = calleeName
             )
         )
+    }
+
+    /** Keeps the known horizontal edges of a zero-inset Scaffold's content padding. */
+    private fun extractContent(call: KtCallExpression, context: TransformContext): List<LayoutNode> {
+        val lambda = PsiExpressionUtils.findLambda(call, "content")
+            ?: return HandlerExtractionUtils.extractChildren(call, context)
+        val parameter = if (lambda.functionLiteral.hasParameterSpecification()) {
+            lambda.valueParameters.singleOrNull()?.name
+        } else "it"
+        if (parameter == null || !hasZeroHorizontalInsets(call)) {
+            return HandlerExtractionUtils.extractChildren(call, context)
+        }
+        val padding = KtPsiFactory(call.project).createExpression(
+            """PaddingValues(start = 0.dp, top = error("runtime top inset"), end = 0.dp, bottom = error("runtime bottom inset"))"""
+        )
+        val contentContext = context.copy(localDeclarations = context.localDeclarations + (parameter to padding))
+        return HandlerExtractionUtils.extractChildren(call, contentContext)
+    }
+
+    /** Reads the left and right arguments of a literal WindowInsets call. */
+    private fun hasZeroHorizontalInsets(call: KtCallExpression): Boolean {
+        val argument = PsiExpressionUtils.findArgumentExpression(call, "contentWindowInsets") ?: return false
+        val insets = PsiExpressionUtils.extractCallExpression(argument) ?: return false
+        if (PsiExpressionUtils.extractIdentifierName(insets) != "WindowInsets" || insets.valueArguments.isEmpty()) return false
+        return listOf("left" to 0, "right" to 2).all { (edge, index) ->
+            PsiExpressionUtils.findArgumentExpression(insets, edge, index)?.text in setOf("0", "0.dp")
+        }
     }
 }
