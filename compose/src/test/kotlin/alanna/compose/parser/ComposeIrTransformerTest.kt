@@ -493,6 +493,29 @@ class ComposeIrTransformerTest {
         assertEquals(Triple("displaySmall", fontSize.knownOrUnknown(), fontWeight.knownOrUnknown()), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
     }
 
+    /** Keeps the weight of an identified Material 3 role through a size-only copy. */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `inherits body weight only from a recognized Material typography constructor`(
+        material: Boolean,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val source = if (material) "import androidx.compose.material3.Typography" else ""
+        val parsed = psi.createAndParse(tempDir, "TypographyScreen.kt", """
+            package test
+            $source
+            val base = Typography()
+            val appType = Typography(bodyMedium = base.bodyMedium.copy(fontSize = 16.sp))
+            @Composable fun TypographyScreen() {
+                MaterialTheme(typography = appType) { Text(value, style = MaterialTheme.typography.bodyMedium) }
+            }
+        """)
+        val roles = parseThemeTypography(listOf(parsed.ktFile), ThemeTokensMap())
+
+        assertEquals(if (material) 400 else null, roles["bodyMedium"]?.fontWeight)
+    }
+
     /**
      * Checks that an unresolved token retains its name and marks both palette values as unknown.
      */

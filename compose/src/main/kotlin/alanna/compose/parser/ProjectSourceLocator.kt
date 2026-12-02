@@ -325,7 +325,7 @@ internal object ProjectSourceLocator {
      * @param filePath Normalized path of the calling Kotlin source file.
      * @return Enclosing module directory, or `null` if none is found along ancestor paths.
      */
-    private fun inferEnclosingModuleDir(filePath: Path): Path? {
+    internal fun inferEnclosingModuleDir(filePath: Path): Path? {
         var current: Path? = filePath.parent
         while (current != null) {
             // Stop at the innermost directory containing `src/main` or a module build script.

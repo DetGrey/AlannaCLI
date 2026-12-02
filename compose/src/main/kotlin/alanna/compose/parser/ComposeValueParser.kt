@@ -9,6 +9,7 @@ import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.map
 import org.jetbrains.kotlin.psi.KtBinaryExpression
+import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -26,6 +27,46 @@ import kotlin.math.roundToInt
  * from Jetpack Compose PSI AST expressions.
  */
 object ComposeValueParser {
+
+    private const val MAX_CONDITIONAL_DEPTH = 8
+
+    /** Reads each reachable leaf and returns no candidates when any reachable value is unreadable. */
+    internal fun <T> resolveConditionalValues(
+        expression: KtExpression?,
+        locals: Map<String, KtExpression>,
+        depth: Int = 0,
+        readValue: (KtExpression) -> T?
+    ): List<T> {
+        if (expression == null || depth >= MAX_CONDITIONAL_DEPTH) return emptyList()
+        val source = KtPsiUtil.deparenthesize(expression) ?: return emptyList()
+        if (source !is KtIfExpression) return readValue(source)?.let(::listOf).orEmpty()
+        val nextDepth = depth + 1
+        return when (resolveBoolean(source.condition, locals, nextDepth)) {
+            true -> resolveConditionalValues(source.then, locals, nextDepth, readValue)
+            false -> resolveConditionalValues(source.`else`, locals, nextDepth, readValue)
+            null -> {
+                val first = resolveConditionalValues(source.then, locals, nextDepth, readValue)
+                val second = resolveConditionalValues(source.`else`, locals, nextDepth, readValue)
+                if (first.isEmpty() || second.isEmpty()) emptyList() else first + second
+            }
+        }
+    }
+
+    /** Reads a Boolean literal or negation through immutable local and inlined bindings. */
+    internal fun resolveBoolean(expression: KtExpression?, locals: Map<String, KtExpression>, depth: Int = 0): Boolean? {
+        if (expression == null || depth >= MAX_CONDITIONAL_DEPTH) return null
+        val source = KtPsiUtil.deparenthesize(expression)
+        return when (source) {
+            is KtConstantExpression -> source.text.toBooleanStrictOrNull()
+            is KtPrefixExpression if source.operationReference.text == "!" ->
+                resolveBoolean(source.baseExpression, locals, depth + 1)?.not()
+            is KtNameReferenceExpression -> {
+                val initializer = locals[source.getReferencedName()] ?: PsiExpressionUtils.resolveLocalValInitializer(source)
+                resolveBoolean(initializer, locals, depth + 1)
+            }
+            else -> null
+        }
+    }
 
     // Standard color definitions can be verified at: https://developer.android.com/reference/android/graphics/Color
     private val STANDARD_COLORS: Map<String, String> = mapOf(
@@ -94,13 +135,15 @@ object ComposeValueParser {
      *
      * @param expr The PSI expression to inspect.
      * @param localDeclarations Map of immutable local variable names to initializer expressions.
+     * @param dimensionTokens Resolved theme dimensions used in arithmetic expressions.
      * @return Parsed [DimensionValue], or null if not statically resolvable or non-finite.
      */
     fun extractDimension(
         expr: KtExpression?,
-        localDeclarations: Map<String, KtExpression> = emptyMap()
+        localDeclarations: Map<String, KtExpression> = emptyMap(),
+        dimensionTokens: Map<String, Float> = emptyMap()
     ): DimensionValue? {
-        val dimension = extractDimension(expr, localDeclarations, emptySet()) ?: return null
+        val dimension = extractDimension(expr, localDeclarations, emptySet(), dimensionTokens) ?: return null
         return if (dimension is DimensionValue.Literal && !dimension.dp.isFinite()) null else dimension
     }
 
@@ -124,11 +167,17 @@ object ComposeValueParser {
     private fun parseArithmeticOperand(
         expr: KtExpression?,
         localDeclarations: Map<String, KtExpression>,
-        visited: Set<String>
+        visited: Set<String>,
+        dimensionTokens: Map<String, Float>
     ): ArithmeticOperand? {
-        val dim = extractDimension(expr, localDeclarations, visited)
-        if (dim is DimensionValue.Literal) {
-            return ArithmeticOperand.Dim(dim)
+        val dim = extractDimension(expr, localDeclarations, visited, dimensionTokens)
+        when (dim) {
+            is DimensionValue.Literal -> return ArithmeticOperand.Dim(dim)
+            is DimensionValue.TokenRef -> {
+                val resolved = dimensionTokens[dim.name] ?: return null
+                return ArithmeticOperand.Dim(DimensionValue.Literal(resolved))
+            }
+            null -> Unit
         }
         val scalar = extractFloat(expr)
         if (scalar != null) {
@@ -148,20 +197,21 @@ object ComposeValueParser {
     private fun extractDimension(
         expr: KtExpression?,
         localDeclarations: Map<String, KtExpression>,
-        visited: Set<String>
+        visited: Set<String>,
+        dimensionTokens: Map<String, Float>
     ): DimensionValue? {
         if (expr == null) return null
-        if (expr is KtParenthesizedExpression) return extractDimension(expr.expression, localDeclarations, visited)
+        if (expr is KtParenthesizedExpression) return extractDimension(expr.expression, localDeclarations, visited, dimensionTokens)
         // Unary negation for dp literals or negated expressions such as `-8.dp`.
         if (expr is KtPrefixExpression && expr.operationReference.text == "-") {
-            val number = extractDimension(expr.baseExpression, localDeclarations, visited) as? DimensionValue.Literal
+            val number = extractDimension(expr.baseExpression, localDeclarations, visited, dimensionTokens) as? DimensionValue.Literal
             return number?.let { DimensionValue.Literal(-it.dp) }
         }
 
         // Case 0: Binary arithmetic expression (e.g. 16.dp + 8.dp, 8.dp * 2)
         if (expr is KtBinaryExpression) {
-            val left = parseArithmeticOperand(expr.left, localDeclarations, visited)
-            val right = parseArithmeticOperand(expr.right, localDeclarations, visited)
+            val left = parseArithmeticOperand(expr.left, localDeclarations, visited, dimensionTokens)
+            val right = parseArithmeticOperand(expr.right, localDeclarations, visited, dimensionTokens)
             val op = expr.operationReference.text
 
             // Apply unit-aware arithmetic rules and reject division by zero.
@@ -229,7 +279,7 @@ object ComposeValueParser {
             if (localDeclarations.containsKey(name)) {
                 val resolved = localDeclarations[name]
                 return if (resolved != null && name !in visited) {
-                    extractDimension(resolved, localDeclarations, visited + name)
+                    extractDimension(resolved, localDeclarations, visited + name, dimensionTokens)
                 } else null
             }
 

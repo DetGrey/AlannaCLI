@@ -42,6 +42,19 @@ class SizingConstraintRuleTest {
     private val rule = SizingConstraintRule()
     private val defaultContext = ValidationContext()
 
+    /** Compares conditional fixed dimensions using the same tolerance as a single known dimension. */
+    @ParameterizedTest
+    @CsvSource("25,", "28,", "30, 'FIXED(24dp or 28dp)'")
+    fun `reports conditional height only when all candidates differ`(expected: Float, actual: String?) {
+        val figma = figmaLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(expected))))
+        val alternatives = SizingRule.FIXED(IrValue.Unknown(), setOf(28f, 24f))
+        val compose = composeLeaf(SizingConstraints(vertical = IrValue.Known(alternatives)))
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(actual?.let(::listOf).orEmpty(), diagnostics.map { it.actual })
+    }
+
     private fun figmaLeaf(
         constraints: SizingConstraints = SizingConstraints(),
         id: String = "3:10",

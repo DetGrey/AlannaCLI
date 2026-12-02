@@ -186,7 +186,9 @@ class ComposeIrTransformer(
             crossFileDepth = 0,
             externalLookupSession = externalLookupSession,
             stringResources = stringResources,
-            matchHints = matchHints
+            matchHints = matchHints,
+            themeFiles = themeFiles,
+            fontResources = AndroidFontResources(parsedFile.filePath)
         )
 
         val targetFunction = resolution.target
@@ -1384,6 +1386,7 @@ class ComposeIrTransformer(
         val relevantFiles = themeFiles.filter { ktFile ->
             val contents = ktFile.viewProvider.contents
             ComposeThemeParser.shouldInspectThemeFile(contents) ||
+                contents.contains("FontFamily") ||
                 (contents.contains("MaterialTheme") && contents.contains("typography"))
         }
         val cached = lastThemeSnapshot
@@ -1392,7 +1395,7 @@ class ComposeIrTransformer(
         }
 
         val parsedTokens = themeParser.parse(relevantFiles)
-        val parsedTypography = parseThemeTypography(relevantFiles, parsedTokens)
+        val parsedTypography = parseThemeTypography(themeFiles, parsedTokens)
         lastThemeSnapshot = CachedThemeSnapshot(
             relevantFiles = relevantFiles,
             themeTokens = parsedTokens,

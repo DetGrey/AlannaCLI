@@ -66,6 +66,7 @@ data class FigmaPaint(
  * @property textAlignVertical Vertical text alignment ([FigmaTextAlignVertical]).
  * @property letterSpacing Tracking / letter spacing in pixels.
  * @property lineHeightPx Line height in pixels.
+ * @property lineHeightUnit Unit used to specify the line height, including intrinsic values.
  */
 @Serializable
 data class FigmaTextStyle(
@@ -76,7 +77,8 @@ data class FigmaTextStyle(
     val textAlignHorizontal: FigmaTextAlignHorizontal? = null,
     val textAlignVertical: FigmaTextAlignVertical? = null,
     val letterSpacing: Float? = null,
-    val lineHeightPx: Float? = null
+    val lineHeightPx: Float? = null,
+    val lineHeightUnit: String? = null
 )
 
 /**

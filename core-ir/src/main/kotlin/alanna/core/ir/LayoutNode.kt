@@ -75,6 +75,10 @@ data class FlowLayout(
 
 /**
  * Text and typography node (FR-09, FR-13).
+ * @property possibleFontWeights Exhaustive weights when a runtime branch determines the value.
+ * @property possibleFontSizesSp Exhaustive sizes when a runtime branch determines the style.
+ * @property fontFamily Statically resolved typeface family.
+ * @property lineHeightSp Nominal line height in scalable units at the design baseline.
 */
 @Serializable
 @SerialName("text")
@@ -95,7 +99,11 @@ data class TextNode(
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false,
-    override val isOverlay: Boolean = false
+    override val isOverlay: Boolean = false,
+    val possibleFontWeights: Set<Int> = emptySet(),
+    val possibleFontSizesSp: Set<Float> = emptySet(),
+    val fontFamily: IrValue<String> = IrValue.Absent,
+    val lineHeightSp: IrValue<Float> = IrValue.Absent
 ) : LayoutNode
 
 @Serializable

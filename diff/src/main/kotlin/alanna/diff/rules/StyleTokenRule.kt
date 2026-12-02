@@ -30,7 +30,8 @@ import kotlin.math.roundToInt
  *    [ColorValue.TokenRef] (`resolvedHex` / `resolvedDarkHex`), normalizing hex strings to uppercase
  *    8-digit `#AARRGGBB` under [Locale.ROOT].
  * 2. **Typography & static text code-smells:** Validates `fontSizeSp` (within 0.1sp epsilon) and
- *    `fontWeight`, and flags hardcoded `.dp` text sizes (`TextNode.hardcodedFontSizeDp`) as
+ *    `fontWeight`, `fontFamily`, and explicit `lineHeightSp`, and flags hardcoded `.dp` text sizes
+ *    (`TextNode.hardcodedFontSizeDp`) as
  *    [HARDCODED_TEXT_DP_WARNING] (`WARNING`).
  * 3. **Corner radii & circular shapes:** Compares uniform and per-corner radii within
  *    [ValidationContext.toleranceDp], and recognizes circle/pill equivalence when only one side
@@ -94,7 +95,7 @@ class StyleTokenRule : LayoutValidationRule {
 
     /**
      * Emits [HARDCODED_TEXT_DP_WARNING] when Compose text uses hardcoded `.dp`, and compares
-     * `fontSizeSp`, `fontWeight`, and `color` when both nodes are [TextNode]s.
+     * typography and color when both nodes are [TextNode]s.
      */
     private fun validateTypography(
         figma: LayoutNode,
@@ -118,33 +119,12 @@ class StyleTokenRule : LayoutValidationRule {
             )
         }
 
-        compareKnown(figma.fontSizeSp, compose.fontSizeSp)?.let { (expectedSp, actualSp) ->
-            if (abs(expectedSp - actualSp) > FONT_SIZE_SP_TOLERANCE) {
-                diagnostics.add(
-                    LayoutDiagnostic(
-                        ruleId = FONT_SIZE_MISMATCH,
-                        severity = DiagnosticSeverity.ERROR,
-                        message = "Expected font size ${formatSp(expectedSp)}, found ${formatSp(actualSp)}.",
-                        expected = formatSp(expectedSp),
-                        actual = formatSp(actualSp)
-                    ).withNodes(figma, compose)
-                )
-            }
-        }
+        validateFontSize(figma, compose)?.let(diagnostics::add)
 
-        compareKnown(figma.fontWeight, compose.fontWeight)?.let { (expectedWeight, actualWeight) ->
-            if (expectedWeight != actualWeight) {
-                diagnostics.add(
-                    LayoutDiagnostic(
-                        ruleId = FONT_WEIGHT_MISMATCH,
-                        severity = DiagnosticSeverity.ERROR,
-                        message = "Expected font weight $expectedWeight, found $actualWeight.",
-                        expected = expectedWeight.toString(),
-                        actual = actualWeight.toString()
-                    ).withNodes(figma, compose)
-                )
-            }
-        }
+        validateFontWeight(figma, compose)?.let(diagnostics::add)
+
+        validateFontFamily(figma, compose)?.let(diagnostics::add)
+        validateLineHeight(figma, compose)?.let(diagnostics::add)
 
         compareKnown(figma.color, compose.color)?.let { (expectedColor, actualColor) ->
             validateColor(
@@ -161,6 +141,69 @@ class StyleTokenRule : LayoutValidationRule {
         }
 
         // TODO: Diff TextNode.textAlign, TextNode.maxLines, TextNode.overflow, and TextNode.typographyRole once aligned across Figma and Compose transformers.
+    }
+
+    /** Reports a font-size mismatch only when every reachable size is beyond the tolerance. */
+    private fun validateFontSize(figma: TextNode, compose: TextNode): LayoutDiagnostic? {
+        val expected = figma.fontSizeSp.knownValue() ?: return null
+        val size = compose.fontSizeSp.knownValue()
+        val values = size?.let(::listOf) ?: compose.possibleFontSizesSp.sorted()
+        if (values.isEmpty() || values.any { abs(expected - it) <= FONT_SIZE_SP_TOLERANCE }) return null
+        val actual = values.joinToString(" or ", transform = ::formatSp)
+        return LayoutDiagnostic(
+            ruleId = FONT_SIZE_MISMATCH,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Expected font size ${formatSp(expected)}, found $actual.",
+            expected = formatSp(expected),
+            actual = actual
+        ).withNodes(figma, compose)
+    }
+
+    /** Reports a font-weight mismatch only when every known Compose alternative differs. */
+    private fun validateFontWeight(figma: TextNode, compose: TextNode): LayoutDiagnostic? {
+        val expected = figma.fontWeight.knownValue() ?: return null
+        val known = compose.fontWeight.knownValue()
+        val actual = if (known != null) {
+            if (expected == known) return null
+            known.toString()
+        } else {
+            val candidates = compose.possibleFontWeights
+            if (candidates.isEmpty() || expected in candidates) return null
+            candidates.sorted().joinToString(" or ")
+        }
+        return LayoutDiagnostic(
+            ruleId = FONT_WEIGHT_MISMATCH,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Expected font weight $expected, found $actual.",
+            expected = expected.toString(),
+            actual = actual
+        ).withNodes(figma, compose)
+    }
+
+    /** Reports different known family names while ignoring differences in capitalization. */
+    private fun validateFontFamily(figma: TextNode, compose: TextNode): LayoutDiagnostic? {
+        val (expected, actual) = compareKnown(figma.fontFamily, compose.fontFamily) ?: return null
+        if (expected.equals(actual, ignoreCase = true)) return null
+        return LayoutDiagnostic(
+            ruleId = FONT_FAMILY_MISMATCH,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Expected font family $expected, found $actual.",
+            expected = expected,
+            actual = actual
+        ).withNodes(figma, compose)
+    }
+
+    /** Reports an explicit nominal line-height difference beyond the text measurement tolerance. */
+    private fun validateLineHeight(figma: TextNode, compose: TextNode): LayoutDiagnostic? {
+        val (expected, actual) = compareKnown(figma.lineHeightSp, compose.lineHeightSp) ?: return null
+        if (abs(expected - actual) <= FONT_SIZE_SP_TOLERANCE) return null
+        return LayoutDiagnostic(
+            ruleId = LINE_HEIGHT_MISMATCH,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Expected line height ${formatSp(expected)}, found ${formatSp(actual)}.",
+            expected = formatSp(expected),
+            actual = formatSp(actual)
+        ).withNodes(figma, compose)
     }
 
     /**
@@ -494,6 +537,12 @@ class StyleTokenRule : LayoutValidationRule {
 
         /** Diagnostic ID emitted when text font weights disagree. */
         const val FONT_WEIGHT_MISMATCH: String = "FONT_WEIGHT_MISMATCH"
+
+        /** Diagnostic ID emitted when known typeface families disagree. */
+        const val FONT_FAMILY_MISMATCH: String = "FONT_FAMILY_MISMATCH"
+
+        /** Diagnostic ID emitted when nominal line heights disagree beyond 0.1sp. */
+        const val LINE_HEIGHT_MISMATCH: String = "LINE_HEIGHT_MISMATCH"
 
         /** Diagnostic ID emitted when uniform corner radii or circularity expectations disagree. */
         const val CORNER_RADIUS_MISMATCH: String = "CORNER_RADIUS_MISMATCH"

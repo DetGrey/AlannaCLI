@@ -346,6 +346,32 @@ class FigmaIrTransformerTest {
     }
 
     /**
+     * Checks that only explicit, valid line heights cross into the common nominal scale.
+     */
+    @ParameterizedTest
+    @CsvSource("PIXELS,24,24", "FONT_SIZE_%,19.5,19.5", "INTRINSIC_%,24,", "PIXELS,-1,", "PIXELS,,", ",24,")
+    fun `maps explicit Figma line height`(unit: String?, input: Float?, expected: Float?) {
+        val node = FigmaTextNode(style = FigmaTextStyle(lineHeightPx = input, lineHeightUnit = unit))
+
+        val text = assertIs<TextNode>(FigmaIrTransformer.transform(node))
+
+        assertEquals(expected?.let { IrValue.Known(it) } ?: IrValue.Absent, text.lineHeightSp)
+    }
+
+    /**
+     * Checks that a potentially mixed family is not treated as a uniform family.
+     */
+    @ParameterizedTest
+    @CsvSource("0, Lato, Lato", "1, Lato,", "0,,")
+    fun `maps uniform Figma font family`(overrideIndex: Int, input: String?, expected: String?) {
+        val node = FigmaTextNode(style = FigmaTextStyle(fontFamily = input), characterStyleOverrides = listOf(overrideIndex))
+
+        val text = assertIs<TextNode>(FigmaIrTransformer.transform(node))
+
+        assertEquals(expected?.let { IrValue.Known(it) } ?: IrValue.Absent, text.fontFamily)
+    }
+
+    /**
      * Checks that `transform` maps Figma textAlignHorizontal values to TextAlign.
      */
     @ParameterizedTest(name = "textAlignHorizontal={0} -> {1}")

@@ -32,6 +32,54 @@ class TextHandlerTest {
     private val dummyLocation = SourceLocation("Test.kt", 1, 1)
 
     /**
+     * Verifies line-height override, inheritance and conservative handling of unsupported expressions.
+     */
+    @ParameterizedTest
+    @CsvSource("lineHeight = 16.sp, 16", "lineHeight = TextUnit.Unspecified, 14", "lineHeight = 1.5.em,", "lineHeight = -2.sp,")
+    fun `extracts known line heights from text and its style`(
+        argument: String,
+        expected: Float?,
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall("Text(value, style = TextStyle(lineHeight = 14.sp), $argument)")
+
+        val text = assertIs<TextNode>(handler.handle(call, dummyLocation, context()).single())
+
+        assertEquals(expected?.let { IrValue.Known(it) } ?: IrValue.Absent, text.lineHeightSp)
+    }
+
+    /** Preserves both sizes when the choice is dynamic and selects the bound branch when known. */
+    @ParameterizedTest
+    @CsvSource("false, 11", "true, 10", "runtime,")
+    fun `reads conditional text style sizes`(condition: String, expected: Float?, psi: PsiTestEnvironment) {
+        val argument = psi.parseCall("argument($condition)").valueArguments.single().getArgumentExpression()
+        val scope = context(boundParameters = mapOf("compact" to requireNotNull(argument)))
+        val call = psi.parseCall("Text(value, style = if (compact) TextStyle(fontSize = 10.sp) else TextStyle(fontSize = 11.sp))")
+        val text = assertIs<TextNode>(handler.handle(call, dummyLocation, scope).single())
+
+        assertEquals(expected.knownOrUnknown() to if (expected == null) setOf(10f, 11f) else emptySet(),
+            text.fontSizeSp to text.possibleFontSizesSp)
+    }
+
+    /** Reads known conditions and keeps complete alternatives for runtime font weights. */
+    @ParameterizedTest
+    @CsvSource("false, 400", "true, 700", "runtime,", "unreadable,")
+    fun `extracts the reachable font weights for a conditional style`(
+        condition: String,
+        expectedWeight: Int?,
+        psi: PsiTestEnvironment
+    ) {
+        val binding = psi.parseCall("argument($condition)").valueArguments.single().getArgumentExpression()
+        val runtimeBranch = if (condition == "unreadable") "readWeight()" else "FontWeight.Bold"
+        val call = psi.parseCall("Text(value, fontWeight = if (selected) $runtimeBranch else FontWeight.Normal)")
+        val scope = context(boundParameters = mapOf("selected" to requireNotNull(binding)))
+        val text = assertIs<TextNode>(handler.handle(call, dummyLocation, scope).single())
+        val alternatives = if (condition == "runtime") setOf(400, 700) else emptySet()
+
+        assertEquals(expectedWeight.knownOrUnknown() to alternatives, text.fontWeight to text.possibleFontWeights)
+    }
+
+    /**
      * Checks that the handler extracts text preview and source kind.
      */
     @ParameterizedTest(name = "extracts text from {0}")

@@ -190,6 +190,8 @@ object AsciiTreePrinter {
     private fun formatTextTypography(node: TextNode, verbose: Boolean, parts: MutableList<String>) {
         node.typographyRole?.let { parts.add("typography=$it") }
         formatValue(node.fontSizeSp, verbose) { "${it.formatClean()}sp" }?.let { parts.add("fontSize=$it") }
+        formatValue(node.fontFamily, verbose) { it }?.let { parts.add("fontFamily=$it") }
+        formatValue(node.lineHeightSp, verbose) { "${it.formatClean()}sp" }?.let { parts.add("lineHeight=$it") }
         node.hardcodedFontSizeDp?.let { parts.add("hardcodedFontSize=${it.formatClean()}dp") }
         if (verbose || node.fontWeight != IrValue.Known(400) || node.textSourceKind != null) {
             formatValue(node.fontWeight, verbose)?.let { parts.add("weight=$it") }

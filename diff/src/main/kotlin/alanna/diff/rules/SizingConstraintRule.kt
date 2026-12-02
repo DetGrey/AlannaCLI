@@ -469,6 +469,22 @@ class SizingConstraintRule(
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
+        if (composeRule.possibleDp.isNotEmpty()) {
+            val expected = figmaRule.measure.resolveDp().knownValue() ?: return
+            val values = composeRule.possibleDp.sorted()
+            if (values.any { abs(expected - it) <= context.toleranceDp }) return
+            val alternatives = values.joinToString(" or ", transform = ::formatDp)
+            diagnostics.add(
+                LayoutDiagnostic(
+                    ruleId = axis.ruleId,
+                    severity = DiagnosticSeverity.ERROR,
+                    message = "Expected ${axis.label} size ${formatDp(expected)}, found $alternatives.",
+                    expected = "FIXED(${formatDp(expected)})",
+                    actual = "FIXED($alternatives)"
+                ).withNodes(figma, compose)
+            )
+            return
+        }
         val mismatch = findDpMismatch(
             expected = figmaRule.measure.resolveDp(),
             actual = composeRule.measure.resolveDp(),

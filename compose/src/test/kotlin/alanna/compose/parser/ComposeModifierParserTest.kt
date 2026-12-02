@@ -42,6 +42,33 @@ import kotlin.test.assertTrue
 @ExtendWith(PsiTestExtension::class)
 class ComposeModifierParserTest {
 
+    /** Selects a known height or preserves the exhaustive heights of a runtime condition. */
+    @ParameterizedTest
+    @CsvSource("true, 24", "false, 28", "runtime,")
+    fun `reads conditional modifier heights`(condition: String, expected: Float?, psi: PsiTestEnvironment) {
+        val call = psi.parseCall("Box(Modifier.height(if ($condition) 24.dp else 28.dp))")
+        val sizing = assertIs<SizingRule.FIXED>(
+            assertIs<IrValue.Known<SizingRule>>(ComposeModifierParser.parse(call).verticalSizing).value
+        )
+        val candidates = if (expected == null) setOf(24f, 28f) else emptySet()
+
+        assertEquals(expected to candidates, sizing.measure.knownValue()?.valueDp?.knownValue() to sizing.possibleDp)
+    }
+
+    /** Evaluates padding arithmetic only when both token values come from the theme. */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `resolves summed padding only with both theme dimensions`(completeTheme: Boolean, psi: PsiTestEnvironment) {
+        val call = psi.parseCall("Box(Modifier.padding(top = spacing.small + spacing.xSmall))")
+        val dimensions = if (completeTheme) mapOf("small" to 9f, "xSmall" to 4f) else mapOf("small" to 9f)
+
+        val top = ComposeModifierParser.parse(call, themeTokens = ThemeTokensMap(dimensions = dimensions))
+            .padding.effectiveDp(PaddingEdge.TOP)
+
+        if (completeTheme) assertEquals(IrValue.Known(13f), top)
+        else assertIs<IrValue.Unknown>(top)
+    }
+
     /**
      * Checks that modifier chains distinguish a missing rule, an unreadable rule, and an unreadable measure.
      */

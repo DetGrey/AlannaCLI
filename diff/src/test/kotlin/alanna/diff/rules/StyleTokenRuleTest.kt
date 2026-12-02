@@ -281,6 +281,65 @@ class StyleTokenRuleTest {
         }
     }
 
+    /** Reports conditional weights only when none of the possible values matches the design. */
+    @ParameterizedTest
+    @CsvSource("500, '400 or 700'", "700,", "400,")
+    fun `reports only definite font weight mismatches for conditional weights`(expected: Int, actual: String?) {
+        val figma = figmaText(fontWeight = IrValue.Known(expected))
+        val compose = composeText(fontWeight = IrValue.Unknown()).copy(possibleFontWeights = setOf(700, 400))
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        val expectedFindings = if (actual == null) emptyList() else listOf(StyleTokenRule.FONT_WEIGHT_MISMATCH to actual)
+        assertEquals(expectedFindings, diagnostics.map { it.ruleId to it.actual })
+    }
+
+    /** Reports a conditional text size only when no branch satisfies the design. */
+    @ParameterizedTest
+    @CsvSource("9, '10sp or 11sp'", "10,", "11,")
+    fun `reports only definite font size mismatches for conditional styles`(expected: Float, actual: String?) {
+        val figma = figmaText().copy(fontSizeSp = IrValue.Known(expected))
+        val compose = composeText().copy(fontSizeSp = IrValue.Unknown(), possibleFontSizesSp = setOf(11f, 10f))
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(actual?.let(::listOf).orEmpty(), diagnostics.map { it.actual })
+    }
+
+    /**
+     * Checks that only different known families produce a font family diagnostic.
+     */
+    @ParameterizedTest
+    @CsvSource("Lato, Inter, Inter", "Lato, lato,", "Lato,,", ",Lato,")
+    fun `compares known font families ignoring case`(expected: String?, actual: String?, reported: String?) {
+        val figma = figmaText().copy(fontFamily = expected?.let { IrValue.Known(it) } ?: IrValue.Absent)
+        val compose = composeText().copy(fontFamily = actual?.let { IrValue.Known(it) } ?: IrValue.Absent)
+
+        val findings = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(
+            reported?.let { listOf(StyleTokenRule.FONT_FAMILY_MISMATCH to it) }.orEmpty(),
+            findings.map { it.ruleId to it.actual }
+        )
+    }
+
+    /**
+     * Checks the nominal line height tolerance and skips absent values.
+     */
+    @ParameterizedTest
+    @CsvSource("24,44,44sp", "24,24.05,", "24,,", ",44,")
+    fun `compares known line heights with text tolerance`(expected: Float?, actual: Float?, reported: String?) {
+        val figma = figmaText().copy(lineHeightSp = expected?.let { IrValue.Known(it) } ?: IrValue.Absent)
+        val compose = composeText().copy(lineHeightSp = actual?.let { IrValue.Known(it) } ?: IrValue.Absent)
+
+        val findings = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(
+            reported?.let { listOf(StyleTokenRule.LINE_HEIGHT_MISMATCH to it) }.orEmpty(),
+            findings.map { it.ruleId to it.actual }
+        )
+    }
+
     /**
      * Verifies that TextNode color mismatches emit TEXT_COLOR_MISMATCH using token metadata when available.
      */

@@ -39,6 +39,7 @@ import alanna.figma.model.FigmaSizedNode
 import alanna.figma.model.FigmaStyledNode
 import alanna.figma.model.FigmaTextAlignHorizontal
 import alanna.figma.model.FigmaTextNode
+import alanna.figma.model.FigmaTextStyle
 import alanna.figma.model.FigmaUnknownNode
 import alanna.figma.model.FigmaVectorNode
 import kotlinx.serialization.json.JsonObject
@@ -405,6 +406,8 @@ object FigmaIrTransformer {
             text = node.characters,
             fontSizeSp = mapFontSize(node.style?.fontSize),
             fontWeight = mapFontWeight(node.style?.fontWeight),
+            fontFamily = mapFontFamily(node),
+            lineHeightSp = mapLineHeight(node.style),
             color = mapFillColor(node.fills),
             textAlign = mapTextAlign(node.style?.textAlignHorizontal),
             id = node.id,
@@ -639,6 +642,20 @@ object FigmaIrTransformer {
         !fontSize.isFinite() -> IrValue.Unknown("Figma font size is non-finite ($fontSize)")
         fontSize < 0f -> IrValue.Unknown("Figma font size is negative ($fontSize)")
         else -> IrValue.Known(fontSize)
+    }
+
+    /** Maps the base family when the text does not use per-character style overrides. */
+    private fun mapFontFamily(node: FigmaTextNode): IrValue<String> {
+        if (node.characterStyleOverrides.any { it != 0 }) return IrValue.Absent
+        val family = node.style?.fontFamily?.trim()
+        return if (!family.isNullOrEmpty()) IrValue.Known(family) else IrValue.Absent
+    }
+
+    /** Maps explicit design line height to the same nominal scale as the font size. */
+    private fun mapLineHeight(style: FigmaTextStyle?): IrValue<Float> {
+        if (style?.lineHeightUnit !in setOf("PIXELS", "FONT_SIZE_%")) return IrValue.Absent
+        val height = style?.lineHeightPx
+        return if (height != null && height.isFinite() && height > 0f) IrValue.Known(height) else IrValue.Absent
     }
 
     private fun mapFontWeight(fontWeight: Float?): IrValue<Int> = when {

@@ -9,6 +9,7 @@ import org.jetbrains.kotlin.com.intellij.openapi.editor.Document
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import java.nio.file.Path
 
@@ -72,7 +73,9 @@ data class TransformContext(
     val externalLookupSession: ExternalComposableLookupSession? = null,
     val stringResources: Map<String, String> = emptyMap(),
     val boundParameters: Map<String, KtExpression> = emptyMap(),
-    val matchHints: ComposeMatchHintsBuilder? = null
+    val matchHints: ComposeMatchHintsBuilder? = null,
+    val themeFiles: List<KtFile> = emptyList(),
+    internal val fontResources: AndroidFontResources? = null
 ) {
     /**
      * Combined declaration map visible inside the current scope, merging inlined call-site

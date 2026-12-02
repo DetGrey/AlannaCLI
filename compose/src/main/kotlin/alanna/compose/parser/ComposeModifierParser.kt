@@ -99,7 +99,7 @@ object ComposeModifierParser {
             when (name) {
                 "padding" -> {
                     hasPaddingCall = true
-                    accumulatedPadding += parsePadding(call, localDeclarations)
+                    accumulatedPadding += parsePadding(call, localDeclarations, themeTokens.dimensions)
                 }
                 "size" -> {
                     val (w, h) = parseSize(call, localDeclarations)
@@ -647,8 +647,9 @@ object ComposeModifierParser {
      */
     fun parsePadding(
         call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression> = emptyMap()
-    ): PaddingValues = parsePadding(call, localDeclarations, emptySet())
+        localDeclarations: Map<String, KtExpression> = emptyMap(),
+        dimensionTokens: Map<String, Float> = emptyMap()
+    ): PaddingValues = parsePadding(call, localDeclarations, dimensionTokens, emptySet())
 
     /**
      * Reads all, symmetric, or per-edge padding and keeps tokens on the edges they affect.
@@ -656,6 +657,7 @@ object ComposeModifierParser {
     private fun parsePadding(
         call: KtCallExpression,
         localDeclarations: Map<String, KtExpression>,
+        dimensionTokens: Map<String, Float>,
         visited: Set<KtCallExpression>
     ): PaddingValues {
         if (call in visited) return unknownPadding("Padding refers to itself")
@@ -667,9 +669,9 @@ object ComposeModifierParser {
             val source = bound ?: PsiExpressionUtils.resolveLocalValInitializer(uniform) ?: uniform
             val constructor = PsiExpressionUtils.extractCallExpression(source)
             if (constructor != null && PsiExpressionUtils.extractIdentifierName(constructor) == "PaddingValues") {
-                return parsePadding(constructor, localDeclarations, visited + call)
+                return parsePadding(constructor, localDeclarations, dimensionTokens, visited + call)
             }
-            val value = parsePaddingDimension(source, localDeclarations)
+            val value = parsePaddingDimension(source, localDeclarations, dimensionTokens)
             return PaddingEdge.entries.fold(PaddingValues()) { padding, edge ->
                 padding.withContribution(edge, value)
             }
@@ -679,8 +681,8 @@ object ComposeModifierParser {
         val symmetric = listOf("horizontal", "vertical").any { PsiExpressionUtils.findArgument(call, it) != null } ||
             (call.valueArguments.size == 2 && call.valueArguments.all { PsiExpressionUtils.extractArgumentName(it) == null })
         if (symmetric) {
-            val horizontal = parsePaddingDimension(PsiExpressionUtils.findArgumentExpression(call, "horizontal", 0), localDeclarations)
-            val vertical = parsePaddingDimension(PsiExpressionUtils.findArgumentExpression(call, "vertical", 1), localDeclarations)
+            val horizontal = parsePaddingDimension(PsiExpressionUtils.findArgumentExpression(call, "horizontal", 0), localDeclarations, dimensionTokens)
+            val vertical = parsePaddingDimension(PsiExpressionUtils.findArgumentExpression(call, "vertical", 1), localDeclarations, dimensionTokens)
             return PaddingValues()
                 .withContribution(PaddingEdge.START, horizontal)
                 .withContribution(PaddingEdge.END, horizontal)
@@ -692,7 +694,7 @@ object ComposeModifierParser {
         val edges = listOf(PaddingEdge.START, PaddingEdge.TOP, PaddingEdge.END, PaddingEdge.BOTTOM)
         return edges.foldIndexed(PaddingValues()) { index, padding, edge ->
             val expression = PsiExpressionUtils.findArgumentExpression(call, edge.name.lowercase(), index)
-            padding.withContribution(edge, parsePaddingDimension(expression, localDeclarations))
+            padding.withContribution(edge, parsePaddingDimension(expression, localDeclarations, dimensionTokens))
         }
     }
 
@@ -702,16 +704,21 @@ object ComposeModifierParser {
      *
      * @param expr Padding edge argument expression, or `null` when omitted.
      * @param locals Effective local `val` and bound parameter declarations in scope.
+     * @param dimensionTokens Resolved dimensions from the source theme.
      * @return [IrValue.Absent] if omitted, [IrValue.Known] when a valid non-negative dimension resolves, or [IrValue.Unknown].
      */
-    private fun parsePaddingDimension(expr: KtExpression?, locals: Map<String, KtExpression>): IrValue<DimensionValue> {
+    private fun parsePaddingDimension(
+        expr: KtExpression?,
+        locals: Map<String, KtExpression>,
+        dimensionTokens: Map<String, Float>
+    ): IrValue<DimensionValue> {
         if (expr == null) return IrValue.Absent
         // Reject unbound runtime parameters (e.g. Scaffold innerPadding), but allow parameters bound at inlined call sites.
         val paramName = (expr as? KtNameReferenceExpression)?.getReferencedName()
         if (PsiExpressionUtils.resolveSameFileDeclaration(expr) is KtParameter && (paramName == null || paramName !in locals)) {
             return IrValue.Unknown("Padding comes from a runtime parameter")
         }
-        return ComposeValueParser.extractDimension(expr, locals)
+        return ComposeValueParser.extractDimension(expr, locals, dimensionTokens)
             ?.takeUnless { it is DimensionValue.Literal && it.dp < 0f }
             .knownOrUnknown("Padding value could not be read")
     }
@@ -749,6 +756,9 @@ object ComposeModifierParser {
         localDeclarations: Map<String, KtExpression> = emptyMap()
     ): SizingRule? {
         val expr = PsiExpressionUtils.findArgumentExpression(call, paramName, positionalIndex = 0) ?: return null
+        if (paramName == "height" && KtPsiUtil.deparenthesize(expr) is KtIfExpression) {
+            return parseConditionalHeight(expr, localDeclarations)
+        }
         return parseSizingRule(expr, localDeclarations)
     }
 
@@ -763,6 +773,26 @@ object ComposeModifierParser {
             IrValue.Unknown("Fixed measure could not be read")
         }
         return SizingRule.FIXED(measure)
+    }
+
+    /** Reads `.height(if (compact) 24.dp else 28.dp)` using the reachable branches. */
+    private fun parseConditionalHeight(expr: KtExpression, localDeclarations: Map<String, KtExpression>): SizingRule {
+        val dimensions = ComposeValueParser.resolveConditionalValues(expr, localDeclarations) { leaf ->
+            val dimension = ComposeValueParser.extractDimension(leaf, localDeclarations)
+            if (dimension is DimensionValue.Literal && dimension.dp < 0f) null else dimension
+        }.distinct()
+        val dimension = dimensions.singleOrNull()
+        if (dimension != null) return SizingRule.FIXED(IrValue.Known(dimension))
+
+        val candidates = buildSet {
+            for (alternative in dimensions) {
+                val value = alternative.valueDp.knownValue() ?: return SizingRule.FIXED(
+                    IrValue.Unknown("Conditional fixed measure could not be fully resolved")
+                )
+                add(value)
+            }
+        }
+        return SizingRule.FIXED(IrValue.Unknown("Fixed measure depends on a condition or could not be read"), candidates)
     }
 
     private fun parseFraction(call: KtCallExpression): IrValue<Float> {

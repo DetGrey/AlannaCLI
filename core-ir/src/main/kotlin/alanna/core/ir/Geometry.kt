@@ -101,7 +101,11 @@ sealed interface SizingRule {
 
     @Serializable
     @SerialName("fixed")
-    data class FIXED(val measure: IrValue<DimensionValue>) : SizingRule {
+    /** A fixed measurement, optionally with exhaustive runtime alternatives in dp. */
+    data class FIXED(
+        val measure: IrValue<DimensionValue>,
+        val possibleDp: Set<Float> = emptySet()
+    ) : SizingRule {
         /**
          * Creates a fixed rule from a known dp value.
          */

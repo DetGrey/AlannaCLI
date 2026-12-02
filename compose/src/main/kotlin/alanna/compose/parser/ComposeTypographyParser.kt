@@ -6,6 +6,7 @@ import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtProperty
@@ -20,12 +21,20 @@ import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
  * @property color Resolved foreground text color, if known.
  * @property hardcodedFontSizeDp Non-null when an explicit font size used hardcoded `dp`
  *           (e.g. `16.dp`, `16.dp.toSp()`, `16.dp.value.sp`) instead of scalable `sp` (FR-13).
+ * @property possibleFontWeights Exhaustive weights when a runtime branch determines the value.
+ * @property possibleFontSizesSp Exhaustive sizes when a runtime branch determines the style.
+ * @property fontResources Android font resource names for the declared family.
+ * @property lineHeightSp The nominal line height in scalable units.
  */
 data class ComposeTextStyle(
     val fontSizeSp: Float? = null,
     val fontWeight: Int? = null,
     val color: ColorValue? = null,
-    val hardcodedFontSizeDp: Float? = null
+    val hardcodedFontSizeDp: Float? = null,
+    val possibleFontWeights: Set<Int> = emptySet(),
+    val possibleFontSizesSp: Set<Float> = emptySet(),
+    val fontResources: Set<String>? = null,
+    val lineHeightSp: Float? = null
 ) {
     /**
      * Applies explicit typography values from a `Text` call or `TextStyle.copy` to this style.
@@ -35,13 +44,17 @@ data class ComposeTextStyle(
         call: KtCallExpression,
         themeTokens: ThemeTokensMap,
         directTextArguments: Boolean = false,
-        localDeclarations: Map<String, KtExpression> = emptyMap()
+        localDeclarations: Map<String, KtExpression> = emptyMap(),
+        themeFiles: Collection<KtFile> = emptyList()
     ): ComposeTextStyle {
         val size = PsiExpressionUtils.findArgumentExpression(call, "fontSize")
         val weight = PsiExpressionUtils.findArgumentExpression(call, "fontWeight")
         val color = PsiExpressionUtils.findArgumentExpression(call, "color")
+        val inheritWeight = weight == null || directTextArguments && weight.text == "null"
+        val weights = if (inheritWeight) possibleFontWeights else resolveFontWeights(weight, localDeclarations)
 
-        val parsedSize = if (size == null || directTextArguments && size.text in unspecifiedSizes) {
+        val inheritSize = size == null || directTextArguments && size.text in unspecifiedSizes
+        val parsedSize = if (size == null || inheritSize) {
             ParsedFontSize(sp = fontSizeSp, hardcodedDp = hardcodedFontSizeDp)
         } else {
             parseFontSize(size)
@@ -51,18 +64,39 @@ data class ComposeTextStyle(
         // Text also keeps its style when a direct argument is set to a default like fontWeight = null.
         return copy(
             fontSizeSp = parsedSize.sp,
+            possibleFontSizesSp = if (inheritSize) possibleFontSizesSp else emptySet(),
             hardcodedFontSizeDp = parsedSize.hardcodedDp,
-            fontWeight = if (weight == null || directTextArguments && weight.text == "null") {
-                fontWeight
-            } else {
-                extractFontWeight(weight)
-            },
+            fontWeight = if (inheritWeight) fontWeight else weights.singleOrNull(),
+            possibleFontWeights = if (weights.size > 1) weights else emptySet(),
             color = if (color == null || directTextArguments && color.text in unspecifiedColors) {
                 this.color
             } else {
                 extractSemanticColor(color, themeTokens, localDeclarations)
-            }
+            },
+            fontResources = resolveFontResources(call, directTextArguments, themeFiles, localDeclarations),
+            lineHeightSp = resolveLineHeight(call, directTextArguments)
         )
+    }
+
+    /** Applies a declared family or inherits the existing family when Text leaves it unspecified. */
+    private fun resolveFontResources(
+        call: KtCallExpression,
+        directTextArguments: Boolean,
+        files: Collection<KtFile>,
+        locals: Map<String, KtExpression>
+    ): Set<String>? {
+        val argument = PsiExpressionUtils.findArgumentExpression(call, "fontFamily") ?: return fontResources
+        if (directTextArguments && argument.text == "null") return fontResources
+        return parseFontResources(argument, files, locals)
+    }
+
+    /** Reads an explicit scalable line height, preserving the style when Text has no override. */
+    private fun resolveLineHeight(call: KtCallExpression, directTextArguments: Boolean): Float? {
+        val argument = PsiExpressionUtils.findArgumentExpression(call, "lineHeight") ?: return lineHeightSp
+        if (directTextArguments && argument.text in unspecifiedSizes) return lineHeightSp
+        val qualified = KtPsiUtil.deparenthesize(argument) as? KtDotQualifiedExpression ?: return null
+        if (qualified.selectorExpression?.text != "sp") return null
+        return extractNonNegativeFloat(qualified.receiverExpression)?.takeIf { it > 0f }
     }
 }
 
@@ -105,11 +139,122 @@ internal fun parseThemeTypography(
         for (argument in definition.valueArguments) {
             // In displaySmall = TextStyle(...), displaySmall is the style name we save.
             val role = PsiExpressionUtils.extractArgumentName(argument) ?: continue
-            val style = findCallNamed(argument.getArgumentExpression(), "TextStyle") ?: continue
-            put(role, ComposeTextStyle().withArguments(style, themeTokens))
+            val expression = argument.getArgumentExpression() ?: continue
+            val style = parseTypographyRole(expression, files, themeTokens) ?: continue
+            put(role, style)
         }
     }
 }
+
+/** Reads explicit roles and copies of default Material 3 typography roles. */
+private fun parseTypographyRole(
+    expression: KtExpression,
+    files: Collection<KtFile>,
+    themeTokens: ThemeTokensMap
+): ComposeTextStyle? {
+    findCallNamed(expression, "TextStyle")?.let { return ComposeTextStyle().withArguments(it, themeTokens, themeFiles = files) }
+    val copy = KtPsiUtil.deparenthesize(expression) as? KtDotQualifiedExpression ?: return null
+    val overrides = findCallNamed(copy.selectorExpression, "copy") ?: return null
+    val baseRole = copy.receiverExpression as? KtDotQualifiedExpression ?: return null
+    val material = resolveTypography(baseRole.receiverExpression, files) ?: return null
+    if (material.valueArguments.isNotEmpty() || !isMaterial3Typography(material)) return null
+    val defaults = material3Defaults(baseRole.selectorExpression?.text) ?: return null
+    return defaults.withArguments(overrides, themeTokens, themeFiles = files)
+}
+
+/** Recognizes the Material 3 constructor through its package or an explicit import. */
+private fun isMaterial3Typography(call: KtCallExpression): Boolean {
+    val fqName = "androidx.compose.material3.Typography"
+    val qualified = call.parent as? KtDotQualifiedExpression
+    if (qualified != null && qualified.selectorExpression === call && qualified.receiverExpression.text == "androidx.compose.material3") return true
+    return call.containingKtFile.importDirectives.any { it.importedFqName?.asString() == fqName && it.aliasName == null }
+}
+
+/** Resolves the nominal weights and line heights of the standard Material 3 typography roles. */
+private fun material3Defaults(role: String?): ComposeTextStyle? = when (role) {
+    "displayLarge" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 64f)
+    "displayMedium" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 52f)
+    "displaySmall" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 44f)
+    "headlineLarge" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 40f)
+    "headlineMedium" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 36f)
+    "headlineSmall" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 32f)
+    "titleLarge" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 28f)
+    "titleMedium" -> ComposeTextStyle(fontWeight = 500, lineHeightSp = 24f)
+    "titleSmall", "labelLarge" -> ComposeTextStyle(fontWeight = 500, lineHeightSp = 20f)
+    "bodyLarge" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 24f)
+    "bodyMedium" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 20f)
+    "bodySmall" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 16f)
+    "labelMedium" -> ComposeTextStyle(fontWeight = 500, lineHeightSp = 16f)
+    "labelSmall" -> ComposeTextStyle(fontWeight = 500, lineHeightSp = 16f)
+    else -> null
+}
+
+/** Reads named text styles and preserves complete alternatives for conditional style arguments. */
+internal fun resolveTextStyle(expression: KtExpression?, context: TransformContext): ComposeTextStyle? {
+    val styles = ComposeValueParser.resolveConditionalValues(expression, context.effectiveDeclarations) {
+        readNamedTextStyle(it, context)
+    }.distinct()
+    if (styles.isEmpty()) return null
+    if (styles.size == 1) return styles.single()
+    val sizes = styles.mapNotNull { it.fontSizeSp }.toSortedSet().takeIf { styles.all { it.fontSizeSp != null } }.orEmpty()
+    val weights = styles.mapNotNull { it.fontWeight }.toSortedSet().takeIf { styles.all { it.fontWeight != null } }.orEmpty()
+    return ComposeTextStyle(
+        fontSizeSp = sizes.singleOrNull(),
+        fontWeight = weights.singleOrNull(),
+        color = styles.map { it.color }.distinct().singleOrNull(),
+        hardcodedFontSizeDp = styles.map { it.hardcodedFontSizeDp }.distinct().singleOrNull(),
+        possibleFontWeights = if (weights.size > 1) weights else emptySet(),
+        possibleFontSizesSp = if (sizes.size > 1) sizes else emptySet(),
+        fontResources = styles.map { it.fontResources }.distinct().singleOrNull(),
+        lineHeightSp = styles.map { it.lineHeightSp }.distinct().singleOrNull()
+    )
+}
+
+/** Reads a TextStyle constructor through a local or imported immutable declaration. */
+private fun readNamedTextStyle(expression: KtExpression, context: TransformContext): ComposeTextStyle? {
+    val reference = PsiExpressionUtils.resolveSameFileDeclaration(expression) ?: findThemeProperty(expression, context.themeFiles)
+    val value = when (reference) {
+        is KtProperty if !reference.isVar && reference.getter == null && !reference.hasModifier(KtTokens.OPEN_KEYWORD) ->
+            reference.initializer
+        null -> expression
+        else -> null
+    }
+    val style = findCallNamed(value, "TextStyle") ?: return null
+    return ComposeTextStyle().withArguments(
+        style, context.themeTokens, localDeclarations = context.effectiveDeclarations, themeFiles = context.themeFiles
+    )
+}
+
+/** Resolves a FontFamily declaration and collects the resource IDs supplied to its Font entries. */
+private fun parseFontResources(
+    expression: KtExpression,
+    files: Collection<KtFile>,
+    locals: Map<String, KtExpression>
+): Set<String>? {
+    val reference = KtPsiUtil.deparenthesize(expression) ?: return null
+    val property = PsiExpressionUtils.resolveSameFileDeclaration(reference) ?: findThemeProperty(reference, files)
+    val initializer = when (property) {
+        is KtProperty if !property.isVar && property.getter == null && !property.hasModifier(KtTokens.OPEN_KEYWORD) ->
+            property.initializer
+        null -> locals[(reference as? KtNameReferenceExpression)?.getReferencedName()] ?: reference
+        else -> null
+    }
+    val family = findCallNamed(initializer, "FontFamily") ?: return null
+    if (family.valueArguments.isEmpty()) return null
+    return buildSet {
+        for (argument in family.valueArguments) {
+            val font = findCallNamed(argument.getArgumentExpression(), "Font") ?: return null
+            val resource = PsiExpressionUtils.findArgumentExpression(font, "resId", positionalIndex = 0)
+                as? KtDotQualifiedExpression ?: return null
+            if (resource.receiverExpression.text != "R.font") return null
+            val name = (resource.selectorExpression as? KtNameReferenceExpression)?.getReferencedName() ?: return null
+            if (!androidFontResourceName.matches(name)) return null
+            add(name)
+        }
+    }
+}
+
+private val androidFontResourceName = Regex("[a-z][a-z0-9_]*")
 
 /**
  * Follows a typography expression to its `Typography(...)` definition across the supplied theme files.
@@ -232,6 +377,35 @@ private fun extractNonNegativeFloat(expression: KtExpression): Float? {
 
 // The weights in this list go up by 100, from Thin at 100 to Black at 900.
 private val namedWeights = listOf("Thin", "ExtraLight", "Light", "Normal", "Medium", "SemiBold", "Bold", "ExtraBold", "Black")
+
+private const val MAX_WEIGHT_EXPRESSION_DEPTH = 8
+
+/** Reads every reachable weight of an `if` expression, or returns no candidates when a branch is unclear. */
+private fun resolveFontWeights(
+    expression: KtExpression?,
+    locals: Map<String, KtExpression>,
+    depth: Int = 0
+): Set<Int> {
+    if (expression == null || depth >= MAX_WEIGHT_EXPRESSION_DEPTH) return emptySet()
+    val unwrapped = KtPsiUtil.deparenthesize(expression) ?: return emptySet()
+    if (unwrapped is KtIfExpression) {
+        val nextDepth = depth + 1
+        return when (ComposeValueParser.resolveBoolean(unwrapped.condition, locals, nextDepth)) {
+            true -> resolveFontWeights(unwrapped.then, locals, nextDepth)
+            false -> resolveFontWeights(unwrapped.`else`, locals, nextDepth)
+            null -> {
+                val thenWeights = resolveFontWeights(unwrapped.then, locals, nextDepth)
+                val elseWeights = resolveFontWeights(unwrapped.`else`, locals, nextDepth)
+                if (thenWeights.isEmpty() || elseWeights.isEmpty()) emptySet() else (thenWeights + elseWeights).toSortedSet()
+            }
+        }
+    }
+    if (unwrapped is KtNameReferenceExpression) {
+        val initializer = locals[unwrapped.getReferencedName()] ?: PsiExpressionUtils.resolveLocalValInitializer(unwrapped)
+        return resolveFontWeights(initializer, locals, depth + 1)
+    }
+    return extractFontWeight(unwrapped)?.let(::setOf).orEmpty()
+}
 
 /**
  * Reads a Compose font weight from a recognized constant or supported number.

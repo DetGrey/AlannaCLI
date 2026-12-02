@@ -4,6 +4,7 @@ import alanna.compose.parser.ComposeTextStyle
 import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
+import alanna.compose.parser.resolveTextStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.IrValue
@@ -49,23 +50,29 @@ class TextHandler : ComposableCallHandler {
         val textExpr = PsiExpressionUtils.findArgumentExpression(call, "text", positionalIndex = 0)
 
         // Step 2. In bodyMedium.copy(...), look before .copy() to find the style name bodyMedium.
-        val style = PsiExpressionUtils.findArgumentExpression(call, "style") as? KtDotQualifiedExpression
+        val styleArgument = PsiExpressionUtils.findArgumentExpression(call, "style")
+        val style = styleArgument as? KtDotQualifiedExpression
         val copyCall = (style?.selectorExpression as? KtCallExpression)
             ?.takeIf { PsiExpressionUtils.extractIdentifierName(it) == "copy" }
         val roleExpression = if (copyCall == null) style else KtPsiUtil.deparenthesize(style.receiverExpression)
         val role = extractRole(roleExpression)
-        val baseStyle = context.typographyStyles[role] ?: ComposeTextStyle()
+        val styleExpression = if (copyCall == null) styleArgument else style.receiverExpression
+        val baseStyle = context.typographyStyles[role] ?: resolveTextStyle(styleExpression, context) ?: ComposeTextStyle()
 
         // Step 3. Apply changes from .copy() first, then use any values set directly on Text.
         val copiedStyle = copyCall?.let {
-            baseStyle.withArguments(it, context.themeTokens, localDeclarations = context.effectiveDeclarations)
+            baseStyle.withArguments(
+                it, context.themeTokens, localDeclarations = context.effectiveDeclarations, themeFiles = context.themeFiles
+            )
         } ?: baseStyle
         val finalStyle = copiedStyle.withArguments(
             call,
             context.themeTokens,
             directTextArguments = true,
-            localDeclarations = context.effectiveDeclarations
+            localDeclarations = context.effectiveDeclarations,
+            themeFiles = context.themeFiles
         )
+        val fontFamily = finalStyle.fontResources?.let { context.fontResources?.resolveFamily(it) }
 
         val maxLines = PsiExpressionUtils.findArgumentExpression(call, "maxLines")?.let {
             ComposeValueParser.extractIntegerLiteral(it)?.takeIf { value -> value > 0 }.knownOrUnknown()
@@ -85,6 +92,7 @@ class TextHandler : ComposableCallHandler {
             overflow = overflow,
             textAlign = textAlign,
             location = location,
+            fontFamily = fontFamily,
             context = context
         )
     }
@@ -101,6 +109,7 @@ class TextHandler : ComposableCallHandler {
      * @param overflow Extracted text overflow mode.
      * @param textAlign Extracted text alignment.
      * @param location Source location of the `Text(...)` call.
+     * @param fontFamily Resolved Android font family name.
      * @param context Active transformation context with local and bound parameter declarations.
      * @return List containing either a single [TextNode] or a [ChoiceNode] over conditional text alternatives.
      */
@@ -112,22 +121,23 @@ class TextHandler : ComposableCallHandler {
         overflow: IrValue<TextOverflow>,
         textAlign: IrValue<TextAlign>,
         location: SourceLocation,
+        fontFamily: String?,
         context: TransformContext
     ): List<LayoutNode> {
         val conditionalPreviews = extractConditionalPreviews(textExpr, context)
         if (conditionalPreviews != null) {
             if (conditionalPreviews.size == 1) {
                 val (preview, sourceKind) = conditionalPreviews.single()
-                return listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location))
+                return listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location, fontFamily))
             }
             val branches = conditionalPreviews.map { (preview, sourceKind) ->
-                ChoiceBranch(listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location)))
+                ChoiceBranch(listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location, fontFamily)))
             }
             return listOf(ChoiceNode(branches = branches, sourceLocation = location))
         }
 
         val (preview, sourceKind) = extractPreview(textExpr, context)
-        return listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location))
+        return listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location, fontFamily))
     }
 
     /**
@@ -141,6 +151,7 @@ class TextHandler : ComposableCallHandler {
      * @param overflow Extracted `overflow` mode.
      * @param textAlign Extracted text alignment.
      * @param location Source location of the `Text` call.
+     * @param fontFamily Resolved Android font family name.
      * @return Canonical [TextNode] instance.
      */
     private fun buildTextNode(
@@ -151,7 +162,8 @@ class TextHandler : ComposableCallHandler {
         maxLines: IrValue<Int>,
         overflow: IrValue<TextOverflow>,
         textAlign: IrValue<TextAlign>,
-        location: SourceLocation
+        location: SourceLocation,
+        fontFamily: String?
     ): TextNode = TextNode(
         text = preview,
         fontSizeSp = resolveFontSize(finalStyle),
@@ -164,7 +176,11 @@ class TextHandler : ComposableCallHandler {
         typographyRole = role,
         maxLines = maxLines,
         overflow = overflow,
-        hardcodedFontSizeDp = finalStyle.hardcodedFontSizeDp
+        hardcodedFontSizeDp = finalStyle.hardcodedFontSizeDp,
+        possibleFontWeights = finalStyle.possibleFontWeights,
+        possibleFontSizesSp = finalStyle.possibleFontSizesSp,
+        fontFamily = fontFamily?.let { IrValue.Known(it) } ?: IrValue.Absent,
+        lineHeightSp = finalStyle.lineHeightSp?.let { IrValue.Known(it) } ?: IrValue.Absent
     )
 
     /**

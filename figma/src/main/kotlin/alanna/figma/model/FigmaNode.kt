@@ -117,6 +117,7 @@ data class FigmaTextNode(
     override val visible: Boolean = true,
     val characters: String = "",
     val style: FigmaTextStyle? = null,
+    val characterStyleOverrides: List<Int> = emptyList(),
 
     // Layout Sizing constraints
     override val layoutSizingHorizontal: FigmaLayoutSizing? = null,
