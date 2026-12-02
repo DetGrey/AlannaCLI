@@ -1,0 +1,338 @@
+[
+  {
+    "name": "conforming-planning",
+    "edits": [],
+    "exitCode": 0,
+    "report": {
+      "status": "ok",
+      "errors": 0,
+      "warnings": 0,
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "padding-within-tolerance",
+    "edits": [
+      {
+        "before": ".padding(horizontal = spacing.medium, vertical = spacing.medium)",
+        "after": ".padding(horizontal = spacing.medium, vertical = 16.9.dp)"
+      }
+    ],
+    "exitCode": 0,
+    "report": {
+      "status": "ok",
+      "errors": 0,
+      "warnings": 0,
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "padding-outside-tolerance",
+    "edits": [
+      {
+        "before": ".padding(horizontal = spacing.medium, vertical = spacing.medium)",
+        "after": ".padding(horizontal = spacing.medium, vertical = 20.dp)"
+      }
+    ],
+    "exitCode": 1,
+    "report": {
+      "status": "fail",
+      "errors": 2,
+      "warnings": 0,
+      "diagnostics": [
+        {
+          "rule": "PADDING_TOP_MISMATCH",
+          "severity": "ERROR",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 116,
+          "col": 5,
+          "expected": "16dp",
+          "actual": "20dp",
+          "figmaId": "1:340",
+          "figmaName": "Section - Expected Total Price Header (Decision D8)"
+        },
+        {
+          "rule": "PADDING_BOTTOM_MISMATCH",
+          "severity": "ERROR",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 116,
+          "col": 5,
+          "expected": "16dp",
+          "actual": "20dp",
+          "figmaId": "1:340",
+          "figmaName": "Section - Expected Total Price Header (Decision D8)"
+        }
+      ]
+    }
+  },
+  {
+    "name": "fixed-width-in-fill-row",
+    "edits": [
+      {
+        "before": "            .fillMaxWidth()\n            .clip(MaterialTheme.shapes.medium)",
+        "after": "            .width(120.dp)\n            .clip(MaterialTheme.shapes.medium)"
+      },
+      {
+        "before": "import androidx.compose.foundation.layout.size",
+        "after": "import androidx.compose.foundation.layout.size\nimport androidx.compose.foundation.layout.width"
+      }
+    ],
+    "exitCode": 1,
+    "report": {
+      "status": "fail",
+      "errors": 2,
+      "warnings": 0,
+      "diagnostics": [
+        {
+          "rule": "SIZING_HORIZONTAL_MISMATCH",
+          "severity": "ERROR",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 81,
+          "col": 21,
+          "expected": "FILL",
+          "actual": "HUG",
+          "figmaId": "1:236",
+          "figmaName": "Category 1: Fruits & Vegetables"
+        },
+        {
+          "rule": "SIZING_HORIZONTAL_MISMATCH",
+          "severity": "ERROR",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 182,
+          "col": 5,
+          "expected": "FILL",
+          "actual": "FIXED(120dp)",
+          "figmaId": "1:244",
+          "figmaName": "Item 1: Apples"
+        }
+      ]
+    }
+  },
+  {
+    "name": "hardcoded-offset",
+    "edits": [
+      {
+        "before": "        modifier = Modifier.fillMaxWidth(),\n        shape = MaterialTheme.shapes.medium,",
+        "after": "        modifier = Modifier.fillMaxWidth().offset(x = 12.dp, y = 4.dp),\n        shape = MaterialTheme.shapes.medium,"
+      },
+      {
+        "before": "import androidx.compose.foundation.layout.padding",
+        "after": "import androidx.compose.foundation.layout.offset\nimport androidx.compose.foundation.layout.padding"
+      }
+    ],
+    "exitCode": 0,
+    "report": {
+      "status": "warning",
+      "errors": 0,
+      "warnings": 1,
+      "diagnostics": [
+        {
+          "rule": "HARDCODED_OFFSET_WARNING",
+          "severity": "WARNING",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 117,
+          "col": 5,
+          "actual": "x=12dp, y=4dp",
+          "figmaId": "1:340",
+          "figmaName": "Section - Expected Total Price Header (Decision D8)"
+        }
+      ]
+    }
+  },
+  {
+    "name": "wrong-theme-color",
+    "edits": [
+      {
+        "before": "                    Text(\n                        text = \"Potential deals: ${estimate.savings.formatDanishPrice(approximate = true)}\",\n                        style = MaterialTheme.typography.bodyMedium,\n                        color = colors.secondary,\n                    )",
+        "after": "                    Text(\n                        text = \"Potential deals: ${estimate.savings.formatDanishPrice(approximate = true)}\",\n                        style = MaterialTheme.typography.bodyMedium,\n                        color = colors.primary,\n                    )"
+      }
+    ],
+    "exitCode": 1,
+    "report": {
+      "status": "fail",
+      "errors": 1,
+      "warnings": 0,
+      "diagnostics": [
+        {
+          "rule": "TEXT_COLOR_MISMATCH",
+          "severity": "ERROR",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 147,
+          "col": 21,
+          "expected": "#FF4DB6AC",
+          "actual": "primary (#FF7E1E80)",
+          "figmaId": "1:350",
+          "figmaName": "Text"
+        }
+      ]
+    }
+  },
+  {
+    "name": "dp-text-size",
+    "edits": [
+      {
+        "before": "                Text(\n                    text = \"Start shopping\",\n                    style = MaterialTheme.typography.bodyMedium,\n                )",
+        "after": "                Text(\n                    text = \"Start shopping\",\n                    style = MaterialTheme.typography.bodyMedium,\n                    fontSize = 16.dp,\n                )"
+      }
+    ],
+    "exitCode": 0,
+    "report": {
+      "status": "warning",
+      "errors": 0,
+      "warnings": 1,
+      "diagnostics": [
+        {
+          "rule": "HARDCODED_TEXT_DP_WARNING",
+          "severity": "WARNING",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 164,
+          "col": 17,
+          "expected": "16sp",
+          "actual": "16dp",
+          "figmaId": "1:642",
+          "figmaName": "Start shopping"
+        }
+      ]
+    }
+  },
+  {
+    "name": "redundant-box",
+    "edits": [
+      {
+        "before": "                Text(\n                    text = \"Start shopping\",\n                    style = MaterialTheme.typography.bodyMedium,\n                )",
+        "after": "                Box {\n                    Text(\n                        text = \"Start shopping\",\n                        style = MaterialTheme.typography.bodyMedium,\n                    )\n                }"
+      },
+      {
+        "before": "import androidx.compose.foundation.layout.Arrangement",
+        "after": "import androidx.compose.foundation.layout.Arrangement\nimport androidx.compose.foundation.layout.Box"
+      }
+    ],
+    "exitCode": 0,
+    "report": {
+      "status": "warning",
+      "errors": 0,
+      "warnings": 1,
+      "diagnostics": [
+        {
+          "rule": "REDUNDANT_BOX_WARNING",
+          "severity": "WARNING",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 165,
+          "col": 17,
+          "message": "Redundant single-child wrapper container was flattened during IR normalization; consider removing the unnecessary wrapper."
+        }
+      ]
+    }
+  },
+  {
+    "name": "visible-conditional-summary",
+    "edits": [
+      {
+        "before": "            PlanningSummary(list.estimate) { onEvent(GroceryListUiEvent.StartShopping) }",
+        "after": "            if (pending.isNotEmpty()) {\n                PlanningSummary(list.estimate) { onEvent(GroceryListUiEvent.StartShopping) }\n            }"
+      }
+    ],
+    "exitCode": 0,
+    "report": {
+      "status": "ok",
+      "errors": 0,
+      "warnings": 0,
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "repeated-item-spacing",
+    "edits": [
+      {
+        "before": "                vertical = spacing.small + spacing.xSmall,\n            ),\n            verticalAlignment = Alignment.CenterVertically,\n            horizontalArrangement = Arrangement.spacedBy(spacing.small),",
+        "after": "                vertical = spacing.small + spacing.xSmall,\n            ),\n            verticalAlignment = Alignment.CenterVertically,\n            horizontalArrangement = Arrangement.spacedBy(12.dp),"
+      }
+    ],
+    "exitCode": 1,
+    "report": {
+      "status": "fail",
+      "errors": 1,
+      "warnings": 0,
+      "diagnostics": [
+        {
+          "rule": "SPACING_MISMATCH",
+          "severity": "ERROR",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 181,
+          "col": 5,
+          "expected": "8dp",
+          "actual": "12dp",
+          "figmaId": "1:244",
+          "figmaName": "Item 1: Apples"
+        }
+      ]
+    }
+  },
+  {
+    "name": "missing-review-label",
+    "edits": [
+      {
+        "before": "                    Text(\n                        text = \"Review\",\n                        color = colors.onPrimaryContainer,\n                        style = MaterialTheme.typography.bodyMedium,\n                    )\n",
+        "after": ""
+      }
+    ],
+    "exitCode": 1,
+    "report": {
+      "status": "fail",
+      "errors": 1,
+      "warnings": 0,
+      "diagnostics": [
+        {
+          "rule": "MISSING_NODE_ERROR",
+          "severity": "ERROR",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 266,
+          "col": 13,
+          "expected": "'Review' (text)",
+          "figmaId": "1:364",
+          "figmaName": "Review"
+        }
+      ]
+    }
+  },
+  {
+    "name": "combined-fr13",
+    "edits": [
+      {
+        "before": "                Text(\n                    text = \"Start shopping\",\n                    style = MaterialTheme.typography.bodyMedium,\n                )",
+        "after": "                Box {\n                    Text(\n                        text = \"Start shopping\",\n                        style = MaterialTheme.typography.bodyMedium,\n                        fontSize = 16.dp,\n                    )\n                }"
+      },
+      {
+        "before": "import androidx.compose.foundation.layout.Arrangement",
+        "after": "import androidx.compose.foundation.layout.Arrangement\nimport androidx.compose.foundation.layout.Box"
+      }
+    ],
+    "exitCode": 0,
+    "report": {
+      "status": "warning",
+      "errors": 0,
+      "warnings": 2,
+      "diagnostics": [
+        {
+          "rule": "REDUNDANT_BOX_WARNING",
+          "severity": "WARNING",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 165,
+          "col": 17,
+          "message": "Redundant single-child wrapper container was flattened during IR normalization; consider removing the unnecessary wrapper."
+        },
+        {
+          "rule": "HARDCODED_TEXT_DP_WARNING",
+          "severity": "WARNING",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 166,
+          "col": 21,
+          "expected": "16sp",
+          "actual": "16dp",
+          "figmaId": "1:642",
+          "figmaName": "Start shopping"
+        }
+      ]
+    }
+  }
+]

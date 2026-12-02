@@ -50,10 +50,22 @@ dependencies {
 
 tasks.named<Test>("test") {
     useJUnitPlatform {
+        excludeTags("golden-determinism")
         if (!providers.gradleProperty("runBenchmark").isPresent) {
             excludeTags("benchmark")
         }
     }
+}
+
+tasks.register<Test>("goldenDeterminismTest") {
+    description = "Runs 100 CLI validations against the same Golden Test Suite inputs"
+    group = "verification"
+    val testSource = sourceSets["test"]
+    testClassesDirs = testSource.output.classesDirs
+    classpath = testSource.runtimeClasspath
+    dependsOn(tasks.named("testClasses"))
+    shouldRunAfter(tasks.named("test"))
+    useJUnitPlatform { includeTags("golden-determinism") }
 }
 
 tasks.register<Test>("benchmarkTest") {
