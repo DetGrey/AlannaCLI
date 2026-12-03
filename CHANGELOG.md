@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `distribution/` for running Alanna from inside another repository: `vendor.sh` copies the `installDist` output to `tools/alanna/`, adds root launchers `alanna` and `alanna.bat` that find Java 17+ without shell configuration (`JAVA_HOME`, `/usr/libexec/java_home`, Android Studio's bundled runtime, then `java` on PATH), agent instructions (`AGENTS.md`), a one-page developer quickstart (`QUICKSTART.md`, copied as `ALANNA_QUICKSTART.md`), and LF/executable-bit git settings.
+- macOS GitHub Actions workflow checking the launcher without `JAVA_HOME`.
+
+## [0.2.0] - 2026-12-03 (First public beta)
+
+Feature-complete milestone for Sprint 6 (Model 2: Diffing Engine, Rules & Watcher). From this release the project follows Semantic Versioning 2.0.0.
+
+### Added
 - Persistent on-save watcher daemon (`--watch`, `FR-14`, `ADR-02`) across `:compose` and `:cli`:
   - Added `PsiAstCache` (bounded in-memory LRU keyed on normalized `Path` with `lastModifiedTime` + byte size freshness validation) and active source file tracking to `KotlinFileParser`.
   - Extended `ValidationPipelineOrchestrator` with opt-in in-memory watch caching (`PsiAstCache` + in-memory Figma IR reuse with `lastModifiedTime` checks on local JSON files) and `watchedSourceFiles` reporting.

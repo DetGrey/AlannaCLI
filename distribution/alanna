@@ -1,0 +1,85 @@
+#!/bin/sh
+# Launcher for a copy of Alanna CLI placed in a project repository (see distribution/vendor.sh).
+#
+# Usage from the repository root:
+#   ./alanna <ComposeFile.kt> <figma.json> [options]
+#
+# The launcher finds a Java 17+ runtime itself instead of relying on shell
+# configuration such as ~/.zshrc. That way it behaves the same in a developer's
+# terminal and in an AI agent's non-interactive shell. Lookup order:
+#   1. JAVA_HOME, when it points to Java 17 or newer
+#   2. /usr/libexec/java_home -v 17+ (macOS: only returns JDKs that are installed)
+#   3. The Java runtime bundled with Android Studio (JBR)
+#   4. `java` on PATH (not on macOS, where /usr/bin/java may only be a placeholder)
+
+ALANNA_ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+ALANNA_BIN="$ALANNA_ROOT/tools/alanna/bin/alanna"
+MIN_JAVA=17
+
+if [ ! -f "$ALANNA_BIN" ]; then
+    echo "alanna: tools/alanna/bin/alanna is missing next to this launcher." >&2
+    exit 2
+fi
+
+# Prints the major version of the java binary in $1 (e.g. 21), or nothing.
+# `java -version` writes e.g. `openjdk version "21.0.5" 2024-10-15` to stderr.
+java_major() {
+    "$1" -version 2>&1 | sed -n 's/.* version "\([0-9][0-9]*\).*/\1/p' | head -n 1
+}
+
+# Succeeds when $1 is a Java home directory with Java $MIN_JAVA or newer.
+is_usable_home() {
+    [ -n "$1" ] && [ -x "$1/bin/java" ] || return 1
+    major=$(java_major "$1/bin/java")
+    [ -n "$major" ] && [ "$major" -ge "$MIN_JAVA" ]
+}
+
+found_home=""
+
+# 1. JAVA_HOME
+if is_usable_home "${JAVA_HOME:-}"; then
+    found_home=$JAVA_HOME
+fi
+
+# 2. macOS java_home helper
+if [ -z "$found_home" ] && [ -x /usr/libexec/java_home ]; then
+    candidate=$(/usr/libexec/java_home -v "$MIN_JAVA+" 2>/dev/null)
+    if is_usable_home "$candidate"; then
+        found_home=$candidate
+    fi
+fi
+
+# 3. Android Studio's bundled runtime (standard install, per-user install, JetBrains Toolbox)
+if [ -z "$found_home" ]; then
+    for app in \
+        "/Applications/Android Studio"*.app \
+        "$HOME/Applications/Android Studio"*.app \
+        "$HOME/Library/Application Support/JetBrains/Toolbox/apps/"*/ch-*/*/"Android Studio"*.app
+    do
+        if is_usable_home "$app/Contents/jbr/Contents/Home"; then
+            found_home="$app/Contents/jbr/Contents/Home"
+            break
+        fi
+    done
+fi
+
+# 4. java on PATH (Linux and other systems)
+if [ -z "$found_home" ] && [ "$(uname -s)" != "Darwin" ] && command -v java >/dev/null 2>&1; then
+    major=$(java_major java)
+    if [ -n "$major" ] && [ "$major" -ge "$MIN_JAVA" ]; then
+        # The Gradle start script falls back to `java` on PATH when JAVA_HOME is unset.
+        unset JAVA_HOME
+        exec "$ALANNA_BIN" "$@"
+    fi
+fi
+
+if [ -z "$found_home" ]; then
+    echo "alanna: could not find Java $MIN_JAVA or newer." >&2
+    echo "  Checked JAVA_HOME, /usr/libexec/java_home and Android Studio's bundled runtime." >&2
+    echo "  Install Android Studio or a JDK $MIN_JAVA+, or set JAVA_HOME to one." >&2
+    exit 2
+fi
+
+JAVA_HOME=$found_home
+export JAVA_HOME
+exec "$ALANNA_BIN" "$@"

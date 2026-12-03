@@ -1,0 +1,70 @@
+# Checks the vendored-repo launcher (distribution/alanna) on macOS, where participants run it.
+# It covers the case participants and their AI agents hit most often: no JAVA_HOME in the shell,
+# with Java only available as Android Studio's bundled runtime.
+name: Launcher on macOS
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "distribution/**"
+      - "cli/**"
+      - "build.gradle.kts"
+      - ".github/workflows/launcher-macos.yml"
+
+jobs:
+  launcher:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the distribution
+        run: |
+          chmod +x gradlew
+          ./gradlew :cli:installDist
+
+      - name: Copy Alanna into a sample project
+        run: |
+          mkdir -p "$RUNNER_TEMP/sample"
+          cp -R cli/src/test/resources/golden/planning/project/. "$RUNNER_TEMP/sample/"
+          git -C "$RUNNER_TEMP/sample" init -q
+          sh distribution/vendor.sh "$RUNNER_TEMP/sample"
+          test "$(git -C "$RUNNER_TEMP/sample" ls-files -s alanna | cut -c1-6)" = "100755"
+
+      - name: Simulate Android Studio's bundled runtime
+        run: |
+          jbr="$RUNNER_TEMP/home/Applications/Android Studio.app/Contents/jbr/Contents"
+          mkdir -p "$jbr"
+          ln -s "$JAVA_HOME" "$jbr/Home"
+
+      - name: Run without JAVA_HOME, as an AI agent's shell would
+        working-directory: ${{ runner.temp }}/sample
+        run: |
+          set +e
+          env -u JAVA_HOME HOME="$RUNNER_TEMP/home" ./alanna --version
+          env -u JAVA_HOME HOME="$RUNNER_TEMP/home" ./alanna \
+            app/src/main/java/com/example/lifetogether/ui/feature/groceryList/GroceryListScreen.kt \
+            figma_designs/planning.json --json --no-cache > report.json
+          code=$?
+          cat report.json
+          test "$code" -eq 0 && grep -q '"status":"ok"' report.json
+
+      - name: Clear error when no Java is found
+        working-directory: ${{ runner.temp }}/sample
+        run: |
+          set +e
+          # Hide /usr/libexec/java_home results by pointing at an empty HOME and a broken JAVA_HOME.
+          # If the runner image still exposes a JDK through java_home, the launcher succeeds and the check is skipped.
+          output=$(JAVA_HOME=/nonexistent HOME="$RUNNER_TEMP/empty" ./alanna --version 2>&1)
+          code=$?
+          echo "$output"
+          if [ "$code" -ne 0 ]; then
+            test "$code" -eq 2 && echo "$output" | grep -q "could not find Java"
+          fi

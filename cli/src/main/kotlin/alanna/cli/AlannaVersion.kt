@@ -6,12 +6,12 @@ package alanna.cli
 object AlannaVersion {
 
     /**
-     * Current semantic version string (e.g. "0.1.0").
+     * Current semantic version string (e.g. "0.2.0").
      */
     val CURRENT: String by lazy {
         AlannaVersion::class.java.getResourceAsStream("/alanna-version.txt")
             ?.bufferedReader()
             ?.use { it.readText().trim() }
-            ?: "0.1.0-dev"
+            ?: "0.2.0-dev"
     }
 }

@@ -1,0 +1,7 @@
+# Unix scripts must keep LF endings on every platform (core.autocrlf would otherwise add CR on Windows)
+gradlew text eol=lf
+distribution/alanna text eol=lf
+*.sh text eol=lf
+
+# Windows scripts
+*.bat text eol=crlf

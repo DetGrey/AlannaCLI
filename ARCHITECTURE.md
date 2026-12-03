@@ -69,6 +69,8 @@ Source root [core-ir/src/main/kotlin/alanna/core/ir](core-ir/src/main/kotlin/ala
 
 For a manual run, see the [CLI run guide](.docs/run_alanna.md) and `compose_examples/`. `figma_json_examples/` contains local, Git-ignored Figma inputs in the Bachelor workspace.
 
+To copy a built CLI into another repository (for example a user-test project), use `distribution/vendor.sh`. It places `tools/alanna/`, the Java-finding launchers `alanna` and `alanna.bat`, and agent instructions (`AGENTS.md`) in that repository. `.github/workflows/launcher-macos.yml` checks the launcher on macOS.
+
 ## Planned architecture
 
 In the surrounding Bachelor workspace, `artifakter/A.19 Systemarkitektur og Modeller.md` describes the system design, and `sprint/Sprint 6 - Kodning II Valideringsmotor.md` tracks upcoming work, including diffing, file watching and multi-file Compose inlining.
