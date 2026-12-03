@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `README.md`, Apache-2.0 `LICENSE` and `NOTICE`.
 
 ### Changed
+- Removed references to private thesis material from code comments and CLI help text and added `docs/requirements.md`.
 - Real-world Compose test inputs moved from `compose_examples/` to `compose/src/test/resources/realworld/`.
 - The latency benchmark (`:cli:benchmarkTest`) now uses the bundled LifeTogether Planning and Shopping screens. The large community stress screen runs only when it is available locally and is skipped otherwise.
 

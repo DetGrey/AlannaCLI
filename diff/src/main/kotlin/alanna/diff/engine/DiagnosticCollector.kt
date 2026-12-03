@@ -5,7 +5,7 @@ import alanna.core.ir.dump.SourceLocationFormatter
 
 /**
  * Deterministic accumulator for [LayoutDiagnostic] findings emitted during a single diff run
- * (A.19 §4.4.6, NFR-06).
+ * (NFR-06).
  *
  * Preserves insertion order and supports scoped deduplication so repeated template nodes
  * inside a [alanna.core.ir.RepeatNode] do not spam duplicate errors for the same source line.

@@ -443,6 +443,7 @@ class AlannaCommandTest {
         }
         val help = assertNotNull(command.getFormattedHelp())
         assertTrue(help.contains("Usage:"))
+        assertFalse(Regex("""\b(?:FR|NFR|ADR)-\d+\b""").containsMatchIn(help))
     }
 
     /**

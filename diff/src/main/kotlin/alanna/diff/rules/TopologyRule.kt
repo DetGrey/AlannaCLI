@@ -23,7 +23,7 @@ import alanna.diff.rules.TopologyRule.Companion.CHILD_COUNT_MISMATCH
 import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
 
 /**
- * Rule 1: Topology, Alignment, and Flow Layout validation rule (A.19 §4.4.6, FR-08, NFR-07).
+ * Rule 1: Topology, Alignment, and Flow Layout validation rule (FR-08, NFR-07).
  *
  * Validates matched `(figma, compose)` [ContainerNode] pairs across four structural concerns:
  * 1. **Container direction:** Verifies `VERTICAL`, `HORIZONTAL`, and `STACK` when both sides are

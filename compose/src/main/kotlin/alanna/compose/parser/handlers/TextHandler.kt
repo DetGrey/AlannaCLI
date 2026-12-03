@@ -46,7 +46,7 @@ class TextHandler : ComposableCallHandler {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
-        // Step 1. Read the text argument (supporting conditional if/when static branches as ChoiceNode, RC-22).
+        // Step 1. Read the text argument (supporting conditional if/when static branches as ChoiceNode).
         val textExpr = PsiExpressionUtils.findArgumentExpression(call, "text", positionalIndex = 0)
 
         // Step 2. In bodyMedium.copy(...), look before .copy() to find the style name bodyMedium.
@@ -99,7 +99,7 @@ class TextHandler : ComposableCallHandler {
 
     /**
      * Emits a [ChoiceNode] when [textExpr] (or a 1-hop `val`/bound parameter reference) evaluates
-     * a conditional `if`/`when` expression whose branches yield at least one static literal text (RC-22),
+     * a conditional `if`/`when` expression whose branches yield at least one static literal text,
      * or a single [TextNode] otherwise.
      *
      * @param textExpr Argument expression passed to `Text(...)`.
@@ -185,7 +185,7 @@ class TextHandler : ComposableCallHandler {
 
     /**
      * Extracts deduplicated branch `(preview, TextSourceKind)` pairs when [expression] resolves to an
-     * `if` or `when` expression and at least one branch resolves to a static literal string (RC-22).
+     * `if` or `when` expression and at least one branch resolves to a static literal string.
      *
      * @param expression Text argument expression before unwrapping.
      * @param context Active transformation context.
@@ -207,7 +207,7 @@ class TextHandler : ComposableCallHandler {
 
     /**
      * Collects leaf value expressions from an `if`/`else if`/`else` chain or `when` expression,
-     * unwrapping single-statement blocks and bounding recursion depth (RC-22).
+     * unwrapping single-statement blocks and bounding recursion depth.
      *
      * @param expression Conditional expression to inspect.
      * @param depth Current nesting depth across chained conditionals.

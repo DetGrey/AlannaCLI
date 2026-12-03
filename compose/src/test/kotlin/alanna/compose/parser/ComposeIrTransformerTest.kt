@@ -1711,7 +1711,7 @@ class ComposeIrTransformerTest {
 
     /**
      * Checks that trailing non-composable event callbacks (`onToggle: () -> Unit`, `onClick: () -> Unit`),
-     * `key(...)` runtime wrappers, and safe `?.forEach` loops preserve inlined child subtrees (RC-17).
+     * `key(...)` runtime wrappers, and safe `?.forEach` loops preserve inlined child subtrees.
      */
     @Test
     fun `preserves inlined bodies inside key forEach and safe forEach when trailing callback is non-composable`(
@@ -1780,7 +1780,7 @@ class ComposeIrTransformerTest {
 
     /**
      * Checks that local `val colors = MaterialTheme.colorScheme` aliases and `.copy(alpha = ...)`
-     * resolve theme tokens across Text, Icon, Surface, and Modifier background/border end-to-end (RC-17).
+     * resolve theme tokens across Text, Icon, Surface, and Modifier background/border end-to-end.
      */
     @Test
     fun `resolves local MaterialTheme colorScheme aliases across Text Icon Surface and modifiers`(
@@ -1867,7 +1867,7 @@ class ComposeIrTransformerTest {
 
     /**
      * Checks that inlined `@Composable` calls resolve passed `stringResource(...)` and local `val`
-     * text arguments into `TextSourceKind.LITERAL` (RC-18).
+     * text arguments into `TextSourceKind.LITERAL`.
      */
     @Test
     fun `binds inlined text and stringResource parameters across composable boundaries`(
@@ -1919,7 +1919,7 @@ class ComposeIrTransformerTest {
 
     /**
      * Checks that inlined `@Composable` calls bind color parameters together with the caller's
-     * `MaterialTheme.colorScheme` alias so expressions like `accent.copy(alpha = 0.20f)` resolve (RC-18).
+     * `MaterialTheme.colorScheme` alias so expressions like `accent.copy(alpha = 0.20f)` resolve.
      */
     @Test
     fun `binds inlined color parameters and caller colorScheme aliases including alpha copy`(
@@ -1981,7 +1981,7 @@ class ComposeIrTransformerTest {
 
     /**
      * Checks that inlined `@Composable` calls bind dp arguments and parameter defaults, while unbound
-     * top-level parameters remain `IrValue.Unknown` rather than becoming design token references (RC-18).
+     * top-level parameters remain `IrValue.Unknown` rather than becoming design token references.
      */
     @Test
     fun `binds inlined dimension parameters and defaults while keeping unbound parameters unknown`(
@@ -2028,7 +2028,7 @@ class ComposeIrTransformerTest {
 
     /**
      * Checks that Scaffold content wrapped in AnimatedContent or Crossfade with Modifier.padding(innerPadding)
-     * unwraps transparently so the inner ChoiceNode sits directly inside Scaffold (RC-21).
+     * unwraps transparently so the inner ChoiceNode sits directly inside Scaffold.
      */
     @ParameterizedTest(name = "unwraps {0} carrying innerPadding inside Scaffold")
     @ValueSource(strings = ["AnimatedContent", "Crossfade"])
@@ -2075,7 +2075,7 @@ class ComposeIrTransformerTest {
 
     /**
      * Checks that concrete modifiers (such as weight and literal dp padding) on AnimatedContent
-     * propagate into each non-empty branch of an inner ChoiceNode without keeping an animation shell (RC-21).
+     * propagate into each non-empty branch of an inner ChoiceNode without keeping an animation shell.
      */
     @Test
     fun `forwards weight and concrete padding from AnimatedContent onto each ChoiceNode branch`(
@@ -2126,7 +2126,7 @@ class ComposeIrTransformerTest {
 
     /**
      * Checks that an unknown 3rd-party wrapper with only unresolved innerPadding unwraps transparently,
-     * while an unknown wrapper with concrete dp padding preserves its ContainerNode (RC-21).
+     * while an unknown wrapper with concrete dp padding preserves its ContainerNode.
      */
     @Test
     fun `unwraps unknown wrapper with only innerPadding while preserving concrete padded wrapper`(

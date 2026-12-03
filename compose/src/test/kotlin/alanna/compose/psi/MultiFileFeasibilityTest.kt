@@ -473,7 +473,7 @@ class MultiFileFeasibilityTest {
      * theme discovery, and canonical IR transformation stay under the 100 ms latency budget (NFR-01).
      */
     @Test
-    @DisplayName("Benchmark 4: Production end-to-end Multi-File AST Inlining & IR Transformation (NFR-01 <= 100 ms)")
+    @DisplayName("Benchmark 4: Production end-to-end Multi-File AST Inlining & IR Transformation (<= 100 ms)")
     fun `benchmark production multi-file inlining and IR transformation stays under 100 ms budget`(
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path

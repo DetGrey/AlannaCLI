@@ -301,7 +301,7 @@ class TextHandlerTest {
     /**
      * Checks that conditional `if` and `when` text expressions (inline or bound via parameter/local val)
      * with static literal or resource alternatives emit a ChoiceNode preserving typography styling,
-     * while purely dynamic conditionals remain a single EXPRESSION TextNode (RC-22).
+     * while purely dynamic conditionals remain a single EXPRESSION TextNode.
      */
     @Test
     fun `maps conditional if and when static text arguments into ChoiceNode preserving style`(
@@ -336,7 +336,7 @@ class TextHandlerTest {
 
     /**
      * Checks that a conditional text expression with only dynamic non-literal branches stays a single
-     * TextNode marked EXPRESSION rather than producing an unmatchable ChoiceNode (RC-22).
+     * TextNode marked EXPRESSION rather than producing an unmatchable ChoiceNode.
      */
     @Test
     fun `keeps conditional text with only dynamic expressions as single EXPRESSION TextNode`(

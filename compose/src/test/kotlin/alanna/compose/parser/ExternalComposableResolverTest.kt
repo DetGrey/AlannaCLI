@@ -17,7 +17,7 @@ import kotlin.test.assertSame
 /**
  * Isolated unit tests for [ExternalComposableResolver] and [ExternalComposableLookupSession],
  * verifying syntactic import resolution, sibling discovery, package-directory fallback,
- * object-scoped composables, caching, and safe error fallbacks (FR-12, A.22).
+ * object-scoped composables, caching, and safe error fallbacks (FR-12).
  */
 @ExtendWith(PsiTestExtension::class)
 class ExternalComposableResolverTest {

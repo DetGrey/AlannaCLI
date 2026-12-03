@@ -154,7 +154,7 @@ class AppBarHandlerTest {
 
     /**
      * Checks that an explicit horizontal sizing modifier overrides the default full-width FILL constraint
-     * on Material 3 app bars (RC-24).
+     * on Material 3 app bars.
      */
     @Test
     fun `explicit width modifier overrides default FILL constraint on TopAppBar`(
@@ -188,7 +188,7 @@ class AppBarHandlerTest {
 
     /**
      * Checks that an explicit vertical height modifier overrides the default `64 dp` Material 3
-     * height on `CenterAlignedTopAppBar` (RC-26).
+     * height on `CenterAlignedTopAppBar`.
      */
     @Test
     fun `explicit height modifier overrides default 64dp height on CenterAlignedTopAppBar`(

@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * Registers only the specific parent directories of files actually accessed during validation
  * (typically 1-4 directories) while ignoring IDE temporary/swap artifacts and build directories,
- * avoiding O(N) directory tree walks on Windows and OS watch-limit exhaustion (A.22 §5.3).
+ * avoiding O(N) directory tree walks on Windows and OS watch-limit exhaustion.
  *
  * @param primarySourceFile Primary Kotlin Compose screen file targeted by `--watch`.
  * @param watchedLocalFigmaFile Optional local Figma JSON file when watching a local design target.

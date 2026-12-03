@@ -14,7 +14,7 @@ import alanna.core.ir.TextNode
 
 /**
  * Immutable Parr Pattern 15 Tree Rewriter that flattens redundant wrapper containers
- * (UI Design Smells / Yang & Li, 2024 / FR-13 / A.21 Rule 2).
+ * (UI Design Smells / Yang & Li, 2024 / FR-13).
  *
  * Traverses the layout tree post-order (bottom-up):
  * 1. Recursively flattens children of containers, branches of choice nodes, and templates of repeat nodes.
@@ -84,7 +84,7 @@ private fun ContainerNode.flattenContainer(
 
 /**
  * Determines whether this container is a redundant Box wrapper that adds no visual
- * or geometrical constraints (Yang & Li, 2024 / FR-13 / A.21 Rule 2).
+ * or geometrical constraints (Yang & Li, 2024 / FR-13).
  */
 private fun ContainerNode.isRedundantBox(flattenedChildren: List<LayoutNode>): Boolean {
     if (direction != IrValue.Known(LayoutDirection.STACK)) return false

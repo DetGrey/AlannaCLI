@@ -4,7 +4,7 @@ import alanna.core.ir.LayoutNode
 
 /**
  * Stateless entry facade for running deterministic layout conformance diffing between
- * a canonical Figma IR tree and a canonical Compose IR tree (ADR-05, A.19, A.21, NFR-06).
+ * a canonical Figma IR tree and a canonical Compose IR tree (ADR-05, NFR-06).
  *
  * Allocates a fresh [DiagnosticCollector] per invocation so repeated runs (such as `--watch`
  * on-save cycles) remain completely isolated and thread-safe.

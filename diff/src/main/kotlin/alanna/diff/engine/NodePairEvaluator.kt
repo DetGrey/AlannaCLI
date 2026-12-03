@@ -7,7 +7,7 @@ import alanna.core.ir.LayoutNode
  * `(figma, compose)` node pair during synchronous traversal.
  *
  * Allows rule engines (such as `CompositeRuleEngine`) to evaluate decoupled
- * validation rules without coupling traversal logic to individual rule implementations (A.19 §4.1).
+ * validation rules without coupling traversal logic to individual rule implementations.
  */
 fun interface NodePairEvaluator {
 

@@ -71,7 +71,8 @@ private fun extractPaint(
     if (resolveReference) {
         val declaration = PsiExpressionUtils.resolveSameFileDeclaration(expression)
         if (declaration != null) {
-            // Allow single-hop lookup for immutable locals and explicitly bound inlined parameters (RC-18).
+            // Allow single-hop lookup for immutable locals and explicitly bound inlined parameters
+            // so a background passed to an inlined composable can be resolved from its call site.
             val initializer = when (declaration) {
                 is KtProperty -> declaration
                     .takeIf { !it.isVar && it.getter == null && !it.hasModifier(KtTokens.OPEN_KEYWORD) }

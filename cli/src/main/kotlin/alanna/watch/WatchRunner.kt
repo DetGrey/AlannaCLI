@@ -43,7 +43,7 @@ data class WatchSessionConfig(
 }
 
 /**
- * Coordinates the interactive `--watch` validation daemon lifecycle (FR-14, A.19 §5.4).
+ * Coordinates the interactive `--watch` validation daemon lifecycle (FR-14).
  *
  * Executes an immediate initial validation pass (preserving `--refresh` once on startup to avoid
  * remote rate-limiting during edits), dynamically monitors active source/theme/Figma dependencies

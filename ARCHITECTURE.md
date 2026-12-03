@@ -73,4 +73,4 @@ To copy a built CLI into another repository (for example a user-test project), u
 
 ## Background
 
-Alanna was built as the design artefact of a bachelor thesis in IT architecture. Identifiers such as `FR-07`, `NFR-01` and `ADR-02` in code comments refer to the thesis requirements and architecture decisions.
+Alanna was built as the design artefact of a bachelor thesis in IT architecture. Identifiers such as `FR-07`, `NFR-01` and `ADR-02` in code comments refer to the [thesis requirements and architecture decisions](docs/requirements.md).

@@ -54,7 +54,7 @@ internal fun unwrapOrFoldFigmaWrapper(
  * Unwraps up to [MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH] unstyled, zero-padded, non-overlay
  * single-child Figma container wrappers when matching against a bare Compose [TextNode] or
  * [LeafNode], exposing the inner leaf or text directly for R4 evaluation while leaving valid
- * `Container ↔ Container` pairs and styled/padded/clipping wrappers untouched (RC-28).
+ * `Container ↔ Container` pairs and styled/padded/clipping wrappers untouched.
  *
  * @param figma Candidate Figma [LayoutNode] from the enclosing container's children.
  * @param compose Candidate Compose [LayoutNode] being matched against [figma].

@@ -7,7 +7,7 @@ import alanna.core.ir.LayoutNode
 
 /**
  * Deterministically selects the best-matching [ChoiceBranch] from a [ChoiceNode] against
- * the concrete Figma IR tree (A.21 Rule 5, NFR-06, NFR-07).
+ * the concrete Figma IR tree (NFR-06, NFR-07).
  *
  * Supports branches containing 0 (empty alternative), 1, or multiple ordered [LayoutNode]s,
  * as well as optional choices (`ChoiceNode.isOptional == true`). Uses bounded subtree content
@@ -68,7 +68,7 @@ class ChoiceBranchSelector(
     /**
      * Selects the best branch of [choice] inside unordered (non-AutoLayout) or hybrid overlay
      * containers without anchoring to `figma[0]`, scanning each direct Figma sibling with its own
-     * signal budget so large siblings cannot starve smaller overlays or trailing nodes (RC-22).
+     * signal budget so large siblings cannot starve smaller overlays or trailing nodes.
      *
      * @param choice [ChoiceNode] whose branches are being evaluated.
      * @param figmaSiblings Visible direct children of the enclosing Figma container.
@@ -193,7 +193,7 @@ class ChoiceBranchSelector(
         hasEmptyAlternative: Boolean
     ): Int {
         // Prevent an unrelated optional modal/dialog container branch from beating an empty alternative
-        // purely via structural Container==Container type points when Figma shows no matching node (RC-16).
+        // purely via structural Container==Container type points when Figma shows no matching node.
         if (hasEmptyAlternative &&
             branch.nodes.isNotEmpty() &&
             branch.nodes.all { it is ContainerNode } &&

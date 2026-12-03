@@ -10,7 +10,7 @@ import kotlin.io.path.name
  *
  * Serves as the single source of truth shared by [ThemeFinder] and [ExternalComposableResolver]
  * to resolve package-qualified paths across single- and multi-module projects without deep
- * recursive filesystem scanning (A.22 §5.3).
+ * recursive filesystem scanning.
  */
 internal object ProjectSourceLocator {
 
@@ -116,7 +116,7 @@ internal object ProjectSourceLocator {
 
     /**
      * Collects existing default-locale `src/main/res/values/strings.xml` files across the calling
-     * file's module, the `app` module, and declared/discovered workspace modules (RC-13).
+     * file's module, the `app` module, and declared/discovered workspace modules.
      *
      * Orders the calling module's resource file first so feature-local overrides win on key lookup.
      *

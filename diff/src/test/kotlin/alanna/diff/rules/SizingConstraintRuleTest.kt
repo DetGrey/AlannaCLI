@@ -766,7 +766,7 @@ class SizingConstraintRuleTest {
     /**
      * Verifies that a Figma HUG artboard conforms to a full-viewport Compose root (FILL on both
      * axes, e.g. Scaffold) without sizing errors, while partial-FILL isolated component roots,
-     * explicit FIXED roots, and non-root containers still report mismatches (RC-20).
+     * explicit FIXED roots, and non-root containers still report mismatches.
      */
     @ParameterizedTest(name = "figma HUG root={0}, compose=({1}, {2}) -> mismatches={3}")
     @CsvSource(

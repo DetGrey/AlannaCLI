@@ -108,7 +108,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for where to start in each module. Run th
 
 ## Background
 
-Alanna was built as the design artefact of a bachelor thesis in IT architecture, on faster feedback when building Compose UIs from Figma designs. Identifiers such as `FR-07`, `NFR-01` and `ADR-02` in the code refer to the thesis requirements and architecture decisions.
+Alanna was built as the design artefact of a bachelor thesis in IT architecture, on faster feedback when building Compose UIs from Figma designs. Identifiers such as `FR-07`, `NFR-01` and `ADR-02` in the code refer to the [thesis requirements and architecture decisions](docs/requirements.md).
 
 ## License
 

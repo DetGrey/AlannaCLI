@@ -102,8 +102,7 @@ sealed interface BackgroundStyle {
     ) : BackgroundStyle
 
     /**
-     * Linear gradient background representation (Could Have requirement; deferred for potential
-     * implementation in Sprint 6 and not yet produced by Figma/Compose AST transformers).
+     * Linear gradient background representation reserved for future use by the Figma and Compose transformers.
      */
     @Serializable
     @SerialName("gradient")
@@ -114,7 +113,7 @@ sealed interface BackgroundStyle {
 }
 
 /**
- * Orientation of a [BackgroundStyle.Gradient] (Could Have requirement; not yet active in transformers).
+ * Orientation of a [BackgroundStyle.Gradient] (reserved for future use by the transformers).
  */
 @Serializable
 enum class GradientOrientation {

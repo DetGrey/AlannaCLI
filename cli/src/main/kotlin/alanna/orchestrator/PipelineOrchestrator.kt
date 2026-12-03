@@ -4,7 +4,7 @@ import java.io.Closeable
 import java.nio.file.Path
 
 /**
- * High-level coordinator contract for the UI validation pipeline (A.19 §4.3).
+ * High-level coordinator contract for the UI validation pipeline.
  *
  * Separates full conformance validation ([validate]) from pure IR extraction/inspection ([dumpIr])
  * while sharing underlying parser/client resource lifecycles.

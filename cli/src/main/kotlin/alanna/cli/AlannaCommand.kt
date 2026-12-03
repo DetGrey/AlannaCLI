@@ -126,12 +126,12 @@ class AlannaCommand(
 
     val toleranceOption by option(
         "--tolerance",
-        help = "Maximum allowed dp delta for spacing, padding, sizing, and corner radius checks (default 1.0) (FR-08)"
+        help = "Maximum allowed dp delta for spacing, padding, sizing, and corner radius checks (default 1.0)"
     )
 
     val formatOption by option(
         "--format",
-        help = "Output format [terminal|json] (FR-10, FR-11)"
+        help = "Output format [terminal|json]"
     )
 
     val failOnWarningOption by option(
@@ -146,12 +146,12 @@ class AlannaCommand(
 
     val dumpIrOption by option(
         "--dump-ir",
-        help = "Dump normalized canonical IR trees [all|compose|figma] (FR-19)"
+        help = "Dump normalized canonical IR trees [all|compose|figma]"
     ).optionalValue("all")
 
     val jsonOption by option(
         "--json",
-        help = "Output in machine-readable JSON format for AI agents (shorthand for --format json) (FR-11, FR-19)"
+        help = "Output in machine-readable JSON format for AI agents (shorthand for --format json)"
     ).flag(default = false)
 
     val verboseOption by option(
@@ -161,12 +161,12 @@ class AlannaCommand(
 
     val profileOption by option(
         "--profile",
-        help = "Measure and print a per-phase millisecond benchmark table to stderr (FR-18)"
+        help = "Measure and print a per-phase millisecond benchmark table to stderr"
     ).flag(default = false)
 
     val watchOption by option(
         "--watch",
-        help = "Watch source files for changes and revalidate on save with 150 ms debouncing (FR-14)"
+        help = "Watch source files for changes and revalidate on save with 150 ms debouncing"
     ).flag(default = false)
 
     /**

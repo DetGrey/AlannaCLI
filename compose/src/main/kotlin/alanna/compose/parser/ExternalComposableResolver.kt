@@ -34,7 +34,7 @@ data class ExternalComposableResolution(
 
 /**
  * Syntactically resolves project-internal `@Composable` declarations across Kotlin files
- * without compiler symbol resolution (FR-12, A.22).
+ * without compiler symbol resolution (FR-12).
  *
  * Resolution follows a lazy, bounded lookup order:
  * 1. Explicit imports (including `as` aliases), filtering out standard library and 3rd-party prefixes in O(1).
@@ -244,7 +244,7 @@ class ExternalComposableLookupSession(
                 return directMatch
             }
 
-            // Fallback: resolve `import pkg.Object.Composable` by targeting the enclosing object member (RC-17).
+            // Fallback: resolve `import pkg.Object.Composable` by targeting the enclosing object member.
             val ownerObjectName = parentFqName.shortName().asString()
             if (ownerObjectName.firstOrNull()?.isUpperCase() == true && !parentFqName.parent().isRoot) {
                 return resolveInPackage(
@@ -429,7 +429,7 @@ class ExternalComposableLookupSession(
     }
 
     /**
-     * Parses [filePath] once per session, catching syntax and I/O failures as safe fallbacks (A.22 §2.2).
+     * Parses [filePath] once per session, catching syntax and I/O failures as safe fallbacks.
      */
     private fun parseFileSafely(filePath: Path): ParsedKotlinFile? {
         val normalized = filePath.toAbsolutePath().normalize()

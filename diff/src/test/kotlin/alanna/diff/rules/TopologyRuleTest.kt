@@ -34,7 +34,7 @@ import kotlin.test.assertTrue
 /**
  * Unit tests for [TopologyRule] (Rule 1), covering container direction, visible child count
  * ranges (`isOptional`, [ChoiceNode], [RepeatNode]), primary/counter alignment, and [FlowLayout]
- * validation with dp tolerance and Unknown skipping (A.19 §4.4.6, FR-08, NFR-07).
+ * validation with dp tolerance and Unknown skipping (FR-08, NFR-07).
  */
 class TopologyRuleTest {
 

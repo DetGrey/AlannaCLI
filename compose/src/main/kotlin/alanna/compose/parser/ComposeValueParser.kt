@@ -697,7 +697,7 @@ object ComposeValueParser {
     /**
      * Resolves a Compose color expression uniformly across literals, `.copy(alpha = ...)`,
      * `MaterialTheme.colorScheme.*` tokens, 1-hop local `val` aliases, and direct palette references
-     * while preserving unguessed custom object references such as `Palette.primary` (RC-17).
+     * while preserving unguessed custom object references such as `Palette.primary`.
      *
      * @param expr The color AST expression.
      * @param themeTokens In-scope theme color schemes and palette constants.

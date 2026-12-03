@@ -10,7 +10,7 @@ import java.util.RandomAccess
 
 /**
  * Deterministic z-order sibling aligner for non-AutoLayout Figma frames (`direction` is `Unknown`)
- * (A.21 Rule 5, NFR-06, NFR-07).
+ * (NFR-06, NFR-07).
  *
  * Executes four top-down steps:
  * - **Step A:** Expand [ChoiceNode]s and unwrap multi-section or better-matching Compose wrappers.
@@ -86,7 +86,7 @@ internal class UnorderedChildAligner(
 
     /**
      * Expands [ChoiceNode]s in [visualCompose] up to [MAX_UNORDERED_CHOICE_EXPANSIONS] using
-     * position-independent sibling matching so non-AutoLayout frames do not lock choices to `figma[0]` (RC-22),
+     * position-independent sibling matching so non-AutoLayout frames do not lock choices to `figma[0]`,
      * filtering out non-visual `Spacer` leaves produced inside selected branches.
      *
      * @param figma Visible direct children of the Figma container.
@@ -181,7 +181,7 @@ internal class UnorderedChildAligner(
     /**
      * Returns `true` when [wrapper] is a generic container whose best match in [figma] belongs to one
      * of its inner container children (either as a single-child shell or a multi-child wrapper such as
-     * `Column { Row(...); LazyVerticalStaggeredGrid(...) }` stealing `Top Navigation`'s match) (RC-19).
+     * `Column { Row(...); LazyVerticalStaggeredGrid(...) }` stealing `Top Navigation`'s match).
      *
      * @param wrapper Candidate Compose wrapper container.
      * @param wrapperName Lowercased trimmed name of [wrapper], or `null` if unnamed.
@@ -428,7 +428,7 @@ internal class UnorderedChildAligner(
 
     /**
      * Retains only the leading prefix of [rawGroups] whose items satisfy [NodeSimilarityScorer.scoreRepeatTemplateGroup]
-     * against [repeat]'s template, preventing flat-sibling fallback from swallowing unrelated sections (RC-14).
+     * against [repeat]'s template, preventing flat-sibling fallback from swallowing unrelated sections.
      */
     private fun filterQualifyingRepeatGroups(
         repeat: RepeatNode,
@@ -449,7 +449,7 @@ internal class UnorderedChildAligner(
     /**
      * Finds the unmatched multi-child Figma container whose children achieve the highest average
      * template similarity score for [repeat], requiring at least two and at least 50% matched
-     * children (RC-14).
+     * children.
      */
     private fun findBestWrappedRepeatContainerIndex(
         repeat: RepeatNode,

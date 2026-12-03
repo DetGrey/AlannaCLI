@@ -140,7 +140,7 @@ class RepeatNodeMatcherTest {
 
     /**
      * Verifies that RepeatNodeMatcher unwraps consecutive unstyled, zero-padded 1-child Figma
-     * container wrappers around repeated TextNodes while returning the unwrapped leaf nodes (`RC-28`).
+     * container wrappers around repeated TextNodes while returning the unwrapped leaf nodes.
      */
     @Test
     fun `matches RepeatNode against consecutive unstyled 1-child Figma text wrappers`() {

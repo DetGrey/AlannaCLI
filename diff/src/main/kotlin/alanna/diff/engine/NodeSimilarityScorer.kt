@@ -309,7 +309,7 @@ object NodeSimilarityScorer {
      * container signals across [roots] up to [MAX_OVERLAP_DEPTH].
      *
      * Texts and non-generic names use independent caps ([MAX_OVERLAP_TEXTS] and [MAX_OVERLAP_NAMES])
-     * so deeply nested texts are never starved by intermediate container names (RC-23).
+     * so deeply nested texts are never starved by intermediate container names.
      *
      * @param roots Root layout nodes whose bounded descendants should be scanned.
      * @return Collected [SubtreeSignals] with independent caps on texts and layer names.
@@ -552,7 +552,7 @@ object NodeSimilarityScorer {
      *
      * Enforces structural compatibility and content-profile sanity (rejecting empty decorative
      * dot containers against multi-child content cards, and text templates against pure graphic
-     * containers) so list matching ranks true homogeneous item containers highest (RC-14).
+     * containers) so list matching ranks true homogeneous item containers highest.
      *
      * @param figmaGroup Candidate consecutive Figma nodes matching `template.size`.
      * @param template Single-iteration template nodes from [RepeatNode.nodes].

@@ -44,7 +44,7 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
 
 /**
- * Coordinates the sequential, Fail-Fast UI validation and IR-inspection pipelines (A.19 §4.3).
+ * Coordinates the sequential, Fail-Fast UI validation and IR-inspection pipelines.
  *
  * Execution order:
  * 1. Verifies that the Kotlin source file exists.

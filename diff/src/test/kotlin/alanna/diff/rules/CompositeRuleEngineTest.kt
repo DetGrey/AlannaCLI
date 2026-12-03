@@ -20,7 +20,7 @@ import kotlin.test.assertTrue
 /**
  * Unit tests for [LayoutValidationRule] and [CompositeRuleEngine], verifying polymorphic rule
  * orchestration, deterministic ordering, defensive immutability, Fail-Fast ruleId validation,
- * and integration with [ConformanceDiffEngine] (A.19 §4.4.6, NFR-06).
+ * and integration with [ConformanceDiffEngine] (NFR-06).
  */
 class CompositeRuleEngineTest {
 

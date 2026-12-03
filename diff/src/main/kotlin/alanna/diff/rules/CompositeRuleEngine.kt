@@ -7,7 +7,7 @@ import alanna.diff.engine.ValidationContext
 
 /**
  * Orchestrates a polymorphic, ordered collection of active [LayoutValidationRule] instances
- * across every matched `(figma, compose)` node pair (A.19 §4.4.6).
+ * across every matched `(figma, compose)` node pair.
  *
  * Implements [NodePairEvaluator] directly so it plugs cleanly into `IRConformanceDiffVisitor`
  * and `ConformanceDiffEngine` while preserving an acyclic `rules -> engine -> core-ir`

@@ -17,7 +17,7 @@ import java.util.RandomAccess
 import kotlin.math.abs
 
 /**
- * Strict sequential sibling aligner used for Auto Layout Figma containers (A.21 Rule 5, NFR-06, NFR-07).
+ * Strict sequential sibling aligner used for Auto Layout Figma containers (NFR-06, NFR-07).
  *
  * Aligns children in visual declaration order with 1-element lookahead, [ChoiceNode] splicing,
  * [RepeatNode] grouping, and container cascade protection so incompatible containers are reported
@@ -32,7 +32,7 @@ internal class SequentialChildAligner(
     /**
      * Aligns [figmaChildren] and [visualCompose] sequentially for pure flow containers, or splits
      * out `isOverlay` (`ABSOLUTE`) Figma children for semantic pairing before running strict
-     * sequential alignment on all remaining `AUTO` flow siblings (RC-16).
+     * sequential alignment on all remaining `AUTO` flow siblings.
      *
      * @param figmaChildren Ordered visible children from a Figma [ContainerNode].
      * @param visualCompose Compose children with non-visual residual `Spacer` leaves already removed.
@@ -113,7 +113,7 @@ internal class SequentialChildAligner(
      * Descends through a direction-mismatched `isOverlay` Figma wrapper (such as a vertical
      * wrapper containing an inner horizontal `AppBar` or bottom bar `Row`) when a direct child
      * container matches [composeNode]'s direction, carries positive semantic evidence, and strictly
-     * outscores the outer wrapper (RC-25), or unwraps an undecorated overlay leaf wrapper around a
+     * outscores the outer wrapper, or unwraps an undecorated overlay leaf wrapper around a
      * matching text/leaf sibling. Any other direct siblings inside the wrapper are returned so they
      * are still reported honestly as unmatched Figma nodes.
      *
@@ -173,7 +173,8 @@ internal class SequentialChildAligner(
             return ResolvedOverlayPair(folded, effectiveCompose, emptyList())
         }
         val matchedChild = figmaOverlay.children[bestChildIndex]
-        // Merge outer wrapper padding on single-child overlays (e.g. Fixed Bottom Bar 1:187 -> 1:188) (RC-27).
+        // Figma can store padding on a single-child overlay wrapper (e.g. Fixed Bottom Bar 1:187 -> 1:188).
+        // Merge it into the child.
         val target = if (figmaOverlay.children.size == 1 && matchedChild is ContainerNode) {
             matchedChild.copy(padding = mergeContainerPadding(figmaOverlay.padding, matchedChild.padding))
         } else {
@@ -185,7 +186,7 @@ internal class SequentialChildAligner(
 
     /**
      * Merges [outer] single-child overlay wrapper padding into [inner] padding so R2 validates
-     * the combined edge insets against Compose (`RC-27`).
+     * the combined edge insets against Compose.
      *
      * @param outer Padding declared on the enclosing 1-child overlay wrapper.
      * @param inner Padding declared on the descended inner container.
@@ -204,7 +205,7 @@ internal class SequentialChildAligner(
     /**
      * Expands [ChoiceNode]s against the full Auto Layout container (including overlays) using
      * per-sibling position-independent branch scoring so large flow subtrees cannot starve
-     * smaller overlays (RC-16, RC-22).
+     * smaller overlays.
      *
      * @param figma Visible direct children of the Figma container.
      * @param visualCompose Compose children with non-visual residual `Spacer` leaves removed.
@@ -540,7 +541,7 @@ internal class SequentialChildAligner(
      * Rejects pairing two conflicting containers when they lack semantic overlap and either
      * carry distinct non-generic names or differ substantially in child count. Allows direction-compatible
      * Compose `Lazy*` list containers carrying a `RepeatNode` (or matching child count delta) to pair
-     * with named Figma list sections even when static text is unavailable (RC-23).
+     * with named Figma list sections even when static text is unavailable.
      *
      * @param figma Candidate Figma [ContainerNode].
      * @param compose Candidate Compose [ContainerNode] with compatible direction.

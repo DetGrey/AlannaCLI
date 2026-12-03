@@ -7,7 +7,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * In-memory trailing-edge event debouncer with single-flight coalescing (ADR-02, A.19 §5.4).
+ * In-memory trailing-edge event debouncer with single-flight coalescing (ADR-02).
  *
  * Collapses rapid burst filesystem events (such as IDE safe-write sequences or multiple saves within
  * [debounceMs]) into a single callback invocation, and guarantees that any events arriving while

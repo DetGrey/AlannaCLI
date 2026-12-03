@@ -27,7 +27,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Integration tests for Multi-File AST Inlining in [ComposeIrTransformer] (FR-12, A.22),
+ * Integration tests for Multi-File AST Inlining in [ComposeIrTransformer] (FR-12),
  * verifying external component expansion, call-site modifier merging, lambda-slot substitution,
  * Bounded Feature-Level Scope (d <= 2), cycle protection, and theme token folding.
  */

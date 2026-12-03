@@ -22,7 +22,7 @@ import alanna.core.ir.transform.collectDirectSuggestedTokenWarnings
 
 /**
  * Walks the Figma and Compose layout trees together (Terence Parr's External Visitor,
- * Pattern 13, A.21 §3).
+ * Pattern 13).
  *
  * Uses [ChoiceBranchSelector] to pick the same branch for the same inputs, whether the choice
  * is at the root or inside the tree. Matches [RepeatNode] templates to consecutive Figma
@@ -194,7 +194,7 @@ class IRConformanceDiffVisitor(
         /**
          * Returns true when any direct child of [figma] shares stronger semantic signals (known texts
          * or non-generic layer names) with an optional sibling than with [primary] itself, preventing
-         * false modal detection on shared button/form labels or unrelated `RepeatNode` structures (RC-16).
+         * false modal detection on shared button/form labels or unrelated `RepeatNode` structures.
          *
          * @param figma Top-level Figma container whose direct children are inspected.
          * @param primary Primary Compose container candidate (e.g. `Scaffold`).

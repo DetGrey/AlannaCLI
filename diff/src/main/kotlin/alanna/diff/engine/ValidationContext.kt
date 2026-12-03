@@ -147,7 +147,7 @@ data class ValidationContext(
         return start + end
     }
     /**
-     * Evaluates the local numerical tolerance predicate `|actualDp - expectedDp| <= toleranceDp` (FR-08, A.21 §7).
+     * Evaluates the local numerical tolerance predicate `|actualDp - expectedDp| <= toleranceDp` (FR-08).
      *
      * Returns `false` if either measurement is non-finite.
      *
@@ -202,7 +202,7 @@ data class ValidationContext(
     }
 
     companion object {
-        /** Standard numerical tolerance of ±1.0 dp specified by FR-08 and A.21 §7. */
+        /** Standard numerical tolerance of ±1.0 dp specified by FR-08. */
         const val DEFAULT_TOLERANCE_DP: Float = 1.0f
     }
 }

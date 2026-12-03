@@ -127,7 +127,7 @@ fun interface ChildAlignmentStrategy {
 }
 
 /**
- * Two-track sibling alignment router (A.21 Rule 5, NFR-06, NFR-07):
+ * Two-track sibling alignment router (NFR-06, NFR-07):
  * - **Auto Layout (`figmaDirection` is [IrValue.Known]):** Delegates to [SequentialChildAligner] for
  *   strict ordered alignment with 1-element lookahead and cascade protection.
  * - **Non-AutoLayout (`figmaDirection` is [IrValue.Unknown]):** Delegates to [UnorderedChildAligner]

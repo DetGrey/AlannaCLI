@@ -865,7 +865,7 @@ class ChildAlignmentStrategyTest {
      * Verifies that [unwrapUnstyledFigmaLeafWrapper] exposes an inner `TextNode` inside an
      * unstyled, zero-padded Figma container wrapper for both unordered matching and matching against
      * a bare Compose `TextNode`, while leaving `Container <-> Container` pairs and styled/padded
-     * Figma wrappers untouched (`RC-28`).
+     * Figma wrappers untouched.
      */
     @Test
     fun `unwraps unstyled Figma leaf wrappers for bare TextNode in unordered alignment and preserves containers`() {

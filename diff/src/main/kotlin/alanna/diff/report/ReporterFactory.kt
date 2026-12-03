@@ -63,7 +63,7 @@ sealed interface ReporterConfig {
 
 /**
  * Stateless factory creating [DiagnosticReporter] implementations from type-safe [ReporterConfig] instances
- * (Strategy Pattern, A.19 §4.4.7, FR-17).
+ * (Strategy Pattern, FR-17).
  */
 object ReporterFactory {
     /**

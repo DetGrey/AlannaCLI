@@ -69,7 +69,7 @@ tasks.register<Test>("goldenDeterminismTest") {
 }
 
 tasks.register<Test>("benchmarkTest") {
-    description = "Runs NFR-01 and NFR-02 pipeline latency benchmark tests"
+    description = "Runs cached and cold pipeline latency benchmark tests"
     group = "verification"
     val testTask = tasks.named<Test>("test")
     testClassesDirs = testTask.get().testClassesDirs

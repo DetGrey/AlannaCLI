@@ -49,7 +49,7 @@
           "expected": "16dp",
           "actual": "20dp",
           "figmaId": "1:340",
-          "figmaName": "Section - Expected Total Price Header (Decision D8)"
+          "figmaName": "Section - Expected Total Price Header"
         },
         {
           "rule": "PADDING_BOTTOM_MISMATCH",
@@ -60,7 +60,7 @@
           "expected": "16dp",
           "actual": "20dp",
           "figmaId": "1:340",
-          "figmaName": "Section - Expected Total Price Header (Decision D8)"
+          "figmaName": "Section - Expected Total Price Header"
         }
       ]
     }
@@ -134,7 +134,7 @@
           "col": 5,
           "actual": "x=12dp, y=4dp",
           "figmaId": "1:340",
-          "figmaName": "Section - Expected Total Price Header (Decision D8)"
+          "figmaName": "Section - Expected Total Price Header"
         }
       ]
     }

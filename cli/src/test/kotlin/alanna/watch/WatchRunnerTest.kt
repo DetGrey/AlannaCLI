@@ -39,7 +39,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Unit and end-to-end integration tests for [WatchRunner] (FR-14, ADR-02, A.19 §5.4).
+ * Unit and end-to-end integration tests for [WatchRunner] (FR-14, ADR-02).
  */
 @ExtendWith(PsiTestExtension::class)
 class WatchRunnerTest(private val psi: PsiTestEnvironment) {
@@ -173,7 +173,7 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
 
     /**
      * Verifies that temporary deletion of the watched Kotlin file produces a non-crashing pause
-     * message and recovers automatically when the file reappears (A.19 §5.4).
+     * message and recovers automatically when the file reappears.
      */
     @Test
     fun `handles temporarily deleted target file without crashing and resumes on recreation`(@TempDir tempDir: Path) {

@@ -1,7 +1,7 @@
 package alanna.cli
 
 /**
- * Provides the application version dynamically resolved from the build system (ADR-04, AGENTS.md 4.4).
+ * Provides the application version dynamically resolved from the build system (ADR-04).
  */
 object AlannaVersion {
 

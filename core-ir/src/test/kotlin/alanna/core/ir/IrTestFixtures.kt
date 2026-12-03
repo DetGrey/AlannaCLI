@@ -2,12 +2,12 @@ package alanna.core.ir
 
 /**
  * Reusable test fixtures and canonical benchmark models for :core-ir testing.
- * Includes TC-01 Top Navigation Bar from A.21 Section 4.3.2.
+ * Includes the Top Navigation Bar benchmark fixture.
  */
 object IrTestFixtures {
 
     /**
-     * Canonical TC-01 benchmark component (Top Navigation Bar, Discover 1:46).
+     * Canonical benchmark component (Top Navigation Bar, Discover 1:46).
      */
     val tc01TopNavigationBar: ContainerNode = ContainerNode(
         id = "1:46",

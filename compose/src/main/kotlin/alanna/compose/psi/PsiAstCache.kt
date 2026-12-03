@@ -6,7 +6,7 @@ import java.nio.file.attribute.FileTime
 /**
  * Thread-safe bounded in-memory Least Recently Used (LRU) cache for syntactically parsed [ParsedKotlinFile] ASTs
  * keyed by normalized filesystem path and validated against file modification metadata
- * (`lastModifiedTime` and byte size) (FR-14, A.22 §6).
+ * (`lastModifiedTime` and byte size) (FR-14).
  *
  * Designed for `--watch` daemon sessions reusing a single [PsiEnvironmentManager] so unchanged
  * theme and imported component files bypass disk reads and re-parsing while modified files are
@@ -100,7 +100,7 @@ class PsiAstCache(
     }
 
     companion object {
-        /** Default bounded LRU capacity matching multi-file feature and theme graphs (A.22 §6). */
+        /** Default bounded LRU capacity matching multi-file feature and theme graphs. */
         const val DEFAULT_MAX_ENTRIES: Int = 64
     }
 }

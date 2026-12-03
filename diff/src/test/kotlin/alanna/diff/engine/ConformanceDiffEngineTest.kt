@@ -265,7 +265,7 @@ class ConformanceDiffEngineTest {
 
     /**
      * Verifies that an optional Compose child (isOptional = true) is skipped silently when absent
-     * from Figma so the following required child aligns cleanly (A.21 Rule 5).
+     * from Figma so the following required child aligns cleanly.
      */
     @Test
     fun `skips absent optional Compose node and aligns subsequent required sibling`() {
@@ -943,7 +943,7 @@ class ConformanceDiffEngineTest {
     }
 
     /**
-     * End-to-end check for Tuning 5 (`RC-20`, `RC-22`): verifies that a full-viewport Scaffold
+     * Verifies that a full-viewport Scaffold
      * matches a HUG Figma artboard without root sizing errors, pairs `CenterAlignedTopAppBar`
      * with a VERTICAL `Header` overlay via conditional static title `ChoiceNode`, and selects
      * `ShoppingFooter` against `Fixed Bottom Bar` even when `Main` exceeds 24 signals.
@@ -1052,7 +1052,7 @@ class ConformanceDiffEngineTest {
 
     /**
      * Verifies that depth-4 Figma overlay texts pair vertical overlay wrappers against horizontal
-     * Compose bars (`Header` -> `CenterAlignedTopAppBar` and `Fixed Bottom Bar` -> `ShoppingFooter`) (RC-23).
+     * Compose bars (`Header` -> `CenterAlignedTopAppBar` and `Fixed Bottom Bar` -> `ShoppingFooter`).
      */
     @Test
     fun `pairs overlays and bottom bars when shared label text sits at depth 4 inside Figma wrappers`() {
@@ -1130,7 +1130,7 @@ class ConformanceDiffEngineTest {
     }
 
     /**
-     * Verifies direction-switching overlay wrapper descent (`RC-25`):
+     * Verifies direction-switching overlay wrapper descent:
      * - Single-child vertical overlay `Fixed Bottom Bar` descends directly to its inner horizontal
      *   row (`BottomRow`) so spacing and sizing align cleanly with 0 errors.
      * - Multi-child vertical overlay `Header` descends to its matching horizontal `AppBar` (running
@@ -1238,7 +1238,7 @@ class ConformanceDiffEngineTest {
     /**
      * Verifies that a direction-compatible `LazyColumn` carrying a `RepeatNode` pairs against a
      * named Figma section even without shared static text, whereas a direction-incompatible
-     * `LazyRow` is still rejected (RC-23).
+     * `LazyRow` is still rejected.
      */
     @Test
     fun `pairs direction-compatible LazyColumn with RepeatNode against named Figma container while rejecting LazyRow`() {
@@ -1307,7 +1307,7 @@ class ConformanceDiffEngineTest {
     /**
      * Verifies that descending through a single-child `isOverlay` wrapper (`Fixed Bottom Bar`)
      * merges the outer wrapper's padding into the descended row so matching padding passes with
-     * 0 errors and mismatched padding is caught as `PADDING_START_MISMATCH` (`RC-27`).
+     * 0 errors and mismatched padding is caught as `PADDING_START_MISMATCH`.
      */
     @Test
     fun `merges outer padding on single-child overlay descent for R2 validation`() {
@@ -1365,7 +1365,7 @@ class ConformanceDiffEngineTest {
 
     /**
      * Verifies that matching an unstyled 1-child Figma `Container` wrapper around a `TextNode`
-     * against a bare Compose `TextNode` descends into the inner text and triggers R4 color validation (`RC-28`).
+     * against a bare Compose `TextNode` descends into the inner text and triggers R4 color validation.
      */
     @Test
     fun `unwraps unstyled 1-child Figma text wrapper in sequential alignment to run R4 color validation`() {

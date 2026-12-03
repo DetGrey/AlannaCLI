@@ -3,7 +3,7 @@ package alanna.diff.report
 import alanna.diff.engine.LayoutDiagnostic
 
 /**
- * Polymorphic diagnostic reporting strategy (A.19 §4.4.7, ADR-02, FR-10, FR-11).
+ * Polymorphic diagnostic reporting strategy (ADR-02, FR-10, FR-11).
  *
  * Abstracts formatting targets—such as human-readable terminal links, compact agent JSON, and
  * future OASIS SARIF v2.1.0 exports (FR-17)—behind a uniform sink-based contract so callers

@@ -309,9 +309,9 @@ class SizingConstraintRule(
     }
     /**
      * Allows screen-root Compose containers to conform to root viewport artboards:
-     * - Figma `FIXED` viewport bounds accept Compose `FILL` or omitted axis sizing (`RC-16`).
+     * - Figma `FIXED` viewport bounds accept Compose `FILL` or omitted axis sizing.
      * - Figma `HUG` artboards accept Compose `FILL` only when Compose explicitly fills both
-     *   horizontal and vertical viewport axes, e.g. `Scaffold` or `Modifier.fillMaxSize()` (`RC-20`).
+     *   horizontal and vertical viewport axes, e.g. `Scaffold` or `Modifier.fillMaxSize()`.
      *
      * @param figma Root Figma node being evaluated.
      * @param compose Root Compose node being evaluated.

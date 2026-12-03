@@ -744,8 +744,8 @@ class FigmaIrTransformerTest {
             timeChip.alignment
         )
         assertEquals(CornerRadius.all(10f), timeChip.style.cornerRadius.knownValue())
-        // Node 108:568 uses GRADIENT_LINEAR in Figma; gradient support is a Could Have deferred for Sprint 6+,
-        // so both gradient fills and gradient strokes are intentionally ignored here.
+        // Node 108:568 uses GRADIENT_LINEAR in Figma. The transformer currently leaves
+        // gradient fills and strokes unresolved.
         assertEquals(IrValue.Unknown("Figma fill is not a readable solid color"), timeChip.style.background)
         assertEquals(IrValue.Unknown("Figma stroke is not a readable solid color"), timeChip.style.border.knownValue()?.color)
 

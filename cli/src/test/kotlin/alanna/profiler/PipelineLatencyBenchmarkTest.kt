@@ -60,7 +60,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
      * 300 ms (median over 5 warm iterations).
      */
     @Test
-    fun `cached full validation of 500-line multi-file screen against real Figma payload stays under 300 ms (NFR-01)`(
+    fun `cached full validation of 500-line multi-file screen against real Figma payload stays under 300 ms`(
         @TempDir tempDir: Path
     ) {
         val projectDir = tempDir.resolve("feature-cached")
@@ -72,7 +72,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         val cache = DiskFigmaCache(tempDir.resolve("disk-cache"))
         cache.put(FILE_KEY, PRIMARY_SCREEN.nodeId, figmaJson)
 
-        val mockEngine = MockEngine { error("Network must not be invoked during cached NFR-01 run") }
+        val mockEngine = MockEngine { error("Network must not be invoked during cached validation") }
         val ingestionService = FigmaIngestionService(
             restClient = FigmaRestClient(HttpClient(mockEngine), defaultToken = "test-token"),
             diskCache = cache
@@ -99,7 +99,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             val medianRun = measuredRuns[measuredRuns.size / 2]
             val medianProfile = medianRun.profile
             println(
-                "=== NFR-01 Cached Run (Median of $MEASURED_ITERATIONS runs, $lineCount lines + 5 feature files, " +
+                "=== Cached Run (Median of $MEASURED_ITERATIONS runs, $lineCount lines + 5 feature files, " +
                     String.format(java.util.Locale.ROOT, "%.1f KB", figmaSizeKb) +
                     " Figma JSON, ${medianRun.diagnosticCount} diagnostics) ==="
             )
@@ -110,7 +110,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against $PRIMARY_SCREEN.")
             assertTrue(
                 medianProfile.localTotalMillis < 300.0,
-                "Expected cached local latency < 300.0 ms (NFR-01), but was ${medianProfile.localTotalMillis} ms."
+                "Expected cached local latency < 300.0 ms, but was ${medianProfile.localTotalMillis} ms."
             )
         } finally {
             ingestionService.close()
@@ -123,7 +123,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
      * isolating the simulated 50 ms external network latency.
      */
     @Test
-    fun `cold remote API validation of 500-line multi-file screen keeps local overhead under 400 ms excluding network time (NFR-02)`(
+    fun `cold remote API validation of 500-line multi-file screen keeps local overhead under 400 ms excluding network time`(
         @TempDir tempDir: Path
     ) {
         val projectDir = tempDir.resolve("feature-cold")
@@ -172,7 +172,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             val medianRun = measuredRuns[measuredRuns.size / 2]
             val medianProfile = medianRun.profile
             println(
-                "=== NFR-02 Cold API Run (Median of $MEASURED_ITERATIONS runs, simulated $SIMULATED_NETWORK_DELAY_MS ms network, " +
+                "=== Cold API Run (Median of $MEASURED_ITERATIONS runs, simulated $SIMULATED_NETWORK_DELAY_MS ms network, " +
                     "$lineCount lines + 5 feature files, " +
                     String.format(java.util.Locale.ROOT, "%.1f KB", figmaSizeKb) +
                     " Figma JSON, ${medianRun.diagnosticCount} diagnostics) ==="
@@ -187,7 +187,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             )
             assertTrue(
                 medianProfile.localTotalMillis < 400.0,
-                "Expected cold local CPU/I/O overhead < 400.0 ms (NFR-02), but was ${medianProfile.localTotalMillis} ms."
+                "Expected cold local CPU/I/O overhead < 400.0 ms, but was ${medianProfile.localTotalMillis} ms."
             )
         } finally {
             sharedRestClient.close()
@@ -202,7 +202,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("stressScreens")
-    fun `cached validation of 500-line multi-file screen against large AutoLayout Figma screen stays under 300 ms (NFR-01 stress)`(
+    fun `cached validation of 500-line multi-file screen against large AutoLayout Figma screen stays under 300 ms`(
         screen: BenchmarkScreen,
         @TempDir tempDir: Path
     ) {
@@ -215,7 +215,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         val cache = DiskFigmaCache(tempDir.resolve("stress-cache"))
         cache.put(FILE_KEY, screen.nodeId, figmaJson)
 
-        val mockEngine = MockEngine { error("Network must not be invoked during cached NFR-01 stress run") }
+        val mockEngine = MockEngine { error("Network must not be invoked during cached stress validation") }
         val ingestionService = FigmaIngestionService(
             restClient = FigmaRestClient(HttpClient(mockEngine), defaultToken = "test-token"),
             diskCache = cache
@@ -241,7 +241,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             val medianRun = measuredRuns[measuredRuns.size / 2]
             val medianProfile = medianRun.profile
             println(
-                "=== NFR-01 Stress Run (Median of $MEASURED_ITERATIONS runs, $lineCount lines + 5 feature files, " +
+                "=== Stress Run (Median of $MEASURED_ITERATIONS runs, $lineCount lines + 5 feature files, " +
                     String.format(java.util.Locale.ROOT, "%.1f KB", figmaSizeKb) +
                     " Figma JSON, ${medianRun.diagnosticCount} diagnostics) ==="
             )
@@ -252,7 +252,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against $screen.")
             assertTrue(
                 medianProfile.localTotalMillis < 300.0,
-                "Expected cached stress latency < 300.0 ms (NFR-01), but was ${medianProfile.localTotalMillis} ms."
+                "Expected cached stress latency < 300.0 ms, but was ${medianProfile.localTotalMillis} ms."
             )
         } finally {
             ingestionService.close()
@@ -260,12 +260,12 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
     }
 
     /**
-     * Verifies FR-14 / A.22 §6 watch-mode latency: when re-validating after editing the primary
+     * Verifies FR-14 watch-mode latency: when re-validating after editing the primary
      * screen file with `enableInMemoryCache = true`, unmodified feature components, theme files,
      * and the Planning Figma IR stay cached in memory so revalidation finishes under 50 ms.
      */
     @Test
-    fun `in-memory watch revalidation of 500-line multi-file screen stays under 50 ms (FR-14)`(
+    fun `in-memory watch revalidation of 500-line multi-file screen stays under 50 ms`(
         @TempDir tempDir: Path
     ) {
         val projectDir = tempDir.resolve("feature-watch")
@@ -277,7 +277,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         val cache = DiskFigmaCache(tempDir.resolve("watch-disk-cache"))
         cache.put(FILE_KEY, PRIMARY_SCREEN.nodeId, figmaJson)
 
-        val mockEngine = MockEngine { error("Network must not be invoked during cached FR-14 watch run") }
+        val mockEngine = MockEngine { error("Network must not be invoked during cached watch revalidation") }
         val ingestionService = FigmaIngestionService(
             restClient = FigmaRestClient(HttpClient(mockEngine), defaultToken = "test-token"),
             diskCache = cache
@@ -319,7 +319,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             val medianRun = measuredRuns[measuredRuns.size / 2]
             val medianProfile = medianRun.profile
             println(
-                "=== FR-14 Watch Revalidation (Median of $MEASURED_ITERATIONS saves, $lineCount lines + 5 cached feature files, " +
+                "=== Watch Revalidation (Median of $MEASURED_ITERATIONS saves, $lineCount lines + 5 cached feature files, " +
                     String.format(java.util.Locale.ROOT, "%.1f KB", figmaSizeKb) +
                     " in-memory Figma IR, ${medianRun.diagnosticCount} diagnostics) ==="
             )
@@ -328,7 +328,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics in watch revalidation.")
             assertTrue(
                 medianProfile.localTotalMillis < 50.0,
-                "Expected in-memory watch revalidation < 50.0 ms (FR-14), but was ${medianProfile.localTotalMillis} ms."
+                "Expected in-memory watch revalidation < 50.0 ms, but was ${medianProfile.localTotalMillis} ms."
             )
         } finally {
             ingestionService.close()

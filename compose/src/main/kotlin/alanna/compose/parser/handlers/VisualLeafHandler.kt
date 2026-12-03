@@ -42,8 +42,8 @@ class VisualLeafHandler : ComposableCallHandler {
 
     /**
      * Reads a visual leaf. Material `HorizontalDivider` defaults to full-width horizontal sizing (`FILL`)
-     * unless overridden by an explicit modifier (RC-24), and `Icon` calls also extract their foreground
-     * `tint` color (A.23 Tier 2).
+     * unless overridden by an explicit modifier, and `Icon` calls also extract their foreground
+     * `tint` color.
      *
      * @param call Kotlin PSI call expression for the leaf composable.
      * @param location 1-based source location of the call.
@@ -89,7 +89,7 @@ class VisualLeafHandler : ComposableCallHandler {
     }
 
     /**
-     * Extracts the foreground `tint` argument from a Compose `Icon(...)` call (A.23 Tier 2).
+     * Extracts the foreground `tint` argument from a Compose `Icon(...)` call.
      *
      * - Omitted `tint` or `LocalContentColor.current` -> [IrValue.Unknown] (inherited at runtime).
      * - `Color.Unspecified` -> [IrValue.Absent] (tinting explicitly disabled).

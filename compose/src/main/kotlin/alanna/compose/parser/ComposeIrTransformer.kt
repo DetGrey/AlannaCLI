@@ -78,7 +78,7 @@ class ComposeIrTransformer(
 
     companion object {
         /**
-         * Maximum cross-file hop depth allowed during Bounded Feature-Level AST inlining (FR-12, A.22).
+         * Maximum cross-file hop depth allowed during Bounded Feature-Level AST inlining (FR-12).
          * Depth 0 is the target screen file; up to 3 external file hops (d <= 3) are expanded.
          */
         internal const val MAX_CROSS_FILE_INLINING_DEPTH: Int = 3
@@ -347,7 +347,7 @@ class ComposeIrTransformer(
             return createRepeatNode(bodyNodes, IrValue.Unknown("Dynamic collection size"), location)
         }
 
-        // Case 2: Conditional branching via an if expression (A.21 Rule 5).
+        // Case 2: Conditional branching via an if expression.
         if (expr is KtIfExpression) {
             val thenNodes = expr.then?.let { parseBranchExpression(it, context) }.orEmpty()
             // Without else, one node is optional and multiple nodes share a choice with an empty alternative.
@@ -450,7 +450,7 @@ class ComposeIrTransformer(
             return createRepeatNode(nodes, count, location)
         }
 
-        // Transparently unwrap Compose runtime wrappers such as `key(item.id) { ... }` (RC-17)
+        // Runtime wrappers such as `key(item.id) { ... }` do not introduce a layout node.
         if (calleeName in TRANSPARENT_RUNTIME_WRAPPERS) {
             return extractCallContentNodes(call, context)
         }
@@ -645,7 +645,7 @@ class ComposeIrTransformer(
 
     /**
      * Binds value arguments passed at [call] and parameter defaults on [targetFunction] into a
-     * parameter lookup map for the inlined callee scope (RC-18).
+     * parameter lookup map for the inlined callee scope.
      *
      * Resolves identifier arguments one hop in [callerContext] so local `val` bindings (such as
      * `stringResource(...)`, color aliases, or dp literals) propagate across composable boundaries,
@@ -781,7 +781,7 @@ class ComposeIrTransformer(
                 val modifierValues = ComposeModifierParser.parse(call, context)
 
                 // Keep unknown wrappers when they carry visual styling, weight, or concrete dp/token padding.
-                // Unstyled wrappers with only unresolved runtime padding (e.g. Scaffold innerPadding) unwrap transparently (RC-21).
+                // Unstyled wrappers with only unresolved runtime padding (e.g. Scaffold innerPadding) unwrap transparently.
                 return if (hasVisualStyling(modifierValues) || modifierValues.hasConcretePadding || modifierValues.weight != null) {
                     val container = ContainerNode(
                         direction = IrValue.Known(LayoutDirection.STACK),
@@ -867,7 +867,7 @@ class ComposeIrTransformer(
     /**
      * Maps named, positional, and trailing `@Composable` lambda arguments at [call] to parameter
      * names of [calleeFunction], skipping non-composable event callbacks (`onClick`, `onToggle`, etc.)
-     * so trailing click handlers never trigger unconsumed-slot fallback (RC-17).
+     * so trailing click handlers never trigger unconsumed-slot fallback.
      */
     private fun bindLambdaSlots(
         call: KtCallExpression,
@@ -980,7 +980,7 @@ class ComposeIrTransformer(
     /**
      * Transparently unwraps [children] from an animation or logical wrapper while preserving layout semantics:
      * forwards [modifierValues] directly onto a single child or each branch of an inner `ChoiceNode`, and keeps a
-     * synthetic wrapper container only when multiple direct siblings share concrete visual styling or padding (RC-21).
+     * synthetic wrapper container only when multiple direct siblings share concrete visual styling or padding.
      *
      * @param wrapperName Composable name of the unwrapped wrapper, or `null` inside choice branches.
      * @param children Extracted IR children from the wrapper's content lambda.
@@ -1027,7 +1027,8 @@ class ComposeIrTransformer(
         val rest = nodes.drop(1)
 
         if (first is ChoiceNode) {
-            // Propagate wrapper/call-site modifiers (weight, padding, sizing, styling) to each non-empty branch (RC-21).
+            // Propagate wrapper/call-site modifiers (weight, padding, sizing, styling) to each non-empty branch
+            // so whichever branch matches Figma keeps the layout and style of the original wrapper.
             val branches = first.branches.map { branch ->
                 if (branch.nodes.isEmpty()) {
                     branch

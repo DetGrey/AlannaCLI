@@ -6,7 +6,7 @@ import alanna.diff.engine.ValidationContext
 
 /**
  * Contract for a decoupled, stateless layout validation rule evaluated against a matched
- * `(figma, compose)` canonical IR node pair (A.19 §4.1, §4.4.6).
+ * `(figma, compose)` canonical IR node pair.
  *
  * Separating validation rules from tree traversal (`IRConformanceDiffVisitor`) keeps rule
  * evaluation decoupled from traversal mechanics and allows new rules to be registered

@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 
 /**
  * Unit tests for [ChoiceBranchSelector], verifying deterministic selection across 0-node,
- * 1-node, and multi-node [ChoiceBranch] alternatives at root and container levels (A.21 Rule 5, NFR-06).
+ * 1-node, and multi-node [ChoiceBranch] alternatives at root and container levels (NFR-06).
  */
 class ChoiceBranchSelectorTest {
 
@@ -242,7 +242,7 @@ class ChoiceBranchSelectorTest {
     /**
      * Verifies that [ChoiceBranchSelector.selectInUnorderedOrOverlayContainer] gives each direct
      * Figma sibling its own subtree-signal budget so a large leading subtree cannot starve trailing
-     * overlay siblings such as Fixed Bottom Bar (RC-22).
+     * overlay siblings such as Fixed Bottom Bar.
      */
     @Test
     fun `selects trailing overlay branch even when preceding Main subtree exceeds 24 signals`() {
@@ -284,7 +284,7 @@ class ChoiceBranchSelectorTest {
 
     /**
      * Verifies that [ChoiceBranchSelector.selectInUnorderedOrOverlayContainer] selects the text
-     * branch matching a non-leading Figma sibling instead of pairing an indicator leaf with `figma[0]` (RC-22).
+     * branch matching a non-leading Figma sibling instead of pairing an indicator leaf with `figma[0]`.
      */
     @Test
     fun `selects literal text branch over loading indicator regardless of Figma sibling position`() {
@@ -309,7 +309,7 @@ class ChoiceBranchSelectorTest {
 
     /**
      * Verifies that more than 24 uniquely named intermediate Figma containers at depths 1-2 do not
-     * exhaust the text collection budget before deeper leaf texts at depths 4-5 are visited (RC-23).
+     * exhaust the text collection budget before deeper leaf texts at depths 4-5 are visited.
      */
     @Test
     fun `selects ShoppingList over PlanningList even when named frames exceed 24 before depth 5 texts`() {

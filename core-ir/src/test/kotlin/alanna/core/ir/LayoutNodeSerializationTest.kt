@@ -89,10 +89,10 @@ class LayoutNodeSerializationTest {
      * Checks that the navigation bar benchmark round-trips with its hierarchy and node types intact.
      */
     @Test
-    fun `TC-01 Top Navigation Bar benchmark round-trip preserves complete hierarchy and polymorphism`() {
+    fun `Top Navigation Bar benchmark round-trip preserves complete hierarchy and polymorphism`() {
         val root: LayoutNode = IrTestFixtures.tc01TopNavigationBar
 
-        // 1. Serialize canonical TC-01 benchmark to JSON
+        // 1. Serialize canonical benchmark to JSON
         val jsonOutput = json.encodeToString(root)
 
         // 2. Round-trip deserialization

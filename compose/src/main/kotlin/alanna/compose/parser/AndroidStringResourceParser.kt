@@ -10,7 +10,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
 
 /**
- * Lightweight, safe static parser for Android `res/values/strings.xml` files (RC-13).
+ * Lightweight, safe static parser for Android `res/values/strings.xml` files.
  *
  * Extracts `<string name="key">value</string>` declarations using a hardened DOM XML parser
  * with external DTD/entity resolution disabled so malformed or untrusted XML files fail safely

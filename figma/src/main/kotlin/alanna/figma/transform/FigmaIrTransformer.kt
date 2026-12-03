@@ -49,7 +49,7 @@ import kotlin.math.roundToInt
 
 /**
  * Transforms raw Figma AST trees ([FigmaNode]) into normalized canonical IR trees ([LayoutNode])
- * in accordance with Parr Pattern 10 & Pattern 15 (FR-06, FR-07, FR-08, A.21).
+ * in accordance with Parr Pattern 10 & Pattern 15 (FR-06, FR-07, FR-08).
  */
 object FigmaIrTransformer {
     // Figma exports a faint paint beneath some shadows so the effect has a shape to follow.
@@ -502,7 +502,7 @@ object FigmaIrTransformer {
             hasLayout = node.layoutMode != null && node.layoutMode != FigmaLayoutMode.NONE && direction is IrValue.Known
         )
 
-        // Filter out hidden elements (visible = false) promptly during ingestion (A.21)
+        // Filter out hidden elements (visible = false) promptly during ingestion
         val mappedChildren = node.children.mapNotNull { child ->
             if (child.visible) mapNode(child, parentLayoutMode = node.layoutMode) else null
         }
@@ -595,7 +595,7 @@ object FigmaIrTransformer {
 
     /**
      * Returns true when [node] uses [FigmaLayoutPositioning.ABSOLUTE] inside an Auto Layout parent,
-     * indicating an overlay child stacked out of main-axis flow order (RC-16).
+     * indicating an overlay child stacked out of main-axis flow order.
      *
      * @param node Sized Figma child node to inspect.
      * @param parentLayoutMode Auto Layout mode of the enclosing parent container.

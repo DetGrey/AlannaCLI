@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
  * using a reusable [PsiEnvironmentManager] (FR-01, ADR-04).
  *
  * Supports an optional bounded [PsiAstCache] (`lastModifiedTime` + file size validation) for
- * sub-50 ms on-save watch cycles (FR-14, A.22 §6) and tracks parsed file paths so background
+ * sub-50 ms on-save watch cycles (FR-14) and tracks parsed file paths so background
  * watchers can dynamically monitor resolved feature and theme files. Enforces strict Fail-Fast
  * syntax checking by rejecting any AST containing [PsiErrorElement] nodes without caching errors.
  *

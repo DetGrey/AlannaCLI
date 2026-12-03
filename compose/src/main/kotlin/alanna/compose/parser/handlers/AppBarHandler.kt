@@ -24,7 +24,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  *
  * Maps navigation bars into canonical [ContainerNode] instances with [LayoutDirection.HORIZONTAL],
  * default full-width horizontal sizing (`FILL`), and extracted navigation icons, titles, actions,
- * and bottom navigation items (RC-24).
+ * and bottom navigation items.
  */
 class AppBarHandler : ComposableCallHandler {
 

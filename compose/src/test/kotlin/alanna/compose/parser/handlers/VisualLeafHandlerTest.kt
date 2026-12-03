@@ -24,7 +24,7 @@ import kotlin.test.assertIs
 
 /**
  * Unit tests for [VisualLeafHandler], verifying transformation of visual leaf composables,
- * selection controls, and `Icon` foreground `tint` extraction (A.23 Tier 2).
+ * selection controls, and `Icon` foreground `tint` extraction.
  */
 @ExtendWith(PsiTestExtension::class)
 class VisualLeafHandlerTest {
@@ -130,7 +130,7 @@ class VisualLeafHandlerTest {
 
     /**
      * Verifies that `HorizontalDivider` defaults to full-width horizontal sizing (`FILL`)
-     * while an explicit width modifier overrides it (`FIXED`), leaving `VerticalDivider` absent (RC-24).
+     * while an explicit width modifier overrides it (`FIXED`), leaving `VerticalDivider` absent.
      */
     @Test
     fun `HorizontalDivider defaults to FILL width and allows explicit width override`(

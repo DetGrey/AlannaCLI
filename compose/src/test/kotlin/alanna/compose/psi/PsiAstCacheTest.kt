@@ -18,7 +18,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
- * Unit tests for [PsiAstCache] and cached [KotlinFileParser] behavior (FR-14, A.22 §6).
+ * Unit tests for [PsiAstCache] and cached [KotlinFileParser] behavior (FR-14).
  */
 @ExtendWith(PsiTestExtension::class)
 class PsiAstCacheTest(private val psi: PsiTestEnvironment) {
