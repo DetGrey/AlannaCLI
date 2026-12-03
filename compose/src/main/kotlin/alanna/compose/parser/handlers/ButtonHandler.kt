@@ -8,11 +8,17 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -76,19 +82,58 @@ class ButtonHandler : ComposableCallHandler {
                 children = children,
                 sourceLocation = location,
                 style = style,
-                name = calleeName
+                name = calleeName,
+                constraints = defaultConstraintsForButton(calleeName, children)
             )
         )
     }
 
+    /**
+     * Returns the default size of a button before call-site modifiers are applied.
+     * A standard icon button whose content is a single icon, such as `IconButton(onClick) { Icon(...) }`,
+     * reserves a 48dp x 48dp touch target. Icon buttons with other content, for example a sized
+     * `Box(Modifier.size(40.dp))`, stay without a default so the visible content keeps deciding the size.
+     * A size modifier on the call, for example `Modifier.size(40.dp)`, still replaces this default.
+     *
+     * @param calleeName Name of the button composable.
+     * @param children Nodes read from the button's content slot.
+     * @return Fixed 48dp constraints for standard icon buttons, or empty constraints otherwise.
+     */
+    private fun defaultConstraintsForButton(calleeName: String, children: List<LayoutNode>): SizingConstraints {
+        val singleIcon = (children.singleOrNull() as? LeafNode)?.kind == LeafKind.ICON
+        return if (calleeName in ICON_BUTTONS && singleIcon) ICON_BUTTON_TOUCH_TARGET else SizingConstraints()
+    }
+
+    /**
+     * Returns the content padding a button uses when the call has no `contentPadding` argument.
+     * Text buttons such as `Button` and `TextButton` keep their horizontal default (24dp or 12dp),
+     * but the vertical inset is unknown: Material centres the label in a 40dp minimum height, so
+     * a 20sp label ends up with 10dp above and below instead of the 8dp in `ButtonDefaults.ContentPadding`.
+     *
+     * @param calleeName Name of the button composable.
+     * @return Default [PaddingValues] for [calleeName].
+     */
     private fun defaultPaddingForButton(calleeName: String): PaddingValues = when (calleeName) {
-        "Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton",
+        "Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton" ->
+            minHeightCenteredPadding(horizontalDp = 24f)
         "FloatingActionButton", "SmallFloatingActionButton", "LargeFloatingActionButton", "ExtendedFloatingActionButton" ->
             PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f)
         "TextButton" ->
-            PaddingValues.symmetric(horizontalDp = 12f, verticalDp = 8f)
+            minHeightCenteredPadding(horizontalDp = 12f)
         else -> PaddingValues()
     }
+
+    /**
+     * Builds button padding with a known horizontal inset and an unknown vertical inset caused by the
+     * 40dp minimum height of Material text buttons.
+     *
+     * @param horizontalDp Default start and end inset in dp.
+     * @return Padding with known start/end and unknown top/bottom contributions.
+     */
+    private fun minHeightCenteredPadding(horizontalDp: Float): PaddingValues =
+        PaddingValues.symmetric(horizontalDp = horizontalDp)
+            .withContribution(PaddingEdge.TOP, MIN_HEIGHT_VERTICAL_INSET_UNKNOWN)
+            .withContribution(PaddingEdge.BOTTOM, MIN_HEIGHT_VERTICAL_INSET_UNKNOWN)
 
     /**
      * Reads the button's shape, border, and background and supplies the component defaults the parser models.
@@ -130,6 +175,22 @@ class ButtonHandler : ComposableCallHandler {
     val defaultButtonCornerRadius: CornerRadius = CornerRadius.Circular
 
     private companion object {
+        val ICON_BUTTONS: Set<String> = setOf(
+            "IconButton",
+            "IconToggleButton",
+            "FilledIconButton",
+            "FilledTonalIconButton",
+            "OutlinedIconButton",
+            "FilledIconToggleButton",
+            "FilledTonalIconToggleButton",
+            "OutlinedIconToggleButton"
+        )
+        val ICON_BUTTON_TOUCH_TARGET = SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FIXED(48f)),
+            vertical = IrValue.Known(SizingRule.FIXED(48f))
+        )
+        val MIN_HEIGHT_VERTICAL_INSET_UNKNOWN: IrValue<DimensionValue> =
+            IrValue.Unknown("Material Button centres its label in a 40dp minimum height")
         val TRANSPARENT_ICON_BUTTONS: Set<String> = setOf(
             "IconButton",
             "IconToggleButton"

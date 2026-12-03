@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-03
+
 ### Added
 - `distribution/` for running Alanna from inside another repository: `vendor.sh` copies the `installDist` output to `tools/alanna/`, adds root launchers `alanna` and `alanna.bat` that find Java 17+ without shell configuration (`JAVA_HOME`, `/usr/libexec/java_home`, Android Studio's bundled runtime, then `java` on PATH), agent instructions (`AGENTS.md`), a one-page developer quickstart (`QUICKSTART.md`, copied as `ALANNA_QUICKSTART.md`), and LF/executable-bit git settings.
 - macOS GitHub Actions workflow checking the launcher without `JAVA_HOME`.
@@ -16,6 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed references to private thesis material from code comments and CLI help text and added `docs/requirements.md`.
 - Real-world Compose test inputs moved from `compose_examples/` to `compose/src/test/resources/realworld/`.
 - The latency benchmark (`:cli:benchmarkTest`) now uses the bundled LifeTogether Planning and Shopping screens. The large community stress screen runs only when it is available locally and is skipped otherwise.
+
+### Fixed
+- Figma component instances without fill, stroke, radius, effect or clipping are now treated like undecorated frames, so an icon instance such as `Icon/arrow back` unwraps to the Compose `Icon` instead of giving `NODE_TYPE_MISMATCH`. `FigmaInstanceNode` now reads `clipsContent` and `effects`.
+- Layer names match Compose names regardless of spaces, hyphens and underscores, so `Top app bar` pairs with `TopAppBar`.
+- A standard icon button whose content is a single `Icon` gets the Material 48dp x 48dp touch target instead of `HUG`. Icon buttons with other content keep the previous behaviour.
+- The slot spacing inside Material top app bars is reported as unknown instead of 0dp.
+- The default vertical padding of `Button`, `ElevatedButton`, `FilledTonalButton`, `OutlinedButton` and `TextButton` is unknown, because Material centres the label in a 40dp minimum height. The horizontal defaults (24dp and 12dp) are still checked.
+- Dividers compare by thickness: a Figma LINE uses its stroke weight instead of a 0dp bounding box, and `HorizontalDivider`/`VerticalDivider` read `thickness` (default 1dp).
+- Figma JSON that starts with a UTF-8 byte order mark (written by Windows PowerShell 5.1 `Out-File`) is now parsed instead of failing with `Unexpected JSON token at offset 0`.
+- A generic Compose container holding a loop, such as `Row { repeat(n) { Box(...) } }`, can pair with a Figma container of any item count instead of being rejected by the child-count check.
+- Line spacing in wrapping layouts is compared: a Figma Auto Layout frame with `layoutWrap: WRAP` maps to a flow layout whose line spacing is `counterAxisSpacing` (0dp when omitted), and `FlowRow`/`FlowColumn` without the cross-axis arrangement get Compose's default of 0dp instead of an absent value.
+- Icon sizes are compared: an `Icon` without a size modifier gets the Material 24dp x 24dp box, and an icon unwrapped from a Figma icon frame (for example `Icon/info` 20dp x 20dp around a 17dp vector) is compared exactly with the frame size instead of with the range allowed for raw vector glyphs.
 
 ## [0.2.0] - 2026-12-03 (First public beta)
 

@@ -1126,4 +1126,32 @@ class ChildAlignmentStrategyTest {
             )
         }
     }
+
+    /**
+     * Verifies that a generic Compose `Row` holding a loop (`Row { repeat(4) { Box() } }`) pairs with a
+     * named Figma container of four items, because the loop's item count is not fixed. The same `Row`
+     * with one static child still does not pair, as its child count differs by more than two.
+     */
+    @ParameterizedTest(name = "Row with repeat={0} pairs with 4-step Figma container")
+    @ValueSource(booleans = [true, false])
+    fun `pairs a generic Row holding a repeat with a named Figma container regardless of child count`(hasRepeat: Boolean) {
+        val title = TextNode("On its way", IrValue.Known(24f))
+        val caption = TextNode("Step 3 of 4", IrValue.Known(12f))
+        val step = ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Step")
+        val figmaProgress = ContainerNode(
+            IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Progress",
+            children = List(4) { step }
+        )
+        val box = ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Box")
+        val composeRow = ContainerNode(
+            IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            children = listOf(if (hasRepeat) RepeatNode(listOf(box), count = IrValue.Unknown()) else box)
+        )
+
+        val steps = strategy.align(listOf(title, figmaProgress, caption), listOf(title, composeRow, caption))
+
+        assertEquals(hasRepeat, ChildAlignmentStep.MatchedPair(figmaProgress, composeRow) in steps)
+    }
 }

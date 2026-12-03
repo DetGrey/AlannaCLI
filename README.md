@@ -80,7 +80,7 @@ The repository contains a complete example: a screen from the LifeTogether app a
   cli/src/test/resources/golden/planning/project/figma_designs/planning.json
 ```
 
-The screen matches the design, so Alanna reports no differences. Change a padding or a colour in `GroceryPlanning.kt` and run it again to see a finding.
+The screen matches the design, so Alanna reports no differences. Change a padding or a colour in `groceryList/components/GroceryPlanning.kt` and run it again to see a finding.
 
 ## What is checked
 

@@ -11,14 +11,18 @@ import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -187,24 +191,40 @@ class ButtonHandlerTest {
     }
 
     /**
-     * Checks that the handler applies default padding for button variants.
+     * Checks that the handler applies the default horizontal padding for text button variants.
      */
-    @ParameterizedTest(name = "applies default padding for {0} (horizontal={1}dp, vertical={2}dp)")
+    @ParameterizedTest(name = "applies default horizontal padding for {0} ({1}dp)")
     @CsvSource(
-        "Button, 24.0, 8.0",
-        "TextButton, 12.0, 8.0"
+        "Button, 24.0",
+        "TextButton, 12.0"
     )
-    fun `applies default padding for button variants`(
+    fun `applies default horizontal padding for button variants`(
         calleeName: String,
         expectedHorizontalDp: Float,
-        expectedVerticalDp: Float,
         psi: PsiTestEnvironment
     ) {
         val button = handleButton(psi, "$calleeName(onClick = {}) { Text(\"Standard\") }")
+        val padding = assertNotNull(button.padding.knownValue())
 
         assertEquals(
-            PaddingValues.symmetric(horizontalDp = expectedHorizontalDp, verticalDp = expectedVerticalDp),
-            button.padding.knownValue()
+            listOf(IrValue.Known(expectedHorizontalDp), IrValue.Known(expectedHorizontalDp)),
+            listOf(padding.effectiveDp(PaddingEdge.START), padding.effectiveDp(PaddingEdge.END))
+        )
+    }
+
+    /**
+     * Checks that the default vertical padding of text button variants is unknown, because Material
+     * centres the label in a 40dp minimum height instead of applying the 8dp content padding as is.
+     */
+    @ParameterizedTest(name = "marks default vertical padding unknown for {0}")
+    @ValueSource(strings = ["Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton", "TextButton"])
+    fun `marks default vertical padding unknown for button variants`(calleeName: String, psi: PsiTestEnvironment) {
+        val button = handleButton(psi, "$calleeName(onClick = {}) { Text(\"Standard\") }")
+        val padding = assertNotNull(button.padding.knownValue())
+
+        assertEquals(
+            listOf(true, true),
+            listOf(padding.effectiveDp(PaddingEdge.TOP), padding.effectiveDp(PaddingEdge.BOTTOM)).map { it is IrValue.Unknown }
         )
     }
 
@@ -222,5 +242,67 @@ class ButtonHandlerTest {
             PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 4f),
             button.padding.knownValue()
         )
+    }
+
+    /**
+     * Transforms a one-call screen through the full Compose pipeline, so the button's content slot is
+     * parsed by the real handlers (for example `Icon` as an icon leaf).
+     */
+    private fun transformButtonScreen(psi: PsiTestEnvironment, tempDir: Path, body: String): ContainerNode {
+        val root = psi.createAndTransform(
+            tempDir,
+            "IconButtonScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.size
+            import androidx.compose.material3.*
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun IconButtonScreen() {
+                $body
+            }
+            """
+        )
+        return assertIs<ContainerNode>(root)
+    }
+
+    /**
+     * Checks that a standard icon button with a single `Icon` reserves the 48dp x 48dp touch target.
+     */
+    @ParameterizedTest(name = "reserves 48dp touch target for {0} with a single Icon")
+    @ValueSource(strings = ["IconButton", "FilledIconButton", "FilledTonalIconButton", "OutlinedIconButton"])
+    fun `reserves 48dp touch target for icon buttons with a single Icon`(
+        calleeName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val button = transformButtonScreen(psi, tempDir, "$calleeName(onClick = {}) { Icon(painter = icon, contentDescription = null) }")
+
+        assertEquals(
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(48f)),
+                vertical = IrValue.Known(SizingRule.FIXED(48f))
+            ),
+            button.constraints
+        )
+    }
+
+    /**
+     * Checks that an icon button with custom content, such as a sized `Box`, gets no default size,
+     * so the visible content keeps deciding the size during matching.
+     */
+    @Test
+    fun `leaves icon button size open when content is not a single Icon`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val button = transformButtonScreen(
+            psi,
+            tempDir,
+            "IconButton(onClick = {}) { Box(modifier = Modifier.size(40.dp)) { Icon(painter = icon, contentDescription = null) } }"
+        )
+
+        assertEquals(SizingConstraints(), button.constraints)
     }
 }

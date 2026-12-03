@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractSemanticColor
@@ -42,8 +43,8 @@ class VisualLeafHandler : ComposableCallHandler {
 
     /**
      * Reads a visual leaf. Material `HorizontalDivider` defaults to full-width horizontal sizing (`FILL`)
-     * unless overridden by an explicit modifier, and `Icon` calls also extract their foreground
-     * `tint` color.
+     * and its line thickness unless overridden by an explicit modifier. `Icon` calls default to
+     * 24dp x 24dp and also extract their foreground `tint` color.
      *
      * @param call Kotlin PSI call expression for the leaf composable.
      * @param location 1-based source location of the call.
@@ -71,10 +72,15 @@ class VisualLeafHandler : ComposableCallHandler {
         } else {
             IrValue.Absent
         }
-        val constraints = if (calleeName == "HorizontalDivider") {
-            SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
-        } else {
-            SizingConstraints()
+        val constraints = when (calleeName) {
+            "HorizontalDivider" -> SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                vertical = extractDividerThickness(call, context)
+            )
+            "VerticalDivider" -> SizingConstraints(horizontal = extractDividerThickness(call, context))
+            // Material `Icon` draws at 24dp x 24dp unless a size modifier on the call replaces it.
+            "Icon" -> DEFAULT_ICON_CONSTRAINTS
+            else -> SizingConstraints()
         }
 
         return listOf(
@@ -86,6 +92,25 @@ class VisualLeafHandler : ComposableCallHandler {
                 constraints = constraints
             )
         )
+    }
+
+    /**
+     * Reads the line thickness of `HorizontalDivider` or `VerticalDivider` as a fixed size on the
+     * thin axis. `HorizontalDivider()` uses `DividerDefaults.Thickness` (1dp), and
+     * `HorizontalDivider(thickness = 2.dp)` gives 2dp.
+     *
+     * @param call Divider call expression.
+     * @param context Active transformation context carrying local declarations.
+     * @return Fixed thickness, or [IrValue.Unknown] when the `thickness` argument cannot be read.
+     */
+    private fun extractDividerThickness(call: KtCallExpression, context: TransformContext): IrValue<SizingRule> {
+        val arg = PsiExpressionUtils.findArgumentExpression(call, "thickness", positionalIndex = 1)
+        if (arg == null || arg.text == "DividerDefaults.Thickness") {
+            return IrValue.Known(SizingRule.FIXED(DEFAULT_DIVIDER_THICKNESS_DP))
+        }
+        val dimension = ComposeValueParser.extractDimension(arg, context.effectiveDeclarations)
+            ?: return IrValue.Unknown("Divider thickness could not be read")
+        return IrValue.Known(SizingRule.FIXED(IrValue.Known(dimension)))
     }
 
     /**
@@ -124,6 +149,15 @@ class VisualLeafHandler : ComposableCallHandler {
     }
 
     private companion object {
+        // Material 3 `DividerDefaults.Thickness`.
+        const val DEFAULT_DIVIDER_THICKNESS_DP: Float = 1f
+
+        // Material 3 icons are 24dp, for example `Icon(painterResource(R.drawable.ic_info), null)` without
+        // `Modifier.size(...)`. Vector drawables in the Material icon set use the same size.
+        val DEFAULT_ICON_CONSTRAINTS = SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FIXED(24f)),
+            vertical = IrValue.Known(SizingRule.FIXED(24f))
+        )
         val UNSPECIFIED_COLORS = setOf(
             "Color.Unspecified",
             "androidx.compose.ui.graphics.Color.Unspecified"

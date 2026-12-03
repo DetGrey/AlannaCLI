@@ -127,7 +127,14 @@ class SizingConstraintRuleTest {
             sourceLocation = SourceLocation("Screen.kt", 6, 5),
             constraints = SizingConstraints(horizontal = fixedSlot, vertical = fixedSlot)
         )
-        val design = icon.copy(id = "vector")
+        // A raw Figma vector carries its own glyph size, not the Compose box size.
+        val design = icon.copy(
+            id = "vector",
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(designWidth)),
+                vertical = IrValue.Known(SizingRule.FIXED(designHeight))
+            )
+        )
         val context = ValidationContext(
             matchHints = LayoutMatchHints(
                 designSections = mapOf(
@@ -184,6 +191,55 @@ class SizingConstraintRuleTest {
 
         assertEquals(findings, rule.evaluate(design, icon, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
     }
+    /**
+     * Verifies that a Figma icon leaf that took over its icon frame size (for example a 20dp
+     * `Icon/info` frame around a 16.67dp glyph) is compared exactly with the Compose icon box,
+     * while a size smaller than the glyph keeps the glyph range.
+     */
+    @ParameterizedTest(name = "icon box {0}dp around {1}dp glyph vs Compose {2}dp -> {3} mismatches")
+    @CsvSource(
+        "20, 16.67, 24, 1",
+        "20, 16.67, 20, 0",
+        "1, 6.67, 16, 0"
+    )
+    fun `compares an icon frame size exactly with the Compose icon box`(
+        boxDp: Float,
+        glyphDp: Float,
+        composeBoxDp: Float,
+        findings: Int
+    ) {
+        val icon = LeafNode(
+            kind = LeafKind.ICON,
+            sourceLocation = SourceLocation("Note.kt", 34, 9),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(composeBoxDp)),
+                vertical = IrValue.Known(SizingRule.FIXED(composeBoxDp))
+            )
+        )
+        val design = icon.copy(
+            id = "framed-vector",
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(boxDp)),
+                vertical = IrValue.Known(SizingRule.FIXED(boxDp))
+            )
+        )
+        val context = ValidationContext(
+            matchHints = LayoutMatchHints(
+                designSections = mapOf(
+                    "framed-vector" to DesignSectionHints(
+                        verticalBounds = null,
+                        isUndecoratedFrame = false,
+                        widthDp = glyphDp,
+                        heightDp = glyphDp,
+                        isVectorDrawing = true
+                    )
+                )
+            )
+        )
+
+        assertEquals(findings, rule.evaluate(design, icon, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
+    }
+
     /**
      * Verifies that SizingConstraintRule rejects negative and non-finite aspectRatioTolerance values.
      */

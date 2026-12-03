@@ -23,22 +23,36 @@ object FigmaJsonParser {
     /**
      * Deserializes a full Figma `/nodes` REST API response into a [FigmaNodesResponse].
      *
-     * @param jsonString Raw JSON string from Figma Cloud API or cached file.
+     * @param jsonString Raw JSON string from Figma Cloud API or cached file. A leading UTF-8 byte order
+     * mark is ignored.
      * @return Deserialized [FigmaNodesResponse] instance.
      */
     fun parseNodesResponse(jsonString: String): FigmaNodesResponse {
-        return json.decodeFromString(FigmaNodesResponse.serializer(), jsonString)
+        return json.decodeFromString(FigmaNodesResponse.serializer(), stripByteOrderMark(jsonString))
     }
 
     /**
      * Deserializes a single standalone Figma node JSON object into a polymorphically typed [FigmaNode].
      *
-     * @param jsonString Raw JSON string representing an individual node object.
+     * @param jsonString Raw JSON string representing an individual node object. A leading UTF-8 byte
+     * order mark is ignored.
      * @return Deserialized [FigmaNode] (e.g., [FigmaFrameNode], [FigmaTextNode], etc.).
      */
     fun parseNode(jsonString: String): FigmaNode {
-        return json.decodeFromString(FigmaNodeSerializer, jsonString)
+        return json.decodeFromString(FigmaNodeSerializer, stripByteOrderMark(jsonString))
     }
+
+    /**
+     * Removes a leading UTF-8 byte order mark (`U+FEFF`). Windows PowerShell 5.1 writes one when a
+     * Figma export is saved with `Out-File` or `Set-Content -Encoding utf8`, and the JSON decoder
+     * rejects it as an unexpected token.
+     *
+     * @param jsonString Raw JSON text.
+     * @return [jsonString] without the leading byte order mark, or unchanged when there is none.
+     */
+    private fun stripByteOrderMark(jsonString: String): String = jsonString.removePrefix(BYTE_ORDER_MARK)
+
+    private const val BYTE_ORDER_MARK: String = "\uFEFF"
 
     /**
      * Extracts the target root [FigmaNode] document from a `/nodes` API response for the given [nodeId].

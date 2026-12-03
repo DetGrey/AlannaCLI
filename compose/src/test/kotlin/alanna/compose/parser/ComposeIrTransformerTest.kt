@@ -1642,7 +1642,7 @@ class ComposeIrTransformerTest {
         assertEquals(1, outer.children.size)
         val button = assertIs<ContainerNode>(outer.children[0])
         assertEquals("Button", button.name)
-        assertEquals(PaddingValues.symmetric(horizontalDp = 24f, verticalDp = 8f), button.padding.knownValue())
+        assertEquals(IrValue.Known(24f), button.padding.knownValue()?.effectiveDp(PaddingEdge.START))
     }
 
     /**

@@ -9,6 +9,7 @@ import alanna.core.ir.DesignVerticalBounds
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
+import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -16,11 +17,14 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownOrUnknown
+import alanna.core.ir.knownValue
 import alanna.core.ir.map
 import alanna.core.ir.transform.RoundingGranularity
 import alanna.core.ir.transform.roundSubpixels
@@ -29,6 +33,7 @@ import alanna.figma.model.FigmaBoundingBox
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
 import alanna.figma.model.FigmaLayoutMode
+import alanna.figma.model.FigmaLayoutWrap
 import alanna.figma.model.FigmaLayoutPositioning
 import alanna.figma.model.FigmaNode
 import alanna.figma.model.FigmaPaint
@@ -98,7 +103,7 @@ object FigmaIrTransformer {
             val node = source as? FigmaAutoLayoutNode ?: continue
             if (!node.visible) continue
             val bounds = mapVerticalBounds(node)
-            val isUndecorated = node is FigmaFrameNode && isUnstyledFrame(node)
+            val isUndecorated = isUnstyledFrame(node)
             val shadowIds = collectShadowLayerIds(node)
             val widthDp = extractValidDimensionDp(node.absoluteBoundingBox?.width)
             val heightDp = extractValidDimensionDp(node.absoluteBoundingBox?.height)
@@ -427,13 +432,14 @@ object FigmaIrTransformer {
                 else -> LeafKind.GENERIC
             }
             val (tint, effectiveStyle) = extractLeafTintAndStyle(kind, extractStyle(node))
+            val constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode)
             LeafNode(
                 kind = kind,
                 tint = tint,
                 id = node.id,
                 name = node.name,
                 sourceLocation = null,
-                constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
+                constraints = if (kind == LeafKind.DIVIDER) withLineThickness(constraints, node.strokeWeight) else constraints,
                 style = effectiveStyle,
                 isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
             )
@@ -522,7 +528,47 @@ object FigmaIrTransformer {
             sourceLocation = null,
             constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
             style = style,
-            isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
+            isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot),
+            flow = mapFlowLayout(node, direction)
+        )
+    }
+
+    /**
+     * Maps a wrapping Auto Layout frame (`layoutWrap: WRAP`) to a [FlowLayout]. The gap between
+     * wrapped lines comes from `counterAxisSpacing`, which Figma omits when it is 0. For example, a
+     * horizontal chip group with 8px between rows maps to a flow with 8dp line spacing, like
+     * `FlowRow(verticalArrangement = Arrangement.spacedBy(8.dp))`.
+     *
+     * @param node Figma Auto Layout container.
+     * @param direction Mapped main-axis direction of [node].
+     * @return [FlowLayout] for a wrapping horizontal or vertical container, or `null` otherwise.
+     */
+    private fun mapFlowLayout(node: FigmaAutoLayoutNode, direction: IrValue<LayoutDirection>): FlowLayout? {
+        if (node.layoutWrap != FigmaLayoutWrap.WRAP) return null
+        val axis = direction.knownValue()
+        if (axis != LayoutDirection.HORIZONTAL && axis != LayoutDirection.VERTICAL) return null
+        return FlowLayout(lineSpacing = mapItemSpacing(node.counterAxisSpacing ?: 0f))
+    }
+
+    /**
+     * Replaces the zero-size axis of a Figma LINE with its stroke weight. A horizontal line has a
+     * bounding box height of 0, but it draws a stroke (for example 1px), which is what the Compose
+     * divider's `thickness` sets.
+     *
+     * @param constraints Constraints normalized from the line's bounding box.
+     * @param strokeWeight Stroke weight of the line, or `null` when missing.
+     * @return [constraints] where each `FIXED(0dp)` axis becomes `FIXED(strokeWeight)`.
+     */
+    private fun withLineThickness(constraints: SizingConstraints, strokeWeight: Float?): SizingConstraints {
+        val weight = strokeWeight?.takeIf { it.isFinite() && it > 0f } ?: return constraints
+        fun IrValue<SizingRule>.thickened(): IrValue<SizingRule> {
+            val fixed = knownValue() as? SizingRule.FIXED ?: return this
+            val dp = (fixed.measure.knownValue() as? DimensionValue.Literal)?.dp ?: return this
+            return if (dp == 0f) IrValue.Known(SizingRule.FIXED(weight)) else this
+        }
+        return constraints.copy(
+            horizontal = constraints.horizontal.thickened(),
+            vertical = constraints.vertical.thickened()
         )
     }
 
@@ -538,16 +584,23 @@ object FigmaIrTransformer {
     }
 
     /**
-     * Checks visible styling and clipping before a frame can be opened during matching.
+     * Checks visible styling and clipping before a frame or component instance can be opened during matching.
+     * Instances count the same as frames, so an unstyled icon instance (for example `Icon/arrow back`
+     * holding one vector) can be unwrapped to the Compose `Icon` leaf.
      *
-     * @param node Figma frame node inspected for decoration or clipping behavior.
+     * @param node Figma frame or instance node inspected for decoration or clipping behavior.
      * @return `true` when [node] carries no fill, stroke, corner radius, effect, or effective clipping.
      */
-    private fun isUnstyledFrame(node: FigmaFrameNode): Boolean =
-        !hasEffectiveClipping(node) && node.effects.isEmpty() &&
+    private fun isUnstyledFrame(node: FigmaAutoLayoutNode): Boolean {
+        val (clipsContent, effects) = when (node) {
+            is FigmaFrameNode -> node.clipsContent to node.effects
+            is FigmaInstanceNode -> node.clipsContent to node.effects
+        }
+        return !hasEffectiveClipping(node, clipsContent) && effects.isEmpty() &&
             node.fills?.none { it.visible } == true && node.strokes?.none { it.visible } == true &&
             (node.cornerRadius == null || node.cornerRadius == 0f) &&
             node.rectangleCornerRadii.all { it == 0f }
+    }
 
     /**
      * Determines whether `clipsContent = true` on [node] actually crops any visible descendant.
@@ -555,11 +608,12 @@ object FigmaIrTransformer {
      * sized children, or when any visible child extends beyond the frame's `absoluteBoundingBox`
      * by more than [CLIP_OVERFLOW_TOLERANCE_PX].
      *
-     * @param node Figma frame node declaring clipping metadata.
+     * @param node Figma frame or instance node whose children are checked against its bounds.
+     * @param clipsContent The `clipsContent` flag declared on [node].
      * @return `true` if clipping is active and potentially crops content, `false` otherwise.
      */
-    private fun hasEffectiveClipping(node: FigmaFrameNode): Boolean {
-        if (!node.clipsContent) return false
+    private fun hasEffectiveClipping(node: FigmaAutoLayoutNode, clipsContent: Boolean): Boolean {
+        if (!clipsContent) return false
         val parentBox = node.absoluteBoundingBox ?: return true
         val px = parentBox.x
         val py = parentBox.y ?: return true

@@ -173,8 +173,11 @@ class SizingConstraintRule(
         if (!design.isVectorDrawing) return false
         val designWidth = design.widthDp ?: return false
         val designHeight = design.heightDp ?: return false
-        val composeAxis = axis.select(compose)
-        val composeDp = when (composeAxis) {
+        // An icon unwrapped from its Figma frame carries the frame size, for example `Icon/info` 20x20
+        // around a 17dp glyph. That box is the intended icon size, so the normal exact comparison is used.
+        val glyphAxisDp = if (axis == SizingAxis.HORIZONTAL) designWidth else designHeight
+        if (hasIconBoxSize(figma, axis, glyphAxisDp, context)) return false
+        val composeDp = when (val composeAxis = axis.select(compose)) {
             IrValue.Absent -> DEFAULT_MATERIAL_ICON_BOX_DP
             else -> (composeAxis.knownValue() as? SizingRule.FIXED)?.measure?.resolveDp()?.knownValue() ?: return false
         }
@@ -192,6 +195,29 @@ class SizingConstraintRule(
         val figmaAxisDp = if (axis == SizingAxis.HORIZONTAL) designWidth else designHeight
         compareFixedMeasures(figma, compose, axis, SizingRule.FIXED(figmaAxisDp), SizingRule.FIXED(composeDp), context, diagnostics)
         return true
+    }
+
+    /**
+     * Checks whether a Figma icon leaf carries a fixed icon-box size on [axis] that is larger than its
+     * own glyph bounds. This happens when the leaf was unwrapped from an icon frame and took over the
+     * frame size (for example a 20dp `Icon/info` frame around a 17dp vector). A size smaller than the
+     * glyph comes from a layout wrapper rather than an icon frame, so the glyph range is kept.
+     *
+     * @param figma Figma icon leaf being compared.
+     * @param axis Axis to inspect.
+     * @param glyphAxisDp Glyph bounds of the vector on [axis], from the design section hints.
+     * @param context Validation context providing the dp tolerance.
+     * @return `true` when the leaf has a known fixed size larger than the glyph bounds plus the tolerance.
+     */
+    private fun hasIconBoxSize(
+        figma: LeafNode,
+        axis: SizingAxis,
+        glyphAxisDp: Float,
+        context: ValidationContext
+    ): Boolean {
+        val fixed = axis.select(figma).knownValue() as? SizingRule.FIXED ?: return false
+        val boxDp = fixed.measure.resolveDp().knownValue() ?: return false
+        return boxDp > glyphAxisDp + context.toleranceDp
     }
 
     /**

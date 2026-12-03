@@ -839,10 +839,22 @@ object NodeSimilarityScorer {
             (figmaKind == LeafKind.ICON && composeKind == LeafKind.IMAGE)
 
     /**
-     * Returns `true` when [figmaLabel] and [composeLabel] match case-insensitively after trimming.
+     * Returns `true` when [figmaLabel] and [composeLabel] match case-insensitively after removing
+     * spaces, hyphens, and underscores. A designer's layer name such as `Top app bar` or
+     * `top-app-bar` therefore matches the Compose call `TopAppBar`.
+     *
+     * @param figmaLabel Figma layer name.
+     * @param composeLabel Compose node name, usually the composable call name.
+     * @return `true` when both labels are non-blank and equal after normalization.
      */
     internal fun hasMatchingLabel(figmaLabel: String?, composeLabel: String?): Boolean {
         if (figmaLabel.isNullOrBlank() || composeLabel.isNullOrBlank()) return false
-        return figmaLabel.trim().equals(composeLabel.trim(), ignoreCase = true)
+        val figmaKey = normalizeLabel(figmaLabel)
+        val composeKey = normalizeLabel(composeLabel)
+        return figmaKey.isNotEmpty() && figmaKey.equals(composeKey, ignoreCase = true)
     }
+
+    /** Removes word separators so `Top app bar`, `top_app_bar`, and `TopAppBar` compare equal. */
+    private fun normalizeLabel(label: String): String =
+        label.filterNot { it.isWhitespace() || it == '-' || it == '_' }
 }

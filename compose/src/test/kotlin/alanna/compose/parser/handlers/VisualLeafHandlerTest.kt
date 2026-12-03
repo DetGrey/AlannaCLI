@@ -130,7 +130,7 @@ class VisualLeafHandlerTest {
 
     /**
      * Verifies that `HorizontalDivider` defaults to full-width horizontal sizing (`FILL`)
-     * while an explicit width modifier overrides it (`FIXED`), leaving `VerticalDivider` absent.
+     * while an explicit width modifier overrides it (`FIXED`). `VerticalDivider` gets its 1dp thickness as width.
      */
     @Test
     fun `HorizontalDivider defaults to FILL width and allows explicit width override`(
@@ -166,7 +166,7 @@ class VisualLeafHandlerTest {
         val vertical = assertIs<LeafNode>(column.children[2])
         assertEquals(IrValue.Known(SizingRule.FILL()), defaultHorizontal.constraints.horizontal)
         assertEquals(IrValue.Known(SizingRule.FIXED(120f)), fixedHorizontal.constraints.horizontal)
-        assertEquals(IrValue.Absent, vertical.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(1f)), vertical.constraints.horizontal)
     }
 
     /**
@@ -257,5 +257,78 @@ class VisualLeafHandlerTest {
                 IrValue.Unknown("Icon tint could not be read")
             )
         )
+    }
+
+    /**
+     * Verifies that `HorizontalDivider` reads its thickness as fixed height: the Material default
+     * (`DividerDefaults.Thickness`, 1dp) when omitted, or the given `thickness` argument.
+     */
+    @ParameterizedTest(name = "HorizontalDivider({0}) has height {1}dp")
+    @CsvSource(
+        "'', 1.0",
+        "'thickness = DividerDefaults.Thickness', 1.0",
+        "'thickness = 2.dp', 2.0",
+        "'Modifier, 0.5.dp', 0.5"
+    )
+    fun `reads HorizontalDivider thickness as fixed height`(args: String, expectedDp: Float, psi: PsiTestEnvironment) {
+        val call = psi.parseCall("HorizontalDivider($args)")
+
+        val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, testContext()).single())
+        assertEquals(IrValue.Known(SizingRule.FIXED(expectedDp)), leaf.constraints.vertical)
+    }
+
+    /**
+     * Verifies that `Icon` gets Material's 24dp icon box when no size is given,
+     * and that a size modifier overrides it.
+     */
+    @ParameterizedTest(name = "Icon({0}) has size {1}dp")
+    @CsvSource(
+        "'', 24.0",
+        "'modifier = Modifier.size(20.dp)', 20.0"
+    )
+    fun `uses the 24dp Material icon box unless a size is given`(
+        args: String,
+        expectedDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val separator = if (args.isEmpty()) "" else ", "
+        val root = psi.createAndTransform(
+            tempDir,
+            "IconSizingScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.size
+            import androidx.compose.material.icons.Icons
+            import androidx.compose.material.icons.filled.Info
+            import androidx.compose.material3.Icon
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun IconSizingScreen() {
+                Column {
+                    Icon(Icons.Filled.Info, null$separator$args)
+                }
+            }
+            """
+        )
+
+        val icon = assertIs<LeafNode>(assertIs<ContainerNode>(root).children.single())
+        val expected = IrValue.Known(SizingRule.FIXED(expectedDp))
+        assertEquals(expected to expected, icon.constraints.horizontal to icon.constraints.vertical)
+    }
+
+    /**
+     * Verifies that an unreadable divider thickness stays unknown instead of falling back to 1dp.
+     */
+    @Test
+    fun `keeps unreadable HorizontalDivider thickness unknown`(psi: PsiTestEnvironment) {
+        val call = psi.parseCall("HorizontalDivider(thickness = computeThickness())")
+
+        val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, testContext()).single())
+        assertIs<IrValue.Unknown>(leaf.constraints.vertical)
     }
 }

@@ -75,10 +75,11 @@ object ComposeArrangementParser {
 
     /**
      * Reads spacing and placement between the lines of a flow layout on the given axis.
-     * An unreadable arrangement can leave both values unknown.
+     * An unreadable arrangement can leave both values unknown. Without an arrangement, such as
+     * `FlowRow { ... }` with no `verticalArrangement`, the lines are placed with no gap (0dp).
      */
     internal fun parseFlowLines(expression: KtExpression?, axis: LayoutDirection): FlowLayout {
-        if (expression == null) return FlowLayout()
+        if (expression == null) return FlowLayout(lineSpacing = IrValue.Known(Spacing.Uniform(0f)))
         val gapCall = findSpacedByCall(expression)
         if (gapCall == null) {
             val position = parseArrangementAlignment(expression, axis)

@@ -481,4 +481,21 @@ class FigmaSerializationTest {
         assertEquals(FigmaTextAlignHorizontal.UNKNOWN, text.style?.textAlignHorizontal)
         assertEquals(FigmaTextAlignVertical.UNKNOWN, text.style?.textAlignVertical)
     }
+
+    /**
+     * Checks that a `/nodes` response saved with a leading UTF-8 byte order mark (as Windows PowerShell 5.1
+     * writes it) is parsed like the same JSON without it.
+     */
+    @Test
+    fun `extractDocument ignores a leading UTF-8 byte order mark`() {
+        val json = "\uFEFF" + """
+            {
+              "nodes": {
+                "2:16": { "document": { "id": "2:16", "name": "Order details", "type": "FRAME" } }
+              }
+            }
+        """.trimIndent()
+
+        assertEquals("Order details", FigmaJsonParser.extractDocument(json).name)
+    }
 }

@@ -29,6 +29,7 @@ import alanna.figma.model.FigmaInstanceNode
 import alanna.figma.model.FigmaJsonParser
 import alanna.figma.model.FigmaLayoutMode
 import alanna.figma.model.FigmaLayoutPositioning
+import alanna.figma.model.FigmaLayoutWrap
 import alanna.figma.model.FigmaLayoutSizing
 import alanna.figma.model.FigmaPaint
 import alanna.figma.model.FigmaPaintType
@@ -160,6 +161,50 @@ class FigmaIrTransformerTest {
         val nestedRow = assertIs<ContainerNode>(root.children[0])
         assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), nestedRow.direction)
         assertEquals(Spacing.Uniform(8f), nestedRow.spacing.knownValue())
+    }
+
+    /**
+     * Checks that a wrapping Auto Layout frame maps to a flow layout whose line spacing is
+     * `counterAxisSpacing`, or 0dp when Figma omits it.
+     */
+    @ParameterizedTest(name = "WRAP with counterAxisSpacing {0} has line spacing {1}dp")
+    @CsvSource(
+        "8.0, 8.0",
+        ", 0.0"
+    )
+    fun `maps a wrapping frame to flow line spacing`(counterAxisSpacing: Float?, expectedDp: Float) {
+        val figmaRoot = FigmaFrameNode(
+            id = "1:1",
+            name = "Chips",
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
+            layoutWrap = FigmaLayoutWrap.WRAP,
+            itemSpacing = 8f,
+            counterAxisSpacing = counterAxisSpacing,
+            children = listOf(FigmaTextNode(id = "1:2", name = "Wi-Fi", characters = "Wi-Fi"))
+        )
+
+        val root = assertIs<ContainerNode>(FigmaIrTransformer.transform(figmaRoot))
+
+        assertEquals(IrValue.Known(Spacing.Uniform(expectedDp)), root.flow?.lineSpacing)
+    }
+
+    /**
+     * Checks that a frame without wrapping has no flow layout.
+     */
+    @Test
+    fun `keeps a non-wrapping frame without flow layout`() {
+        val figmaRoot = FigmaFrameNode(
+            id = "1:1",
+            name = "Row",
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
+            layoutWrap = FigmaLayoutWrap.NO_WRAP,
+            counterAxisSpacing = 8f,
+            children = listOf(FigmaTextNode(id = "1:2", name = "Label", characters = "Label"))
+        )
+
+        val root = assertIs<ContainerNode>(FigmaIrTransformer.transform(figmaRoot))
+
+        assertNull(root.flow)
     }
 
     /**
@@ -1186,5 +1231,91 @@ class FigmaIrTransformerTest {
         if (node is ContainerNode) {
             node.children.forEach { child -> addAll(collectAllNodes(child)) }
         }
+    }
+
+    /**
+     * Verifies that [FigmaIrTransformer.collectDesignSectionHints] treats a component instance like a frame:
+     * an unstyled icon instance such as `Icon/arrow back` is undecorated, while a fill or a visible
+     * effect keeps the instance decorated.
+     */
+    @ParameterizedTest(name = "{0} -> undecorated={3}")
+    @CsvSource(
+        "unstyled icon instance, false, false, true",
+        "instance with visible fill, true, false, false",
+        "instance with drop shadow, false, true, false"
+    )
+    fun `collectDesignSectionHints marks unstyled component instances as undecorated`(
+        scenario: String,
+        hasVisibleFill: Boolean,
+        hasEffect: Boolean,
+        expectedUndecorated: Boolean
+    ) {
+        val fills = if (hasVisibleFill) {
+            listOf(FigmaPaint(type = FigmaPaintType.SOLID, visible = true, color = FigmaColor(1f, 0f, 0f, 1f)))
+        } else {
+            emptyList()
+        }
+        val effects = if (hasEffect) {
+            listOf(buildJsonObject { put("type", "DROP_SHADOW"); put("visible", true) })
+        } else {
+            emptyList()
+        }
+        val instance = FigmaInstanceNode(
+            id = "icon:1",
+            name = "Icon/arrow back",
+            componentId = "1:37",
+            fills = fills,
+            strokes = emptyList(),
+            effects = effects,
+            absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 24f, height = 24f),
+            children = listOf(
+                FigmaVectorNode(
+                    id = "icon:1;vector",
+                    name = "Vector",
+                    absoluteBoundingBox = FigmaBoundingBox(x = 4f, y = 4f, width = 16f, height = 16f)
+                )
+            )
+        )
+
+        val hints = FigmaIrTransformer.collectDesignSectionHints(instance)
+        assertEquals(expectedUndecorated, hints["icon:1"]?.isUndecoratedFrame == true, scenario)
+    }
+
+    /**
+     * Verifies that a Figma LINE uses its stroke weight as thickness on the zero-size axis, so a 1px
+     * horizontal line maps to `FIXED(1dp)` height like a Compose `HorizontalDivider()`.
+     */
+    @ParameterizedTest(name = "LINE width={0}, height={1}, strokeWeight={2} -> horizontal={3}, vertical={4}")
+    @CsvSource(
+        "200, 0, 1, 200, 1",
+        "200, 0, 2, 200, 2",
+        "0, 48, 1, 1, 48",
+        "200, 0, , 200, 0"
+    )
+    fun `transform uses LINE stroke weight as divider thickness`(
+        width: Float,
+        height: Float,
+        strokeWeight: Float?,
+        expectedHorizontalDp: Float,
+        expectedVerticalDp: Float
+    ) {
+        val line = FigmaVectorNode(
+            id = "line:1",
+            name = "Divider",
+            type = "LINE",
+            strokeWeight = strokeWeight,
+            layoutSizingHorizontal = FigmaLayoutSizing.FIXED,
+            layoutSizingVertical = FigmaLayoutSizing.FIXED,
+            absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = width, height = height)
+        )
+
+        val leaf = assertIs<LeafNode>(FigmaIrTransformer.transform(line))
+        assertEquals(
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(expectedHorizontalDp)),
+                vertical = IrValue.Known(SizingRule.FIXED(expectedVerticalDp))
+            ),
+            leaf.constraints.copy(weight = IrValue.Absent)
+        )
     }
 }

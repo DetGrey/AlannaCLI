@@ -563,6 +563,9 @@ internal class SequentialChildAligner(
         // Material surfaces (Card/Surface/IconButton) carry no layer name of their own, like Row/Box.
         val composeHasGenericName = composeName in GENERIC_AND_SURFACE_CONTAINER_NAMES
         if (!composeHasGenericName) return true
+        // A loop such as `Row { repeat(totalSteps) { Box(...) } }` emits any number of children, so its
+        // single RepeatNode cannot be compared by child count. The repeat matcher checks the items instead.
+        if (compose.children.any { it is RepeatNode }) return false
         // Generic Compose containers (e.g. Row) can still pair if their child counts are close.
         return abs(figma.children.size - compose.children.size) > MAX_GENERIC_CONTAINER_CHILD_DELTA
     }

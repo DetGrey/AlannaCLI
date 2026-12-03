@@ -281,4 +281,34 @@ class AppBarHandlerTest {
         assertTrue(padded.effectiveDp(PaddingEdge.START) is IrValue.Unknown)
         assertTrue(padded.effectiveDp(PaddingEdge.END) is IrValue.Unknown)
     }
+
+    /**
+     * Checks that the gap between navigation icon, title, and actions is unknown, because Material 3
+     * places the top app bar slots with its own insets.
+     */
+    @Test
+    fun `marks TopAppBar slot spacing as managed by Material`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "SpacingTopAppBarScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.TopAppBar
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun SpacingTopAppBarScreen() {
+                TopAppBar(
+                    navigationIcon = { Icon() },
+                    title = { Text("App Title") }
+                )
+            }
+            """
+        )
+
+        val bar = assertIs<ContainerNode>(root)
+        assertIs<IrValue.Unknown>(bar.spacing)
+    }
 }

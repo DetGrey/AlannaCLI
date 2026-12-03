@@ -5,7 +5,6 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
-import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PrimaryAlignment
@@ -17,6 +16,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -151,12 +151,27 @@ class StandardContainerHandlerTest {
         lines: String,
         psi: PsiTestEnvironment
     ) {
-        val flow = parseFlow(callCode, psi)
+        val flow = requireNotNull(parseFlow(callCode, psi).flow)
 
         assertEquals(
-            FlowLayout(maxItemsPerLine = expectedLimit(items), maxLines = expectedLimit(lines)),
-            flow.flow
+            expectedLimit(items) to expectedLimit(lines),
+            flow.maxItemsPerLine to flow.maxLines
         )
+    }
+
+    /**
+     * Checks that omitted line spacing maps to Compose's default of 0dp between lines,
+     * so it can be compared with a Figma wrap layout that has line spacing.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["FlowRow()", "FlowColumn()", "FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp))"])
+    fun `maps omitted line spacing to 0dp`(
+        callCode: String,
+        psi: PsiTestEnvironment
+    ) {
+        val flow = parseFlow(callCode, psi)
+
+        assertEquals(IrValue.Known(Spacing.Uniform(0f)), flow.flow?.lineSpacing)
     }
 
     /**

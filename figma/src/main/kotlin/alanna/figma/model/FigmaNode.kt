@@ -59,6 +59,11 @@ sealed interface FigmaAutoLayoutNode : FigmaSizedNode, FigmaStyledNode {
     val layoutWrap: FigmaLayoutWrap?
 
     /**
+     * Gap between wrapped lines when [layoutWrap] is [FigmaLayoutWrap.WRAP]. Figma omits it when it is 0.
+     */
+    val counterAxisSpacing: Float?
+
+    /**
      * Whether this container explicitly activates Figma AutoLayout ([FigmaLayoutMode.VERTICAL] or [FigmaLayoutMode.HORIZONTAL]).
      */
     val hasAutoLayout: Boolean
@@ -87,6 +92,7 @@ data class FigmaFrameNode(
     override val primaryAxisAlignItems: FigmaPrimaryAxisAlign? = null,
     override val counterAxisAlignItems: FigmaCounterAxisAlign? = null,
     override val layoutWrap: FigmaLayoutWrap? = null,
+    override val counterAxisSpacing: Float? = null,
 
     // Layout Sizing constraints
     override val layoutSizingHorizontal: FigmaLayoutSizing? = null,
@@ -182,6 +188,7 @@ data class FigmaInstanceNode(
     override val primaryAxisAlignItems: FigmaPrimaryAxisAlign? = null,
     override val counterAxisAlignItems: FigmaCounterAxisAlign? = null,
     override val layoutWrap: FigmaLayoutWrap? = null,
+    override val counterAxisSpacing: Float? = null,
 
     // Layout Sizing constraints
     override val layoutSizingHorizontal: FigmaLayoutSizing? = null,
@@ -196,7 +203,9 @@ data class FigmaInstanceNode(
     override val strokes: List<FigmaPaint>? = emptyList(),
     override val strokeWeight: Float? = null,
     override val cornerRadius: Float? = null,
-    override val rectangleCornerRadii: List<Float?> = emptyList()
+    override val rectangleCornerRadii: List<Float?> = emptyList(),
+    val clipsContent: Boolean = false,
+    val effects: List<JsonElement> = emptyList()
 ) : FigmaAutoLayoutNode
 
 /**

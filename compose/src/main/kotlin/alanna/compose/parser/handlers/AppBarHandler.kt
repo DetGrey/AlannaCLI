@@ -92,6 +92,8 @@ class AppBarHandler : ComposableCallHandler {
         return listOf(
             ContainerNode(
                 direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                // Material places the navigation icon, title, and actions with its own insets, not a uniform gap.
+                spacing = IrValue.Unknown("Material TopAppBar slot spacing is managed by Material 3"),
                 padding = TOP_APP_BAR_DEFAULT_PADDING,
                 alignment = Alignment(primary = IrValue.Known(primaryAlign), counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
