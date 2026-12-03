@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
  */
 class TerminalConsoleReporterTest {
 
-    private val baseDir: Path = Path.of("C:/Projects/MyApp")
+    private val baseDir: Path = Path.of("MyApp").toAbsolutePath()
 
     /**
      * Verifies that an empty diagnostic list renders the green ANSI-colored conforming status message
@@ -62,7 +62,7 @@ class TerminalConsoleReporterTest {
             ruleId = "SPACING_MISMATCH",
             severity = DiagnosticSeverity.ERROR,
             message = "Expected 16dp spacing, found 24dp.",
-            sourceLocation = SourceLocation("C:\\Projects\\MyApp\\app\\src\\Screen.kt", 42, 13)
+            sourceLocation = SourceLocation(baseDir.resolve(Path.of("app", "src", "Screen.kt")).toString(), 42, 13)
         )
 
         val output = reporter.format(listOf(diagnostic))
@@ -82,17 +82,18 @@ class TerminalConsoleReporterTest {
     @Test
     fun `preserves forward-normalized path when source file is outside baseDir`() {
         val reporter = TerminalConsoleReporter(baseDir = baseDir, ansiEnabled = false)
+        val sourceFile = baseDir.resolveSibling("SharedUi").resolve("Typography.kt")
         val diagnostic = LayoutDiagnostic(
             ruleId = "FONT_SIZE_MISMATCH",
             severity = DiagnosticSeverity.ERROR,
             message = "Expected 16sp font size, found 14sp.",
-            sourceLocation = SourceLocation("D:\\SharedUi\\Typography.kt", 9, 5)
+            sourceLocation = SourceLocation(sourceFile.toString(), 9, 5)
         )
 
         val firstLine = reporter.format(listOf(diagnostic)).lineSequence().first()
 
         assertEquals(
-            "D:/SharedUi/Typography.kt:9:5: [ERROR: FONT_SIZE_MISMATCH] Expected 16sp font size, found 14sp.",
+            "${sourceFile.toString().replace('\\', '/')}:9:5: [ERROR: FONT_SIZE_MISMATCH] Expected 16sp font size, found 14sp.",
             firstLine
         )
     }

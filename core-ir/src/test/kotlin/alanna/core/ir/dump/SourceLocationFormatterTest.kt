@@ -3,17 +3,20 @@ package alanna.core.ir.dump
 import alanna.core.ir.SourceLocation
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.assertEquals
 
 class SourceLocationFormatterTest {
 
+    /**
+     * Verifies that paths inside the project are relative in diagnostics and inspection output.
+     */
     @Test
-    @DisplayName("formats compiler prefix and bracketed strings using relative path when inside baseDir")
-    fun formatsRelativePathWhenInsideBaseDir() {
-        val baseDir = Path.of("C:/Projects/MyApp")
+    fun `formats locations inside the project with a relative path`(@TempDir tempDir: Path) {
+        val baseDir = tempDir.resolve("MyApp")
         val location = SourceLocation(
-            file = "C:\\Projects\\MyApp\\app\\src\\main\\Screen.kt",
+            file = baseDir.resolve(Path.of("app", "src", "main", "Screen.kt")).toString(),
             line = 10,
             column = 5
         )
@@ -23,18 +26,21 @@ class SourceLocationFormatterTest {
         assertEquals("[app/src/main/Screen.kt:10:5]", location.toBracketedString(baseDir))
     }
 
+    /**
+     * Verifies that locations outside the project keep their absolute path with forward slashes.
+     */
     @Test
-    @DisplayName("preserves path when file is outside baseDir and normalizes backslashes to forward slashes")
-    fun preservesPathWhenOutsideBaseDir() {
-        val baseDir = Path.of("C:/Projects/AppA")
+    fun `formats locations outside the project with an absolute path`(@TempDir tempDir: Path) {
+        val baseDir = tempDir.resolve("MyApp")
         val location = SourceLocation(
-            file = "D:\\Libraries\\Component.kt",
+            file = tempDir.resolve(Path.of("Libraries", "Component.kt")).toString(),
             line = 42,
             column = 1
         )
 
-        assertEquals("D:/Libraries/Component.kt:42:1: ", location.toCompilerPrefix(baseDir))
-        assertEquals("[D:/Libraries/Component.kt:42:1]", location.toBracketedString(baseDir))
+        val expectedPath = "${tempDir.toString().replace('\\', '/')}/Libraries/Component.kt"
+        assertEquals("$expectedPath:42:1: ", location.toCompilerPrefix(baseDir))
+        assertEquals("[$expectedPath:42:1]", location.toBracketedString(baseDir))
     }
 
     @Test

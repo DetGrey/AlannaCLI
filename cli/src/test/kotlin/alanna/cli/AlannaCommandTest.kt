@@ -54,7 +54,7 @@ import kotlin.test.assertTrue
  */
 class AlannaCommandTest {
 
-    private val baseDir: Path = Path.of("C:/Projects/MyApp")
+    private val baseDir: Path = Path.of("MyApp").toAbsolutePath()
 
     private class RecordingOrchestrator(
         private val validateStub: ValidationResult = ValidationResult.Success(
@@ -338,7 +338,7 @@ class AlannaCommandTest {
             message = "Expected 16dp spacing, found 24dp.",
             expected = "16dp",
             actual = "24dp",
-            sourceLocation = SourceLocation("C:\\Projects\\MyApp\\app\\src\\Screen.kt", 15, 9)
+            sourceLocation = SourceLocation(baseDir.resolve(Path.of("app", "src", "Screen.kt")).toString(), 15, 9)
         )
         val command = AlannaCommand(
             orchestratorFactory = {
@@ -384,7 +384,7 @@ class AlannaCommandTest {
             message = "Expected 16dp spacing, found 24dp.",
             expected = "16dp",
             actual = "24dp",
-            sourceLocation = SourceLocation("C:\\Projects\\MyApp\\app\\src\\Screen.kt", 15, 9),
+            sourceLocation = SourceLocation(baseDir.resolve(Path.of("app", "src", "Screen.kt")).toString(), 15, 9),
             figmaNodeId = "1:46",
             figmaNodeName = "HeaderColumn"
         )
