@@ -9,6 +9,15 @@ application {
     mainClass.set("alanna.cli.MainKt")
 }
 
+distributions {
+    main {
+        contents {
+            from(rootProject.file("LICENSE"))
+            from(rootProject.file("NOTICE"))
+        }
+    }
+}
+
 tasks.named<JavaExec>("run") {
     jvmArgs("-Dfile.encoding=UTF-8")
 }

@@ -1,0 +1,90 @@
+name: Update Homebrew and Scoop packages
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: alanna-packages-${{ github.event.release.tag_name }}
+
+jobs:
+  update-packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Verify the published assets and generate the package definitions
+        id: definitions
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = $env:RELEASE_TAG
+          if ($tag -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9]+([.-][A-Za-z0-9]+)*)?$') {
+              throw "Invalid Alanna release tag: $tag"
+          }
+          $version = $tag.Substring(1)
+          if (Test-Path -LiteralPath 'bucket/alanna.json') {
+              $current = (Get-Content -Raw -LiteralPath 'bucket/alanna.json' | ConvertFrom-Json).version
+              if ([semver]$current -gt [semver]$version) {
+                  Write-Output "Both packages already target a newer release ($current)"
+                  return
+              }
+          }
+          $archive = "alanna-$version.zip"
+          $assets = Join-Path $env:RUNNER_TEMP 'alanna-release-assets'
+          $definitions = Join-Path $env:RUNNER_TEMP 'alanna-package-definitions'
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --dir $assets --pattern $archive --pattern "$archive.sha256"
+          ./.github/scripts/New-AlannaPackageDefinitions.ps1 -Repository $env:GITHUB_REPOSITORY -Tag $tag -AssetDirectory $assets -OutputDirectory $definitions
+          'ready=true' >> $env:GITHUB_OUTPUT
+
+      - name: Open or update the package PR
+        if: steps.definitions.outputs.ready == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          definitions="$RUNNER_TEMP/alanna-package-definitions"
+          branch="automation/packages-$RELEASE_TAG"
+          if cmp -s "$definitions/Formula/alanna.rb" Formula/alanna.rb &&
+             cmp -s "$definitions/bucket/alanna.json" bucket/alanna.json; then
+            echo "Both package definitions already match $RELEASE_TAG"
+            exit 0
+          fi
+
+          remote_branch=$(git ls-remote --heads origin "refs/heads/$branch")
+          if [[ -n "$remote_branch" ]]; then
+            git fetch origin "refs/heads/$branch"
+            git switch -c "$branch" FETCH_HEAD
+          else
+            git switch -c "$branch"
+          fi
+
+          mkdir -p Formula bucket
+          cp "$definitions/Formula/alanna.rb" Formula/alanna.rb
+          cp "$definitions/bucket/alanna.json" bucket/alanna.json
+          git add Formula/alanna.rb bucket/alanna.json
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -m "Update Alanna packages to $RELEASE_TAG"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+
+          open_prs=$(gh pr list --base "$DEFAULT_BRANCH" --head "$branch" --state open --json number --jq length)
+          if [[ "$open_prs" == 0 ]]; then
+            gh pr create --base "$DEFAULT_BRANCH" --head "$branch" \
+              --title "Update Homebrew and Scoop to $RELEASE_TAG" \
+              --body "Updates both package definitions using the verified ZIP and SHA-256 checksum from the $RELEASE_TAG GitHub Release."
+          fi

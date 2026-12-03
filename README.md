@@ -12,12 +12,33 @@ Summary: 1 error, 0 warnings.
 
 ## Requirements
 
-- Java 17 or newer. Android Studio's bundled runtime works.
+- Java 17 or newer for manual installs. Android Studio's bundled runtime works. Homebrew and Scoop install Java as a dependency.
 - A Figma design, either as a Figma URL with an access token or as a local Figma `/nodes` JSON export.
 
 ## Install
 
-Installation through Homebrew (macOS) and Scoop (Windows) is planned. Until then, build from source:
+Homebrew and Scoop installs are available after the package definitions for the first packaged release are merged. You can also build from source.
+
+### Homebrew (macOS)
+
+```sh
+brew tap detgrey/alanna https://github.com/DetGrey/AlannaCLI.git
+brew install detgrey/alanna/alanna
+```
+
+To upgrade, run `brew update` followed by `brew upgrade detgrey/alanna/alanna`.
+
+### Scoop (Windows x64)
+
+```powershell
+scoop bucket add java
+scoop bucket add alanna https://github.com/DetGrey/AlannaCLI.git
+scoop install alanna/alanna
+```
+
+To upgrade, run `scoop update` followed by `scoop update alanna`.
+
+### Build from source
 
 ```sh
 ./gradlew :cli:installDist
@@ -105,6 +126,13 @@ Composables used by the screen are followed into other files in the same project
 | `cli` | Command line, pipeline orchestration and watch mode |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for where to start in each module. Run the tests with `./gradlew test`.
+
+## Publishing a release
+
+1. Commit and push the release changes, including the version in `build.gradle.kts`. In Android Studio's Git Log, tag that commit with the corresponding version (for example, `v0.2.2`). Select that tag under **Tags** and choose **Push to origin**.
+2. The **Build Alanna release** workflow runs the standard tests, builds the ZIP, and runs its launcher against the offline example on macOS and Windows. When both checks pass, the ZIP and its SHA-256 checksum are attached to a draft release. Run the workflow manually to rehearse a build without creating a draft.
+3. Review and publish the draft on GitHub. The **Update Homebrew and Scoop packages** workflow verifies the published assets and opens one PR with the two package definitions. This workflow requires **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.
+4. Review and merge the package PR. For the first packaged release, follow both install instructions above. Run `alanna --version` and the offline example with the installed command to verify both packages.
 
 ## Background
 

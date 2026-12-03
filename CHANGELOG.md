@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Tag-triggered release builds with verified ZIPs for macOS and Windows, plus automated Homebrew and Scoop package updates through a pull request.
+
 ## [0.2.1] - 2026-12-03
 
 ### Added
