@@ -1,0 +1,115 @@
+# Alanna CLI
+
+Alanna compares a Jetpack Compose screen with its Figma design without building the app. It parses the Kotlin source and a Figma node, turns both into the same intermediate representation, and lists the differences in layout, spacing, sizing and styling, with the file, line and column of each one.
+
+```text
+app/src/main/java/com/example/ProfileScreen.kt:42:9: [ERROR: PADDING_TOP_MISMATCH] Expected 16dp top padding, found 20dp. (Figma: Header [1:340])
+
+Summary: 1 error, 0 warnings.
+```
+
+> **Status:** beta (`0.2.x`). The CLI options, JSON output and exit codes may still change before `1.0.0`. See [CHANGELOG.md](CHANGELOG.md).
+
+## Requirements
+
+- Java 17 or newer. Android Studio's bundled runtime works.
+- A Figma design, either as a Figma URL with an access token or as a local Figma `/nodes` JSON export.
+
+## Install
+
+Installation through Homebrew (macOS) and Scoop (Windows) is planned. Until then, build from source:
+
+```sh
+./gradlew :cli:installDist
+```
+
+The CLI is then in `cli/build/install/alanna/bin/` (`alanna` on macOS/Linux, `alanna.bat` on Windows). Add that folder to your `PATH`, or copy the tool into another project with [`distribution/vendor.sh`](distribution/vendor.sh), which adds a launcher that finds Java on its own.
+
+## Usage
+
+```sh
+alanna <Screen.kt> <figma-target> [options]
+```
+
+`<figma-target>` is a Figma URL, a file key with `--node-id`, or a local JSON file. For URLs and file keys, set a Figma access token in `FIGMA_TOKEN` or pass `--token`.
+
+```sh
+# Check a screen once
+alanna app/src/main/java/com/example/ProfileScreen.kt "https://www.figma.com/design/<key>/<name>?node-id=1-23"
+
+# Re-check on every save
+alanna app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --watch
+
+# Machine-readable output for AI coding agents
+alanna app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --json
+```
+
+| Option | Description |
+|---|---|
+| `--watch` | Re-check when the screen or a file it uses is saved |
+| `-c, --composable <name>` | Choose the composable when a file has several screen-level composables |
+| `--tolerance <dp>` | Allowed difference for spacing, padding, sizing and corner radius (default `1.0`) |
+| `--json`, `--format json` | Compact JSON output for tools and AI agents |
+| `--fail-on-warning` | Exit with `1` when there are warnings |
+| `--dump-ir[=all\|compose\|figma]` | Print the intermediate representation instead of comparing |
+| `--profile` | Print the time spent in each pipeline phase |
+| `--refresh`, `--no-cache` | Ignore the local Figma cache, or don't write it to disk |
+
+Run `alanna --help` for all options.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | No errors (warnings may be present) |
+| `1` | Differences reported as errors (or warnings with `--fail-on-warning`) |
+| `2` | Alanna could not run, for example an invalid argument or an unreadable file |
+
+### Figma cache
+
+Responses from the Figma API are cached on disk so repeated runs work offline: `$XDG_CACHE_HOME/alanna/` if set, otherwise `~/.cache/alanna/` on macOS and Linux, and `%LOCALAPPDATA%\alanna\cache\` on Windows. Use `--no-cache` to keep everything in memory.
+
+## Try it
+
+The repository contains a complete example: a screen from the LifeTogether app and its Figma design.
+
+```sh
+./gradlew :cli:installDist
+./cli/build/install/alanna/bin/alanna \
+  cli/src/test/resources/golden/planning/project/app/src/main/java/com/example/lifetogether/ui/feature/groceryList/GroceryListScreen.kt \
+  cli/src/test/resources/golden/planning/project/figma_designs/planning.json
+```
+
+The screen matches the design, so Alanna reports no differences. Change a padding or a colour in `GroceryPlanning.kt` and run it again to see a finding.
+
+## What is checked
+
+- **Structure:** layout direction, number of children, alignment, flow layouts, conditional and repeated content
+- **Spacing:** gaps between children, padding and scroll content insets
+- **Sizing:** fill, hug and fixed sizes, `weight` and `aspectRatio`
+- **Styling:** colours and theme tokens (light and dark), font size and weight, corner radius and borders
+- **Warnings:** hardcoded `Modifier.offset`, `.dp` text sizes and redundant `Box` wrappers
+
+Composables used by the screen are followed into other files in the same project.
+
+**Not checked yet:** shadows and elevation, text alignment, max lines and text overflow, and gradients. A screen without findings can still differ from the design in these areas.
+
+## Project structure
+
+| Module | Purpose |
+|---|---|
+| `core-ir` | Shared intermediate representation and normalisation passes |
+| `compose` | Kotlin PSI parsing and Compose-to-IR transformation |
+| `figma` | Figma API client, cache and Figma-to-IR transformation |
+| `diff` | Comparison engine, validation rules and reporters |
+| `cli` | Command line, pipeline orchestration and watch mode |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for where to start in each module. Run the tests with `./gradlew test`.
+
+## Background
+
+Alanna was built as the design artefact of a bachelor thesis in IT architecture, on faster feedback when building Compose UIs from Figma designs. Identifiers such as `FR-07`, `NFR-01` and `ADR-02` in the code refer to the thesis requirements and architecture decisions.
+
+## License
+
+[Apache License 2.0](LICENSE)

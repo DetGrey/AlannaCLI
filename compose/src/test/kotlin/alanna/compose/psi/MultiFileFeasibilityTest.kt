@@ -446,7 +446,7 @@ class MultiFileFeasibilityTest {
         } else {
             benchmarkFallbackExample(
                 exampleName = "lifetogether (lt_family.kt fixture)",
-                exampleRelativePath = "compose_examples/lt_family.kt",
+                exampleResource = "/realworld/lt_family.kt",
                 psi = psi
             )
         }
@@ -461,7 +461,7 @@ class MultiFileFeasibilityTest {
         } else {
             benchmarkFallbackExample(
                 exampleName = "a-bookshelf (ab_bookdetails.kt fixture)",
-                exampleRelativePath = "compose_examples/ab_bookdetails.kt",
+                exampleResource = "/realworld/ab_bookdetails.kt",
                 psi = psi
             )
         }
@@ -667,14 +667,23 @@ class MultiFileFeasibilityTest {
         )
     }
 
+    /**
+     * Benchmarks single-file parsing of a bundled real-world screen when the full project is not
+     * configured locally.
+     *
+     * @param exampleName label printed in the benchmark table.
+     * @param exampleResource classpath path of the screen, e.g. `/realworld/lt_family.kt`.
+     * @param psi shared PSI test environment.
+     */
     private fun benchmarkFallbackExample(
         exampleName: String,
-        exampleRelativePath: String,
+        exampleResource: String,
         psi: PsiTestEnvironment
     ) {
-        val workingDir = Paths.get("").toAbsolutePath()
-        val examplePath = workingDir.resolve(exampleRelativePath)
-        assertTrue(Files.isRegularFile(examplePath), "Fixture must exist at: $examplePath")
+        val resource = requireNotNull(javaClass.getResource(exampleResource)) {
+            "Fixture must exist on the test classpath: $exampleResource"
+        }
+        val examplePath = Paths.get(resource.toURI())
 
         repeat(WARMUP_ITERATIONS) {
             psi.parser.parseFile(examplePath)

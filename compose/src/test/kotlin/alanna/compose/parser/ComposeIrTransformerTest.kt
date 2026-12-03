@@ -1228,7 +1228,7 @@ class ComposeIrTransformerTest {
     fun `transforms real-world LifeTogether FamilyScreen extracting full hierarchy across wrappers and loops`(
         psi: PsiTestEnvironment
     ) {
-        val lifetogetherPath = Path.of("../compose_examples/lt_family.kt")
+        val lifetogetherPath = realWorldScreen("lt_family.kt")
         val parsed = psi.parser.parseFile(lifetogetherPath)
         val resolution = psi.resolver.resolve(parsed, overrideTargetName = "FamilyScreen")
 
@@ -1284,7 +1284,7 @@ class ComposeIrTransformerTest {
     fun `transforms real-world LifeTogether SettingsScreen preserving optional admin section in LazyColumn`(
         psi: PsiTestEnvironment
     ) {
-        val settingsPath = Path.of("../compose_examples/lt_settings.kt")
+        val settingsPath = realWorldScreen("lt_settings.kt")
         val parsed = psi.parser.parseFile(settingsPath)
         val resolution = psi.resolver.resolve(parsed, overrideTargetName = "SettingsScreen")
 
@@ -1355,7 +1355,7 @@ class ComposeIrTransformerTest {
     fun `transforms real-world LifeTogether SignupScreen extracting symmetric vertical padding tokens`(
         psi: PsiTestEnvironment
     ) {
-        val signupPath = Path.of("../compose_examples/lt_signup.kt")
+        val signupPath = realWorldScreen("lt_signup.kt")
         val parsed = psi.parser.parseFile(signupPath)
         val resolution = psi.resolver.resolve(parsed, overrideTargetName = "SignupScreen")
 
@@ -1397,7 +1397,7 @@ class ComposeIrTransformerTest {
     fun `transforms real-world a-bookshelf BookshelfScreen preserving conditional and choice lazy items in original order`(
         psi: PsiTestEnvironment
     ) {
-        val bookshelfPath = Path.of("../compose_examples/ab_bookshelf.kt")
+        val bookshelfPath = realWorldScreen("ab_bookshelf.kt")
         val parsed = psi.parser.parseFile(bookshelfPath)
         val resolution = psi.resolver.resolve(parsed, overrideTargetName = "BookshelfScreen")
 
@@ -1472,7 +1472,7 @@ class ComposeIrTransformerTest {
     fun `transforms real-world a-bookshelf BookDetailScreen preserving repeats in FlowRow and stats grid`(
         psi: PsiTestEnvironment
     ) {
-        val detailPath = Path.of("../compose_examples/ab_bookdetails.kt")
+        val detailPath = realWorldScreen("ab_bookdetails.kt")
         val parsed = psi.parser.parseFile(detailPath)
         val resolution = psi.resolver.resolve(parsed, overrideTargetName = "BookDetailScreen")
 
@@ -2506,4 +2506,17 @@ class ComposeIrTransformerTest {
         assertEquals("Row", row.name)
         assertTrue(row.children.isEmpty())
     }
+}
+
+/**
+ * Resolves a real-world Compose screen stored in `src/test/resources/realworld/`.
+ *
+ * @param fileName file name of the screen, e.g. `lt_family.kt`.
+ * @return path to the screen on the test classpath.
+ */
+private fun realWorldScreen(fileName: String): Path {
+    val resource = requireNotNull(ComposeIrTransformerTest::class.java.getResource("/realworld/$fileName")) {
+        "Missing test resource realworld/$fileName"
+    }
+    return Path.of(resource.toURI())
 }

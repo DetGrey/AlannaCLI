@@ -17,10 +17,13 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.delay
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,7 +37,11 @@ import kotlin.time.Duration.Companion.milliseconds
  * Latency benchmark suite verifying NFR-01 (< 300 ms cached execution for up to 500-line Kotlin
  * files) and NFR-02 (< 400 ms local CPU/I/O overhead during cold Figma API ingestion excluding
  * external network transport time) using multi-file Jetpack Compose feature code and real Figma
- * REST API payloads from `figma_json_examples/screens/` (FR-18).
+ * REST API payloads (FR-18).
+ *
+ * The LifeTogether screens are bundled as test resources, so the suite runs from any clone. The
+ * largest community screen is only available locally in the Git-ignored `figma_json_examples/screens/`
+ * folder; its stress case is skipped when that file is missing.
  *
  * Excluded from standard `./gradlew test` runs; execute explicitly via `./gradlew :cli:benchmarkTest`.
  */
@@ -48,9 +55,9 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
     )
 
     /**
-     * Verifies NFR-01: full cached validation plus terminal formatting against a real 404 KB Figma
-     * screen (`bike_shopping/shopping_bag_1_214.json`) and a ~500-line multi-file Compose feature
-     * completes under 300 ms (median over 5 warm iterations).
+     * Verifies NFR-01: full cached validation plus terminal formatting against the real LifeTogether
+     * Planning Figma screen (~108 KB) and a ~500-line multi-file Compose feature completes under
+     * 300 ms (median over 5 warm iterations).
      */
     @Test
     fun `cached full validation of 500-line multi-file screen against real Figma payload stays under 300 ms (NFR-01)`(
@@ -58,12 +65,12 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
     ) {
         val projectDir = tempDir.resolve("feature-cached")
         val composeFile = writeRealisticFeatureProject(projectDir)
-        val figmaJson = loadRealFigmaScreen(PRIMARY_FIGMA_SCREEN_PATH)
+        val figmaJson = loadFigmaScreen(PRIMARY_SCREEN)
         val figmaSizeKb = figmaJson.toByteArray(StandardCharsets.UTF_8).size / 1024.0
         val lineCount = Files.readAllLines(composeFile).size
 
         val cache = DiskFigmaCache(tempDir.resolve("disk-cache"))
-        cache.put(FILE_KEY, PRIMARY_NODE_ID, figmaJson)
+        cache.put(FILE_KEY, PRIMARY_SCREEN.nodeId, figmaJson)
 
         val mockEngine = MockEngine { error("Network must not be invoked during cached NFR-01 run") }
         val ingestionService = FigmaIngestionService(
@@ -77,7 +84,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         val reporter = TerminalConsoleReporter(baseDir = projectDir, ansiEnabled = false)
         val request = ValidateRequest(
             sourcePath = composeFile,
-            target = FigmaTarget.Remote(fileKey = FILE_KEY, nodeId = PRIMARY_NODE_ID),
+            target = FigmaTarget.Remote(fileKey = FILE_KEY, nodeId = PRIMARY_SCREEN.nodeId),
             options = IngestionOptions(profile = true)
         )
 
@@ -100,7 +107,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
 
             assertEquals(FigmaIngestionSource.CACHE_HIT, medianProfile.ingestionSource)
             assertEquals(0L, medianProfile.externalNetworkNanos)
-            assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against shopping_bag_1_214.json.")
+            assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against $PRIMARY_SCREEN.")
             assertTrue(
                 medianProfile.localTotalMillis < 300.0,
                 "Expected cached local latency < 300.0 ms (NFR-01), but was ${medianProfile.localTotalMillis} ms."
@@ -112,7 +119,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
 
     /**
      * Verifies NFR-02: cold remote API ingestion + disk caching + full validation keeps local
-     * CPU/I/O overhead under 400 ms (median over 5 runs) on a real 404 KB Figma payload while
+     * CPU/I/O overhead under 400 ms (median over 5 runs) on the real LifeTogether Planning payload while
      * isolating the simulated 50 ms external network latency.
      */
     @Test
@@ -121,7 +128,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
     ) {
         val projectDir = tempDir.resolve("feature-cold")
         val composeFile = writeRealisticFeatureProject(projectDir)
-        val figmaJson = loadRealFigmaScreen(PRIMARY_FIGMA_SCREEN_PATH)
+        val figmaJson = loadFigmaScreen(PRIMARY_SCREEN)
         val figmaSizeKb = figmaJson.toByteArray(StandardCharsets.UTF_8).size / 1024.0
         val lineCount = Files.readAllLines(composeFile).size
 
@@ -133,7 +140,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         val reporter = TerminalConsoleReporter(baseDir = projectDir, ansiEnabled = false)
         val request = ValidateRequest(
             sourcePath = composeFile,
-            target = FigmaTarget.Remote(fileKey = FILE_KEY, nodeId = PRIMARY_NODE_ID),
+            target = FigmaTarget.Remote(fileKey = FILE_KEY, nodeId = PRIMARY_SCREEN.nodeId),
             options = IngestionOptions(profile = true)
         )
 
@@ -173,7 +180,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             println(ProfileTableFormatter.format(medianProfile))
 
             assertEquals(FigmaIngestionSource.REMOTE_API, medianProfile.ingestionSource)
-            assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against shopping_bag_1_214.json.")
+            assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against $PRIMARY_SCREEN.")
             assertTrue(
                 medianProfile.externalNetworkMillis >= 40.0,
                 "Expected isolated external network time >= 40.0 ms, but was ${medianProfile.externalNetworkMillis} ms."
@@ -188,22 +195,25 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
     }
 
     /**
-     * Verifies NFR-01 stress case: cached validation of a ~500-line multi-file Compose feature against
-     * the largest real AutoLayout Figma screen fixture (`movies/choose_seats_108_619.json`, ~589 KB)
-     * stays under 300 ms (median over 5 warm iterations).
+     * Verifies NFR-01 stress cases: cached validation of a ~500-line multi-file Compose feature against
+     * large real AutoLayout Figma screens stays under 300 ms (median over 5 warm iterations).
+     *
+     * @param screen the large Figma screen to validate against; local-only screens are skipped when missing.
      */
-    @Test
-    fun `cached validation of 500-line multi-file screen against largest AutoLayout Figma screen stays under 300 ms (NFR-01 stress)`(
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("stressScreens")
+    fun `cached validation of 500-line multi-file screen against large AutoLayout Figma screen stays under 300 ms (NFR-01 stress)`(
+        screen: BenchmarkScreen,
         @TempDir tempDir: Path
     ) {
         val projectDir = tempDir.resolve("feature-stress")
         val composeFile = writeRealisticFeatureProject(projectDir)
-        val figmaJson = loadRealFigmaScreen(STRESS_FIGMA_SCREEN_PATH)
+        val figmaJson = loadFigmaScreen(screen)
         val figmaSizeKb = figmaJson.toByteArray(StandardCharsets.UTF_8).size / 1024.0
         val lineCount = Files.readAllLines(composeFile).size
 
         val cache = DiskFigmaCache(tempDir.resolve("stress-cache"))
-        cache.put(FILE_KEY, STRESS_NODE_ID, figmaJson)
+        cache.put(FILE_KEY, screen.nodeId, figmaJson)
 
         val mockEngine = MockEngine { error("Network must not be invoked during cached NFR-01 stress run") }
         val ingestionService = FigmaIngestionService(
@@ -217,7 +227,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         val reporter = TerminalConsoleReporter(baseDir = projectDir, ansiEnabled = false)
         val request = ValidateRequest(
             sourcePath = composeFile,
-            target = FigmaTarget.Remote(fileKey = FILE_KEY, nodeId = STRESS_NODE_ID),
+            target = FigmaTarget.Remote(fileKey = FILE_KEY, nodeId = screen.nodeId),
             options = IngestionOptions(profile = true)
         )
 
@@ -239,7 +249,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
 
             assertEquals(FigmaIngestionSource.CACHE_HIT, medianProfile.ingestionSource)
             assertEquals(0L, medianProfile.externalNetworkNanos)
-            assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against choose_seats_108_619.json.")
+            assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against $screen.")
             assertTrue(
                 medianProfile.localTotalMillis < 300.0,
                 "Expected cached stress latency < 300.0 ms (NFR-01), but was ${medianProfile.localTotalMillis} ms."
@@ -252,7 +262,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
     /**
      * Verifies FR-14 / A.22 §6 watch-mode latency: when re-validating after editing the primary
      * screen file with `enableInMemoryCache = true`, unmodified feature components, theme files,
-     * and the 404 KB Figma IR stay cached in memory so revalidation finishes under 50 ms.
+     * and the Planning Figma IR stay cached in memory so revalidation finishes under 50 ms.
      */
     @Test
     fun `in-memory watch revalidation of 500-line multi-file screen stays under 50 ms (FR-14)`(
@@ -260,12 +270,12 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
     ) {
         val projectDir = tempDir.resolve("feature-watch")
         val composeFile = writeRealisticFeatureProject(projectDir)
-        val figmaJson = loadRealFigmaScreen(PRIMARY_FIGMA_SCREEN_PATH)
+        val figmaJson = loadFigmaScreen(PRIMARY_SCREEN)
         val figmaSizeKb = figmaJson.toByteArray(StandardCharsets.UTF_8).size / 1024.0
         val lineCount = Files.readAllLines(composeFile).size
 
         val cache = DiskFigmaCache(tempDir.resolve("watch-disk-cache"))
-        cache.put(FILE_KEY, PRIMARY_NODE_ID, figmaJson)
+        cache.put(FILE_KEY, PRIMARY_SCREEN.nodeId, figmaJson)
 
         val mockEngine = MockEngine { error("Network must not be invoked during cached FR-14 watch run") }
         val ingestionService = FigmaIngestionService(
@@ -280,7 +290,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         val reporter = TerminalConsoleReporter(baseDir = projectDir, ansiEnabled = false)
         val request = ValidateRequest(
             sourcePath = composeFile,
-            target = FigmaTarget.Remote(fileKey = FILE_KEY, nodeId = PRIMARY_NODE_ID),
+            target = FigmaTarget.Remote(fileKey = FILE_KEY, nodeId = PRIMARY_SCREEN.nodeId),
             options = IngestionOptions(profile = true)
         )
 
@@ -343,7 +353,27 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         )
     }
 
-    private fun loadRealFigmaScreen(relativeScreenPath: String): String {
+    /**
+     * Loads the Figma `/nodes` payload for a benchmark screen.
+     *
+     * Bundled screens are read from the test classpath. Local-only screens are searched for in the
+     * Git-ignored `figma_json_examples/screens/` folder, and the calling test is skipped when the
+     * file is not present on this machine.
+     *
+     * @param screen the benchmark screen to load.
+     * @return the raw Figma JSON payload.
+     */
+    private fun loadFigmaScreen(screen: BenchmarkScreen): String {
+        screen.bundledResource?.let { resourcePath ->
+            val resource = requireNotNull(javaClass.getResource(resourcePath)) {
+                "Missing bundled Figma fixture '$resourcePath'."
+            }
+            return resource.readText(StandardCharsets.UTF_8)
+        }
+
+        val relativeScreenPath = requireNotNull(screen.localScreenPath) {
+            "Benchmark screen '$screen' has neither a bundled resource nor a local path."
+        }
         val candidates = listOf(
             Path.of("../figma_json_examples/screens/$relativeScreenPath"),
             Path.of("figma_json_examples/screens/$relativeScreenPath"),
@@ -351,10 +381,11 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         )
         val resolved = candidates.firstOrNull { Files.isRegularFile(it) }
         val checkedPaths = candidates.joinToString { it.toAbsolutePath().normalize().toString() }
-        val path = checkNotNull(resolved) {
-            "Could not locate real Figma fixture '$relativeScreenPath'. Checked: $checkedPaths"
+        // Local-only community fixtures are not part of the repository, so skip instead of failing.
+        assumeTrue(resolved != null) {
+            "Skipping '$screen': local Figma fixture '$relativeScreenPath' not found. Checked: $checkedPaths"
         }
-        return Files.readString(path, StandardCharsets.UTF_8)
+        return Files.readString(checkNotNull(resolved), StandardCharsets.UTF_8)
     }
 
     private fun writeRealisticFeatureProject(projectDir: Path): Path {
@@ -774,15 +805,54 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         appendLine("}")
     }
 
-    private companion object {
-        const val FILE_KEY: String = "benchKey123"
-        const val PRIMARY_FIGMA_SCREEN_PATH: String = "bike_shopping/shopping_bag_1_214.json"
-        const val PRIMARY_NODE_ID: String = "1:214"
-        const val STRESS_FIGMA_SCREEN_PATH: String = "movies/choose_seats_108_619.json"
-        const val STRESS_NODE_ID: String = "108:619"
-        const val DETAIL_SECTION_COUNT: Int = 11
-        const val MEASURED_ITERATIONS: Int = 5
-        const val WATCH_WARMUP_ITERATIONS: Int = 8
-        const val SIMULATED_NETWORK_DELAY_MS: Long = 50L
+    /**
+     * A real Figma screen used as benchmark input.
+     *
+     * @property label name shown in test output.
+     * @property nodeId Figma node id of the screen inside the payload.
+     * @property bundledResource classpath path of a fixture stored in the repository, or `null`.
+     * @property localScreenPath path below the Git-ignored `figma_json_examples/screens/`, or `null`.
+     */
+    data class BenchmarkScreen(
+        val label: String,
+        val nodeId: String,
+        val bundledResource: String? = null,
+        val localScreenPath: String? = null
+    ) {
+        override fun toString(): String = label
+    }
+
+    companion object {
+        private const val FILE_KEY: String = "benchKey123"
+        private const val DETAIL_SECTION_COUNT: Int = 11
+        private const val MEASURED_ITERATIONS: Int = 5
+        private const val WATCH_WARMUP_ITERATIONS: Int = 8
+        private const val SIMULATED_NETWORK_DELAY_MS: Long = 50L
+
+        private val PRIMARY_SCREEN = BenchmarkScreen(
+            label = "LifeTogether Planning (bundled)",
+            nodeId = "1:231",
+            bundledResource = "/golden/planning/project/figma_designs/planning.json"
+        )
+
+        /**
+         * Large screens for the NFR-01 stress case: the bundled LifeTogether Shopping screen (~208 KB)
+         * and the local-only community Choose Seats screen (~589 KB).
+         *
+         * @return the stress-case screens.
+         */
+        @JvmStatic
+        fun stressScreens(): List<BenchmarkScreen> = listOf(
+            BenchmarkScreen(
+                label = "LifeTogether Shopping (bundled)",
+                nodeId = "1:2",
+                bundledResource = "/benchmark/lifetogether_shopping_1_2.json"
+            ),
+            BenchmarkScreen(
+                label = "Movies Choose Seats (local only)",
+                nodeId = "108:619",
+                localScreenPath = "movies/choose_seats_108_619.json"
+            )
+        )
     }
 }

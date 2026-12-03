@@ -10,10 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `distribution/` for running Alanna from inside another repository: `vendor.sh` copies the `installDist` output to `tools/alanna/`, adds root launchers `alanna` and `alanna.bat` that find Java 17+ without shell configuration (`JAVA_HOME`, `/usr/libexec/java_home`, Android Studio's bundled runtime, then `java` on PATH), agent instructions (`AGENTS.md`), a one-page developer quickstart (`QUICKSTART.md`, copied as `ALANNA_QUICKSTART.md`), and LF/executable-bit git settings.
 - macOS GitHub Actions workflow checking the launcher without `JAVA_HOME`.
+- `README.md`, Apache-2.0 `LICENSE` and `NOTICE`.
+
+### Changed
+- Real-world Compose test inputs moved from `compose_examples/` to `compose/src/test/resources/realworld/`.
+- The latency benchmark (`:cli:benchmarkTest`) now uses the bundled LifeTogether Planning and Shopping screens. The large community stress screen runs only when it is available locally and is skipped otherwise.
 
 ## [0.2.0] - 2026-12-03 (First public beta)
 
-Feature-complete milestone for Sprint 6 (Model 2: Diffing Engine, Rules & Watcher). From this release the project follows Semantic Versioning 2.0.0.
+Feature-complete beta: comparison engine, validation rules, reporters and watch mode. From this release the project follows Semantic Versioning 2.0.0.
 
 ### Added
 - Persistent on-save watcher daemon (`--watch`, `FR-14`, `ADR-02`) across `:compose` and `:cli`:
@@ -34,9 +39,9 @@ Feature-complete milestone for Sprint 6 (Model 2: Diffing Engine, Rules & Watche
 - Rule 3 in `:diff` (`SizingConstraintRule` in `alanna.diff.rules`): validates horizontal/vertical `FILL`, `HUG`, and `FIXED` constraints (interpreting Compose `Absent` via canonical IR semantics as primary-axis `weight` -> `FILL` or implicit `HUG`, and comparing fixed `DimensionValue.valueDp` within `context.toleranceDp`), evaluates `LayoutWeight` value/fill mismatches and warns on unconditional primary-axis `FILL` without `Modifier.weight` in multi-child containers (`ValidationContext.parentSiblingCount`), checks `aspectRatio` within configurable `aspectRatioTolerance`, and emits `HARDCODED_OFFSET_WARNING` for static non-zero coordinate offsets (`FR-07`, `FR-08`).
 - Rule 2 in `:diff` (`SpacingToleranceRule` in `alanna.diff.rules`): validates inter-child spacing via `Spacing.gapDp(index)` across `Uniform`, `Variable`, `Token`, and `WithSpacers` (skipping non-scrollable 0–1 child containers to prevent false positives), evaluates all four `PaddingEdge`s via `PaddingValues.effectiveDp(edge)` with edge-specific diagnostics (`PADDING_<EDGE>_MISMATCH`), reconciles `scrollContentInsets` (`SCROLL_INSET_<EDGE>_MISMATCH` or combined with `compose.padding` on scrollable lists when Figma omits `scrollContentInsets`), honors configurable `context.toleranceDp` (`FR-08`), and attaches precise `SpacerContribution`, `spacingLocations`, and `paddingLocations` references (`NFR-03`).
 - Rule 1 in `:diff` (`TopologyRule` in `alanna.diff.rules`): validates container direction (`TOPOLOGY_DIRECTION_MISMATCH`, skipping `IrValue.Unknown`), visible child count ranges accounting for `isOptional`, `ChoiceNode`, and `RepeatNode` (`CHILD_COUNT_MISMATCH`), primary and counter alignments (`ALIGNMENT_PRIMARY_MISMATCH`, `ALIGNMENT_COUNTER_MISMATCH`) with swapped-axis suppression, and `FlowLayout` presence plus `lineSpacing` tolerance (`FLOW_LAYOUT_MISMATCH`, `FLOW_LINE_SPACING_MISMATCH`).
-- Rule framework in `:diff` (`alanna.diff.rules`): decoupled `LayoutValidationRule` interface, Fail-Fast immutable `CompositeRuleEngine` implementing `NodePairEvaluator` for deterministic polymorphic rule orchestration (A.19 §4.4.6), Fail-Fast `LayoutDiagnostic` invariants and `LayoutDiagnostic.withNodes(...)` traceability helper (NFR-03), and convenience `ConformanceDiffEngine(nodePairEvaluator)` constructor.
+- Rule framework in `:diff` (`alanna.diff.rules`): decoupled `LayoutValidationRule` interface, Fail-Fast immutable `CompositeRuleEngine` implementing `NodePairEvaluator` for deterministic polymorphic rule orchestration, Fail-Fast `LayoutDiagnostic` invariants and `LayoutDiagnostic.withNodes(...)` traceability helper (NFR-03), and convenience `ConformanceDiffEngine(nodePairEvaluator)` constructor.
 - Dedicated `:diff` conformance engine core (`alanna.diff.engine`): Parr Pattern 13 `IRConformanceDiffVisitor`, `ConformanceDiffEngine`, 3-state `IrValueComparison` (silently skipping `IrValue.Unknown`, including Figma containers lacking Auto Layout), deterministic `ChoiceNode` multi-node/empty branch selection (`ChoiceBranchSelector`), `RepeatNode` template matching with repeat-scoped diagnostic deduplication and known-count checks (`RepeatNodeMatcher`), `ValidationContext`, `DiagnosticCollector`, `LayoutDiagnostic`, and pluggable `NodePairEvaluator` / `ChildAlignmentStrategy` extension seams.
-- Compose IR code-smell signals and Icon tinting (`FR-07`, `FR-13`, A.23 Tier 2):
+- Compose IR code-smell signals and Icon tinting (`FR-07`, `FR-13`):
   - `ComposeModifierParser` now parses `Modifier.offset(...)` and `Modifier.absoluteOffset(...)` into `SizingConstraints.offset` (`LayoutOffset(x, y)`), distinguishing static dp/token offsets (including negative values and chained accumulation) from dynamic lambda overloads (`IrValue.Unknown("Dynamic lambda offset")`). `RedundantBoxFlatteningPass` preserves boxes with offsets, `SubpixelRoundingPass` rounds offset coordinates, and `AsciiTreePrinter` displays `offset=[x=..., y=...]`.
   - `ComposeTypographyParser` and `TextHandler` now record hardcoded `.dp` text sizes (`.dp`, `.dp.toSp()`, `.dp.value.sp`, and `with(LocalDensity.current) { ... }`) in optional `TextNode.hardcodedFontSizeDp` with an explicit `IrValue.Unknown` reason on `fontSizeSp`, enabling downstream rules to distinguish `FR-13` code-smells from other unknown expressions.
   - `VisualLeafHandler` now extracts `Icon(..., tint = ...)` into `LeafNode.tint` (supporting color literals, literal `.copy(alpha = ...)`, resolved `MaterialTheme.colorScheme.*` tokens, custom references, `Color.Unspecified` as `Absent`, and omitted/`LocalContentColor.current` as `Unknown`), rendered as `tint=...` in `AsciiTreePrinter`.
@@ -76,7 +81,7 @@ Feature-complete milestone for Sprint 6 (Model 2: Diffing Engine, Rules & Watche
 
 ## [0.1.0] - 2026-11-18 (Internal alpha milestone)
 
-Internal milestone for Sprint 5 (Model 1: Ingestion, PSI AST & Canonical IR).
+Internal alpha: Figma ingestion, PSI parsing and the canonical IR.
 
 ### Added
 - Multi-module Gradle architecture (`:core-ir`, `:compose`, `:figma`, `:cli`).

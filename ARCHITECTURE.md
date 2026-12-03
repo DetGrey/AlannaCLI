@@ -67,10 +67,10 @@ Source root [core-ir/src/main/kotlin/alanna/core/ir](core-ir/src/main/kotlin/ala
 | Investigate spacer desugaring, box flattening, or subpixel rounding      | `transform/SpacerDesugaringPass.kt`, `transform/RedundantBoxFlatteningPass.kt`, `transform/SubpixelRoundingPass.kt` | `SpacerDesugaringPassTest.kt`, `RedundantBoxFlatteningPassTest.kt`, `SubpixelRoundingPassTest.kt` |
 | Change how an IR tree or its source locations appear in text output      | `dump/AsciiTreePrinter.kt`, `dump/SourceLocationFormatter.kt`                                                       | `AsciiTreePrinterTest.kt`, `SourceLocationFormatterTest.kt`                                       |
 
-For a manual run, see the [CLI run guide](.docs/run_alanna.md) and `compose_examples/`. `figma_json_examples/` contains local, Git-ignored Figma inputs in the Bachelor workspace.
+For a manual run, see the [README](README.md). Real-world Compose test inputs are in `compose/src/test/resources/realworld/`, and the end-to-end golden project with its Figma design is in `cli/src/test/resources/golden/planning/`. Larger third-party Figma files are kept outside the repository in a Git-ignored `figma_json_examples/` folder and are only used by an optional benchmark case.
 
 To copy a built CLI into another repository (for example a user-test project), use `distribution/vendor.sh`. It places `tools/alanna/`, the Java-finding launchers `alanna` and `alanna.bat`, and agent instructions (`AGENTS.md`) in that repository. `.github/workflows/launcher-macos.yml` checks the launcher on macOS.
 
-## Planned architecture
+## Background
 
-In the surrounding Bachelor workspace, `artifakter/A.19 Systemarkitektur og Modeller.md` describes the system design, and `sprint/Sprint 6 - Kodning II Valideringsmotor.md` tracks upcoming work, including diffing, file watching and multi-file Compose inlining.
+Alanna was built as the design artefact of a bachelor thesis in IT architecture. Identifiers such as `FR-07`, `NFR-01` and `ADR-02` in code comments refer to the thesis requirements and architecture decisions.
