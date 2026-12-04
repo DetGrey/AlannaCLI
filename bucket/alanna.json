@@ -1,12 +1,12 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Compare Jetpack Compose screens with Figma designs",
   "homepage": "https://github.com/DetGrey/AlannaCLI",
   "license": "Apache-2.0",
   "depends": "java/temurin21-jre",
-  "url": "https://github.com/DetGrey/AlannaCLI/releases/download/v0.3.0/alanna-0.3.0.zip",
-  "hash": "cdf0b0f7007258a14ea481bb431468fc0cfaf1c751a83fd7cf1222ce1d7106e3",
-  "extract_dir": "alanna-0.3.0",
+  "url": "https://github.com/DetGrey/AlannaCLI/releases/download/v0.4.0/alanna-0.4.0.zip",
+  "hash": "ac8455be57c47904d1ae34a6de937c3b3d2945fbf5b0fcc6228bccfc227b2916",
+  "extract_dir": "alanna-0.4.0",
   "pre_install": "Set-Content -LiteralPath (Join-Path $dir \"lib\\alanna-install-channel.txt\") -Value \"scoop\" -Encoding ASCII -ErrorAction Stop",
   "bin": "bin\\alanna.bat"
 }
