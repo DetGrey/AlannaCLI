@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `--check-for-updates` to check the published Alanna version on demand and report the outcome.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

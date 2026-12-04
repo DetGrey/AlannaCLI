@@ -94,6 +94,8 @@ Responses from the Figma API are cached on disk so repeated runs work offline: `
 
 Interactive Homebrew and Scoop installs can show an upgrade notice in the terminal once every 24 hours. The check uses the published package manifest and runs alongside validation. Watch mode starts one check per session. JSON, CI, and `--no-cache` runs skip the check.
 
+Run `alanna --check-for-updates` to check directly without a Compose file, a Figma target, or the daily reminder limit. It reports whether you are up to date, a newer package is available, or GitHub could not be checked. An unavailable check exits with code `2`.
+
 ## Try it
 
 The repository contains a complete example: a screen from the LifeTogether app and its Figma design.

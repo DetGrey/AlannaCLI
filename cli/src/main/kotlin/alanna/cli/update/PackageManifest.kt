@@ -17,18 +17,18 @@ import java.util.concurrent.TimeoutException
  * Reads the version published to Homebrew and Scoop by the shared package update PR.
  */
 internal object PackageManifest {
-    private val timeout = Duration.ofSeconds(1)
+    private val manifestUri = URI.create("https://raw.githubusercontent.com/DetGrey/AlannaCLI/main/bucket/alanna.json")
     private val client by lazy {
-        HttpClient.newBuilder().connectTimeout(timeout).build()
+        HttpClient.newHttpClient()
     }
-    private val request = HttpRequest.newBuilder(
-        URI.create("https://raw.githubusercontent.com/DetGrey/AlannaCLI/main/bucket/alanna.json")
-    ).timeout(timeout).GET().build()
 
     /**
      * Reads the current package version, or returns null when the manifest is unavailable.
+     *
+     * @param timeout Maximum time to wait for the full response.
      */
-    fun fetchVersion(): String? {
+    fun fetchVersion(timeout: Duration): String? {
+        val request = HttpRequest.newBuilder(manifestUri).timeout(timeout).GET().build()
         val response = client.sendAsync(request, HttpResponse.BodyHandlers.ofString())
         return try {
             // Bound the entire read, including the body, even if the server responds slowly.

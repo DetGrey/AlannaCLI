@@ -4,6 +4,7 @@ import alanna.cli.AlannaCommand.Companion.EXIT_CODE_FATAL_ERROR
 import alanna.cli.AlannaCommand.Companion.EXIT_CODE_OK
 import alanna.cli.AlannaCommand.Companion.EXIT_CODE_VALIDATION_ERROR
 import alanna.cli.update.PendingUpdateCheck
+import alanna.cli.update.UpdateCheckResult
 import alanna.cli.update.UpdateNotifier
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
@@ -70,8 +71,17 @@ class AlannaCommand(
     name = "alanna"
 ) {
 
-    /** Starts an independent update check for eligible terminal runs. */
-    internal var startUpdateCheck: (publishForWatch: ((String) -> Unit)?) -> PendingUpdateCheck? = UpdateNotifier()::start
+    private val updateNotifier = UpdateNotifier()
+
+    /**
+     * Starts an independent update check for eligible terminal runs.
+     */
+    internal var startUpdateCheck: (publishForWatch: ((String) -> Unit)?) -> PendingUpdateCheck? = updateNotifier::start
+
+    /**
+     * Reads the published version when the user explicitly requests a check.
+     */
+    internal var checkForUpdates: () -> UpdateCheckResult? = updateNotifier::checkNow
 
     init {
         versionOption(AlannaVersion.CURRENT)
@@ -174,16 +184,34 @@ class AlannaCommand(
         help = "Watch source files for changes and revalidate on save with 150 ms debouncing"
     ).flag(default = false)
 
+    private val checkForUpdatesOption by option(
+        "--check-for-updates",
+        help = "Check the published Alanna package version and report the result"
+    ).flag(default = false)
+
     /**
      * Parses CLI options, dispatches IR inspection (`--dump-ir`), persistent watching (`--watch`),
      * or single-shot conformance validation, and maps outcomes to standard compiler exit codes.
      */
     override fun run() {
         when (val action = resolveCommandAction()) {
+            CommandAction.CheckForUpdates -> executeUpdateCheck()
             is CommandAction.DumpIr -> runWithUpdateNotice(action.format) { executeDumpIr(action) }
             is CommandAction.Watch -> executeWatch(action)
             is CommandAction.Validate -> runWithUpdateNotice(action.format) { executeValidation(action) }
         }
+    }
+
+    /**
+     * Prints the explicit check result or reports that the published version could not be verified.
+     */
+    private fun executeUpdateCheck() {
+        val result = checkForUpdates()
+        if (result == null) {
+            echo("Could not check the published Alanna version on GitHub.", err = true)
+            throw ProgramResult(EXIT_CODE_FATAL_ERROR)
+        }
+        echo(result.message)
     }
 
     /**
@@ -214,6 +242,15 @@ class AlannaCommand(
      * Resolves CLI flags and positional arguments into an explicit, mutually exclusive [CommandAction].
      */
     private fun resolveCommandAction(): CommandAction {
+        if (checkForUpdatesOption) {
+            if (watchOption || dumpIrOption != null || resolveReportFormat() != ReportFormat.TERMINAL ||
+                sourceArg != null || sourceOption != null || figmaArg != null || fileOption != null ||
+                urlOption != null || nodeIdOption != null
+            ) {
+                usageError("Use --check-for-updates without validation inputs, --watch, --dump-ir, or JSON output.")
+            }
+            return CommandAction.CheckForUpdates
+        }
         val dumpTarget = resolveDumpTarget()
         val reportFormat = resolveReportFormat()
         val options = IngestionOptions(
@@ -396,6 +433,7 @@ class AlannaCommand(
         throw UsageError(message = message, statusCode = EXIT_CODE_FATAL_ERROR)
 
     private sealed interface CommandAction {
+        data object CheckForUpdates : CommandAction
         data class DumpIr(val request: DumpIrRequest, val format: ReportFormat) : CommandAction
         data class Watch(val request: ValidateRequest, val format: ReportFormat) : CommandAction
         data class Validate(val request: ValidateRequest, val format: ReportFormat) : CommandAction

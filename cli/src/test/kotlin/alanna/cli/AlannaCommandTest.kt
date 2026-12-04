@@ -1,6 +1,8 @@
 package alanna.cli
 
+import alanna.cli.update.InstallChannel
 import alanna.cli.update.PendingUpdateCheck
+import alanna.cli.update.UpdateNotifier
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -40,6 +42,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
+import java.time.Duration
 import java.util.concurrent.FutureTask
 import java.util.stream.Stream
 import kotlin.test.assertEquals
@@ -432,6 +435,64 @@ class AlannaCommandTest {
             command.parse(listOf("--version"))
         }
         assertEquals(exception.message?.contains(AlannaVersion.CURRENT), true)
+    }
+
+    /**
+     * Verifies that an explicit check reports the package status without using validation or the daily stamp.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "0.3.1, 0, 'Alanna 0.3.1 is available. You''re running 0.3.0. Upgrade with `scoop update alanna`.'",
+        "0.3.0, 0, 'Alanna 0.3.0 is up to date.'",
+        "0.2.2, 0, 'You''re running Alanna 0.3.0. The latest published package is 0.2.2.'",
+        "malformed, 2, 'Could not check the published Alanna version on GitHub.'",
+        ", 2, 'Could not check the published Alanna version on GitHub.'"
+    )
+    fun `reports explicit update checks without running validation`(
+        latestVersion: String?,
+        expectedStatus: Int,
+        expectedMessage: String
+    ) {
+        val notifier = UpdateNotifier(
+            isInteractive = { error("Explicit checks do not require a terminal") },
+            isCi = { error("Explicit checks do not depend on CI detection") },
+            detectChannel = { InstallChannel.SCOOP },
+            currentVersion = "0.3.0",
+            cacheDirectory = { error("Explicit checks do not use the daily stamp") },
+            fetchVersion = { timeout ->
+                assertEquals(Duration.ofSeconds(5), timeout)
+                latestVersion
+            }
+        )
+        val command = AlannaCommand(orchestratorFactory = { error("Explicit checks do not validate inputs") })
+        command.checkForUpdates = notifier::checkNow
+        command.startUpdateCheck = { error("Explicit checks do not start an automatic check") }
+
+        val result = command.test(listOf("--check-for-updates"))
+
+        assertEquals(expectedStatus, result.statusCode)
+        if (expectedStatus == AlannaCommand.EXIT_CODE_OK) {
+            assertEquals(expectedMessage, result.stdout.trim())
+            assertEquals("", result.stderr)
+        } else {
+            assertEquals(expectedMessage, result.stderr.trim())
+            assertEquals("", result.stdout)
+        }
+    }
+
+    /**
+     * Verifies that mutually exclusive inputs are rejected before the explicit network request.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["--json", "--watch", "--dump-ir", "Screen.kt"])
+    fun `rejects combining an explicit update check with validation modes or inputs`(argument: String) {
+        val command = AlannaCommand(orchestratorFactory = { error("Update checks do not validate inputs") })
+        command.checkForUpdates = { error("The conflicting argument must prevent the update check") }
+
+        val result = command.test(listOf("--check-for-updates", argument))
+
+        assertEquals(AlannaCommand.EXIT_CODE_FATAL_ERROR, result.statusCode)
+        assertTrue(result.stderr.contains("Use --check-for-updates without validation inputs"))
     }
 
     /**
