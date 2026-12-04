@@ -2,9 +2,9 @@
 class Alanna < Formula
   desc "Compare Jetpack Compose screens with Figma designs"
   homepage "https://github.com/DetGrey/AlannaCLI"
-  url "https://github.com/DetGrey/AlannaCLI/releases/download/v0.2.2/alanna-0.2.2.zip"
-  version "0.2.2"
-  sha256 "3d0ffaada36e1a4ecccf0643ff3ebae23fe2c0518c703eb92cb273be0f469c4b"
+  url "https://github.com/DetGrey/AlannaCLI/releases/download/v0.3.0/alanna-0.3.0.zip"
+  version "0.3.0"
+  sha256 "cdf0b0f7007258a14ea481bb431468fc0cfaf1c751a83fd7cf1222ce1d7106e3"
   license "Apache-2.0"
 
   depends_on :macos
@@ -12,6 +12,7 @@ class Alanna < Formula
 
   def install
     libexec.install Dir["*"]
+    (libexec/"lib/alanna-install-channel.txt").write("homebrew\n")
     (bin/"alanna").write_env_script libexec/"bin/alanna", Language::Java.java_home_env("21")
   end
 
