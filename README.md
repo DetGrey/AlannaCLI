@@ -8,7 +8,7 @@ app/src/main/java/com/example/ProfileScreen.kt:42:9: [ERROR: PADDING_TOP_MISMATC
 Summary: 1 error, 0 warnings.
 ```
 
-> **Status:** beta (`0.3.x`). The CLI options, JSON output and exit codes may still change before `1.0.0`. See [CHANGELOG.md](CHANGELOG.md).
+> **Status:** beta (`0.4.x`). The CLI options, JSON output and exit codes may still change before `1.0.0`. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Requirements
 
@@ -135,7 +135,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for where to start in each module. Run th
 
 ## Publishing a release
 
-1. Commit and push the release changes, including the version in `build.gradle.kts`. In Android Studio's Git Log, tag that commit with the corresponding version (for example, `v0.3.0`). Select that tag under **Tags** and choose **Push to origin**.
+1. Commit and push the release changes, including the version in `build.gradle.kts`. In Android Studio's Git Log, tag that commit with the corresponding version (for example, `v0.4.0`). Select that tag under **Tags** and choose **Push to origin**.
 2. The **Build Alanna release** workflow runs the standard tests, builds the ZIP, and runs its launcher against the offline example on macOS and Windows. When both checks pass, Actions publishes the ZIP and its SHA-256 checksum as a GitHub Release. A manual run of this workflow rehearses the build without publishing.
 3. Actions verifies the published assets and installs both candidate packages on their respective platforms. After both offline validation checks pass, Actions updates the Homebrew formula and Scoop manifest together in one commit on the default branch. The workflow token needs write access to that branch.
 
