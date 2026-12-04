@@ -3,6 +3,8 @@ package alanna.cli
 import alanna.cli.AlannaCommand.Companion.EXIT_CODE_FATAL_ERROR
 import alanna.cli.AlannaCommand.Companion.EXIT_CODE_OK
 import alanna.cli.AlannaCommand.Companion.EXIT_CODE_VALIDATION_ERROR
+import alanna.cli.update.PendingUpdateCheck
+import alanna.cli.update.UpdateNotifier
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
 import alanna.diff.engine.DiagnosticSeverity
@@ -67,6 +69,9 @@ class AlannaCommand(
 ) : CliktCommand(
     name = "alanna"
 ) {
+
+    /** Starts an independent update check for eligible terminal runs. */
+    internal var startUpdateCheck: (publishForWatch: ((String) -> Unit)?) -> PendingUpdateCheck? = UpdateNotifier()::start
 
     init {
         versionOption(AlannaVersion.CURRENT)
@@ -175,10 +180,34 @@ class AlannaCommand(
      */
     override fun run() {
         when (val action = resolveCommandAction()) {
-            is CommandAction.DumpIr -> executeDumpIr(action)
+            is CommandAction.DumpIr -> runWithUpdateNotice(action.format) { executeDumpIr(action) }
             is CommandAction.Watch -> executeWatch(action)
-            is CommandAction.Validate -> executeValidation(action)
+            is CommandAction.Validate -> runWithUpdateNotice(action.format) { executeValidation(action) }
         }
+    }
+
+    /**
+     * Runs a one-shot command and prints any ready notice after the command output.
+     */
+    private fun runWithUpdateNotice(format: ReportFormat, execute: () -> Unit) {
+        startTerminalUpdateCheck(format).use { check ->
+            try {
+                execute()
+            } finally {
+                check?.awaitNotice()?.let { echo(it, err = true) }
+            }
+        }
+    }
+
+    /**
+     * Starts the optional notice for terminal output with caching enabled.
+     */
+    private fun startTerminalUpdateCheck(
+        format: ReportFormat,
+        publishForWatch: ((String) -> Unit)? = null
+    ): PendingUpdateCheck? {
+        if (format != ReportFormat.TERMINAL || noCache) return null
+        return startUpdateCheck(publishForWatch)
     }
 
     /**
@@ -255,7 +284,9 @@ class AlannaCommand(
                 val shutdownHook = Thread({ runner.stop() }, "AlannaWatchShutdown")
                 Runtime.getRuntime().addShutdownHook(shutdownHook)
                 try {
-                    runner.start()
+                    startTerminalUpdateCheck(action.format, runner::showUpdateNotice).use {
+                        runner.start()
+                    }
                 } finally {
                     runCatching { Runtime.getRuntime().removeShutdownHook(shutdownHook) }
                 }

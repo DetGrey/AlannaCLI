@@ -1,5 +1,6 @@
 package alanna.cli
 
+import alanna.cli.update.PendingUpdateCheck
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -39,6 +40,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
+import java.util.concurrent.FutureTask
 import java.util.stream.Stream
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -430,6 +432,38 @@ class AlannaCommandTest {
             command.parse(listOf("--version"))
         }
         assertEquals(exception.message?.contains(AlannaVersion.CURRENT), true)
+    }
+
+    /**
+     * Verifies that a completed update check writes to stderr without changing validation output or status.
+     */
+    @Test
+    fun `prints an update notice separately from terminal validation results`() {
+        val notice = "Alanna 0.2.3 is available. Upgrade with `scoop update alanna`."
+        val task = FutureTask<String?> { notice }.apply { run() }
+        val command = AlannaCommand(orchestratorFactory = { RecordingOrchestrator() }, ansiEnabled = false)
+        command.startUpdateCheck = { PendingUpdateCheck(task) }
+
+        val result = command.test(listOf("Screen.kt", "figma.json"))
+
+        assertEquals(AlannaCommand.EXIT_CODE_OK, result.statusCode)
+        assertEquals(TerminalConsoleReporter.CONFORMING_MESSAGE, result.stdout.trim())
+        assertEquals(notice, result.stderr.trim())
+    }
+
+    /**
+     * Verifies that machine-readable and zero-disk runs skip the update check before accessing its cache.
+     */
+    @ParameterizedTest
+    @CsvSource("--json,", "--format,json", "--no-cache,")
+    fun `does not start an update check for JSON or no-cache runs`(flag: String, value: String?) {
+        val command = AlannaCommand(orchestratorFactory = { RecordingOrchestrator() }, ansiEnabled = false)
+        command.startUpdateCheck = { error("This command must not start an update check") }
+
+        val result = command.test(listOf("Screen.kt", "figma.json") + listOfNotNull(flag, value))
+
+        assertEquals(AlannaCommand.EXIT_CODE_OK, result.statusCode)
+        assertEquals("", result.stderr)
     }
 
     /**

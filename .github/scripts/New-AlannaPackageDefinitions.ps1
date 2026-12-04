@@ -42,6 +42,7 @@ class Alanna < Formula
 
   def install
     libexec.install Dir["*"]
+    (libexec/"lib/alanna-install-channel.txt").write("homebrew\n")
     (bin/"alanna").write_env_script libexec/"bin/alanna", Language::Java.java_home_env("21")
   end
 
@@ -60,6 +61,7 @@ $manifest = [ordered]@{
     url = $url
     hash = $checksum
     extract_dir = $distribution
+    pre_install = 'Set-Content -LiteralPath (Join-Path $dir "lib\alanna-install-channel.txt") -Value "scoop" -Encoding ASCII -ErrorAction Stop'
     bin = 'bin\alanna.bat'
 }
 

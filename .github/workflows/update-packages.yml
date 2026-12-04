@@ -100,6 +100,7 @@ jobs:
           cp package-definitions/Formula/alanna.rb "$tap_dir/Formula/alanna.rb"
           brew install "$tap/alanna"
           brew test "$tap/alanna"
+          grep -Fxq homebrew "$(brew --prefix "$tap/alanna")/libexec/lib/alanna-install-channel.txt"
 
       - name: Run Alanna from the Homebrew installation
         shell: pwsh
@@ -151,6 +152,10 @@ jobs:
           Copy-Item -LiteralPath 'package-definitions/bucket/alanna.json' -Destination $bucket
           scoop install alanna/alanna --no-update-scoop
 
+          $marker = Join-Path $scoopRoot 'apps/alanna/current/lib/alanna-install-channel.txt'
+          if ((Get-Content -Raw -LiteralPath $marker).Trim() -cne 'scoop') {
+              throw "Scoop did not write the Alanna package marker"
+          }
           $javaHome = Join-Path $scoopRoot 'apps/temurin21-jre/current'
           if (-not (Test-Path -LiteralPath (Join-Path $javaHome 'bin/java.exe'))) {
               throw "Scoop did not install the Java dependency"

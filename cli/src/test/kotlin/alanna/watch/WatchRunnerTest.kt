@@ -106,6 +106,58 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
     }
 
     /**
+     * Verifies that a late notice redraws the last report and stays below the next watch header.
+     */
+    @Test
+    fun `keeps an update notice below the ANSI watch header across redraws`(@TempDir tempDir: Path) {
+        val sourceFile = Files.writeString(tempDir.resolve("Screen.kt"), "fun Screen() {}")
+        val orchestrator = FakeWatchOrchestrator(
+            outcomes = ArrayDeque(listOf(sampleSuccess(sourceFile), sampleSuccess(sourceFile)))
+        )
+        val output = mutableListOf<String>()
+        val notice = "Alanna 0.2.3 is available."
+        createRunner(
+            tempDir, sourceFile, ReportFormat.TERMINAL, ansiEnabled = true, orchestrator = orchestrator,
+            out = { output += it }, err = { output += it }
+        ).use { runner ->
+            runner.runValidationCycle(isInitialRun = true)
+            val (header, report) = output.toList()
+            val expectedFrame = listOf(header, notice, report)
+
+            runner.showUpdateNotice(notice)
+            assertEquals(expectedFrame, output.drop(2))
+            assertEquals(1, orchestrator.recordedRequests.size, "Redrawing must not revalidate the file.")
+
+            runner.runValidationCycle(isInitialRun = false)
+            assertEquals(expectedFrame, output.takeLast(3))
+        }
+    }
+
+    /**
+     * Verifies that plain terminals append a late notice only once and keep previous reports intact.
+     */
+    @Test
+    fun `prints an update notice once when watch keeps terminal history`(@TempDir tempDir: Path) {
+        val sourceFile = Files.writeString(tempDir.resolve("Screen.kt"), "fun Screen() {}")
+        val orchestrator = FakeWatchOrchestrator(
+            outcomes = ArrayDeque(listOf(sampleSuccess(sourceFile), sampleSuccess(sourceFile)))
+        )
+        val output = mutableListOf<String>()
+        val notice = "Alanna 0.2.3 is available."
+        createRunner(
+            tempDir, sourceFile, ReportFormat.TERMINAL, ansiEnabled = false, orchestrator = orchestrator,
+            out = { output += it }, err = { output += it }
+        ).use { runner ->
+            runner.runValidationCycle(isInitialRun = true)
+            val (header, report) = output.toList()
+            runner.showUpdateNotice(notice)
+            runner.runValidationCycle(isInitialRun = false)
+
+            assertEquals(listOf(header, report, notice, header, report), output)
+        }
+    }
+
+    /**
      * Verifies that `--watch --json` writes clean parseable JSON to `out` without terminal-clear
      * escapes or banners, while routing failure/status notices to `err`.
      */

@@ -65,6 +65,12 @@ class WatchRunner(
 
     private val reporter: DiagnosticReporter = createReporter(config)
 
+    private val terminalOutputLock = Any()
+    private var lastTerminalFrame: (() -> Unit)? = null
+    private var terminalOutputClosed = false
+    private var updateNotice: String? = null
+    private var updateNoticeShown = false
+
     // Precompute the non-refresh request once so save cycles stay deterministic and rate-limit safe (ADR-03).
     private val revalidationRequest: ValidateRequest = if (config.request.options.refresh) {
         config.request.copy(options = config.request.options.copy(refresh = false))
@@ -125,8 +131,27 @@ class WatchRunner(
      * Stops the watch loop and closes the underlying file system watcher.
      */
     override fun close() {
+        synchronized(terminalOutputLock) {
+            terminalOutputClosed = true
+            lastTerminalFrame = null
+        }
         stop()
         watcher.close()
+    }
+
+    /**
+     * Keeps the notice in the watch header and redraws an existing ANSI frame without revalidating.
+     *
+     * @param notice The completed check's message for this session.
+     */
+    internal fun showUpdateNotice(notice: String) {
+        if (config.format != ReportFormat.TERMINAL) return
+        synchronized(terminalOutputLock) {
+            if (terminalOutputClosed || updateNotice != null) return
+            updateNotice = notice
+            val frame = lastTerminalFrame ?: return
+            if (config.ansiEnabled) frame() else emitUpdateNotice()
+        }
     }
 
     /**
@@ -160,16 +185,16 @@ class WatchRunner(
         val reportStart = nanoTimeProvider()
         val formatted = reporter.format(result.diagnostics)
         val reportingNanos = (nanoTimeProvider() - reportStart).coerceAtLeast(0L)
-
-        when (config.format) {
-            ReportFormat.TERMINAL -> {
-                emitTerminalBanner()
-                out(formatted)
-            }
-            ReportFormat.JSON -> out(formatted)
+        val profile = result.profile
+        val renderReport = {
+            out(formatted)
+            emitProfileIfEnabled(profile, reportingNanos)
         }
 
-        emitProfileIfEnabled(result.profile, reportingNanos)
+        when (config.format) {
+            ReportFormat.TERMINAL -> emitTerminalFrame(renderReport)
+            ReportFormat.JSON -> renderReport()
+        }
     }
 
     /**
@@ -200,15 +225,45 @@ class WatchRunner(
         )
     }
 
-    private fun emitTerminalBanner() {
+    /**
+     * Saves and emits one complete terminal frame so an arriving notice cannot interrupt its output.
+     */
+    private fun emitTerminalFrame(renderReport: () -> Unit) {
+        synchronized(terminalOutputLock) {
+            if (terminalOutputClosed) return
+            val header = formatTerminalBanner()
+            val frame = {
+                out(header)
+                emitUpdateNotice()
+                renderReport()
+            }
+            lastTerminalFrame = frame
+            frame()
+        }
+    }
+
+    /**
+     * Prints the session notice under the header, or just once when the terminal keeps its history.
+     */
+    private fun emitUpdateNotice() {
+        val notice = updateNotice ?: return
+        if (config.ansiEnabled || !updateNoticeShown) {
+            err(notice)
+            updateNoticeShown = true
+        }
+    }
+
+    /**
+     * Formats the banner at validation time so a notice-only redraw keeps its timestamp.
+     */
+    private fun formatTerminalBanner(): String {
         val timestamp = timeProvider().format(TIME_FORMATTER)
         val fileName = config.request.sourcePath.fileName?.toString() ?: config.request.sourcePath.toString()
-        val header = if (config.ansiEnabled) {
+        return if (config.ansiEnabled) {
             "${ANSI_CLEAR_SCREEN}[$timestamp] Watching $fileName (Ctrl+C to stop)\n"
         } else {
             "--- [$timestamp] Watching $fileName (Ctrl+C to stop) ---\n"
         }
-        out(header)
     }
 
     private fun emitProfileIfEnabled(profile: PipelineProfile?, reportingNanos: Long) {
@@ -236,9 +291,15 @@ class WatchRunner(
         when (config.format) {
             ReportFormat.TERMINAL -> {
                 if (withBanner) {
-                    emitTerminalBanner()
+                    emitTerminalFrame { err(terminalMessage) }
+                } else {
+                    synchronized(terminalOutputLock) {
+                        if (terminalOutputClosed) return
+                        // A redraw of the old frame would erase the unframed error.
+                        lastTerminalFrame = null
+                        err(terminalMessage)
+                    }
                 }
-                err(terminalMessage)
             }
             ReportFormat.JSON -> emitJsonStatusError(status = status, message = jsonMessage)
         }

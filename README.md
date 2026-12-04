@@ -90,6 +90,10 @@ Run `alanna --help` for all options.
 
 Responses from the Figma API are cached on disk so repeated runs work offline: `$XDG_CACHE_HOME/alanna/` if set, otherwise `~/.cache/alanna/` on macOS and Linux, and `%LOCALAPPDATA%\alanna\cache\` on Windows. Use `--no-cache` to keep everything in memory.
 
+### Update notices
+
+Interactive Homebrew and Scoop installs can show an upgrade notice in the terminal once every 24 hours. The check uses the published package manifest and runs alongside validation. Watch mode starts one check per session. JSON, CI, and `--no-cache` runs skip the check.
+
 ## Try it
 
 The repository contains a complete example: a screen from the LifeTogether app and its Figma design.
