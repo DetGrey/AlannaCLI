@@ -1,0 +1,45 @@
+{
+  "nodes": {
+    "703:1": {
+      "document": {
+        "id": "703:1", "name": "Selection Panel", "type": "FRAME",
+        "children": [
+          {
+            "id": "703:2", "name": "Indicator Icon", "type": "BOOLEAN_OPERATION",
+            "children": [
+              {"id": "703:3", "name": "Union", "type": "BOOLEAN_OPERATION",
+               "children": [{"id": "703:4", "name": "Outline", "type": "VECTOR"}]}
+            ]
+          },
+          {"id": "703:5", "name": "Status Marker", "type": "RECTANGLE", "rectangleCornerRadii": [4, 4, 2, 2]},
+          {
+            "id": "703:6", "name": "Status Legend", "type": "FRAME",
+            "layoutMode": "HORIZONTAL", "itemSpacing": 18,
+            "layoutSizingHorizontal": "HUG", "layoutSizingVertical": "HUG",
+            "children": [
+              {
+                "id": "703:7", "name": "Ready Item", "type": "FRAME",
+                "layoutMode": "HORIZONTAL", "itemSpacing": 8,
+                "primaryAxisAlignItems": "CENTER", "counterAxisAlignItems": "CENTER",
+                "children": [{"id": "703:8", "name": "Ready Label", "type": "TEXT", "characters": "Ready"}]
+              },
+              {
+                "id": "703:9", "name": "Paused Item", "type": "FRAME",
+                "layoutMode": "HORIZONTAL", "itemSpacing": 8,
+                "children": [
+                  {"id": "703:10", "name": "Paused Label", "type": "TEXT", "characters": "Paused",
+                   "style": {"fontSize": 14, "fontWeight": 400}}
+                ]
+              },
+              {
+                "id": "703:11", "name": "Done Item", "type": "FRAME",
+                "layoutMode": "HORIZONTAL",
+                "children": [{"id": "703:12", "name": "Done Label", "type": "TEXT", "characters": "Done"}]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

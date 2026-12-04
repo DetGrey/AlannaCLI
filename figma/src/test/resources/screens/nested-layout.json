@@ -1,0 +1,31 @@
+{
+  "nodes": {
+    "701:1": {
+      "document": {
+        "id": "701:1", "name": "Details Panel", "type": "FRAME",
+        "children": [
+          {"id": "701:2", "name": "Status Mark", "type": "VECTOR",
+           "absoluteBoundingBox": {"x": 4.25, "y": 2.5, "width": 3.25, "height": 7.5}},
+          {
+            "id": "701:3", "name": "Action Bar", "type": "FRAME",
+            "layoutMode": "HORIZONTAL", "itemSpacing": 32,
+            "children": [
+              {
+                "id": "701:4", "name": "Action Chip", "type": "FRAME",
+                "layoutMode": "HORIZONTAL", "itemSpacing": 12,
+                "paddingLeft": 24, "paddingRight": 24, "paddingTop": 6, "paddingBottom": 6,
+                "layoutSizingHorizontal": "HUG", "layoutSizingVertical": "HUG",
+                "primaryAxisAlignItems": "CENTER", "counterAxisAlignItems": "CENTER",
+                "children": [
+                  {"id": "701:5", "name": "Chip Label", "type": "TEXT", "characters": "Details",
+                   "fills": [{"type": "SOLID", "opacity": 0.6, "color": {"r": 1, "g": 1, "b": 1, "a": 1}}]},
+                  {"id": "701:6", "name": "Chip Icon", "type": "VECTOR"}
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

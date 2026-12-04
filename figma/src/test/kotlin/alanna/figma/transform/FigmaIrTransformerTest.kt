@@ -26,7 +26,7 @@ import alanna.figma.model.FigmaColor
 import alanna.figma.model.FigmaCounterAxisAlign
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
-import alanna.figma.model.FigmaJsonParser
+import alanna.figma.model.loadFigmaScreenFixture
 import alanna.figma.model.FigmaLayoutMode
 import alanna.figma.model.FigmaLayoutPositioning
 import alanna.figma.model.FigmaLayoutWrap
@@ -47,8 +47,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
-import java.nio.file.Files
-import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -727,11 +725,11 @@ class FigmaIrTransformerTest {
     }
 
     /**
-     * Checks that `transform` converts bike_shopping detail_1_180 screen with STACK root, AutoLayout children, opacity color, and subpixel rounding.
+     * Verifies that a positioned root preserves nested Auto Layout, text opacity, and unknown icon sizes.
      */
     @Test
-    fun `transform converts bike_shopping detail_1_180 screen with STACK root, AutoLayout children, opacity color, and subpixel rounding`() {
-        val rootFigma = loadScreen("bike_shopping/detail_1_180.json", "1:180")
+    fun `transforms nested Auto Layout inside a positioned root`() {
+        val rootFigma = loadFigmaScreenFixture("nested-layout.json", "701:1")
 
         val preliminary = FigmaIrTransformer.toPreliminaryIr(rootFigma, requireAutoLayout = true)
         val rounded = FigmaIrTransformer.transform(rootFigma, requireAutoLayout = true)
@@ -739,125 +737,124 @@ class FigmaIrTransformerTest {
         val rootContainer = assertIs<ContainerNode>(rounded)
         assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), rootContainer.direction)
 
-        // Frame 3659 (1:188): HORIZONTAL AutoLayout chip bar
-        val frame3659 = assertIs<ContainerNode>(findByNodeId(rounded, "1:188"))
-        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), frame3659.direction)
-        assertEquals(Spacing.Uniform(10f), frame3659.spacing.knownValue())
-        assertEquals(PaddingValues(topDp = 10f, endDp = 20f, bottomDp = 10f, startDp = 20f), frame3659.padding.knownValue())
-        assertEquals(SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(SizingRule.HUG)), frame3659.constraints)
-        assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), frame3659.alignment)
+        // The action chip is a horizontal Auto Layout frame within the action bar.
+        val actionChip = assertIs<ContainerNode>(findByNodeId(rounded, "701:4"))
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), actionChip.direction)
+        assertEquals(Spacing.Uniform(12f), actionChip.spacing.knownValue())
+        assertEquals(PaddingValues(topDp = 6f, endDp = 24f, bottomDp = 6f, startDp = 24f), actionChip.padding.knownValue())
+        assertEquals(SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(SizingRule.HUG)), actionChip.constraints)
+        assertEquals(Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)), actionChip.alignment)
 
-        // Specification (1:191): Text with opacity 0.6 over solid white -> #99FFFFFF
-        val specification = assertIs<TextNode>(findByNodeId(rounded, "1:191"))
-        assertEquals("Specification", specification.text)
-        assertEquals(IrValue.Known(ColorValue.Literal("#99FFFFFF")), specification.color)
+        // A white fill with 0.6 opacity produces #99FFFFFF.
+        val chipLabel = assertIs<TextNode>(findByNodeId(rounded, "701:5"))
+        assertEquals("Details", chipLabel.text)
+        assertEquals(IrValue.Known(ColorValue.Literal("#99FFFFFF")), chipLabel.color)
 
-        // Battery Cap vector (I1:181;320:194): subpixel width 1.328038 -> FIXED(1f)
-        val rawCap = assertIs<LeafNode>(findByNodeId(preliminary, "I1:181;320:194"))
-        assertTrue(rawCap.constraints.horizontal is IrValue.Unknown)
+        // Subpixel bounds alone leave an icon under a positioned root without a known size.
+        val rawMark = assertIs<LeafNode>(findByNodeId(preliminary, "701:2"))
+        assertTrue(rawMark.constraints.horizontal is IrValue.Unknown)
 
-        val roundedCap = assertIs<LeafNode>(findByNodeId(rounded, "I1:181;320:194"))
-        assertEquals(LeafKind.ICON, roundedCap.kind)
-        assertTrue(roundedCap.constraints.horizontal is IrValue.Unknown)
-        assertTrue(roundedCap.constraints.vertical is IrValue.Unknown)
+        val roundedMark = assertIs<LeafNode>(findByNodeId(rounded, "701:2"))
+        assertEquals(LeafKind.ICON, roundedMark.kind)
+        assertTrue(roundedMark.constraints.horizontal is IrValue.Unknown)
+        assertTrue(roundedMark.constraints.vertical is IrValue.Unknown)
     }
 
     /**
-     * Checks that `transform` converts movies reservation_108_559 screen including STACK group and FIXED time chip.
+     * Verifies that a positioned group retains a fixed-size Auto Layout chip and its style.
      */
     @Test
-    fun `transform converts movies reservation_108_559 screen including STACK group and FIXED time chip`() {
-        val reservationFigma = loadScreen("movies/reservation_108_559.json", "108:559")
-        val reservationIr = assertIs<ContainerNode>(
-            FigmaIrTransformer.transform(reservationFigma, requireAutoLayout = true)
+    fun `transforms a fixed-size Auto Layout chip inside a positioned group`() {
+        val screen = loadFigmaScreenFixture("styled-chip.json", "702:1")
+        val screenIr = assertIs<ContainerNode>(
+            FigmaIrTransformer.transform(screen, requireAutoLayout = true)
         )
 
-        // Group "Time" (108:567) maps to UNKNOWN direction and holds HORIZONTAL FIXED time chip "Frame 2" (108:568)
-        val timeGroup = assertIs<ContainerNode>(findByNodeId(reservationIr, "108:567"))
-        assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), timeGroup.direction)
+        // The group has no layout direction. Its chip uses horizontal Auto Layout with fixed dimensions.
+        val statusGroup = assertIs<ContainerNode>(findByNodeId(screenIr, "702:2"))
+        assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), statusGroup.direction)
 
-        val timeChip = assertIs<ContainerNode>(findByNodeId(timeGroup, "108:568"))
-        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), timeChip.direction)
-        assertEquals(Spacing.Uniform(10f), timeChip.spacing.knownValue())
-        assertEquals(PaddingValues.all(10f), timeChip.padding.knownValue())
+        val statusChip = assertIs<ContainerNode>(findByNodeId(statusGroup, "702:3"))
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), statusChip.direction)
+        assertEquals(Spacing.Uniform(8f), statusChip.spacing.knownValue())
+        assertEquals(PaddingValues.all(8f), statusChip.padding.knownValue())
         assertEquals(
-            SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(50f)), vertical = IrValue.Known(SizingRule.FIXED(40f))),
-            timeChip.constraints
+            SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(56f)), vertical = IrValue.Known(SizingRule.FIXED(36f))),
+            statusChip.constraints
         )
         assertEquals(
             Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)),
-            timeChip.alignment
+            statusChip.alignment
         )
-        assertEquals(CornerRadius.all(10f), timeChip.style.cornerRadius.knownValue())
-        // Node 108:568 uses GRADIENT_LINEAR in Figma. The transformer currently leaves
-        // gradient fills and strokes unresolved.
-        assertEquals(IrValue.Unknown("Figma fill is not a readable solid color"), timeChip.style.background)
-        assertEquals(IrValue.Unknown("Figma stroke is not a readable solid color"), timeChip.style.border.knownValue()?.color)
+        assertEquals(CornerRadius.all(8f), statusChip.style.cornerRadius.knownValue())
+        // The transformer leaves linear gradient fills and strokes unresolved.
+        assertEquals(IrValue.Unknown("Figma fill is not a readable solid color"), statusChip.style.background)
+        assertEquals(IrValue.Unknown("Figma stroke is not a readable solid color"), statusChip.style.border.knownValue()?.color)
 
-        val chipText = assertIs<TextNode>(findByNodeId(timeChip, "108:569"))
-        assertEquals("16:00", chipText.text)
-        assertEquals(IrValue.Known(15f), chipText.fontSizeSp)
+        val chipText = assertIs<TextNode>(findByNodeId(statusChip, "702:4"))
+        assertEquals("Open", chipText.text)
+        assertEquals(IrValue.Known(14f), chipText.fontSizeSp)
         assertEquals(TextAlign.LEFT, chipText.textAlign.knownValue())
-        assertEquals(IrValue.Known(ColorValue.Literal("#DEFFFFFF")), chipText.color)
+        assertEquals(IrValue.Known(ColorValue.Literal("#CCFFFFFF")), chipText.color)
     }
 
     /**
-     * Checks that `transform` converts movies choose_seats_108_619 screen including TC-04 Frame 9 and per-corner seat radii.
+     * Verifies that the legend keeps its item layout and the marker keeps its per-corner radii.
      */
     @Test
-    fun `transform converts movies choose_seats_108_619 screen including TC-04 Frame 9 and per-corner seat radii`() {
-        val chooseSeatsFigma = loadScreen("movies/choose_seats_108_619.json", "108:619")
-        val chooseSeatsIr = assertIs<ContainerNode>(
-            FigmaIrTransformer.transform(chooseSeatsFigma, requireAutoLayout = true)
+    fun `transforms a status legend and preserves asymmetric marker corners`() {
+        val selectionScreen = loadFigmaScreenFixture("selection-legend.json", "703:1")
+        val selectionIr = assertIs<ContainerNode>(
+            FigmaIrTransformer.transform(selectionScreen, requireAutoLayout = true)
         )
 
-        // TC-04: Frame 9 (108:825) legend row with 3 seat-status items
-        val frame9 = assertIs<ContainerNode>(findByNodeId(chooseSeatsIr, "108:825"))
-        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), frame9.direction)
-        assertEquals(Spacing.Uniform(20f), frame9.spacing.knownValue())
-        assertEquals(SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(SizingRule.HUG)), frame9.constraints)
-        assertEquals(3, frame9.children.size)
+        // The legend is a horizontal row with three status items.
+        val legend = assertIs<ContainerNode>(findByNodeId(selectionIr, "703:6"))
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), legend.direction)
+        assertEquals(Spacing.Uniform(18f), legend.spacing.knownValue())
+        assertEquals(SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(SizingRule.HUG)), legend.constraints)
+        assertEquals(3, legend.children.size)
 
-        val availableSeat = assertIs<ContainerNode>(frame9.children[0])
-        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), availableSeat.direction)
-        assertEquals(Spacing.Uniform(10f), availableSeat.spacing.knownValue())
+        val readyItem = assertIs<ContainerNode>(legend.children[0])
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), readyItem.direction)
+        assertEquals(Spacing.Uniform(8f), readyItem.spacing.knownValue())
         assertEquals(
             Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)),
-            availableSeat.alignment
+            readyItem.alignment
         )
 
-        val reservedSeat = assertIs<ContainerNode>(findByNodeId(frame9, "108:829"))
-        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), reservedSeat.direction)
-        assertEquals(Spacing.Uniform(10f), reservedSeat.spacing.knownValue())
+        val pausedItem = assertIs<ContainerNode>(findByNodeId(legend, "703:9"))
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), pausedItem.direction)
+        assertEquals(Spacing.Uniform(8f), pausedItem.spacing.knownValue())
 
-        val reservedText = assertIs<TextNode>(findByNodeId(reservedSeat, "108:831"))
-        assertEquals("Reserved", reservedText.text)
-        assertEquals(IrValue.Known(15f), reservedText.fontSizeSp)
-        assertEquals(IrValue.Known(400), reservedText.fontWeight)
+        val pausedLabel = assertIs<TextNode>(findByNodeId(pausedItem, "703:10"))
+        assertEquals("Paused", pausedLabel.text)
+        assertEquals(IrValue.Known(14f), pausedLabel.fontSizeSp)
+        assertEquals(IrValue.Known(400), pausedLabel.fontWeight)
 
-        // Asymmetric seat icon shape (108:667) uses Figma rectangleCornerRadii [3, 3, 1, 1]
-        val seatTopRect = assertIs<LeafNode>(findByNodeId(chooseSeatsIr, "108:667"))
+        // The marker uses Figma rectangleCornerRadii [4, 4, 2, 2].
+        val statusMarker = assertIs<LeafNode>(findByNodeId(selectionIr, "703:5"))
         assertEquals(
-            CornerRadius(topStartDp = IrValue.Known(3f), topEndDp = IrValue.Known(3f), bottomEndDp = IrValue.Known(1f), bottomStartDp = IrValue.Known(1f)),
-            seatTopRect.style.cornerRadius.knownValue()
+            CornerRadius(topStartDp = IrValue.Known(4f), topEndDp = IrValue.Known(4f), bottomEndDp = IrValue.Known(2f), bottomStartDp = IrValue.Known(2f)),
+            statusMarker.style.cornerRadius.knownValue()
         )
     }
 
     /**
-     * Checks that `transform` rejects calendar onboarding_1_2 with requireAutoLayout true and yields STACK tree when false.
+     * Verifies that a positioned screen is rejected only when Auto Layout is required.
      */
     @Test
-    fun `transform rejects calendar onboarding_1_2 with requireAutoLayout true and yields STACK tree when false`() {
-        val calendarFigma = loadScreen("calendar/onboarding_1_2.json", "1:2")
+    fun `requires Auto Layout only when the option is enabled`() {
+        val positionedScreen = loadFigmaScreenFixture("positioned-content.json", "704:1")
 
         val exception = assertFailsWith<MissingAutoLayoutException> {
-            FigmaIrTransformer.transform(calendarFigma, requireAutoLayout = true)
+            FigmaIrTransformer.transform(positionedScreen, requireAutoLayout = true)
         }
-        assertEquals("1:2", exception.nodeId)
-        assertEquals("Onboarding", exception.nodeName)
+        assertEquals("704:1", exception.nodeId)
+        assertEquals("Positioned Panel", exception.nodeName)
 
         val stackTree = assertIs<ContainerNode>(
-            FigmaIrTransformer.transform(calendarFigma, requireAutoLayout = false)
+            FigmaIrTransformer.transform(positionedScreen, requireAutoLayout = false)
         )
         assertEquals(IrValue.Unknown("Figma container lacks Auto Layout direction"), stackTree.direction)
         assertTrue(stackTree.children.isNotEmpty())
@@ -923,29 +920,28 @@ class FigmaIrTransformerTest {
     }
 
     /**
-     * Checks that a BOOLEAN_OPERATION with nested union and paths (e.g. Calendar icon in movies choose_seats)
-     * is collapsed into a single LeafNode(ICON) without leaking drawing paths into the layout tree.
+     * Verifies that a Boolean operation becomes one icon without exposing its drawing paths.
      */
     @Test
     fun `transform collapses BOOLEAN_OPERATION with nested paths into single icon leaf node`() {
-        val chooseSeatsFigma = loadScreen("movies/choose_seats_108_619.json", "108:619")
-        val chooseSeatsIr = assertIs<ContainerNode>(
-            FigmaIrTransformer.transform(chooseSeatsFigma, requireAutoLayout = true)
+        val selectionScreen = loadFigmaScreenFixture("selection-legend.json", "703:1")
+        val selectionIr = assertIs<ContainerNode>(
+            FigmaIrTransformer.transform(selectionScreen, requireAutoLayout = true)
         )
 
-        // Calendar icon (108:649) is a BOOLEAN_OPERATION in Figma JSON
-        val calendarIcon = assertIs<LeafNode>(findByNodeId(chooseSeatsIr, "108:649"))
-        assertEquals("Calendar", calendarIcon.name)
-        assertEquals(LeafKind.ICON, calendarIcon.kind)
+        // The indicator icon is a Boolean operation in the fixture.
+        val indicatorIcon = assertIs<LeafNode>(findByNodeId(selectionIr, "703:2"))
+        assertEquals("Indicator Icon", indicatorIcon.name)
+        assertEquals(LeafKind.ICON, indicatorIcon.kind)
 
         // Sizing constraints stay unknown when enclosed in non-AutoLayout parent without explicit sizing rule
-        assertTrue(calendarIcon.constraints.horizontal is IrValue.Unknown)
-        assertTrue(calendarIcon.constraints.vertical is IrValue.Unknown)
+        assertTrue(indicatorIcon.constraints.horizontal is IrValue.Unknown)
+        assertTrue(indicatorIcon.constraints.vertical is IrValue.Unknown)
 
-        // Internal drawing paths (108:650 Union, 108:651 Path) must not be separate layout children
-        val allNodes = collectAllNodes(chooseSeatsIr)
-        assertNull(allNodes.firstOrNull { it.id == "108:650" }, "Internal Union (108:650) must not be a layout child")
-        assertNull(allNodes.firstOrNull { it.id == "108:651" }, "Internal Path (108:651) must not be a layout child")
+        // The nested union and outline must not become separate layout children.
+        val allNodes = collectAllNodes(selectionIr)
+        assertNull(allNodes.firstOrNull { it.id == "703:3" }, "Internal union must not be a layout child")
+        assertNull(allNodes.firstOrNull { it.id == "703:4" }, "Internal outline must not be a layout child")
     }
 
     /**
@@ -1202,22 +1198,6 @@ class FigmaIrTransformerTest {
         val hints = FigmaIrTransformer.collectDesignSectionHints(root)
         assertEquals(setOf("btn:shadow"), hints["btn:1"]?.shadowLayerIds)
         assertEquals(setOf("iconbtn:bg"), hints["iconbtn:1"]?.shadowLayerIds)
-    }
-
-    private fun loadScreen(relativePath: String, rootNodeId: String) =
-        FigmaJsonParser.extractDocument(
-            jsonString = Files.readString(resolveScreenFile(relativePath)),
-            nodeId = rootNodeId
-        )
-
-    private fun resolveScreenFile(relativePath: String): Path {
-        val candidates = listOf(
-            Path.of("figma_json_examples", "screens", relativePath),
-            Path.of("..", "figma_json_examples", "screens", relativePath)
-        )
-        return checkNotNull(candidates.firstOrNull { Files.exists(it) }) {
-            "Could not locate screen fixture '$relativePath' in $candidates"
-        }
     }
 
     private fun findByNodeId(root: LayoutNode, targetId: String): LayoutNode {

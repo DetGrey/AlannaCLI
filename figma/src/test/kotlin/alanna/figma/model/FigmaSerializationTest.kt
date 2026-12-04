@@ -1,7 +1,6 @@
 package alanna.figma.model
 
 import org.junit.jupiter.api.Test
-import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -10,18 +9,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FigmaSerializationTest {
-
-    private fun resolveScreenFile(relativePath: String): File {
-        val candidates = listOf(
-            File("figma_json_examples/screens/$relativePath"),
-            File("../figma_json_examples/screens/$relativePath"),
-            File("../../figma_json_examples/screens/$relativePath"),
-            File(System.getProperty("user.dir"), "figma_json_examples/screens/$relativePath"),
-            File(System.getProperty("user.dir"), "../figma_json_examples/screens/$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("Could not find test screen file: $relativePath in candidates: ${candidates.map { it.absolutePath }}")
-    }
 
     // =========================================================================
     // 1. Synthetic Unit Tests: Node Types, AutoLayout, Sizing & Styling
@@ -305,58 +292,50 @@ class FigmaSerializationTest {
     }
 
     // =========================================================================
-    // 2. Integration Tests: Real-World Extracted Screen JSON Files
+    // 2. Integration Tests: Synthetic Screen Responses
     // =========================================================================
 
     /**
-     * Checks that the Figma parser can parse real Bike Shopping detail screen with AutoLayout, sizing and typography.
-     */
-    /**
-     * Checks that the Figma parser extracts nested horizontal AutoLayout containers (Frame 3659)
-     * with padding, sizing, and alignment from the Bike Shopping detail screen.
+     * Verifies that a nested horizontal Auto Layout frame retains its padding, sizing, and alignment.
      */
     @Test
-    fun `should parse nested horizontal AutoLayout container with padding and alignment in detail screen`() {
-        val autoLayoutNodes = extractBikeShoppingDetailAutoLayoutNodes()
-        assertTrue(autoLayoutNodes.isNotEmpty(), "Expected at least one AutoLayout node in detail screen")
+    fun `parses padding and alignment on a nested horizontal Auto Layout frame`() {
+        val autoLayoutNodes = extractNestedAutoLayoutFrames()
+        assertTrue(autoLayoutNodes.isNotEmpty(), "Expected at least one Auto Layout frame")
 
-        val frame3659 = checkNotNull(autoLayoutNodes.firstOrNull { it.id == "1:188" }) {
-            "Expected Frame 3659 (1:188) with AutoLayout"
+        val actionChip = checkNotNull(autoLayoutNodes.firstOrNull { it.id == "701:4" }) {
+            "Expected the Auto Layout action chip"
         }
-        assertEquals(FigmaLayoutMode.HORIZONTAL, frame3659.layoutMode)
-        assertEquals(10f, frame3659.itemSpacing)
-        assertEquals(20f, frame3659.paddingLeft)
-        assertEquals(20f, frame3659.paddingRight)
-        assertEquals(10f, frame3659.paddingTop)
-        assertEquals(10f, frame3659.paddingBottom)
-        assertEquals(FigmaLayoutSizing.HUG, frame3659.layoutSizingHorizontal)
-        assertEquals(FigmaLayoutSizing.HUG, frame3659.layoutSizingVertical)
-        assertEquals(FigmaPrimaryAxisAlign.CENTER, frame3659.primaryAxisAlignItems)
-        assertEquals(FigmaCounterAxisAlign.CENTER, frame3659.counterAxisAlignItems)
+        assertEquals(FigmaLayoutMode.HORIZONTAL, actionChip.layoutMode)
+        assertEquals(12f, actionChip.itemSpacing)
+        assertEquals(24f, actionChip.paddingLeft)
+        assertEquals(24f, actionChip.paddingRight)
+        assertEquals(6f, actionChip.paddingTop)
+        assertEquals(6f, actionChip.paddingBottom)
+        assertEquals(FigmaLayoutSizing.HUG, actionChip.layoutSizingHorizontal)
+        assertEquals(FigmaLayoutSizing.HUG, actionChip.layoutSizingVertical)
+        assertEquals(FigmaPrimaryAxisAlign.CENTER, actionChip.primaryAxisAlignItems)
+        assertEquals(FigmaCounterAxisAlign.CENTER, actionChip.counterAxisAlignItems)
     }
 
     /**
-     * Checks that the Figma parser extracts parent horizontal containers (Frame 1:187)
-     * with explicit item spacing from the Bike Shopping detail screen.
+     * Verifies that the parent Auto Layout frame retains its own item spacing.
      */
     @Test
-    fun `should parse parent horizontal container with explicit itemSpacing in detail screen`() {
-        val autoLayoutNodes = extractBikeShoppingDetailAutoLayoutNodes()
-        val parentFrame = checkNotNull(autoLayoutNodes.firstOrNull { it.id == "1:187" }) {
-            "Expected parent Frame (1:187)"
+    fun `parses explicit item spacing on the parent Auto Layout frame`() {
+        val autoLayoutNodes = extractNestedAutoLayoutFrames()
+        val parentFrame = checkNotNull(autoLayoutNodes.firstOrNull { it.id == "701:3" }) {
+            "Expected the parent action bar"
         }
         assertEquals(FigmaLayoutMode.HORIZONTAL, parentFrame.layoutMode)
-        assertEquals(30f, parentFrame.itemSpacing)
+        assertEquals(32f, parentFrame.itemSpacing)
     }
 
     /**
-     * Recursively collects all [FigmaFrameNode] instances with AutoLayout enabled from the Bike Shopping detail screen.
+     * Collects Auto Layout frames from the nested layout fixture.
      */
-    private fun extractBikeShoppingDetailAutoLayoutNodes(): List<FigmaFrameNode> {
-        val file = resolveScreenFile("bike_shopping/detail_1_180.json")
-        val json = file.readText()
-        val rootNode = FigmaJsonParser.extractDocument(json, "1:180")
-        val detailScreen = assertIs<FigmaFrameNode>(rootNode)
+    private fun extractNestedAutoLayoutFrames(): List<FigmaFrameNode> {
+        val screen = assertIs<FigmaFrameNode>(loadFigmaScreenFixture("nested-layout.json", "701:1"))
 
         val autoLayoutNodes = mutableListOf<FigmaFrameNode>()
         fun collectAutoLayout(node: FigmaNode) {
@@ -369,23 +348,19 @@ class FigmaSerializationTest {
                 node.children.forEach { collectAutoLayout(it) }
             }
         }
-        collectAutoLayout(detailScreen)
+        collectAutoLayout(screen)
         return autoLayoutNodes
     }
 
     /**
-     * Checks that the Figma parser can parse real Movies reservation screen with explicit paddings and alignments.
+     * Verifies that padding is decoded on an Auto Layout frame inside a group.
      */
     @Test
-    fun `should parse real Movies reservation screen with explicit paddings and alignments`() {
-        val file = resolveScreenFile("movies/reservation_108_559.json")
-        val json = file.readText()
+    fun `parses explicit padding on an Auto Layout frame inside a group`() {
+        val screen = assertIs<FigmaFrameNode>(loadFigmaScreenFixture("styled-chip.json", "702:1"))
 
-        val rootNode = FigmaJsonParser.extractDocument(json, "108:559")
-        val reservationScreen = assertIs<FigmaFrameNode>(rootNode)
-
-        assertEquals("108:559", reservationScreen.id)
-        assertEquals("Reservation", reservationScreen.name)
+        assertEquals("702:1", screen.id)
+        assertEquals("Status Panel", screen.name)
 
         // Find Frame with AutoLayout and explicit padding
         val paddedFrames = mutableListOf<FigmaFrameNode>()
@@ -399,7 +374,7 @@ class FigmaSerializationTest {
                 node.children.forEach { collectPadded(it) }
             }
         }
-        collectPadded(reservationScreen)
+        collectPadded(screen)
 
         assertTrue(paddedFrames.isNotEmpty(), "Expected frames with explicit padding in reservation screen")
         val firstPadded = paddedFrames.first()
@@ -407,23 +382,19 @@ class FigmaSerializationTest {
     }
 
     /**
-     * Checks that the Figma parser can gracefully parse non-AutoLayout Calendar screen without crashing.
+     * Verifies that a screen with positioned children can omit Auto Layout.
      */
     @Test
-    fun `should gracefully parse non-AutoLayout Calendar screen without crashing`() {
-        val file = resolveScreenFile("calendar/onboarding_1_2.json")
-        val json = file.readText()
+    fun `parses a screen with positioned children and no Auto Layout`() {
+        val screen = assertIs<FigmaFrameNode>(loadFigmaScreenFixture("positioned-content.json", "704:1"))
 
-        val rootNode = FigmaJsonParser.extractDocument(json, "1:2")
-        val calendarScreen = assertIs<FigmaFrameNode>(rootNode)
-
-        assertEquals("1:2", calendarScreen.id)
-        assertEquals("Onboarding", calendarScreen.name)
+        assertEquals("704:1", screen.id)
+        assertEquals("Positioned Panel", screen.name)
 
         // Verify that coordinate-based design does NOT declare AutoLayout
-        assertFalse(calendarScreen.hasAutoLayout)
-        assertNull(calendarScreen.layoutMode)
-        assertTrue(calendarScreen.children.isNotEmpty())
+        assertFalse(screen.hasAutoLayout)
+        assertNull(screen.layoutMode)
+        assertTrue(screen.children.isNotEmpty())
     }
 
     /**

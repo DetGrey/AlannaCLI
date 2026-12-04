@@ -1,0 +1,32 @@
+{
+  "nodes": {
+    "702:1": {
+      "document": {
+        "id": "702:1", "name": "Status Panel", "type": "FRAME",
+        "children": [
+          {
+            "id": "702:2", "name": "Status Group", "type": "GROUP",
+            "children": [
+              {
+                "id": "702:3", "name": "Status Chip", "type": "FRAME",
+                "layoutMode": "HORIZONTAL", "itemSpacing": 8,
+                "paddingLeft": 8, "paddingRight": 8, "paddingTop": 8, "paddingBottom": 8,
+                "primaryAxisAlignItems": "CENTER", "counterAxisAlignItems": "CENTER",
+                "layoutSizingHorizontal": "FIXED", "layoutSizingVertical": "FIXED",
+                "absoluteBoundingBox": {"x": 12, "y": 16, "width": 56, "height": 36},
+                "cornerRadius": 8, "strokeWeight": 1,
+                "fills": [{"type": "GRADIENT_LINEAR"}],
+                "strokes": [{"type": "GRADIENT_LINEAR"}],
+                "children": [
+                  {"id": "702:4", "name": "Status Label", "type": "TEXT", "characters": "Open",
+                   "style": {"fontSize": 14, "textAlignHorizontal": "LEFT"},
+                   "fills": [{"type": "SOLID", "opacity": 0.8, "color": {"r": 1, "g": 1, "b": 1, "a": 1}}]}
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

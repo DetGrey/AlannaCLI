@@ -1,0 +1,13 @@
+{
+  "nodes": {
+    "704:1": {
+      "document": {
+        "id": "704:1", "name": "Positioned Panel", "type": "FRAME",
+        "children": [
+          {"id": "704:2", "name": "Title", "type": "TEXT", "characters": "Preview",
+           "absoluteBoundingBox": {"x": 8, "y": 12, "width": 64, "height": 24}}
+        ]
+      }
+    }
+  }
+}
