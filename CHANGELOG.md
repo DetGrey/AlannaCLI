@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-04
+
 ### Added
 - Tag-triggered release builds with verified ZIPs for macOS and Windows, plus automated Homebrew and Scoop package updates through a pull request.
+
+### Fixed
+- Made source-location test paths portable and bundled synthetic Figma fixtures so the standard test suite runs from a clean checkout.
 
 ## [0.2.1] - 2026-12-03
 
