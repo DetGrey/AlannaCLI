@@ -29,23 +29,4 @@ foreach ($file in 'LICENSE', 'NOTICE', 'bin/alanna', 'bin/alanna.bat') {
 
 $launcherName = if ($IsWindows) { 'alanna.bat' } else { 'alanna' }
 $launcher = Join-Path $distribution "bin/$launcherName"
-$reportedVersion = (& $launcher --version | Out-String).Trim()
-if ($reportedVersion -ne "alanna version $Version") {
-    throw "Expected Alanna $Version, found '$reportedVersion'"
-}
-& $launcher --help | Out-Null
-
-$fixture = Join-Path $PSScriptRoot '../../cli/src/test/resources/golden/planning/project'
-$project = Join-Path $work.FullName 'Example project'
-Copy-Item -LiteralPath $fixture -Destination $project -Recurse
-
-Push-Location -LiteralPath $project
-try {
-    $screen = 'app/src/main/java/com/example/lifetogether/ui/feature/groceryList/GroceryListScreen.kt'
-    $report = & $launcher $screen figma_designs/planning.json --json --no-cache | ConvertFrom-Json
-    if ($report.status -ne 'ok') {
-        throw "Offline validation returned status '$($report.status)'"
-    }
-} finally {
-    Pop-Location
-}
+& (Join-Path $PSScriptRoot 'Test-AlannaCli.ps1') -Launcher $launcher -Version $Version -WorkDirectory $work.FullName

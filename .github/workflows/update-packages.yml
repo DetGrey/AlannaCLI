@@ -3,28 +3,41 @@ name: Update Homebrew and Scoop packages
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published Alanna release tag (for example v0.2.2)
+        required: true
+        type: string
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
-  group: alanna-packages-${{ github.event.release.tag_name }}
+  group: alanna-packages-${{ inputs.release_tag || github.event.release.tag_name }}
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
 
 jobs:
-  update-packages:
+  prepare:
+    name: Verify release assets
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.definitions.outputs.version }}
+      revision: ${{ steps.source.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
+        id: source
         with:
           ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
       - name: Verify the published assets and generate the package definitions
         id: definitions
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -33,26 +46,143 @@ jobs:
               throw "Invalid Alanna release tag: $tag"
           }
           $version = $tag.Substring(1)
-          if (Test-Path -LiteralPath 'bucket/alanna.json') {
+          if ($env:GITHUB_EVENT_NAME -eq 'release' -and (Test-Path -LiteralPath 'bucket/alanna.json')) {
               $current = (Get-Content -Raw -LiteralPath 'bucket/alanna.json' | ConvertFrom-Json).version
               if ([semver]$current -gt [semver]$version) {
                   Write-Output "Both packages already target a newer release ($current)"
                   return
               }
           }
+          $isDraft = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft --jq .isDraft
+          if ($isDraft -cne 'false') {
+              throw "Release $tag must be published before its packages can be tested"
+          }
           $archive = "alanna-$version.zip"
           $assets = Join-Path $env:RUNNER_TEMP 'alanna-release-assets'
           $definitions = Join-Path $env:RUNNER_TEMP 'alanna-package-definitions'
           gh release download $tag --repo $env:GITHUB_REPOSITORY --dir $assets --pattern $archive --pattern "$archive.sha256"
           ./.github/scripts/New-AlannaPackageDefinitions.ps1 -Repository $env:GITHUB_REPOSITORY -Tag $tag -AssetDirectory $assets -OutputDirectory $definitions
-          'ready=true' >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        if: steps.definitions.outputs.version != ''
+        with:
+          name: alanna-package-definitions
+          path: ${{ runner.temp }}/alanna-package-definitions
+          if-no-files-found: error
+
+  homebrew:
+    name: Install with Homebrew on macOS
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: alanna-package-definitions
+          path: package-definitions
+
+      - name: Tap and install the candidate formula
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          tap="$owner/alanna"
+          brew tap "$tap" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          tap_dir=$(brew --repository "$tap")
+          # Test the generated formula before it is merged into the public tap.
+          mkdir -p "$tap_dir/Formula"
+          cp package-definitions/Formula/alanna.rb "$tap_dir/Formula/alanna.rb"
+          brew install "$tap/alanna"
+          brew test "$tap/alanna"
+
+      - name: Run Alanna from the Homebrew installation
+        shell: pwsh
+        env:
+          ALANNA_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
+          $launcher = Join-Path (brew --prefix) 'bin/alanna'
+          ./.github/scripts/Test-AlannaCli.ps1 -Launcher $launcher -Version $env:ALANNA_VERSION -WorkDirectory $env:RUNNER_TEMP
+
+  scoop:
+    name: Install with Scoop on Windows
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: alanna-package-definitions
+          path: package-definitions
+
+      - name: Add the buckets and install the candidate manifest
+        shell: pwsh
+        env:
+          ALANNA_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $scoopRoot = Join-Path $env:RUNNER_TEMP 'alanna-scoop'
+          $installer = Join-Path $env:RUNNER_TEMP 'install-scoop.ps1'
+          Invoke-WebRequest -Uri 'https://get.scoop.sh' -OutFile $installer
+          & $installer -ScoopDir $scoopRoot -RunAsAdmin
+          if ($LASTEXITCODE -ne 0) { throw "Scoop installation failed with exit code $LASTEXITCODE" }
+          $env:SCOOP = $scoopRoot
+          $shims = Join-Path $scoopRoot 'shims'
+          $env:PATH = "$shims;$env:PATH"
+          Remove-Item Env:JAVA_HOME -ErrorAction SilentlyContinue
+
+          scoop config use_sqlite_cache false
+          scoop bucket add java
+          scoop bucket add alanna "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git"
+          # Test the generated manifest before it is merged into the public bucket.
+          $bucket = Join-Path $scoopRoot 'buckets/alanna/bucket'
+          New-Item -ItemType Directory -Path $bucket -Force | Out-Null
+          Copy-Item -LiteralPath 'package-definitions/bucket/alanna.json' -Destination $bucket
+          scoop install alanna/alanna --no-update-scoop
+
+          $javaHome = Join-Path $scoopRoot 'apps/temurin21-jre/current'
+          if (-not (Test-Path -LiteralPath (Join-Path $javaHome 'bin/java.exe'))) {
+              throw "Scoop did not install the Java dependency"
+          }
+          # Read the environment a new user session would see after Scoop installs Java.
+          $env:JAVA_HOME = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
+          if ($env:JAVA_HOME -ne $javaHome) { throw "Scoop did not set JAVA_HOME to its Java dependency" }
+          $launcher = (Get-Command alanna -ErrorAction Stop).Source
+          if ((Split-Path -Parent $launcher) -ne $shims) { throw "Expected the Scoop launcher, found $launcher" }
+          ./.github/scripts/Test-AlannaCli.ps1 -Launcher $launcher -Version $env:ALANNA_VERSION -WorkDirectory $env:RUNNER_TEMP
+
+  update-packages:
+    name: Open package update PR
+    needs: [prepare, homebrew, scoop]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: alanna-package-definitions
+          path: ${{ runner.temp }}/alanna-package-definitions
 
       - name: Open or update the package PR
-        if: steps.definitions.outputs.ready == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           definitions="$RUNNER_TEMP/alanna-package-definitions"
@@ -86,5 +216,5 @@ jobs:
           if [[ "$open_prs" == 0 ]]; then
             gh pr create --base "$DEFAULT_BRANCH" --head "$branch" \
               --title "Update Homebrew and Scoop to $RELEASE_TAG" \
-              --body "Updates both package definitions using the verified ZIP and SHA-256 checksum from the $RELEASE_TAG GitHub Release."
+              --body "Updates both package definitions for the $RELEASE_TAG GitHub Release. Homebrew and Scoop installed the verified ZIP and passed an offline validation."
           fi
