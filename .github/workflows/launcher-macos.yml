@@ -6,6 +6,8 @@ name: Launcher on macOS
 on:
   workflow_dispatch:
   push:
+    branches:
+      - "**"
     paths:
       - "distribution/**"
       - "cli/**"
