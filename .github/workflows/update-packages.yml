@@ -3,12 +3,22 @@ name: Update Homebrew and Scoop packages
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Published Alanna release tag
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       release_tag:
         description: Published Alanna release tag (for example v0.2.2)
         required: true
         type: string
+      publish_packages:
+        description: Update both packages after the checks pass
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -46,13 +56,6 @@ jobs:
               throw "Invalid Alanna release tag: $tag"
           }
           $version = $tag.Substring(1)
-          if ($env:GITHUB_EVENT_NAME -eq 'release' -and (Test-Path -LiteralPath 'bucket/alanna.json')) {
-              $current = (Get-Content -Raw -LiteralPath 'bucket/alanna.json' | ConvertFrom-Json).version
-              if ([semver]$current -gt [semver]$version) {
-                  Write-Output "Both packages already target a newer release ($current)"
-                  return
-              }
-          }
           $isDraft = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft --jq .isDraft
           if ($isDraft -cne 'false') {
               throw "Release $tag must be published before its packages can be tested"
@@ -95,7 +98,7 @@ jobs:
           tap="$owner/alanna"
           brew tap "$tap" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           tap_dir=$(brew --repository "$tap")
-          # Test the generated formula before it is merged into the public tap.
+          # Test the generated formula before it is published to the public tap.
           mkdir -p "$tap_dir/Formula"
           cp package-definitions/Formula/alanna.rb "$tap_dir/Formula/alanna.rb"
           brew install "$tap/alanna"
@@ -146,7 +149,7 @@ jobs:
           scoop config use_sqlite_cache false
           scoop bucket add java
           scoop bucket add alanna "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git"
-          # Test the generated manifest before it is merged into the public bucket.
+          # Test the generated manifest before it is published to the public bucket.
           $bucket = Join-Path $scoopRoot 'buckets/alanna/bucket'
           New-Item -ItemType Directory -Path $bucket -Force | Out-Null
           Copy-Item -LiteralPath 'package-definitions/bucket/alanna.json' -Destination $bucket
@@ -168,13 +171,12 @@ jobs:
           ./.github/scripts/Test-AlannaCli.ps1 -Launcher $launcher -Version $env:ALANNA_VERSION -WorkDirectory $env:RUNNER_TEMP
 
   update-packages:
-    name: Open package update PR
+    name: Publish Homebrew and Scoop definitions
     needs: [prepare, homebrew, scoop]
-    if: github.event_name == 'release'
+    if: github.event_name != 'workflow_dispatch' || inputs.publish_packages
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -184,42 +186,37 @@ jobs:
           name: alanna-package-definitions
           path: ${{ runner.temp }}/alanna-package-definitions
 
-      - name: Open or update the package PR
-        shell: bash
+      - name: Publish both definitions in one commit
+        shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          ALANNA_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          definitions="$RUNNER_TEMP/alanna-package-definitions"
-          branch="automation/packages-$RELEASE_TAG"
-          if cmp -s "$definitions/Formula/alanna.rb" Formula/alanna.rb &&
-             cmp -s "$definitions/bucket/alanna.json" bucket/alanna.json; then
-            echo "Both package definitions already match $RELEASE_TAG"
-            exit 0
-          fi
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $branch = "refs/heads/$env:DEFAULT_BRANCH"
+          $definitions = Join-Path $env:RUNNER_TEMP 'alanna-package-definitions'
+          git fetch origin $branch
+          git switch --detach FETCH_HEAD
 
-          remote_branch=$(git ls-remote --heads origin "refs/heads/$branch")
-          if [[ -n "$remote_branch" ]]; then
-            git fetch origin "refs/heads/$branch"
-            git switch -c "$branch" FETCH_HEAD
-          else
-            git switch -c "$branch"
-          fi
+          # A newer release may have reached the branch while these install tests ran.
+          if (Test-Path -LiteralPath 'bucket/alanna.json') {
+              $current = (Get-Content -Raw -LiteralPath 'bucket/alanna.json' | ConvertFrom-Json).version
+              if ([semver]$current -gt [semver]$env:ALANNA_VERSION) {
+                  Write-Output "Both packages already target a newer release ($current)"
+                  return
+              }
+          }
 
-          mkdir -p Formula bucket
-          cp "$definitions/Formula/alanna.rb" Formula/alanna.rb
-          cp "$definitions/bucket/alanna.json" bucket/alanna.json
-          git add Formula/alanna.rb bucket/alanna.json
-          if ! git diff --cached --quiet; then
-            git -c user.name='github-actions[bot]' \
-                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-                commit -m "Update Alanna packages to $RELEASE_TAG"
-            git push origin "HEAD:refs/heads/$branch"
-          fi
+          New-Item -ItemType Directory -Path Formula, bucket -Force | Out-Null
+          Copy-Item -LiteralPath (Join-Path $definitions 'Formula/alanna.rb') -Destination 'Formula/alanna.rb'
+          Copy-Item -LiteralPath (Join-Path $definitions 'bucket/alanna.json') -Destination 'bucket/alanna.json'
+          git add -- Formula/alanna.rb bucket/alanna.json
+          if (-not (git diff --cached --name-only)) {
+              Write-Output "Both package definitions already match $env:RELEASE_TAG"
+              return
+          }
 
-          open_prs=$(gh pr list --base "$DEFAULT_BRANCH" --head "$branch" --state open --json number --jq length)
-          if [[ "$open_prs" == 0 ]]; then
-            gh pr create --base "$DEFAULT_BRANCH" --head "$branch" \
-              --title "Update Homebrew and Scoop to $RELEASE_TAG" \
-              --body "Updates both package definitions for the $RELEASE_TAG GitHub Release. Homebrew and Scoop installed the verified ZIP and passed an offline validation."
-          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Update Alanna packages to $env:RELEASE_TAG"
+          # A normal push can fail if the branch moved. Rerunning then uses its new head.
+          git push origin "HEAD:${branch}"

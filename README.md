@@ -136,11 +136,10 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for where to start in each module. Run th
 ## Publishing a release
 
 1. Commit and push the release changes, including the version in `build.gradle.kts`. In Android Studio's Git Log, tag that commit with the corresponding version (for example, `v0.3.0`). Select that tag under **Tags** and choose **Push to origin**.
-2. The **Build Alanna release** workflow runs the standard tests, builds the ZIP, and runs its launcher against the offline example on macOS and Windows. When both checks pass, the ZIP and its SHA-256 checksum are attached to a draft release. Run the workflow manually to rehearse a build without creating a draft.
-3. Review and publish the draft on GitHub. The **Update Homebrew and Scoop packages** workflow verifies the published assets, installs the candidate packages on macOS and Windows, and runs an offline validation. It opens one PR with the two package definitions after both install checks pass. This workflow requires **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.
-4. Review and merge the package PR to make the new version available through both package managers.
+2. The **Build Alanna release** workflow runs the standard tests, builds the ZIP, and runs its launcher against the offline example on macOS and Windows. When both checks pass, Actions publishes the ZIP and its SHA-256 checksum as a GitHub Release. A manual run of this workflow rehearses the build without publishing.
+3. Actions verifies the published assets and installs both candidate packages on their respective platforms. After both offline validation checks pass, Actions updates the Homebrew formula and Scoop manifest together in one commit on the default branch. The workflow token needs write access to that branch.
 
-To check an existing release again, open **Actions → Update Homebrew and Scoop packages → Run workflow** and enter its published tag. A manual run checks both installs and leaves the package PR untouched.
+If an install check fails, the ZIP stays available on GitHub and both package definitions stay on the previous version. Rerun the failed jobs after fixing the cause. To check an existing published release, open **Actions → Update Homebrew and Scoop packages → Run workflow** and enter its tag. Select **Update both packages after the checks pass** if you also want to publish the tested definitions.
 
 ## Background
 

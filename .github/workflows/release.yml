@@ -91,7 +91,7 @@ jobs:
             -Version $env:ALANNA_VERSION `
             -WorkDirectory $env:RUNNER_TEMP
 
-  draft-release:
+  publish-release:
     needs: [build, smoke-test]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -103,7 +103,7 @@ jobs:
           name: alanna-distribution
           path: release
 
-      - name: Attach the verified ZIP and checksum to a draft
+      - name: Publish the verified ZIP and checksum
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,13 +111,26 @@ jobs:
         run: |
           archive="release/alanna-$ALANNA_VERSION.zip"
           tag="$GITHUB_REF_NAME"
+          release_flags=()
+          if [[ "$ALANNA_VERSION" == *-* ]]; then
+            release_flags+=(--prerelease)
+          fi
           if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
             if [[ "$draft" != true ]]; then
               echo "Release $tag is already published; keeping its assets"
               exit 0
             fi
             gh release upload "$tag" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false "${release_flags[@]}"
           else
             gh release create "$tag" "$archive" "$archive.sha256" --repo "$GITHUB_REPOSITORY" \
-              --verify-tag --draft --title "Alanna $ALANNA_VERSION" --generate-notes
+              --verify-tag --title "Alanna $ALANNA_VERSION" --generate-notes "${release_flags[@]}"
           fi
+
+  update-packages:
+    needs: publish-release
+    uses: ./.github/workflows/update-packages.yml
+    permissions:
+      contents: write
+    with:
+      release_tag: ${{ github.ref_name }}
