@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-04
+
 ### Added
 - A daily update notice for interactive Homebrew and Scoop installs when a newer package is available.
 
