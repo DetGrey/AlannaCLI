@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Added
 
 - Values written in the code, such as call-site arguments, local values, file constants and enum constants, select a conditional branch when its condition is known.
