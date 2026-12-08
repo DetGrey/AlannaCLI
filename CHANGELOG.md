@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
 ### Added
 
 - `ContainerNode` has a new optional `role` field (`ContainerRole`: `LAYOUT`, `LAZY_LIST`, `LAZY_GRID`, `SURFACE`, `ICON_BUTTON`, `TOP_APP_BAR`, `SCAFFOLD`). The Compose handlers set it, and the Figma side leaves it `null`. It defaults to `null`, so older IR still reads. `--dump-ir` shows it as `role=...` on container lines.
@@ -24,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Renamed `IRConformanceDiffVisitor` to `IrConformanceDiffVisitor` and `DiffWrapperFolding` (file and tests) to `WrapperFolding`.
 - Moved the CLI packages `alanna.orchestrator`, `alanna.profiler` and `alanna.watch` to `alanna.cli.orchestrator`, `alanna.cli.profiler` and `alanna.cli.watch`.
 - Added the shared core-ir helper `withAlpha(argbHex, alpha)`. The Compose parser and `StyleTokenRule` use it instead of their own copies, so a `.copy(alpha = ...)` colour is rounded the same way in both modules.
+
+### Fixed
+
+- A Figma node ID that is deleted or mistyped, which Figma returns as `null` inside a valid file, is reported as a missing node instead of failing to parse, and such a response is no longer written to the cache.
+- Figma branch links (`/design/<fileKey>/branch/<branchKey>/...`) load the branch, and a trailing `#fragment` in a Figma link is ignored.
+- Figma API requests time out after 10 seconds without a connection or 30 seconds without a response, and report a network error that suggests retrying or using cached designs.
 
 ### Removed
 
