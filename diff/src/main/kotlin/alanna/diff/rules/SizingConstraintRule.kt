@@ -93,6 +93,7 @@ class SizingConstraintRule(
             figma.constraints.horizontal.knownValue() is SizingRule.FILL &&
             compose.constraints.horizontal == IrValue.Absent
         ) return
+        if (axis == SizingAxis.HORIZONTAL && isTextPlacedInBox(figma, compose, context)) return
         val figmaAxis = axis.select(figma)
         val composeAxis = axis.select(compose)
         // A direction change can invalidate inferred sizing. Explicit constraints stay comparable.
@@ -121,6 +122,10 @@ class SizingConstraintRule(
         }
         if (isImplicitHorizontalFillMatch(figma, compose, axis, figmaRule, composeRule, context.matchHints)) return
         if (isSimulatedSpaceBetweenHugVsFill(figma, compose, axis, figmaRule, composeRule)) return
+        if (isMeasuredHugSize(figma, axis, figmaRule, composeRule, context)) return
+        if (isFixedParentSpace(axis, figmaRule, composeRule, context)) return
+        if (isWrapWidthText(figma, compose, axis, figmaRule, composeRule, context)) return
+        if (isRemainingRowSpace(figma, compose, axis, figmaRule, composeRule, context)) return
         when (figmaRule) {
             is SizingRule.FIXED if composeRule is SizingRule.FIXED ->
                 compareFixedMeasures(figma, compose, axis, figmaRule, composeRule, context, diagnostics)
@@ -145,6 +150,155 @@ class SizingConstraintRule(
                 )
             }
         }
+    }
+
+    /**
+     * Returns `true` when a filling design text and a hugging Compose text are drawn at the same place.
+     * `Box(contentAlignment = Alignment.Center) { Text("Title", maxLines = 1) }` places its one-line text
+     * in the middle of the box, as a design text that fills the frame with CENTER alignment does.
+     *
+     * @param figma Design node.
+     * @param compose Compose node paired with [figma].
+     * @param context Context holding the placement from the enclosing Compose box.
+     * @return `true` when the FILL vs HUG difference does not move the text.
+     */
+    private fun isTextPlacedInBox(figma: LayoutNode, compose: LayoutNode, context: ValidationContext): Boolean {
+        val placement = context.parentComposeTextPlacement ?: return false
+        if (figma !is TextNode || compose !is TextNode) return false
+        if (figma.constraints.horizontal.knownValue() !is SizingRule.FILL) return false
+        val composeWidth = compose.constraints.horizontal
+        if (composeWidth != IrValue.Absent && composeWidth.knownValue() != SizingRule.HUG) return false
+        // A text that can wrap uses its own alignment, so it must agree with the box.
+        if (compose.maxLines.knownValue() != 1 && compose.textAlign.knownValue() != placement) return false
+        val designAlign = figma.textAlign.knownValue() ?: return false
+        // Alanna compares left-to-right layouts, so a design text aligned left sits at `Alignment.Start`.
+        return designAlign == placement || (placement == TextAlign.START && designAlign == TextAlign.LEFT)
+    }
+
+    /**
+     * Returns `true` when a design layer that hugs its content measures the size that Compose fixes.
+     * A design row that hugs a 44dp tall child is 44dp tall, the same as `Row(Modifier.height(44.dp))`.
+     * The measured size comes from the layer's bounds in the design file.
+     *
+     * @param figma Design node.
+     * @param axis Axis being compared.
+     * @param figmaRule Design sizing on [axis].
+     * @param composeRule Compose sizing on [axis].
+     * @param context Context holding the design bounds and the tolerance.
+     * @return `true` when HUG and the fixed size describe the same measured size.
+     */
+    private fun isMeasuredHugSize(
+        figma: LayoutNode,
+        axis: SizingAxis,
+        figmaRule: SizingRule,
+        composeRule: SizingRule,
+        context: ValidationContext
+    ): Boolean {
+        if (figmaRule != SizingRule.HUG || composeRule !is SizingRule.FIXED) return false
+        val fixedDp = composeRule.measure.knownValue()?.valueDp?.knownValue() ?: return false
+        val bounds = context.matchHints.findDesignBounds(figma) ?: return false
+        val measuredDp = when (axis) {
+            SizingAxis.HORIZONTAL -> bounds.right - bounds.left
+            SizingAxis.VERTICAL -> bounds.bottom - bounds.top
+        }
+        return context.isWithinTolerance(measuredDp, fixedDp)
+    }
+
+    /**
+     * Returns `true` when a fixed design size equals the measured space of its parent, so the design
+     * layer fills that space as `Modifier.fillMaxWidth()` does. A 327dp wide layer in a 327dp wide list
+     * frame is drawn the same as a filling Compose row. When the design parent has no bounds of its
+     * own, e.g. a section of loose layers, a fixed width is compared with the width that the Compose
+     * parent passes on to its children instead.
+     *
+     * @param axis Axis being compared.
+     * @param figmaRule Design sizing on [axis].
+     * @param composeRule Compose sizing on [axis].
+     * @param context Context holding the parent's inner bounds, the Compose width and the tolerance.
+     * @return `true` when FIXED and a full FILL describe the same size.
+     */
+    private fun isFixedParentSpace(
+        axis: SizingAxis,
+        figmaRule: SizingRule,
+        composeRule: SizingRule,
+        context: ValidationContext
+    ): Boolean {
+        if (figmaRule !is SizingRule.FIXED || composeRule !is SizingRule.FILL || !isFullFill(composeRule)) return false
+        val fixedDp = figmaRule.measure.knownValue()?.valueDp?.knownValue() ?: return false
+        val parent = context.parentDesignBounds
+        val spaceDp = when {
+            parent != null && axis == SizingAxis.HORIZONTAL -> parent.right - parent.left
+            parent != null -> parent.bottom - parent.top
+            // A section of loose layers has no frame of its own. A full-width Compose child in a
+            // `Column` or `Box` is as wide as the width the column passes on, e.g. 375 - 2 * 16 = 343.
+            axis == SizingAxis.HORIZONTAL -> context.composeMaxWidthDp ?: return false
+            else -> return false
+        }
+        return context.isWithinTolerance(spaceDp, fixedDp)
+    }
+
+    /**
+     * Returns `true` when a design text box with a fixed width and a hugging Compose text wrap at the
+     * same width and start at the same edge. A hugging `Text` can grow up to the width its parent
+     * passes on, so a long heading wraps there, as a 318dp design box does when the parent passes
+     * 318dp. A start-aligned text then draws the same in both.
+     *
+     * @param figma Design node.
+     * @param compose Compose node.
+     * @param axis Axis being compared. Only the horizontal axis is checked.
+     * @param figmaRule Design sizing on [axis].
+     * @param composeRule Compose sizing on [axis].
+     * @param context Context holding the Compose width and the tolerance.
+     * @return `true` when the fixed width equals the Compose width and both texts start at the same edge.
+     */
+    private fun isWrapWidthText(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        axis: SizingAxis,
+        figmaRule: SizingRule,
+        composeRule: SizingRule,
+        context: ValidationContext
+    ): Boolean {
+        if (axis != SizingAxis.HORIZONTAL || figma !is TextNode || compose !is TextNode) return false
+        if (figmaRule !is SizingRule.FIXED || composeRule != SizingRule.HUG) return false
+        val fixedDp = figmaRule.measure.knownValue()?.valueDp?.knownValue() ?: return false
+        val availableDp = context.composeMaxWidthDp ?: return false
+        if (!context.isWithinTolerance(availableDp, fixedDp)) return false
+        // In a left-to-right layout the start edge is the left edge.
+        val designStarts = figma.textAlign.knownValue().let { it == null || it == TextAlign.START || it == TextAlign.LEFT }
+        val composeStarts = compose.textAlign.knownValue().let { it == null || it == TextAlign.START || it == TextAlign.LEFT }
+        return designStarts && composeStarts
+    }
+
+    /**
+     * Returns `true` when a design child with a fixed width ends at the inner end edge of its row, and
+     * the Compose child takes the rest of the row with `Modifier.weight(...)`. Both then fill the space
+     * left after the siblings, e.g. a 242dp answer text after a 25dp indicator in a padded row.
+     *
+     * @param figma Design node.
+     * @param compose Compose node.
+     * @param axis Axis being compared. Only the horizontal axis is checked.
+     * @param figmaRule Design sizing on [axis].
+     * @param composeRule Compose sizing on [axis].
+     * @param context Context holding the parent's inner bounds, the design bounds and the tolerance.
+     * @return `true` when the fixed child reaches the row's inner end edge and the Compose child is weighted.
+     */
+    private fun isRemainingRowSpace(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        axis: SizingAxis,
+        figmaRule: SizingRule,
+        composeRule: SizingRule,
+        context: ValidationContext
+    ): Boolean {
+        if (axis != SizingAxis.HORIZONTAL || context.parentDirection.knownValue() != LayoutDirection.HORIZONTAL) return false
+        if (figmaRule !is SizingRule.FIXED || composeRule !is SizingRule.FILL) return false
+        if (compose.constraints.weight !is IrValue.Known) return false
+        val parent = context.parentDesignBounds ?: return false
+        val own = context.matchHints.findDesignBounds(figma) ?: return false
+        // In a left-to-right layout the row ends at its right edge.
+        val endGap = parent.right - own.right
+        return context.isWithinTolerance(endGap, 0f)
     }
 
     /** Checks whether both containers use known horizontal or vertical flows that disagree. */

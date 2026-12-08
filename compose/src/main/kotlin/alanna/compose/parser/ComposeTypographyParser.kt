@@ -4,11 +4,13 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
@@ -277,10 +279,13 @@ private fun resolveTypography(expression: KtExpression, files: Collection<KtFile
  */
 private fun findThemeProperty(reference: KtExpression, files: Collection<KtFile>): KtProperty? {
     if (!isSimpleReference(reference)) return null
-    val candidates = files.flatMap { it.declarations.filterIsInstance<KtProperty>() }
-    // Match the full name when it is written as something like app.theme.AppType.
+    val candidates = (files + reference.containingKtFile).distinct()
+        .flatMap { collectNamedProperties(it.declarations) }
     if (reference is KtDotQualifiedExpression) {
-        return candidates.singleOrNull { it.fqName?.asString() == reference.text }
+        val names = qualifiedReferenceNames(reference)
+        return names.firstNotNullOfOrNull { name ->
+            candidates.singleOrNull { it.fqName?.asString() == name }
+        }
     }
 
     val file = reference.containingKtFile
@@ -294,12 +299,54 @@ private fun findThemeProperty(reference: KtExpression, files: Collection<KtFile>
     }
 
     // For a name like AppType, check the current package before imports ending in .*.
-    val named = candidates.filter { it.name == name }
+    val named = candidates.filter { it.name == name && it.parent is KtFile }
     val samePackage = named.filter { it.containingKtFile.packageFqName == file.packageFqName }
     if (samePackage.isNotEmpty()) return samePackage.singleOrNull()
 
     val importedPackages = imports.filter { it.isAllUnder }.map { it.fqName }.toSet()
     return named.singleOrNull { it.containingKtFile.packageFqName in importedPackages }
+}
+
+/**
+ * Lists the top-level properties and the properties inside objects, e.g. `AppType.Title` in
+ * `object AppType { val Title = TextStyle(...) }`. Function bodies are not visited.
+ *
+ * @param declarations Declarations of a file or an object.
+ * @return The properties found.
+ */
+private fun collectNamedProperties(declarations: List<KtDeclaration>): List<KtProperty> =
+    declarations.flatMap { declaration ->
+        when (declaration) {
+            is KtProperty -> listOf(declaration)
+            is KtObjectDeclaration -> collectNamedProperties(declaration.declarations)
+            else -> emptyList()
+        }
+    }
+
+/**
+ * Lists the full names a written reference such as `Palette.Blue` can stand for: the name as written,
+ * the name through an explicit import of `Palette` (also with an alias), the name in the file's own
+ * package, and the name in each package imported with `.*`.
+ *
+ * @param reference Written reference, e.g. `Palette.Blue`.
+ * @return Candidate full names in that order, without duplicates.
+ */
+internal fun qualifiedReferenceNames(reference: KtDotQualifiedExpression): List<String> {
+    val name = reference.text
+    val owner = name.substringBefore('.')
+    val suffix = name.substringAfter('.')
+    val file = reference.containingKtFile
+    val imports = file.importDirectives.mapNotNull { it.importPath }
+    return buildList {
+        add(name)
+        for (path in imports) {
+            if (path.isAllUnder) continue
+            val visibleName = path.alias?.asString() ?: path.fqName.shortName().asString()
+            if (visibleName == owner) add("${path.fqName.asString()}.$suffix")
+        }
+        if (!file.packageFqName.isRoot) add("${file.packageFqName.asString()}.$name")
+        imports.filter { it.isAllUnder }.forEach { add("${it.fqName.asString()}.$name") }
+    }.distinct()
 }
 
 private fun findCallNamed(expression: KtExpression?, name: String): KtCallExpression? {

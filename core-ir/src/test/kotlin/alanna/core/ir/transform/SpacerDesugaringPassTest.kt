@@ -1,7 +1,9 @@
 package alanna.core.ir.transform
 
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
@@ -17,6 +19,7 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.SpacerContribution
 import alanna.core.ir.Spacing
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import org.junit.jupiter.params.ParameterizedTest
@@ -789,6 +792,55 @@ class SpacerDesugaringPassTest {
         assertEquals(IrValue.Known(Spacing.Uniform(0f)), desugared.spacing)
         val desugaredRepeat = assertIs<RepeatNode>(desugared.children[0])
         assertEquals(2, desugaredRepeat.nodes.size)
+    }
+
+    /**
+     * An empty, unpainted weighted box in a row, such as an empty top-bar slot, becomes a weighted spacer.
+     */
+    @Test
+    fun `turns an empty unpainted weighted box into a spacer`() {
+        val location = SourceLocation("TopBar.kt", 12, 9)
+        val weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
+        val emptySlot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            sourceLocation = location,
+            constraints = SizingConstraints(weight = weight)
+        )
+        val raw = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(emptySlot, createText("Done"))
+        )
+
+        val spacer = assertIs<LeafNode>(assertIs<ContainerNode>(raw.desugarSpacers()).children.first())
+
+        assertEquals(LeafNode(kind = LeafKind.SPACER, name = "Spacer", sourceLocation = location,
+            constraints = SizingConstraints(weight = weight)), spacer)
+    }
+
+    /**
+     * Boxes that draw something, have content or carry padding remain containers.
+     */
+    @ParameterizedTest(name = "keeps box with {0}")
+    @CsvSource("background", "child", "padding")
+    fun `keeps boxes that draw or hold content`(feature: String) {
+        val box = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            style = if (feature == "background") StyleProperties(
+                background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF0000")))
+            ) else StyleProperties(),
+            children = if (feature == "child") listOf(createText("Label")) else emptyList(),
+            padding = IrValue.Known(PaddingValues(startDp = if (feature == "padding") 8f else 0f))
+        )
+        val raw = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(box, createText("Done"))
+        )
+
+        val first = assertIs<ContainerNode>(raw.desugarSpacers()).children.first()
+
+        assertIs<ContainerNode>(first)
     }
 
     // =========================================================================

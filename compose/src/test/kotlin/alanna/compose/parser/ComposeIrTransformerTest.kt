@@ -18,6 +18,7 @@ import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
+import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.ThemeTokensMap
@@ -863,6 +864,99 @@ class ComposeIrTransformerTest {
         }
         val child = assertIs<TextNode>(repeatNode.nodes.single())
         assertEquals(expectedText, child.text)
+    }
+
+    /**
+     * Checks that a loop over an enum's constants repeats once per declared constant,
+     * while a loop over another property of the same name stays unknown.
+     */
+    @ParameterizedTest(name = "{0} gives count {1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Tab.entries.forEach { tab -> Text(text = tab.name) }  | 3",
+            "Tab.values().forEach { tab -> Text(text = tab.name) } | 3",
+            "Holder.entries.forEach { tab -> Text(text = tab) }    | -1"
+        ]
+    )
+    fun `counts the constants of an iterated enum`(
+        loopCode: String,
+        expectedCount: Int,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "TabScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Row
+            import androidx.compose.material3.Text
+
+            enum class Tab { Home, Search, Settings }
+
+            object Holder { val entries = listOf("A") }
+
+            @Composable
+            fun TabScreen() {
+                Row {
+                    $loopCode
+                }
+            }
+            """
+        )
+
+        val repeatNode = assertIs<RepeatNode>(assertIs<ContainerNode>(root).children.single())
+
+        if (expectedCount >= 0) {
+            assertEquals(IrValue.Known(expectedCount), repeatNode.count)
+        } else {
+            assertIs<IrValue.Unknown>(repeatNode.count)
+        }
+    }
+
+    /**
+     * A gap passed by name, e.g. `Arrangement.spacedBy(ItemGap)` with `private val ItemGap = 12.dp`,
+     * is read like a named padding value in rows, columns and lazy lists.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "Column(verticalArrangement = Arrangement.spacedBy(ItemGap)) { Text(\"A\") }",
+            "Row(horizontalArrangement = Arrangement.spacedBy(ItemGap)) { Text(\"A\") }",
+            "LazyColumn(verticalArrangement = Arrangement.spacedBy(ItemGap)) { item { Text(\"A\") } }"
+        ]
+    )
+    fun `reads a named arrangement gap declared in the file`(
+        container: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "GapScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.Row
+            import androidx.compose.foundation.lazy.LazyColumn
+            import androidx.compose.material3.Text
+            import androidx.compose.ui.unit.dp
+
+            private val ItemGap = 12.dp
+
+            @Composable
+            fun GapScreen() {
+                $container
+            }
+            """
+        )
+
+        assertEquals(IrValue.Known(Spacing.Uniform(12f)), assertIs<ContainerNode>(root).spacing)
     }
 
     /**
@@ -2505,6 +2599,120 @@ class ComposeIrTransformerTest {
         val row = assertIs<ContainerNode>(root)
         assertEquals("Row", row.name)
         assertTrue(row.children.isEmpty())
+    }
+
+    /**
+     * A colour passed into a component and used in `Modifier.background(...)` is read from the
+     * call-site argument, also when that argument names a member of a colour object in the theme
+     * folder, e.g. `Cell(bg = AppColors.Blue)` with `Box(Modifier.background(bg))`.
+     */
+    @ParameterizedTest(name = "AppColors.{0} -> {1}")
+    @CsvSource("Blue, #FF007AFF", "Green, #FF34C759")
+    fun `reads a colour parameter in a background modifier from the call-site argument`(
+        member: String,
+        expectedHex: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val themeDir = tempDir.resolve("ui").resolve("theme")
+        Files.createDirectories(themeDir)
+        Files.writeString(
+            themeDir.resolve("Color.kt"),
+            """
+            package test.ui.theme
+            import androidx.compose.ui.graphics.Color
+
+            object AppColors {
+                val Blue = Color(0xFF007AFF)
+                val Green = Color(0xFF34C759)
+            }
+            """.trimIndent()
+        )
+        val screenDir = tempDir.resolve("ui").resolve("screens")
+        Files.createDirectories(screenDir)
+        val screenFile = screenDir.resolve("ColourParamScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package test.ui.screens
+            import test.ui.theme.AppColors
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.size
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun ColourParamScreen() {
+                Column {
+                    Cell(bg = AppColors.${member})
+                }
+            }
+
+            @Composable
+            private fun Cell(bg: Color) {
+                Box(modifier = Modifier.size(30.dp).background(bg)) {}
+            }
+            """.trimIndent()
+        )
+        val parsed = psi.parser.parseFile(screenFile)
+        val root = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
+            .transform(parsed, psi.resolver.resolve(parsed), projectRoot = tempDir)
+
+        val box = assertIs<ContainerNode>(assertIs<ContainerNode>(root).children.single())
+        val paint = assertIs<BackgroundStyle.Solid>(box.style.background.knownValue())
+        assertEquals(expectedHex, paint.color.hexValue.knownValue())
+    }
+
+    /**
+     * A shape named by a same-file `val`, or passed in as a parameter, is followed once to its value,
+     * so `Modifier.background(color, IconShape)` reads the 7dp corner of `RoundedCornerShape(7.dp)`.
+     */
+    @ParameterizedTest(name = "shape from {0}")
+    @ValueSource(strings = ["val", "parameter"])
+    fun `reads a named shape in a background modifier`(
+        source: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val shapeArgument = if (source == "val") "IconShape" else "shape"
+        val root = psi.createAndTransform(
+            tempDir,
+            "ShapeParamScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.size
+            import androidx.compose.foundation.shape.RoundedCornerShape
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.graphics.Shape
+            import androidx.compose.ui.unit.dp
+
+            private val IconShape = RoundedCornerShape(7.dp)
+
+            @Composable
+            fun ShapeParamScreen() {
+                Column {
+                    Cell(shape = RoundedCornerShape(7.dp))
+                }
+            }
+
+            @Composable
+            private fun Cell(shape: Shape) {
+                Box(modifier = Modifier.size(30.dp).background(Color.Blue, ${shapeArgument})) {}
+            }
+            """
+        )
+
+        val box = assertIs<ContainerNode>(assertIs<ContainerNode>(root).children.single())
+        assertEquals(IrValue.Known(CornerRadius(IrValue.Known(7f), IrValue.Known(7f), IrValue.Known(7f), IrValue.Known(7f))), box.style.cornerRadius)
     }
 }
 

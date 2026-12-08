@@ -1,24 +1,28 @@
 package alanna.diff.engine
 
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ComposeMatchHints
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
-import alanna.core.ir.PaddingEdge
-import alanna.core.ir.ComposeMatchHints
+import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
-import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectDirectSuggestedTokenWarnings
+import alanna.diff.engine.IRConformanceDiffVisitor.Companion.MAX_ROOT_UNWRAP_HOPS
 
 /**
  * Walks the Figma and Compose layout trees together (Terence Parr's External Visitor,
@@ -261,6 +265,8 @@ class IRConformanceDiffVisitor(
         /**
          * Resolves a [RepeatNode] when it appears directly as the target (e.g. a top-level loop).
          * Match the template against the container's children or use its first node for a single Figma node.
+         * The container's fill is compared with the fill of each loop item, see [surfaceShells]. Each item
+         * then knows the bounds of that painted card, see [ValidationContext.loopItemSurface].
          */
         private fun visitSingleRepeat(
             figma: LayoutNode,
@@ -270,6 +276,10 @@ class IRConformanceDiffVisitor(
         ) {
             if (figma is ContainerNode) {
                 val contentFigma = stripDesignShadowLayers(figma, context.matchHints)
+                val shells = surfaceShells(contentFigma, repeat)
+                shells?.let { (design, item) ->
+                    collector.addAll(nodePairEvaluator.evaluate(design, item, context))
+                }
                 val alignableChildren = stripChildDesignShadowLayers(contentFigma.children, context.matchHints)
                 val match = repeatNodeMatcher.match(repeat, alignableChildren, 0L, null, context.matchHints)
                 val childContext = context.withParent(
@@ -277,7 +287,7 @@ class IRConformanceDiffVisitor(
                     containerLabel = contentFigma.name ?: repeat.name,
                     siblingCount = contentFigma.children.size,
                     parentFigmaPrimaryAlignment = contentFigma.alignment.primary
-                )
+                ).copy(loopItemSurface = shells?.let { context.matchHints.findDesignBounds(contentFigma) })
                 scheduleMatchedRepeat(contentFigma, repeat, match.matchedGroups, childContext, collector)
             } else {
                 val head = repeat.nodes.firstOrNull() ?: return
@@ -303,7 +313,9 @@ class IRConformanceDiffVisitor(
                 val strippedChildren = stripChildDesignShadowLayers(strippedOuter.children, context.matchHints)
                 val preparedFigma = strippedOuter.copy(children = strippedChildren)
                 val effectiveCompose = foldSingleChildComposeContainer(
-                    compose = compose,
+                    // `Column { Row(); HorizontalDivider() }` against a design frame with a stroke is
+                    // compared as the column with a border, so the row pairs with the frame's child.
+                    compose = foldEdgeDividerIntoBorder(compose, preparedFigma),
                     figma = preparedFigma,
                     matchHints = context.matchHints,
                     isTopAppBarSlot = context.parentIsTopAppBar
@@ -326,14 +338,21 @@ class IRConformanceDiffVisitor(
                     matchHints = context.matchHints
                 )
                 val groupedPrices = separateTrailingGroup(foldedFigma, effectiveCompose, context.matchHints)
-                val contentFigma = stripDesignShadowLayers(groupedPrices, context.matchHints)
+                // `Row(Modifier.padding(end = 16.dp)) { ...; Row { ... } }` against a design row whose last
+                // child holds the 16dp end inset: the inset is moved onto the design row before pairing.
+                val contentFigma = moveEdgeChildInsetToParent(
+                    stripDesignShadowLayers(groupedPrices, context.matchHints), effectiveCompose, context.toleranceDp
+                )
                 val alignableChildren = stripChildDesignShadowLayers(contentFigma.children, context.matchHints)
                 val alignment = childAlignmentStrategy.alignWithMetadata(
                     figmaChildren = alignableChildren,
                     composeChildren = effectiveCompose.children,
                     figmaDirection = contentFigma.direction,
                     matchHints = context.matchHints,
-                    isTopAppBarParent = effectiveCompose.name in TOP_APP_BAR_CONTAINER_NAMES
+                    // A custom bar such as `AppTopBar { Row { Box(weight) ... } }` needs slot folding while
+                    // its children are paired, not only after, or a changed label breaks the slot pairing.
+                    isTopAppBarParent = isBarContainer(compose, context.matchHints) ||
+                        isBarContainer(effectiveCompose, context.matchHints)
                 )
                 val siblingMargins = SiblingMarginAlignment.align(effectiveCompose, alignment.steps, context)
                 val steps = siblingMargins?.steps ?: if (effectiveCompose.name == "Scaffold")
@@ -350,7 +369,32 @@ class IRConformanceDiffVisitor(
                     context
                 }
                 val centeredSlot = hasCenteredTextSlot(contentFigma, effectiveCompose, steps, context)
-                val designForRules = if (centeredSlot) withoutCenteredTextPadding(contentFigma) else contentFigma
+                val designForRules = when {
+                    centeredSlot -> withoutCenteredTextPadding(contentFigma)
+                    // A design child that fills a centred row with equal top and bottom padding sits where
+                    // a hugging child centred by `verticalAlignment = CenterVertically` sits.
+                    isCenteredFillLikeHug(contentFigma, effectiveCompose, context) ->
+                        withComposeVerticalPlacement(contentFigma, effectiveCompose)
+                    else -> contentFigma
+                }.let { design ->
+                    // A frame without Auto Layout places this child by position, not by padding.
+                    val freeParent = context.freePositionParent
+                    val sectionBounds = context.sectionBounds
+                    when {
+                        context.matchHints.compose.navigationRegion(compose) != null -> design
+                        // A row of loose layers, e.g. `Icon, Text, Icon` for a padded `Row`, is placed from the
+                        // edges of the painted card, not from the design group that hugs its layers.
+                        sectionBounds != null && design.direction.knownValue() == LayoutDirection.HORIZONTAL ->
+                            FreePositionPlacement.withSurfaceInset(
+                                design, effectiveCompose, sectionBounds, context.parentSurfaceBounds, context.matchHints
+                            )
+                        freeParent == null -> design
+                        else -> FreePositionPlacement.withPositionInset(
+                            design, compose, effectiveCompose, freeParent, context.matchHints, context.toleranceDp,
+                            sectionBounds
+                        )
+                    }
+                }
                 collector.addAll(nodePairEvaluator.evaluate(designForRules, effectiveCompose, evaluationContext))
                 siblingMargins?.gaps?.let(collector::addAll)
                 scheduleAlignedSteps(contentFigma, effectiveCompose, steps, context, collector, centeredSlot)
@@ -358,6 +402,16 @@ class IRConformanceDiffVisitor(
             }
             collector.addAll(nodePairEvaluator.evaluate(figma, compose, context))
         }
+
+        /**
+         * Returns `true` for a Compose bar whose children are slots, such as a Material `TopAppBar`
+         * or a custom bar marked as a navigation region, e.g. the row inside `AppTopBar(...)`.
+         *
+         * @param compose Compose container to check.
+         * @param hints Comparison hints holding the marked navigation regions.
+         */
+        private fun isBarContainer(compose: LayoutNode, hints: LayoutMatchHints): Boolean =
+            compose.name in TOP_APP_BAR_CONTAINER_NAMES || hints.compose.navigationRegion(compose) != null
 
         /** Identifies an undecorated input slot whose sole optional label is centered by its Compose row. */
         private fun hasCenteredTextSlot(
@@ -387,6 +441,139 @@ class IRConformanceDiffVisitor(
         /** Removes the symmetric space supplied by the surrounding row's center alignment. */
         private fun withoutCenteredTextPadding(figma: ContainerNode): ContainerNode =
             figma.copy(padding = IrValue.Known(PaddingValues()))
+
+        /**
+         * Returns `true` when a design child and a Compose child place their content at the same
+         * vertical position inside a row, although their raw padding and sizing differ.
+         *
+         * The design child fills the row's height (FILL, or a fixed height equal to the row's measured
+         * height), has equal top and bottom padding and centres its
+         * content vertically. The Compose child hugs its content inside a `Row` with
+         * `verticalAlignment = CenterVertically` and has equal (or no) top and bottom padding. Both put
+         * the content in the middle of the row, so only the horizontal values are still compared.
+         * A design child with a background or border is kept as it is, because its filled height is visible.
+         *
+         * @param figma Design container paired with [compose].
+         * @param compose Compose container paired with [figma].
+         * @param context Context of the pair, with the parent directions on both sides.
+         * @return `true` when the vertical padding and sizing of [figma] should be read from [compose].
+         */
+        private fun isCenteredFillLikeHug(
+            figma: ContainerNode,
+            compose: ContainerNode,
+            context: ValidationContext
+        ): Boolean {
+            if (!context.parentComposeCentersTextVertically ||
+                context.parentDirection.knownValue() != LayoutDirection.HORIZONTAL
+            ) return false
+            if (!fillsParentHeight(figma, context)) return false
+            if (figma.style.background != IrValue.Absent || figma.style.border != IrValue.Absent) return false
+            // Content is centred on the vertical axis: counter CENTER in a row, primary CENTER in a column.
+            val centersContent = when (figma.direction.knownValue()) {
+                LayoutDirection.HORIZONTAL -> figma.alignment.counter.knownValue() == CounterAlignment.CENTER
+                LayoutDirection.VERTICAL -> figma.alignment.primary.knownValue() == PrimaryAlignment.CENTER
+                else -> false
+            }
+            if (!centersContent) return false
+            val composeVertical = compose.constraints.vertical
+            if (composeVertical != IrValue.Absent && composeVertical.knownValue() != SizingRule.HUG) return false
+            val figmaPadding = figma.padding.knownValue() ?: return false
+            if (!hasEqualVerticalPadding(figmaPadding, context)) return false
+            val composePadding = when (val padding = compose.padding) {
+                IrValue.Absent -> PaddingValues()
+                else -> padding.knownValue() ?: return false
+            }
+            return hasEqualVerticalPadding(composePadding, context)
+        }
+
+        /**
+         * Returns the measured bounds of [parentFigma] minus its padding: the space its children
+         * share. A frame 375dp wide with 16dp padding on both sides gives a 343dp wide space.
+         *
+         * @param parentFigma Design parent of the pair being scheduled.
+         * @param hints Hints holding the measured design bounds.
+         * @return The inner bounds, or `null` when the bounds or the padding are not known.
+         */
+        private fun innerDesignBounds(parentFigma: ContainerNode, hints: LayoutMatchHints): DesignBounds? {
+            val bounds = hints.findDesignBounds(parentFigma) ?: return null
+            val padding = when (val value = parentFigma.padding) {
+                IrValue.Absent -> PaddingValues()
+                else -> value.knownValue()?.takeIf { it.contributions.isEmpty() } ?: return null
+            }
+            return DesignBounds(
+                left = bounds.left + padding.startDp,
+                top = bounds.top + padding.topDp,
+                right = bounds.right - padding.endDp,
+                bottom = bounds.bottom - padding.bottomDp
+            )
+        }
+
+        /**
+         * Returns where a `Box` that holds only one text places it horizontally, e.g. CENTER for
+         * `Box(contentAlignment = Alignment.Center) { Text("Title") }`, or `null` for any other container.
+         *
+         * @param parentCompose Compose parent of the pair being scheduled.
+         */
+        private fun soleTextPlacement(parentCompose: LayoutNode): TextAlign? {
+            if (parentCompose !is ContainerNode || parentCompose.direction.knownValue() != LayoutDirection.STACK) return null
+            if (filterVisualComposeNodes(parentCompose.children).singleOrNull() !is TextNode) return null
+            // A `Box` keeps its horizontal placement in the counter alignment.
+            return when (parentCompose.alignment.counter.knownValue()) {
+                CounterAlignment.START -> TextAlign.START
+                CounterAlignment.CENTER -> TextAlign.CENTER
+                CounterAlignment.END -> TextAlign.END
+                null -> null
+            }
+        }
+
+        /**
+         * Returns `true` when the design child takes the full height of its row: it is set to FILL, or it
+         * has a fixed height that equals the row's measured height, e.g. a 44dp tall child in a 44dp row.
+         *
+         * @param figma Design child.
+         * @param context Context holding the parent's measured bounds and the tolerance.
+         */
+        private fun fillsParentHeight(figma: ContainerNode, context: ValidationContext): Boolean {
+            val vertical = figma.constraints.vertical.knownValue()
+            if (vertical is SizingRule.FILL) return true
+            val fixedDp = (vertical as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+            val parent = context.parentDesignBounds ?: return false
+            return context.isWithinTolerance(fixedDp, parent.bottom - parent.top)
+        }
+
+        /**
+         * Returns `true` when the top and bottom padding are both readable and equal within tolerance.
+         *
+         * @param padding Padding to check.
+         * @param context Context that holds the tolerance.
+         */
+        private fun hasEqualVerticalPadding(padding: PaddingValues, context: ValidationContext): Boolean {
+            val top = padding.effectiveDp(PaddingEdge.TOP).knownValue() ?: return false
+            val bottom = padding.effectiveDp(PaddingEdge.BOTTOM).knownValue() ?: return false
+            return context.isWithinTolerance(top, bottom)
+        }
+
+        /**
+         * Copies the Compose child's top and bottom padding and vertical sizing onto the design child.
+         * Start and end padding stay from the design, so a horizontal difference is still reported.
+         *
+         * @param figma Design container accepted by [isCenteredFillLikeHug].
+         * @param compose Compose container paired with [figma].
+         * @return The design container used for the pair's rules.
+         */
+        private fun withComposeVerticalPlacement(figma: ContainerNode, compose: ContainerNode): ContainerNode {
+            val figmaPadding = figma.padding.knownValue() ?: return figma
+            val composePadding = compose.padding.knownValue() ?: PaddingValues()
+            val padding = figmaPadding.copy(
+                topDp = composePadding.effectiveDp(PaddingEdge.TOP).knownValue() ?: 0f,
+                bottomDp = composePadding.effectiveDp(PaddingEdge.BOTTOM).knownValue() ?: 0f,
+                contributions = figmaPadding.contributions - PaddingEdge.TOP - PaddingEdge.BOTTOM
+            )
+            return figma.copy(
+                padding = IrValue.Known(padding),
+                constraints = figma.constraints.copy(vertical = compose.constraints.vertical)
+            )
+        }
         /**
          * Detects an aligned bottom bar whose Figma section is nested under the content frame.
          */
@@ -532,23 +719,31 @@ class IRConformanceDiffVisitor(
                 direction = parentFigma.direction,
                 containerLabel = parentFigma.name ?: parentCompose.name,
                 siblingCount = parentFigma.children.size,
-                isTopAppBar = parentCompose.name in TOP_APP_BAR_CONTAINER_NAMES,
+                // A custom bar marked as navigation, e.g. `AppTopBar { Row { Box(weight) ... } }`, has slots too.
+                isTopAppBar = isBarContainer(parentCompose, context.matchHints),
                 parentFigmaPrimaryAlignment = parentFigma.alignment.primary
             )
-            val childContext = if (parentCompose is ContainerNode) {
+            val childContext = (if (parentCompose is ContainerNode) {
                 parentContext.withComposeWidthForChildren(parentCompose)
-            } else parentContext.copy(composeMaxWidthDp = null, parentIsVerticalLazyList = false)
+            } else parentContext.copy(composeMaxWidthDp = null, parentIsVerticalLazyList = false))
+                .copy(parentDesignBounds = innerDesignBounds(parentFigma, context.matchHints))
             val slotContext = childContext.copy(
                 parentComposeCentersTextVertically = parentCompose is ContainerNode &&
                     parentCompose.direction.knownValue() == LayoutDirection.HORIZONTAL &&
                     parentCompose.alignment.counter.knownValue() == CounterAlignment.CENTER,
-                compareTextInSharedSlot = centeredTextSlot
+                compareTextInSharedSlot = centeredTextSlot,
+                freePositionParent = FreePositionPlacement.parentFor(parentFigma, parentCompose, context.matchHints),
+                parentComposeTextPlacement = soleTextPlacement(parentCompose),
+                parentSurfaceBounds = context.loopItemSurface
             )
             val iterator = steps.listIterator(steps.size)
             while (iterator.hasPrevious()) {
                 when (val step = iterator.previous()) {
-                    is ChildAlignmentStep.MatchedPair ->
-                        schedulePair(step.figma, step.compose, slotContext, collector)
+                    is ChildAlignmentStep.MatchedPair -> {
+                        // A section of loose design layers carries its own bounds.
+                        val pairContext = step.designBounds?.let { slotContext.copy(sectionBounds = it) } ?: slotContext
+                        schedulePair(step.figma, step.compose, pairContext, collector)
+                    }
                     is ChildAlignmentStep.GroupedContent -> pending.addLast {
                         visitGroupedContent(step, childContext, collector)
                     }
@@ -567,6 +762,32 @@ class IRConformanceDiffVisitor(
                     is ChildAlignmentStep.SkippedOptionalCompose -> Unit
                 }
             }
+        }
+
+        /**
+         * Returns the fills of a design container and of the single container a loop draws per item,
+         * as two empty containers that only hold the background. A design often draws a list as one
+         * card, e.g. a white rectangle behind four row groups, while Compose paints each item with
+         * `Modifier.background(Color.White)`. Only the colour is compared: the corners differ on
+         * purpose, as the first and last items are rounded on one side only.
+         *
+         * @param figma Design container paired with the loop.
+         * @param repeat Compose loop.
+         * @return The design and item shells, or `null` when either side has no known background.
+         */
+        private fun surfaceShells(figma: ContainerNode, repeat: RepeatNode): Pair<ContainerNode, ContainerNode>? {
+            val item = repeat.nodes.singleOrNull() as? ContainerNode ?: return null
+            if (figma.style.background !is IrValue.Known || item.style.background !is IrValue.Known) return null
+            fun shell(node: ContainerNode) = ContainerNode(
+                direction = IrValue.Absent,
+                spacing = IrValue.Absent,
+                padding = IrValue.Absent,
+                id = node.id,
+                name = node.name,
+                sourceLocation = node.sourceLocation,
+                style = StyleProperties(background = node.style.background)
+            )
+            return shell(figma) to shell(item)
         }
 
         /**

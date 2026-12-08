@@ -1,15 +1,20 @@
 package alanna.diff.engine
 
+import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -368,5 +373,68 @@ class ChoiceBranchSelectorTest {
         )
 
         assertEquals(listOf(shoppingList), selected.nodes)
+    }
+
+    /**
+     * Verifies that an empty box that draws a ring, e.g.
+     * `Box(Modifier.size(25.dp).border(2.dp, color, CircleShape))`, is picked for a design ellipse
+     * over a branch that holds an icon. An empty box that draws nothing gives no such evidence, so
+     * the first branch is kept.
+     */
+    @ParameterizedTest(name = "box draws a border={0} -> picks the empty box={1}")
+    @CsvSource("true, true", "false, false")
+    fun `picks an empty painted box for a design shape leaf`(painted: Boolean, picksBox: Boolean) {
+        val ring = StyleProperties(border = IrValue.Known(BorderStroke(2f, ColorValue.Literal("#1F000000"))))
+        val ellipse = LeafNode(kind = LeafKind.GENERIC, name = "Ellipse 2", style = ring)
+        val checked = ChoiceBranch(listOf(
+            ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), name = "Box",
+                children = listOf(LeafNode(kind = LeafKind.ICON, name = "Icon")))
+        ))
+        val empty = ChoiceBranch(listOf(
+            ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), name = "EmptyIndicator",
+                style = if (painted) ring else StyleProperties())
+        ))
+
+        val selected = selector.selectForSingleNode(ellipse, ChoiceNode(branches = listOf(checked, empty)))
+
+        assertEquals(if (picksBox) empty else checked, selected)
+    }
+
+    /**
+     * Verifies that two icon branches that only differ by tint are told apart by the design icon's
+     * tint, e.g. `Correct -> Icon(tint = Blue)` and `Incorrect -> Icon(tint = Red)` in a frame
+     * without Auto Layout.
+     */
+    @ParameterizedTest(name = "design tint {0} -> picks branch {1}")
+    @CsvSource("#FF007AFF, 0", "#FFFF3B30, 1")
+    fun `picks the icon branch with the design tint`(designTint: String, expectedIndex: Int) {
+        val design = listOf(LeafNode(kind = LeafKind.ICON, tint = IrValue.Known(ColorValue.Literal(designTint))))
+        val branches = listOf("#FF007AFF", "#FFFF3B30").map { tint ->
+            ChoiceBranch(listOf(LeafNode(kind = LeafKind.ICON, name = "Icon", tint = IrValue.Known(ColorValue.Literal(tint)))))
+        }
+
+        val selected = selector.selectInUnorderedOrOverlayContainer(ChoiceNode(branches = branches), design)
+
+        assertEquals(branches[expectedIndex], selected)
+    }
+
+    /**
+     * Verifies that an optional choice keeps an empty box that draws the design's ring, e.g.
+     * `if (!selected) Box(Modifier.border(...))` against an ellipse in a frame without Auto Layout.
+     * An empty box that draws nothing is not related to the ellipse, so the empty alternative wins.
+     */
+    @ParameterizedTest(name = "box draws a border={0} -> keeps the box={1}")
+    @CsvSource("true, true", "false, false")
+    fun `keeps an optional painted box that pairs with a design shape`(painted: Boolean, keepsBox: Boolean) {
+        val ring = StyleProperties(border = IrValue.Known(BorderStroke(2f, ColorValue.Literal("#1F000000"))))
+        val design = listOf(LeafNode(kind = LeafKind.GENERIC, name = "Ellipse 2", style = ring), text("0 times"))
+        val box = ChoiceBranch(listOf(
+            ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), name = "EmptyIndicator",
+                style = if (painted) ring else StyleProperties())
+        ))
+
+        val selected = selector.selectInUnorderedOrOverlayContainer(ChoiceNode(branches = listOf(box), isOptional = true), design)
+
+        assertEquals(keepsBox, selected == box)
     }
 }

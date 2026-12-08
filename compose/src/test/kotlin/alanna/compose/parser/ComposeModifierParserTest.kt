@@ -1367,7 +1367,9 @@ class ComposeModifierParserTest {
         "horizontalScroll(rememberScrollState())",
         "scrollable(rememberScrollableState { 0f }, Orientation.Vertical)",
         "focusable()",
-        "pointerInput(Unit) {}"
+        "pointerInput(Unit) {}",
+        "selectableGroup()",
+        "clearAndSetSemantics {}"
     ])
     fun `recognizes standard window insets and scroll modifiers as layout neutral`(
         modifierCall: String,

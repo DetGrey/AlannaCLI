@@ -7,6 +7,10 @@ plugins {
 application {
     applicationName = "alanna"
     mainClass.set("alanna.cli.MainKt")
+    // Start-up options for a short-lived CLI (NFR-01/NFR-02). Most cold time is JVM class loading and
+    // JIT warm-up, not validation work. The C1 compiler and the serial collector start faster
+    // (one measured screen: 5.1 s -> 3.6 s wall time), and warm --watch runs measured the same.
+    applicationDefaultJvmArgs = listOf("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
 }
 
 distributions {

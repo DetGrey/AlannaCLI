@@ -7,6 +7,7 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -25,12 +26,15 @@ import alanna.figma.model.FigmaBoundingBox
 import alanna.figma.model.FigmaColor
 import alanna.figma.model.FigmaCounterAxisAlign
 import alanna.figma.model.FigmaFrameNode
+import alanna.figma.model.FigmaGradientHandle
+import alanna.figma.model.FigmaGradientStop
 import alanna.figma.model.FigmaInstanceNode
-import alanna.figma.model.loadFigmaScreenFixture
+import alanna.figma.model.FigmaJsonParser
 import alanna.figma.model.FigmaLayoutMode
 import alanna.figma.model.FigmaLayoutPositioning
-import alanna.figma.model.FigmaLayoutWrap
 import alanna.figma.model.FigmaLayoutSizing
+import alanna.figma.model.FigmaLayoutWrap
+import alanna.figma.model.FigmaNode
 import alanna.figma.model.FigmaPaint
 import alanna.figma.model.FigmaPaintType
 import alanna.figma.model.FigmaPrimaryAxisAlign
@@ -39,6 +43,7 @@ import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaTextStyle
 import alanna.figma.model.FigmaUnknownNode
 import alanna.figma.model.FigmaVectorNode
+import alanna.figma.model.loadFigmaScreenFixture
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -47,6 +52,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -106,6 +112,60 @@ class FigmaIrTransformerTest {
     }
 
     companion object {
+        private val BAR_GREY = FigmaColor(0.976f, 0.976f, 0.976f, 1f)
+
+        private fun solidPaint(color: FigmaColor) = FigmaPaint(type = FigmaPaintType.SOLID, color = color)
+
+        private fun shape(id: String, type: String) = FigmaVectorNode(id = id, name = id, type = type)
+
+        private fun drawingInstance(
+            children: List<FigmaNode>,
+            fills: List<FigmaPaint> = emptyList()
+        ) = FigmaInstanceNode(id = "icon", name = "Home", fills = fills, children = children)
+
+        /**
+         * Provides frames that are or are not one vector drawing.
+         */
+        @JvmStatic
+        fun vectorDrawingCases(): List<Arguments> = listOf(
+            Arguments.of("path and line", drawingInstance(listOf(shape("v", "VECTOR"), shape("l", "LINE"))), true),
+            Arguments.of(
+                "grouped star and ellipse",
+                drawingInstance(
+                    listOf(
+                        FigmaFrameNode(id = "g", type = "GROUP", fills = emptyList(), children = listOf(shape("s", "STAR"))),
+                        shape("e", "ELLIPSE")
+                    )
+                ),
+                true
+            ),
+            Arguments.of("rectangle and ellipse", drawingInstance(listOf(shape("r", "RECTANGLE"), shape("e", "ELLIPSE"))), false),
+            Arguments.of("one path", drawingInstance(listOf(shape("v", "VECTOR"), shape("h", "LINE").copy(visible = false))), false),
+            Arguments.of(
+                "path and text",
+                drawingInstance(listOf(shape("v", "VECTOR"), shape("l", "LINE"), FigmaTextNode(id = "t", characters = "Home"))),
+                false
+            ),
+            Arguments.of(
+                "fill in the bar colour",
+                drawingInstance(listOf(shape("v", "VECTOR"), shape("l", "LINE")), listOf(solidPaint(BAR_GREY))),
+                true
+            ),
+            Arguments.of(
+                "fill in another colour",
+                drawingInstance(
+                    listOf(shape("v", "VECTOR"), shape("l", "LINE")),
+                    listOf(solidPaint(FigmaColor(0f, 0.48f, 1f, 1f)))
+                ),
+                false
+            ),
+            Arguments.of(
+                "Auto Layout row",
+                drawingInstance(listOf(shape("v", "VECTOR"), shape("l", "LINE"))).copy(layoutMode = FigmaLayoutMode.HORIZONTAL),
+                false
+            )
+        )
+
         /**
          * Provides absent and unreadable Figma fill cases.
          */
@@ -203,6 +263,53 @@ class FigmaIrTransformerTest {
         val root = assertIs<ContainerNode>(FigmaIrTransformer.transform(figmaRoot))
 
         assertNull(root.flow)
+    }
+
+    /**
+     * Checks that every visible layer records its bounding box, so a frame without Auto Layout can be
+     * compared by position. A hidden layer records nothing.
+     */
+    @ParameterizedTest(name = "visible={0}")
+    @ValueSource(booleans = [true, false])
+    fun `records the bounds of a text layer in a frame without auto layout`(visible: Boolean) {
+        val text = FigmaTextNode(
+            id = "1:2",
+            name = "Heading",
+            characters = "Heading",
+            visible = visible,
+            absoluteBoundingBox = FigmaBoundingBox(x = 34f, y = 120f, width = 200f, height = 41f)
+        )
+        val frame = FigmaFrameNode(
+            id = "1:1",
+            absoluteBoundingBox = FigmaBoundingBox(x = 10f, y = 0f, width = 375f, height = 812f),
+            children = listOf(text)
+        )
+
+        val bounds = FigmaIrTransformer.collectDesignBounds(frame)["1:2"]
+
+        assertEquals(if (visible) DesignBounds(left = 34f, top = 120f, right = 234f, bottom = 161f) else null, bounds)
+    }
+
+    /**
+     * Checks that a text layer's own opacity is multiplied into its fill colour, as Figma draws it.
+     */
+    @ParameterizedTest(name = "text layer opacity {0} gives {1}")
+    @CsvSource(
+        "0.5, #80000000",
+        "1.0, #FF000000"
+    )
+    fun `applies the text layer opacity to the text colour`(layerOpacity: Float, expectedHex: String) {
+        val text = FigmaTextNode(
+            id = "1:2",
+            name = "Caption",
+            characters = "Caption",
+            opacity = layerOpacity,
+            fills = listOf(FigmaPaint(type = FigmaPaintType.SOLID, color = FigmaColor(r = 0f, g = 0f, b = 0f, a = 1f)))
+        )
+
+        val node = assertIs<TextNode>(FigmaIrTransformer.transform(text))
+
+        assertEquals(IrValue.Known(ColorValue.Literal(expectedHex)), node.color)
     }
 
     /**
@@ -440,6 +547,30 @@ class FigmaIrTransformerTest {
         val mapped = assertIs<TextNode>(FigmaIrTransformer.transform(textNode))
         val expected = expectedAlign?.let { IrValue.Known(it) } ?: IrValue.Unknown("Figma text alignment is missing or unsupported")
         assertEquals(expected, mapped.textAlign)
+    }
+
+    /**
+     * A one-line text box that grows with its text (`WIDTH_AND_HEIGHT`) is as wide as its text, so its
+     * alignment cannot move it and is left out. A text with a line break, or a box with a set width,
+     * keeps its alignment.
+     */
+    @ParameterizedTest(name = "textAutoResize={0}, lineBreak={1} -> aligned={2}")
+    @CsvSource("WIDTH_AND_HEIGHT, false, false", "WIDTH_AND_HEIGHT, true, true", "HEIGHT, false, true")
+    fun `transform leaves out the alignment of a one-line text that hugs its width`(
+        autoResize: String,
+        lineBreak: Boolean,
+        aligned: Boolean
+    ) {
+        val textNode = FigmaTextNode(
+            id = "1:39",
+            name = "Heading",
+            characters = if (lineBreak) "First line\nSecond line" else "Heading",
+            style = FigmaTextStyle(textAlignHorizontal = FigmaTextAlignHorizontal.CENTER, textAutoResize = autoResize)
+        )
+
+        val mapped = assertIs<TextNode>(FigmaIrTransformer.transform(textNode))
+
+        assertEquals(if (aligned) IrValue.Known(TextAlign.CENTER) else IrValue.Absent, mapped.textAlign)
     }
 
     /**
@@ -787,8 +918,8 @@ class FigmaIrTransformerTest {
             statusChip.alignment
         )
         assertEquals(CornerRadius.all(8f), statusChip.style.cornerRadius.knownValue())
-        // The transformer leaves linear gradient fills and strokes unresolved.
-        assertEquals(IrValue.Unknown("Figma fill is not a readable solid color"), statusChip.style.background)
+        // The fixture omits the gradient handles and stroke remains unsupported.
+        assertEquals(IrValue.Unknown("Linear gradient start is missing"), statusChip.style.background)
         assertEquals(IrValue.Unknown("Figma stroke is not a readable solid color"), statusChip.style.border.knownValue()?.color)
 
         val chipText = assertIs<TextNode>(findByNodeId(statusChip, "702:4"))
@@ -1297,5 +1428,273 @@ class FigmaIrTransformerTest {
             ),
             leaf.constraints.copy(weight = IrValue.Absent)
         )
+    }
+
+    /**
+     * Checks which frames without Auto Layout are compared as one vector drawing. Only two or more
+     * vector shapes with a drawn path collapse, and the frame may only paint the colour behind it.
+     */
+    @ParameterizedTest(name = "{0} -> icon leaf={2}")
+    @MethodSource("vectorDrawingCases")
+    fun `transform collapses a frame of vector shapes into one icon leaf`(
+        case: String,
+        drawing: FigmaInstanceNode,
+        collapsed: Boolean
+    ) {
+        val root = FigmaFrameNode(
+            id = "root",
+            name = "Bar",
+            layoutMode = FigmaLayoutMode.VERTICAL,
+            fills = listOf(solidPaint(BAR_GREY)),
+            children = listOf(drawing)
+        )
+
+        val child = assertIs<ContainerNode>(FigmaIrTransformer.transform(root)).children.single()
+
+        assertEquals(collapsed, child is LeafNode && child.kind == LeafKind.ICON, case)
+    }
+
+    /**
+     * Checks that a collapsed drawing in one colour keeps that colour as its tint, while a drawing in
+     * two colours gets an unknown tint.
+     */
+    @ParameterizedTest(name = "second shape red={0} -> known tint={1}")
+    @CsvSource("0.0, true", "1.0, false")
+    fun `transform reads the tint of a vector drawing only when it uses one colour`(
+        secondRed: Float,
+        knownTint: Boolean
+    ) {
+        val drawing = drawingInstance(
+            listOf(
+                FigmaVectorNode(id = "a", type = "VECTOR", fills = listOf(solidPaint(FigmaColor(0f, 0f, 0f, 1f)))),
+                FigmaVectorNode(id = "b", type = "VECTOR", fills = listOf(solidPaint(FigmaColor(secondRed, 0f, 0f, 1f))))
+            )
+        )
+        val root = FigmaFrameNode(id = "root", layoutMode = FigmaLayoutMode.VERTICAL, children = listOf(drawing))
+
+        val leaf = assertIs<LeafNode>(assertIs<ContainerNode>(FigmaIrTransformer.transform(root)).children.single())
+
+        assertEquals(knownTint, leaf.tint is IrValue.Known)
+    }
+
+    /**
+     * Checks that a text holding only icon-font glyphs (Unicode private use) becomes an icon leaf,
+     * while words, or words mixed with a glyph, stay text.
+     */
+    @ParameterizedTest(name = "characters code points={0} -> icon={1}")
+    @CsvSource("'1048949', true", "'57344 32 57345', true", "'72 105', false", "'1048949 72', false")
+    fun `transform maps an icon-font glyph text to an icon leaf`(codePoints: String, icon: Boolean) {
+        val characters = codePoints.split(' ').map(String::toInt).joinToString("") { String(Character.toChars(it)) }
+        val glyph = FigmaTextNode(id = "t", name = "Symbol", characters = characters)
+        val root = FigmaFrameNode(id = "root", layoutMode = FigmaLayoutMode.VERTICAL, children = listOf(glyph))
+
+        val child = assertIs<ContainerNode>(FigmaIrTransformer.transform(root)).children.single()
+
+        assertEquals(icon, child is LeafNode && child.kind == LeafKind.ICON)
+    }
+
+    /**
+     * Checks that an icon glyph takes its text colour as tint and leaves a hugging size unknown,
+     * because the text box measures the font and not the symbol.
+     */
+    @Test
+    fun `transform gives an icon glyph its text colour and an unknown hugging size`() {
+        val glyph = FigmaTextNode(
+            id = "t",
+            characters = String(Character.toChars(0x100175)),
+            fills = listOf(solidPaint(FigmaColor(0f, 0f, 0f, 1f))),
+            layoutSizingHorizontal = FigmaLayoutSizing.HUG
+        )
+        val root = FigmaFrameNode(id = "root", layoutMode = FigmaLayoutMode.VERTICAL, children = listOf(glyph))
+
+        val leaf = assertIs<LeafNode>(assertIs<ContainerNode>(FigmaIrTransformer.transform(root)).children.single())
+
+        assertEquals(
+            listOf(IrValue.Known(ColorValue.Literal("#FF000000")), IrValue.Unknown("Icon glyph size follows its font")),
+            listOf(leaf.tint, leaf.constraints.horizontal)
+        )
+    }
+
+    /**
+     * Checks that a filled inset shape and the next layer drawn inside it become one container painted
+     * like the shape, e.g. an inner circle with a glyph symbol. A layer outside the shape stays a sibling.
+     */
+    @ParameterizedTest(name = "symbol x={0} -> wrapped={1}")
+    @CsvSource("20, true", "120, false")
+    fun `transform wraps the layers drawn inside an inset shape`(symbolX: Float, wrapped: Boolean) {
+        val group = FigmaFrameNode(
+            id = "g",
+            type = "GROUP",
+            fills = emptyList(),
+            absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 155f, height = 155f),
+            children = listOf(
+                FigmaVectorNode(
+                    id = "inner",
+                    type = "ELLIPSE",
+                    fills = listOf(solidPaint(FigmaColor(0f, 0.8f, 0.3f, 1f))),
+                    absoluteBoundingBox = FigmaBoundingBox(x = 10f, y = 10f, width = 135f, height = 135f)
+                ),
+                FigmaTextNode(
+                    id = "symbol",
+                    characters = String(Character.toChars(0x100185)),
+                    absoluteBoundingBox = FigmaBoundingBox(x = symbolX, y = 40f, width = 40f, height = 40f)
+                )
+            )
+        )
+        val root = FigmaFrameNode(id = "root", layoutMode = FigmaLayoutMode.VERTICAL, children = listOf(group))
+
+        val badge = assertIs<ContainerNode>(assertIs<ContainerNode>(FigmaIrTransformer.transform(root)).children.single())
+        val first = badge.children.first()
+
+        assertEquals(
+            if (wrapped) listOf("inner", "1", "circular") else listOf("inner", "2", "leaf"),
+            listOf(
+                first.id,
+                badge.children.size.toString(),
+                if (first is ContainerNode && first.style.cornerRadius == IrValue.Known(CornerRadius.Circular)) "circular" else "leaf"
+            )
+        )
+    }
+
+    /**
+     * Checks that a group without paint takes the paint and circular shape of a first ellipse that
+     * covers the whole group, as the diff leaves that ellipse out as the group's surface.
+     */
+    @Test
+    fun `transform gives a group the paint and shape of its covering first ellipse`() {
+        val green = FigmaColor(0f, 0.8f, 0.3f, 1f)
+        val group = FigmaFrameNode(
+            id = "g",
+            type = "GROUP",
+            fills = emptyList(),
+            cornerRadius = 24f,
+            absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 155f, height = 155f),
+            children = listOf(
+                FigmaVectorNode(
+                    id = "outer",
+                    type = "ELLIPSE",
+                    fills = listOf(solidPaint(green)),
+                    absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 155f, height = 155f)
+                ),
+                FigmaVectorNode(id = "symbol", type = "VECTOR")
+            )
+        )
+        val root = FigmaFrameNode(id = "root", layoutMode = FigmaLayoutMode.VERTICAL, children = listOf(group))
+
+        val badge = assertIs<ContainerNode>(assertIs<ContainerNode>(FigmaIrTransformer.transform(root)).children.single())
+
+        assertEquals(IrValue.Known(CornerRadius.Circular), badge.style.cornerRadius)
+    }
+
+    /**
+     * Checks that an inset shape is only wrapped around a single text or leaf. A shape with two layers
+     * or a group on top stays a sibling of those layers.
+     */
+    @ParameterizedTest(name = "{0} -> wrapped={1}")
+    @CsvSource("one text, true", "two texts, false", "one group, false")
+    fun `transform wraps an inset shape only around a single text or leaf`(case: String, wrapped: Boolean) {
+        fun text(id: String, y: Float) = FigmaTextNode(
+            id = id,
+            characters = id,
+            absoluteBoundingBox = FigmaBoundingBox(x = 20f, y = y, width = 60f, height = 20f)
+        )
+        val onTop = when (case) {
+            "one text" -> listOf(text("Title", 20f))
+            "two texts" -> listOf(text("Title", 20f), text("Body", 50f))
+            else -> listOf(
+                FigmaFrameNode(
+                    id = "content",
+                    type = "GROUP",
+                    fills = emptyList(),
+                    absoluteBoundingBox = FigmaBoundingBox(x = 20f, y = 20f, width = 60f, height = 50f),
+                    children = listOf(text("Title", 20f), text("Body", 50f))
+                )
+            )
+        }
+        val group = FigmaFrameNode(
+            id = "g",
+            type = "GROUP",
+            fills = emptyList(),
+            absoluteBoundingBox = FigmaBoundingBox(x = 0f, y = 0f, width = 155f, height = 155f),
+            children = listOf(
+                FigmaVectorNode(
+                    id = "panel",
+                    type = "RECTANGLE",
+                    fills = listOf(solidPaint(FigmaColor(1f, 1f, 1f, 1f))),
+                    absoluteBoundingBox = FigmaBoundingBox(x = 10f, y = 10f, width = 135f, height = 100f)
+                )
+            ) + onTop
+        )
+        val root = FigmaFrameNode(id = "root", layoutMode = FigmaLayoutMode.VERTICAL, children = listOf(group))
+
+        val mapped = assertIs<ContainerNode>(assertIs<ContainerNode>(FigmaIrTransformer.transform(root)).children.single())
+
+        assertEquals(wrapped, mapped.children.first() is ContainerNode, case)
+    }
+
+    /**
+     * Checks that a linear gradient running exactly from top to bottom or from left to right is read
+     * as a gradient with that direction, and that a diagonal gradient stays unknown.
+     */
+    @ParameterizedTest(name = "handles ({0},{1}) -> ({2},{3}) -> {4}")
+    @CsvSource("0.5, 0, 0.5, 1, VERTICAL", "0, 0.5, 1, 0.5, HORIZONTAL", "0, 0, 1, 1, unknown")
+    fun `transform maps a vertical or horizontal linear gradient`(
+        startX: Float,
+        startY: Float,
+        endX: Float,
+        endY: Float,
+        expected: String
+    ) {
+        val card = FigmaFrameNode(
+            id = "card",
+            layoutMode = FigmaLayoutMode.VERTICAL,
+            fills = listOf(
+                FigmaPaint(
+                    type = FigmaPaintType.GRADIENT_LINEAR,
+                    gradientStops = listOf(
+                        FigmaGradientStop(position = 0f, color = FigmaColor(0f, 0f, 0f, 1f)),
+                        FigmaGradientStop(position = 1f, color = FigmaColor(1f, 1f, 1f, 1f))
+                    ),
+                    gradientHandlePositions = listOf(
+                        FigmaGradientHandle(startX, startY),
+                        FigmaGradientHandle(endX, endY),
+                        FigmaGradientHandle(0f, 1f)
+                    )
+                )
+            )
+        )
+
+        val background = assertIs<ContainerNode>(FigmaIrTransformer.transform(card)).style.background
+
+        val read = when (background) {
+            is IrValue.Unknown -> "unknown"
+            else -> (background.knownValue() as? BackgroundStyle.Gradient)?.orientation?.name
+        }
+        assertEquals(expected, read)
+    }
+
+    /**
+     * Checks that the stroke sides are read from `individualStrokeWeights`: a line under a cell gives
+     * the bottom edge, and a stroke without per-side widths is drawn on all four edges.
+     */
+    @ParameterizedTest(name = "weights {0} -> edges {1}")
+    @CsvSource("'0 0 0.5 0', BOTTOM", "'0 1 0 1', END START", "none, all")
+    fun `transform reads the edges a stroke is drawn on`(weights: String, expected: String) {
+        val perSide = weights.takeUnless { it == "none" }?.split(" ")?.let { (top, right, bottom, left) ->
+            """"individualStrokeWeights": { "top": $top, "right": $right, "bottom": $bottom, "left": $left },"""
+        }.orEmpty()
+        val json = """
+            {
+              "id": "1:1", "name": "Content", "type": "FRAME", "layoutMode": "VERTICAL",
+              "strokes": [{ "type": "SOLID", "color": { "r": 0, "g": 0, "b": 0, "a": 1 } }],
+              $perSide
+              "strokeWeight": 0.5
+            }
+        """.trimIndent()
+
+        val border = assertIs<ContainerNode>(FigmaIrTransformer.transform(FigmaJsonParser.parseNode(json))).style.border
+
+        val edges = border.knownValue()?.edges?.map { it.name }?.sorted()?.joinToString(" ") ?: "all"
+        assertEquals(expected, edges)
     }
 }

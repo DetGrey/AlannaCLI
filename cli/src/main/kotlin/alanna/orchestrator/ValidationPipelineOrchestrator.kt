@@ -11,11 +11,12 @@ import alanna.compose.psi.PsiAstCache
 import alanna.compose.psi.PsiEnvironmentManager
 import alanna.compose.psi.TargetComposableResolution
 import alanna.compose.psi.TargetComposableResolver
-import alanna.core.ir.LayoutNode
 import alanna.core.ir.ComposeMatchHints
 import alanna.core.ir.ComposeMatchHintsBuilder
+import alanna.core.ir.DesignBounds
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.LayoutMatchHints
+import alanna.core.ir.LayoutNode
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectSuggestedTokenWarnings
 import alanna.core.ir.transform.desugarSpacers
@@ -106,7 +107,7 @@ open class ValidationPipelineOrchestrator(
             is IrResult.Failure -> return result.error
             is IrResult.Success -> result
         }
-        val watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles()
+        val watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles() + composeResult.resourceFiles
 
         val figmaResult = when (val result = extractFigmaIr(request.target, request.options, profiler, comparison = true)) {
             is IrResult.Failure -> return result.error
@@ -116,7 +117,7 @@ open class ValidationPipelineOrchestrator(
         val context = ValidationContext(
             toleranceDp = request.toleranceDp,
             preDiffWarnings = composeResult.warnings,
-            matchHints = LayoutMatchHints(figmaResult.designHints, composeResult.composeHints)
+            matchHints = LayoutMatchHints(figmaResult.designHints, composeResult.composeHints, figmaResult.designBounds)
         )
         val diagnostics = measurePhase(profiler, PipelinePhase.DIFFING) {
             diffEngine.diff(
@@ -223,11 +224,17 @@ open class ValidationPipelineOrchestrator(
 
         return try {
             val hints = if (collectMatchHints) ComposeMatchHintsBuilder() else null
-            val rawIr = transformComposeAst(parsedFile, resolution, profiler, hints)
+            val resourceFiles = linkedSetOf<Path>()
+            val rawIr = transformComposeAst(parsedFile, resolution, profiler, hints, resourceFiles)
             val (ir, warnings) = measurePhase(profiler, PipelinePhase.COMPOSE_PASSES) {
                 normalizeComposeIr(rawIr, includeSuggestedTokenWarnings, hints?.let { it::replaceNode })
             }
-            IrResult.Success(ir = ir, warnings = warnings, composeHints = hints?.build() ?: ComposeMatchHints.EMPTY)
+            IrResult.Success(
+                ir = ir,
+                warnings = warnings,
+                composeHints = hints?.build() ?: ComposeMatchHints.EMPTY,
+                resourceFiles = resourceFiles
+            )
         } catch (e: Exception) {
             IrResult.Failure(
                 PipelineFailure.SourceError(
@@ -326,19 +333,23 @@ open class ValidationPipelineOrchestrator(
      * @param resolution Target Composable resolution and intra-file function map.
      * @param profiler Optional phase profiler capturing `COMPOSE_THEME` and `COMPOSE_IR` durations separately.
      * @param matchHints Collector for information used to match the extracted layout.
+     * @param resourceFiles Receives each resource file read during extraction, e.g. `res/values/strings.xml`,
+     * so `--watch` reruns when it changes.
      * @return Unnormalized [LayoutNode] root produced by [composeTransformer].
      */
     private fun transformComposeAst(
         parsedFile: ParsedKotlinFile,
         resolution: TargetComposableResolution,
         profiler: PipelineProfiler?,
-        matchHints: ComposeMatchHintsBuilder?
+        matchHints: ComposeMatchHintsBuilder?,
+        resourceFiles: MutableSet<Path>
     ): LayoutNode {
         if (profiler == null) {
             return composeTransformer.transform(
                 parsedFile = parsedFile,
                 resolution = resolution,
-                matchHints = matchHints
+                matchHints = matchHints,
+                onResourceRead = { resourceFiles.add(it) }
             )
         }
 
@@ -349,7 +360,8 @@ open class ValidationPipelineOrchestrator(
             resolution = resolution,
             nanoTimeProvider = nanoTimeProvider,
             onThemeResolved = { themeDurationNanos = it },
-            matchHints = matchHints
+            matchHints = matchHints,
+            onResourceRead = { resourceFiles.add(it) }
         )
         val totalTransformNanos = (nanoTimeProvider() - transformStart).coerceAtLeast(0L)
         // Clamp theme lookup time to the total transform duration to avoid negative COMPOSE_IR remainder on clock jitter.
@@ -433,8 +445,9 @@ open class ValidationPipelineOrchestrator(
             val result = measurePhase(profiler, PipelinePhase.FIGMA_IR) {
                 val rawIr = figmaTransformer.transform(ingestion.document)
                 val designHints = figmaTransformer.collectDesignSectionHints(ingestion.document)
+                val designBounds = figmaTransformer.collectDesignBounds(ingestion.document)
                 val ir = if (comparison) rawIr.pruneSystemUiNodes(matchHints = LayoutMatchHints(designHints)) else rawIr
-                IrResult.Success(ir = ir.flattenRedundantBoxes().node, designHints = designHints)
+                IrResult.Success(ir = ir.flattenRedundantBoxes().node, designHints = designHints, designBounds = designBounds)
             }
             if (enableInMemoryCache) {
                 storeFigmaIrInCache(target, result, comparison)
@@ -529,7 +542,9 @@ open class ValidationPipelineOrchestrator(
             val ir: LayoutNode,
             val warnings: List<PreDiffWarning> = emptyList(),
             val composeHints: ComposeMatchHints = ComposeMatchHints.EMPTY,
-            val designHints: Map<String, DesignSectionHints> = emptyMap()
+            val designHints: Map<String, DesignSectionHints> = emptyMap(),
+            val designBounds: Map<String, DesignBounds> = emptyMap(),
+            val resourceFiles: Set<Path> = emptySet()
         ) : IrResult
 
         data class Failure(val error: PipelineFailure) : IrResult

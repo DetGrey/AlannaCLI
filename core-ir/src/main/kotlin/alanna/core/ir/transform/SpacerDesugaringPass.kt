@@ -57,6 +57,11 @@ fun LayoutNode.desugarSpacers(onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)
  * Keeps spacers that cannot be represented by those measurements.
  */
 private fun ContainerNode.desugarContainer(onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)?): ContainerNode {
+    // An empty, unpainted child such as `Box(Modifier.weight(1f)) {}` only takes up space, like a Spacer.
+    val spacerChildren = children.map { it.asSpacerWhenInvisible(onNodeReplaced) }
+    if (spacerChildren.indices.any { spacerChildren[it] !== children[it] }) {
+        return copy(children = spacerChildren).desugarContainer(onNodeReplaced)
+    }
     val dir = direction.knownValue()
     if (dir == null || dir == LayoutDirection.STACK || flow != null || children.isEmpty() ||
         spacing == IrValue.Absent || isLazyContainer || scrollContentInsets != IrValue.Absent) {
@@ -298,4 +303,35 @@ private fun MutableMap<PaddingEdge, List<SourceLocation>>.appendLocations(
     if (locations.isNotEmpty()) {
         this[edge] = (this[edge] ?: emptyList()) + locations
     }
+}
+
+/**
+ * Replaces an empty container that draws nothing with a [LeafKind.SPACER] leaf.
+ * A container qualifies when it has no children, no background, border, corner or elevation,
+ * no padding, and is not scrollable, lazy or an overlay. Its size constraints, including a
+ * weight, and its source location move to the spacer.
+ * A container whose only content was removed by a known condition, e.g. `if (label != null)`
+ * with `label = null`, therefore takes part in layout as the space it occupies.
+ *
+ * @param onNodeReplaced Optional observer notified when the container is replaced.
+ * @return The spacer leaf, or this node unchanged.
+ */
+private fun LayoutNode.asSpacerWhenInvisible(onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)?): LayoutNode {
+    val container = this as? ContainerNode ?: return this
+    if (container.children.isNotEmpty() || container.style != StyleProperties() ||
+        container.isScrollable || container.isLazyContainer || container.isOverlay
+    ) return this
+    val padding = container.padding
+    val hasNoPadding = padding is IrValue.Absent || (padding is IrValue.Known && padding.value.isZero)
+    if (!hasNoPadding) return this
+    val spacer = LeafNode(
+        kind = LeafKind.SPACER,
+        id = container.id,
+        name = "Spacer",
+        sourceLocation = container.sourceLocation,
+        constraints = container.constraints,
+        isOptional = container.isOptional
+    )
+    onNodeReplaced?.invoke(this, spacer)
+    return spacer
 }

@@ -34,7 +34,9 @@ data class ModifierValues(
     val offset: IrValue<LayoutOffset>? = null,
     val hasSelfAlignment: Boolean = false,
     val unreadableChain: IrValue.Unknown? = null,
-    val hasHorizontalScroll: Boolean = false
+    val hasHorizontalScroll: Boolean = false,
+    val minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent,
+    val clipsContent: Boolean = false
 ) {
     val hasPadding: Boolean
         get() = !padding.isZero
@@ -55,7 +57,7 @@ data class ModifierValues(
             horizontalSizing == null && verticalSizing == null &&
             background == null && cornerRadius == null && border == null &&
             elevationDp == null && weight == null && aspectRatio == null &&
-            offset == null && !hasSelfAlignment && !hasHorizontalScroll
+            offset == null && !hasSelfAlignment && !hasHorizontalScroll && minimumInteractiveSizeDp == IrValue.Absent && !clipsContent
 
     /**
      * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
@@ -70,7 +72,9 @@ data class ModifierValues(
             weight = if (keepWeight) weight?.let { IrValue.Known(it) } ?: node.constraints.weight else IrValue.Absent,
             aspectRatio = aspectRatio ?: node.constraints.aspectRatio,
             offset = offset ?: node.constraints.offset,
-            hasSelfAlignment = hasSelfAlignment || node.constraints.hasSelfAlignment
+            hasSelfAlignment = hasSelfAlignment || node.constraints.hasSelfAlignment,
+            minimumInteractiveSizeDp = if (minimumInteractiveSizeDp == IrValue.Absent) node.constraints.minimumInteractiveSizeDp
+                else minimumInteractiveSizeDp
         )
         val mergedStyle = node.style.copy(
             background = when {
@@ -80,7 +84,8 @@ data class ModifierValues(
             },
             cornerRadius = cornerRadius ?: node.style.cornerRadius,
             border = border ?: node.style.border,
-            elevationDp = elevationDp ?: node.style.elevationDp
+            elevationDp = elevationDp ?: node.style.elevationDp,
+            clipsContent = clipsContent || node.style.clipsContent
         )
 
         return when (node) {

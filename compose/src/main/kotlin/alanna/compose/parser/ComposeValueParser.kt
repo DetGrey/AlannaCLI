@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.compose.parser.ComposeValueParser.resolveColorExpression
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
@@ -9,10 +10,10 @@ import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.map
 import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
@@ -571,11 +572,15 @@ object ComposeValueParser {
      *
      * @param expr The shape expression from AST.
      * @param themeTokens In-scope theme tokens for resolving project-specific shape tokens.
+     * @param localDeclarations In-scope local `val`s and parameters bound to call-site arguments.
+     * @param followReference Whether a named shape may be followed once to its value.
      * @return Resolved [CornerRadius], or null if unsupported.
      */
     fun extractCornerRadius(
         expr: KtExpression?,
-        themeTokens: ThemeTokensMap = ThemeTokensMap()
+        themeTokens: ThemeTokensMap = ThemeTokensMap(),
+        localDeclarations: Map<String, KtExpression> = emptyMap(),
+        followReference: Boolean = true
     ): CornerRadius? {
         val unwrapped = if (expr != null) KtPsiUtil.deparenthesize(expr) ?: expr else return null
 
@@ -656,7 +661,32 @@ object ComposeValueParser {
             if (resolved != null) return resolved
         }
 
+        // Case 5: A named shape in the same file, e.g. `private val IconShape = RoundedCornerShape(7.dp)`,
+        // or a shape parameter bound to its call-site argument. Followed once.
+        if (unwrapped is KtNameReferenceExpression && followReference) {
+            val value = namedShapeValue(unwrapped, localDeclarations) ?: return null
+            return extractCornerRadius(value, themeTokens, localDeclarations, followReference = false)
+        }
+
         return null
+    }
+
+    /**
+     * Returns the value behind a shape name: the bound call-site argument of a parameter, or the
+     * initializer of an immutable property declared in the same file.
+     *
+     * @param reference Shape name, e.g. `IconShape` in `.background(color, IconShape)`.
+     * @param localDeclarations In-scope local `val`s and parameters bound to call-site arguments.
+     * @return The value expression, or `null` when the name cannot be followed.
+     */
+    private fun namedShapeValue(
+        reference: KtNameReferenceExpression,
+        localDeclarations: Map<String, KtExpression>
+    ): KtExpression? {
+        localDeclarations[reference.getReferencedName()]?.takeIf { it != reference }?.let { return it }
+        val property = PsiExpressionUtils.resolveSameFileDeclaration(reference) as? KtProperty ?: return null
+        if (property.isVar || property.getter != null) return null
+        return property.initializer
     }
 
     /**
@@ -788,7 +818,11 @@ object ComposeValueParser {
                 }
             }
 
-            // Preserve custom object token references (e.g. `Palette.primary`) without guessing theme values.
+            // Read a known custom palette member through its owner and import.
+            is KtDotQualifiedExpression if color is ColorValue.TokenRef -> {
+                val resolved = qualifiedReferenceNames(unwrapped).firstNotNullOfOrNull(themeTokens.palette::get)
+                if (resolved == null) color else ColorValue.Literal(resolved)
+            }
             else -> color
         }
     }

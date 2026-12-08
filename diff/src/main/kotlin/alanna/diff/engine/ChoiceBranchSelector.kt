@@ -120,11 +120,13 @@ class ChoiceBranchSelector(
                 scorer.scoreSemanticSubtreeOverlap(listOf(branchNode), figmaSignals)
             } ?: 0
         }
-        if (hasEmptyAlternative && branch.nodes.all { it is ContainerNode } && semanticOverlap <= 0) {
-            return UNRELATED_OPTIONAL_CONTAINER_SCORE
-        }
         val directBest = branch.nodes.sumOf { branchNode ->
             figmaSiblings.maxOfOrNull { figmaNode -> scorer.scoreForUnorderedMatch(figmaNode, branchNode) } ?: 0
+        }
+        // A container that pairs directly with a design sibling is related, e.g. an empty
+        // `Box(Modifier.border(...))` read as the design's ring ellipse.
+        if (hasEmptyAlternative && branch.nodes.all { it is ContainerNode } && semanticOverlap <= 0 && directBest <= 0) {
+            return UNRELATED_OPTIONAL_CONTAINER_SCORE
         }
         val overlap = branch.nodes.sumOf { branchNode ->
             perChildSignals.maxOfOrNull { figmaSignals ->

@@ -36,23 +36,34 @@ object ComposeArrangementParser {
      * @param call The call expression representing the container.
      * @param argumentName The Compose parameter to look for, such as `verticalArrangement`.
      * @param positionalIndex The zero-based argument position, if supported by the caller.
+     * @param declarations Named values visible at the call, so `spacedBy(ItemGap)` can read `ItemGap = 8.dp`.
      * @return [ParsedArrangement] with spacing and primary-axis placement.
      */
     fun parse(
         call: KtCallExpression,
         argumentName: String,
-        positionalIndex: Int? = null
+        positionalIndex: Int? = null,
+        declarations: Map<String, KtExpression> = emptyMap()
     ): ParsedArrangement {
         val axis = if (argumentName == "horizontalArrangement") LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL
         val argument = PsiExpressionUtils.findArgumentExpression(call, argumentName, positionalIndex)
-        return parseArrangementExpression(argument, axis)
+        return parseArrangementExpression(argument, axis, declarations)
     }
 
     /**
      * Reads an arrangement constant or a `spacedBy` call along the given axis.
      * Keeps a readable gap even when the placement expression is unknown.
+     *
+     * @param expression The arrangement argument, e.g. `Arrangement.spacedBy(ItemGap)`.
+     * @param axis The axis along which the arrangement places the children.
+     * @param declarations Named values visible at the call, used to read a named gap.
+     * @return [ParsedArrangement] with spacing and primary-axis placement.
      */
-    internal fun parseArrangementExpression(expression: KtExpression?, axis: LayoutDirection): ParsedArrangement {
+    internal fun parseArrangementExpression(
+        expression: KtExpression?,
+        axis: LayoutDirection,
+        declarations: Map<String, KtExpression> = emptyMap()
+    ): ParsedArrangement {
         if (expression == null) return ParsedArrangement()
         val gapCall = findSpacedByCall(expression)
         if (gapCall == null) {
@@ -68,7 +79,7 @@ object ComposeArrangementParser {
         // Keep the gap even when the second argument does not tell us where to place the items.
         val (space, alignment) = extractSpacedByArguments(gapCall)
         return ParsedArrangement(
-            spacing = extractSpacing(space).knownOrUnknown("Arrangement gap could not be read"),
+            spacing = extractSpacing(space, declarations).knownOrUnknown("Arrangement gap could not be read"),
             alignment = parseSpacedByAlignment(alignment, axis)
         )
     }
@@ -77,8 +88,17 @@ object ComposeArrangementParser {
      * Reads spacing and placement between the lines of a flow layout on the given axis.
      * An unreadable arrangement can leave both values unknown. Without an arrangement, such as
      * `FlowRow { ... }` with no `verticalArrangement`, the lines are placed with no gap (0dp).
+     *
+     * @param expression The arrangement argument between lines.
+     * @param axis The axis along which the lines are placed.
+     * @param declarations Named values visible at the call, used to read a named gap.
+     * @return [FlowLayout] with line spacing and placement.
      */
-    internal fun parseFlowLines(expression: KtExpression?, axis: LayoutDirection): FlowLayout {
+    internal fun parseFlowLines(
+        expression: KtExpression?,
+        axis: LayoutDirection,
+        declarations: Map<String, KtExpression> = emptyMap()
+    ): FlowLayout {
         if (expression == null) return FlowLayout(lineSpacing = IrValue.Known(Spacing.Uniform(0f)))
         val gapCall = findSpacedByCall(expression)
         if (gapCall == null) {
@@ -91,7 +111,7 @@ object ComposeArrangementParser {
         val (space, alignment) = extractSpacedByArguments(gapCall)
         val gap = space?.let(KtPsiUtil::deparenthesize)?.takeIf { PsiExpressionUtils.extractCallExpression(it) == null }
         return FlowLayout(
-            lineSpacing = extractSpacing(gap).knownOrUnknown("Flow line spacing could not be read"),
+            lineSpacing = extractSpacing(gap, declarations).knownOrUnknown("Flow line spacing could not be read"),
             lineArrangement = parseSpacedByAlignment(alignment, axis)
         )
     }
@@ -140,8 +160,15 @@ object ComposeArrangementParser {
         return space to alignment
     }
 
-    internal fun extractSpacing(expression: KtExpression?): Spacing? =
-        when (val dimension = ComposeValueParser.extractDimension(expression)) {
+    /**
+     * Reads a gap such as `8.dp`, a theme token, or a named value like `ItemGap` from [declarations].
+     *
+     * @param expression The gap expression.
+     * @param declarations Named values visible at the call.
+     * @return The gap as [Spacing], or `null` when it cannot be read.
+     */
+    internal fun extractSpacing(expression: KtExpression?, declarations: Map<String, KtExpression> = emptyMap()): Spacing? =
+        when (val dimension = ComposeValueParser.extractDimension(expression, declarations)) {
             is DimensionValue.Literal -> Spacing.Uniform(dimension.dp)
             is DimensionValue.TokenRef -> Spacing.Token(dimension)
             null -> null

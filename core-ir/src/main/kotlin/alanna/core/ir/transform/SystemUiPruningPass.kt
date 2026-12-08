@@ -2,15 +2,18 @@ package alanna.core.ir.transform
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.NavigationRegion
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Immutable Parr Pattern 15 Tree Rewriter that prunes OS system-chrome overlays
@@ -57,6 +60,7 @@ private fun LayoutNode.pruneSystemUiAtDepth(
             children.mapIndexedNotNull { index, child ->
                 when {
                     isSystemUiOverlayName(child.name) -> null
+                    depth == 1 && index == 0 && isSeparatedStatusBand(child, matchHints) -> null
                     // Generic-named status bar exported without a recognizable layer name.
                     isAtScreenTop(child, depth, index, matchHints, screenTop) &&
                         isClockStatusBar(child, matchHints) -> null
@@ -90,6 +94,80 @@ private fun pruneOverlayNodes(
 }
 
 private const val MAX_STATUS_BAR_HEIGHT_DP: Float = 44f
+/** Largest height of a status band that sits above a top bar's own row, e.g. a 54 dp inset area. */
+private const val MAX_INSET_BAND_HEIGHT_DP: Float = 64f
+
+/**
+ * Recognizes the status band at the top of a top bar layer, e.g. a `Top Navigation` layer with a
+ * 48 dp band holding `Status Bar` above a row with the back button and the title.
+ * The band qualifies when this wrapper is a top navigation region with exactly two children,
+ * the second child is a horizontal row, the band starts at the wrapper's top, ends before the row
+ * and is at most [MAX_INSET_BAND_HEIGHT_DP] high, holds a system layer such as `Status Bar`, and
+ * all its other layers are decoration (see [BandBackdrop]).
+ *
+ * @param child First child of this wrapper, the candidate band.
+ * @param hints Original design bounds, looked up by layer ID.
+ * @return `true` when [child] can be removed as system UI.
+ */
+private fun ContainerNode.isSeparatedStatusBand(child: LayoutNode, hints: LayoutMatchHints): Boolean {
+    if (NavigationRegion.fromLabel(name) != NavigationRegion.TOP || children.size != 2 || child !is ContainerNode) return false
+    val content = children[1] as? ContainerNode ?: return false
+    if (content.direction.knownValue() != LayoutDirection.HORIZONTAL) return false
+    val wrapper = hints.findDesignSection(this)?.verticalBounds ?: return false
+    val band = hints.findDesignSection(child)?.verticalBounds ?: return false
+    val row = hints.findDesignSection(content)?.verticalBounds ?: return false
+    if (abs(band.top - wrapper.top) > 1f || band.bottom > row.top + 1f ||
+        band.bottom - band.top !in 1f..MAX_INSET_BAND_HEIGHT_DP
+    ) return false
+    val backdrop = BandBackdrop(hints, band.top, hints.findDesignSection(this)?.widthDp)
+    return child.children.any { isSystemUiOverlayName(it.name) } &&
+        child.children.filterNot { isSystemUiOverlayName(it.name) }.all(backdrop::isDecorative)
+}
+
+/** Minimum share of the navigation shell's width that a vector backdrop must cover. */
+private const val MIN_BACKDROP_WIDTH_SHARE: Float = 0.95f
+
+/**
+ * Decides which layers of a status band are decoration rather than application content.
+ *
+ * @property hints Original design bounds, looked up by layer ID.
+ * @property bandTop Top edge of the status band in design coordinates.
+ * @property shellWidthDp Width of the navigation shell, or `null` when it is unknown.
+ */
+private class BandBackdrop(
+    private val hints: LayoutMatchHints,
+    private val bandTop: Float,
+    private val shellWidthDp: Float?
+) {
+    /**
+     * Returns `true` when [node] only contains decorative shapes.
+     * Plain shapes always qualify. A vector shape, such as a boolean operation that Figma
+     * conversion labels as an icon, qualifies only as a full-width backdrop starting at the
+     * band's top. Smaller icons and all text stay in scope.
+     *
+     * @param node Band child to inspect.
+     * @return `true` when [node] can be removed with the status band.
+     */
+    fun isDecorative(node: LayoutNode): Boolean = when (node) {
+        is ContainerNode -> node.children.all(::isDecorative)
+        is LeafNode -> node.kind == LeafKind.GENERIC || (node.kind == LeafKind.ICON && spansBand(node))
+        else -> false
+    }
+
+    /**
+     * Checks the original bounds, e.g. a 375 dp wide shape at the top of a 375 dp wide shell.
+     *
+     * @param node Vector shape inside the band.
+     * @return `true` when [node] starts at the band's top and covers nearly the full shell width.
+     */
+    private fun spansBand(node: LeafNode): Boolean {
+        val shellWidth = shellWidthDp ?: return false
+        val section = hints.findDesignSection(node) ?: return false
+        val top = section.verticalBounds?.top ?: return false
+        val width = section.widthDp ?: return false
+        return abs(top - bandTop) <= 1f && width >= shellWidth * MIN_BACKDROP_WIDTH_SHARE
+    }
+}
 
 private val CLOCK_TEXT_REGEX: Regex = Regex("""(?:[01]?\d|2[0-3]):[0-5]\d""")
 
@@ -129,12 +207,17 @@ private fun statusBarLeaves(node: LayoutNode): Sequence<LayoutNode> =
 /**
  * Returns `true` when [rawName] matches a known OS system-chrome overlay name
  * (exact match or followed by whitespace, `/`, `-`, or `_`).
+ * Spaces inside the name are ignored, so `HomeIndicator` matches `Home Indicator`.
  */
 internal fun isSystemUiOverlayName(rawName: String?): Boolean {
     if (rawName.isNullOrBlank()) return false
     val normalized = rawName.trim().lowercase(Locale.ROOT)
     return SYSTEM_UI_PREFIXES.any { prefix ->
-        normalized == prefix ||
-            (normalized.startsWith(prefix) && normalized[prefix.length] in charArrayOf(' ', '/', '-', '_'))
+        isOverlayPrefix(normalized, prefix) || isOverlayPrefix(normalized, prefix.replace(" ", ""))
     }
 }
+
+/** Checks for `prefix` alone or followed by a separator, e.g. `statusbar / iphone 13`. */
+private fun isOverlayPrefix(normalized: String, prefix: String): Boolean =
+    normalized == prefix ||
+        (normalized.startsWith(prefix) && normalized[prefix.length] in charArrayOf(' ', '/', '-', '_'))

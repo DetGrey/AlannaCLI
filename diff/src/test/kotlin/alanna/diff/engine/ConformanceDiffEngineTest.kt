@@ -1,20 +1,28 @@
 package alanna.diff.engine
 
+import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DesignBounds
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
@@ -22,6 +30,7 @@ import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
+import alanna.core.ir.TextSourceKind
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.rules.CompositeRuleEngine
 import alanna.diff.rules.SizingConstraintRule
@@ -30,6 +39,7 @@ import alanna.diff.rules.StyleTokenRule
 import alanna.diff.rules.TopologyRule
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -2041,5 +2051,523 @@ class ConformanceDiffEngineTest {
         )
 
         assertEquals(1, NodeSimilarityScorer.countSharedKnownTexts(shallowFigma, deepCompose))
+    }
+
+    /**
+     * A custom top bar marked as a navigation region folds its slot boxes while its children are paired.
+     * The action still pairs with the design accessory when its label changed, so no accessory is missing.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["Next", "Continue"])
+    fun `pairs a bar action whose label changed`(label: String) {
+        val figma = ContainerNode(
+            name = "Left, Title, Right",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(
+                ContainerNode(name = "Left Accessory", direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Cancel"))),
+                ContainerNode(name = "Title", direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Question 1"))),
+                ContainerNode(name = "Right Accessory", direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Next")))
+            )
+        )
+        val weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
+        fun slot(placement: CounterAlignment, content: LayoutNode) = ContainerNode(
+            name = "Box",
+            direction = IrValue.Known(LayoutDirection.STACK),
+            alignment = Alignment(IrValue.Known(PrimaryAlignment.CENTER), IrValue.Known(placement)),
+            constraints = SizingConstraints(weight = weight),
+            children = listOf(content)
+        )
+        val spinner = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            children = listOf(LeafNode(name = "CircularProgressIndicator"))
+        )
+        val action = ContainerNode(name = "Row", direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text(label).copy(textSourceKind = TextSourceKind.LITERAL)))
+        val bar = ContainerNode(
+            name = "Row",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(
+                slot(CounterAlignment.START, ContainerNode(name = "Row", direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Cancel")))),
+                slot(CounterAlignment.CENTER, text("Question 1")),
+                slot(CounterAlignment.END, ChoiceNode(listOf(ChoiceBranch(listOf(spinner)), ChoiceBranch(listOf(action)))))
+            )
+        )
+        val hints = ComposeMatchHintsBuilder().apply { markNavigationRegion(bar, NavigationRegion.TOP) }.build()
+        val engine = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule(), StyleTokenRule()))
+
+        val diagnostics = engine.diff(figma, bar, ValidationContext(matchHints = LayoutMatchHints(compose = hints)))
+
+        assertEquals(emptyList(), diagnostics.filter { it.ruleId == "MISSING_NODE_ERROR" }.map { it.figmaNodeName })
+    }
+
+    /**
+     * A design accessory that fills a 56dp row with 9dp top and bottom padding and centred content
+     * sits where a hugging Compose child centred by `verticalAlignment = CenterVertically` sits.
+     * A background makes the filled height visible, so the vertical values are compared again.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "false, ''",
+        "true, 'PADDING_TOP_MISMATCH PADDING_BOTTOM_MISMATCH SIZING_VERTICAL_MISMATCH'"
+    )
+    fun `treats a centred filling child as a hugging child in a centred row`(hasBackground: Boolean, expectedRules: String) {
+        val (figma, compose) = centredAccessoryPair(hasBackground = hasBackground, composeStartDp = 17f)
+
+        val diagnostics = centredAccessoryEngine.diff(figma, compose, ValidationContext())
+
+        assertEquals(
+            expectedRules.split(" ").filter { it.isNotEmpty() },
+            diagnostics.map { it.ruleId }.filter { it in verticalPlacementRules }
+        )
+    }
+
+    /**
+     * The centred accessory still has its start padding compared, because the row places it horizontally.
+     */
+    @Test
+    fun `keeps the start padding of a centred filling child`() {
+        val (figma, compose) = centredAccessoryPair(hasBackground = false, composeStartDp = 9f)
+
+        val diagnostics = centredAccessoryEngine.diff(figma, compose, ValidationContext())
+
+        assertEquals(listOf("PADDING_START_MISMATCH"), diagnostics.map { it.ruleId }.filter { it.startsWith("PADDING_") })
+    }
+
+    /**
+     * A design accessory with a fixed height equal to the measured 56dp row is placed like one that
+     * fills the row, so it is compared with the hugging, centred Compose child the same way.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "56, ''",
+        "40, 'PADDING_TOP_MISMATCH PADDING_BOTTOM_MISMATCH SIZING_VERTICAL_MISMATCH'"
+    )
+    fun `treats a centred child as filling when its fixed height is the row's measured height`(heightDp: Float, expectedRules: String) {
+        val (figma, compose) = centredAccessoryPair(false, composeStartDp = 17f, designHeight = SizingRule.FIXED(heightDp))
+        val hints = LayoutMatchHints(designBounds = mapOf("bar" to DesignBounds(0f, 0f, 200f, 56f)))
+
+        val diagnostics = centredAccessoryEngine.diff(figma, compose, ValidationContext(matchHints = hints))
+
+        assertEquals(
+            expectedRules.split(" ").filter { it.isNotEmpty() },
+            diagnostics.map { it.ruleId }.filter { it in verticalPlacementRules }
+        )
+    }
+
+    private val verticalPlacementRules = setOf("PADDING_TOP_MISMATCH", "PADDING_BOTTOM_MISMATCH", "SIZING_VERTICAL_MISMATCH")
+
+    private val centredAccessoryEngine = ConformanceDiffEngine(
+        CompositeRuleEngine(listOf(SpacingToleranceRule(), SizingConstraintRule()))
+    )
+
+    /**
+     * Builds a 56dp design row with a filling, vertically centred accessory and the matching Compose
+     * `Row(verticalAlignment = CenterVertically)` with a hugging accessory.
+     */
+    private fun centredAccessoryPair(
+        hasBackground: Boolean,
+        composeStartDp: Float,
+        designHeight: SizingRule = SizingRule.FILL()
+    ): Pair<ContainerNode, ContainerNode> {
+        val rowSize = SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FIXED(200f)),
+            vertical = IrValue.Known(SizingRule.FIXED(56f))
+        )
+        val centred = Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(CounterAlignment.CENTER))
+        val designAccessory = ContainerNode(
+            name = "Accessory",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = centred,
+            padding = IrValue.Known(PaddingValues(topDp = 9f, startDp = 17f, bottomDp = 9f)),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(designHeight)),
+            style = if (hasBackground) {
+                StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF"))))
+            } else StyleProperties(),
+            children = listOf(text("Done"))
+        )
+        val composeAccessory = ContainerNode(
+            name = "Row",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = centred,
+            padding = IrValue.Known(PaddingValues(startDp = composeStartDp)),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(SizingRule.HUG)),
+            children = listOf(text("Done"))
+        )
+        val figma = ContainerNode(
+            id = "bar",
+            name = "Bar",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = centred,
+            constraints = rowSize,
+            children = listOf(designAccessory)
+        )
+        val compose = ContainerNode(
+            name = "Row",
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = centred,
+            constraints = rowSize,
+            children = listOf(composeAccessory)
+        )
+        return figma to compose
+    }
+
+    /**
+     * A settings cell built as `Column { Row { Text("Name") }; HorizontalDivider() }` pairs with a design
+     * cell whose frame draws the separator as a stroke under it: no direction, child-count or node-type
+     * messages, and the divider's thickness is compared with the stroke width.
+     */
+    @ParameterizedTest
+    @CsvSource("0.5, ''", "2, BORDER_WIDTH_MISMATCH")
+    fun `compares a cell divider with the design cell's stroke`(thicknessDp: Float, expectedRules: String) {
+        val design = ContainerNode(
+            IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "content",
+            style = StyleProperties(
+                border = IrValue.Known(
+                    BorderStroke(IrValue.Known(0.5f), IrValue.Known(ColorValue.Literal("#5C3C3C43")), setOf(PaddingEdge.BOTTOM))
+                )
+            ),
+            children = listOf(
+                ContainerNode(
+                    IrValue.Known(LayoutDirection.HORIZONTAL),
+                    id = "inner",
+                    children = listOf(TextNode("Name", IrValue.Known(17f), id = "label"))
+                )
+            )
+        )
+        val compose = ContainerNode(
+            IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(
+                ContainerNode(
+                    IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "Row",
+                    children = listOf(TextNode("Name", IrValue.Known(17f), textSourceKind = TextSourceKind.LITERAL))
+                ),
+                LeafNode(
+                    LeafKind.DIVIDER,
+                    name = "HorizontalDivider",
+                    constraints = SizingConstraints(
+                        horizontal = IrValue.Known(SizingRule.FILL()),
+                        vertical = IrValue.Known(SizingRule.FIXED(thicknessDp))
+                    )
+                )
+            )
+        )
+        val engine = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule(), StyleTokenRule()))
+
+        val diagnostics = engine.diff(design, compose)
+
+        assertEquals(expectedRules.split(" ").filter { it.isNotEmpty() }, diagnostics.map { it.ruleId })
+    }
+
+    /**
+     * Verifies that the one icon in a design frame without Auto Layout pairs with the one Compose
+     * `Icon`, although their names differ. With a second design icon the pairing stays open.
+     */
+    @ParameterizedTest(name = "design icons={0} -> paired={1}")
+    @CsvSource("1, true", "2, false")
+    fun `pairs the only icon of a free-positioned design frame with the only Compose icon`(
+        designIcons: Int,
+        paired: Boolean
+    ) {
+        val icons = (1..designIcons).map { LeafNode(kind = LeafKind.ICON, id = "icon$it", name = "Drawing $it") }
+        val figma = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            name = "TabItem",
+            children = icons + text("Home")
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(LeafNode(kind = LeafKind.ICON, name = "Icon"), text("Home"))
+        )
+
+        val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule())).diff(figma, compose)
+
+        assertEquals(paired, diagnostics.none { it.ruleId == "EXTRA_NODE_WARNING" })
+    }
+
+    /**
+     * Verifies that a design frame without Auto Layout and a Compose box that each hold one container
+     * pair those containers, e.g. a badge's inner circle and the inner `Box`. A second design child
+     * leaves the pairing open.
+     */
+    @ParameterizedTest(name = "extra design child={0} -> paired={1}")
+    @CsvSource("false, true", "true, false")
+    fun `pairs the only container of a free-positioned design frame with the only Compose container`(
+        extraChild: Boolean,
+        paired: Boolean
+    ) {
+        val inner = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            name = "Ellipse 7",
+            children = listOf(LeafNode(kind = LeafKind.ICON, name = "Symbol"))
+        )
+        val extra = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            name = "Ring",
+            children = listOf(LeafNode(kind = LeafKind.GENERIC, name = "Shape"))
+        )
+        val figma = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            name = "Badge",
+            children = if (extraChild) listOf(inner, extra) else listOf(inner)
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.STACK),
+                    name = "Box",
+                    children = listOf(LeafNode(kind = LeafKind.ICON, name = "Icon"))
+                )
+            )
+        )
+
+        val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule())).diff(figma, compose)
+
+        assertEquals(paired, diagnostics.none { it.ruleId == "EXTRA_NODE_WARNING" })
+    }
+
+    /**
+     * Verifies that the only text of a free-positioned design frame pairs with the only Compose text
+     * read from data, so a changed font size is reported as a font-size difference. With a second
+     * design text the pairing stays open.
+     */
+    @ParameterizedTest(name = "design texts={0} -> rules={1}")
+    @CsvSource("1, FONT_SIZE_MISMATCH", "2, EXTRA_NODE_WARNING;MISSING_NODE_ERROR;MISSING_NODE_ERROR")
+    fun `pairs the only text of a free-positioned design frame with the only Compose text`(
+        designTexts: Int,
+        expectedRules: String
+    ) {
+        val labels = (1..designTexts).map { text("Label $it", sizeSp = 10f) }
+        val figma = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            name = "TabItem",
+            children = listOf(LeafNode(kind = LeafKind.ICON, name = "Drawing")) + labels
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(
+                LeafNode(kind = LeafKind.ICON, name = "Icon"),
+                text("label", sizeSp = 13f).copy(textSourceKind = TextSourceKind.EXPRESSION)
+            )
+        )
+
+        val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule(), StyleTokenRule())).diff(figma, compose)
+
+        assertEquals(expectedRules.split(';').sorted(), diagnostics.map { it.ruleId }.filter { it != "CHILD_COUNT_MISMATCH" }.sorted())
+    }
+
+    /**
+     * Verifies that a padded Compose `Row` is opened against a design group of plain layers without known
+     * bounds, e.g. `Text, Icon` side by side with an unnamed icon, so its children pair with the layers. With
+     * bounds, the layers form a row section instead. A padded `Column` stays closed, as loose layers can form a
+     * vertical section for it.
+     */
+    @ParameterizedTest(name = "padded {0} -> paired={1}")
+    @CsvSource("HORIZONTAL, true", "VERTICAL, false")
+    fun `opens a padded row against a group of plain design layers`(direction: LayoutDirection, paired: Boolean) {
+        val figma = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            name = "Group 14",
+            children = listOf(text("Question"), LeafNode(kind = LeafKind.ICON), text("Footer"))
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(direction),
+                    name = "Row",
+                    padding = IrValue.Known(PaddingValues(startDp = 20f, endDp = 20f)),
+                    children = listOf(LeafNode(kind = LeafKind.ICON, name = "Icon"), text("Question"))
+                ),
+                text("Footer")
+            )
+        )
+
+        val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule())).diff(figma, compose)
+
+        assertEquals(paired, diagnostics.none { it.ruleId == "EXTRA_NODE_WARNING" })
+    }
+
+    /**
+     * Verifies that the one line in a design group without Auto Layout pairs with the one Compose
+     * divider, also when the divider sits in a padded box, e.g.
+     * `HorizontalDivider(Modifier.padding(start = 20.dp))`. With a second design line the pairing stays open.
+     */
+    @ParameterizedTest(name = "design lines={0} -> paired={1}")
+    @CsvSource("1, true", "2, false")
+    fun `pairs the only line of a free-positioned design group with a padded Compose divider`(
+        designLines: Int,
+        paired: Boolean
+    ) {
+        val lines = (1..designLines).map { LeafNode(kind = LeafKind.DIVIDER, id = "line$it", name = "Line 3") }
+        val figma = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            name = "Group 14",
+            children = listOf(text("Question")) + lines
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(
+                text("Question"),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.STACK),
+                    padding = IrValue.Known(PaddingValues(startDp = 20f)),
+                    children = listOf(LeafNode(kind = LeafKind.DIVIDER, name = "HorizontalDivider"))
+                )
+            )
+        )
+
+        val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule())).diff(figma, compose)
+
+        assertEquals(paired, diagnostics.none { it.ruleId == "EXTRA_NODE_WARNING" })
+    }
+
+    /**
+     * Verifies that a design card drawn behind the rows of a list is compared with the fill of each
+     * Compose loop item, e.g. `items(list) { Column(Modifier.background(Color.White)) { ... } }`.
+     */
+    @ParameterizedTest(name = "card fill {0} -> rules={1}")
+    @CsvSource("#FFFFFFFF, ''", "#FFF2F2F7, BACKGROUND_COLOR_MISMATCH")
+    fun `compares a design card fill with the fill of each loop item`(cardFill: String, expectedRules: String) {
+        val row = { label: String ->
+            ContainerNode(
+                direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+                name = "Row $label",
+                children = listOf(text(label), LeafNode(kind = LeafKind.ICON, name = "Drawing"))
+            )
+        }
+        val figma = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            name = "Screen",
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+                    name = "Group 19",
+                    style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal(cardFill)))),
+                    children = listOf(row("First"), row("Second"))
+                ),
+                text("Footer")
+            )
+        )
+        val item = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF")))),
+            children = listOf(text("item.title").copy(textSourceKind = TextSourceKind.EXPRESSION), LeafNode(kind = LeafKind.ICON, name = "Icon"))
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(RepeatNode(nodes = listOf(item)), text("Footer"))
+        )
+
+        val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(StyleTokenRule())).diff(figma, compose)
+
+        assertEquals(expectedRules.split(' ').filter { it.isNotEmpty() }, diagnostics.map { it.ruleId })
+    }
+
+    /**
+     * Verifies that a padded `Row` in a loop item is compared with the distance between its loose design
+     * layers and the painted card behind the list. The design card starts at x 0 and ends at x 337, the
+     * 11dp status glyph starts at x 20 and the 9dp chevron ends at x 315, so the design insets are 20dp
+     * and 22dp. A glyph may sit anywhere in the 20dp Compose icon box, so 14dp is accepted, while 32dp
+     * is reported. Without a painted card the row padding has no reference and is not compared.
+     */
+    @ParameterizedTest(name = "card fill {0}, row padding {1}dp -> rules={2}")
+    @CsvSource(
+        "#FFFFFFFF, 20, ''",
+        "#FFFFFFFF, 14, ''",
+        "#FFFFFFFF, 32, PADDING_END_MISMATCH PADDING_START_MISMATCH",
+        ", 32, ''"
+    )
+    fun `compares a loop row padding with the distance from the painted card`(
+        cardFill: String?,
+        rowPaddingDp: Float,
+        expectedRules: String
+    ) {
+        val fill = cardFill?.let { StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal(it)))) }
+        // Two design rows, each a group of loose layers, with bounds 56dp apart.
+        val rows = (0..1).map { index ->
+            ContainerNode(
+                direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+                id = "row$index",
+                name = "Group 14",
+                children = listOf(
+                    TextNode("How many?", IrValue.Known(16f), id = "text$index"),
+                    LeafNode(kind = LeafKind.DIVIDER, id = "line$index", name = "Line 3"),
+                    LeafNode(kind = LeafKind.ICON, id = "status$index"),
+                    LeafNode(kind = LeafKind.ICON, id = "chevron$index")
+                )
+            )
+        }
+        val card = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            id = "card",
+            name = "Group 19",
+            style = fill ?: StyleProperties(),
+            children = rows
+        )
+        val figma = ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            name = "Screen",
+            children = listOf(card, text("Footer"))
+        )
+        val icon = LeafNode(
+            kind = LeafKind.ICON,
+            name = "Icon",
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(20f)),
+                vertical = IrValue.Known(SizingRule.FIXED(20f))
+            )
+        )
+        val item = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            style = fill ?: StyleProperties(),
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    name = "Row",
+                    padding = IrValue.Known(PaddingValues(startDp = rowPaddingDp, endDp = rowPaddingDp)),
+                    children = listOf(
+                        icon,
+                        TextNode("question.text", IrValue.Known(16f), textSourceKind = TextSourceKind.EXPRESSION),
+                        icon
+                    )
+                ),
+                LeafNode(kind = LeafKind.DIVIDER, name = "HorizontalDivider")
+            )
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            children = listOf(RepeatNode(nodes = listOf(item)), text("Footer"))
+        )
+        val rowBounds = (0..1).flatMap { index ->
+            val top = index * 56f
+            listOf(
+                "row$index" to DesignBounds(20f, top, 337f, top + 56f),
+                "text$index" to DesignBounds(57f, top + 18f, 200f, top + 38f),
+                "line$index" to DesignBounds(20f, top + 55f, 337f, top + 56f),
+                "status$index" to DesignBounds(20f, top + 20f, 31f, top + 36f),
+                "chevron$index" to DesignBounds(306f, top + 20f, 315f, top + 36f)
+            )
+        }
+        val hints = LayoutMatchHints(designBounds = mapOf("card" to DesignBounds(0f, 0f, 337f, 112f)) + rowBounds)
+
+        val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(SpacingToleranceRule()))
+            .diff(figma, compose, ValidationContext(matchHints = hints))
+
+        assertEquals(
+            expectedRules.split(' ').filter { it.isNotEmpty() },
+            diagnostics.map { it.ruleId }.filter { it.startsWith("PADDING_") }.sorted()
+        )
     }
 }

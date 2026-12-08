@@ -1,14 +1,19 @@
 package alanna.diff.engine
 
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -43,6 +48,32 @@ class RepeatNodeMatcherTest {
 
         assertEquals(1, result.consumedFigmaCount)
     }
+    /**
+     * A design layer named as a navigation bar, e.g. `Tab Bar` after a list, is taken as a list item
+     * only when the repeated Compose item is marked as the same navigation region.
+     */
+    @ParameterizedTest(name = "template marked as bottom bar: {0}, consumed {1}")
+    @CsvSource("false, 2", "true, 3")
+    fun `takes a named navigation bar only for a template marked as that region`(
+        templateIsBottomBar: Boolean,
+        expectedConsumed: Int
+    ) {
+        val item = card("Item")
+        val hints = ComposeMatchHintsBuilder().apply {
+            if (templateIsBottomBar) markNavigationRegion(item, NavigationRegion.BOTTOM)
+        }.build()
+
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(item), count = IrValue.Unknown()),
+            remainingFigma = listOf(card("Item 1"), card("Item 2"), card("Tab Bar")),
+            requiredTrailingSlots = 0,
+            nextRequiredSibling = null,
+            matchHints = LayoutMatchHints(compose = hints)
+        )
+
+        assertEquals(expectedConsumed, result.consumedFigmaCount)
+    }
+
     /**
      * Verifies that a dynamic RepeatNode consumes all consecutive matching Figma items
      * and stops before a trailing non-matching sibling.

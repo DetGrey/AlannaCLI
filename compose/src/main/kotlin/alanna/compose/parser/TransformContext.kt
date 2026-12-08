@@ -5,6 +5,7 @@ import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.ThemeTokensMap
+import kotlinx.serialization.json.JsonObject
 import org.jetbrains.kotlin.com.intellij.openapi.editor.Document
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.psi.KtBlockExpression
@@ -75,12 +76,15 @@ data class TransformContext(
     val boundParameters: Map<String, KtExpression> = emptyMap(),
     val matchHints: ComposeMatchHintsBuilder? = null,
     val themeFiles: List<KtFile> = emptyList(),
-    internal val fontResources: AndroidFontResources? = null
+    internal val fontResources: AndroidFontResources? = null,
+    internal val fileDeclarations: Map<String, KtExpression> = emptyMap(),
+    internal val boundValues: JsonObject = JsonObject(emptyMap())
 ) {
     /**
      * Combined declaration map visible inside the current scope, merging inlined call-site
      * [boundParameters] with inner [localDeclarations] (where local `val`s shadow parameters).
      */
     val effectiveDeclarations: Map<String, KtExpression>
-        get() = if (boundParameters.isEmpty()) localDeclarations else boundParameters + localDeclarations
+        get() = if (boundParameters.isEmpty() && localDeclarations.isEmpty()) fileDeclarations
+        else fileDeclarations + boundParameters + localDeclarations
 }

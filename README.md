@@ -65,16 +65,16 @@ alanna app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --wat
 alanna app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --json
 ```
 
-| Option | Description |
-|---|---|
-| `--watch` | Re-check when the screen or a file it uses is saved |
-| `-c, --composable <name>` | Choose the composable when a file has several screen-level composables |
-| `--tolerance <dp>` | Allowed difference for spacing, padding, sizing and corner radius (default `1.0`) |
-| `--json`, `--format json` | Compact JSON output for tools and AI agents |
-| `--fail-on-warning` | Exit with `1` when there are warnings |
-| `--dump-ir[=all\|compose\|figma]` | Print the intermediate representation instead of comparing |
-| `--profile` | Print the time spent in each pipeline phase |
-| `--refresh`, `--no-cache` | Ignore the local Figma cache, or don't write it to disk |
+| Option                            | Description                                                                       |
+|-----------------------------------|-----------------------------------------------------------------------------------|
+| `--watch`                         | Re-check when the screen or a file it uses is saved                               |
+| `-c, --composable <name>`         | Choose the composable when a file has several screen-level composables            |
+| `--tolerance <dp>`                | Allowed difference for spacing, padding, sizing and corner radius (default `1.0`) |
+| `--json`, `--format json`         | Compact JSON output for tools and AI agents                                       |
+| `--fail-on-warning`               | Exit with `1` when there are warnings                                             |
+| `--dump-ir[=all\|compose\|figma]` | Print the intermediate representation instead of comparing                        |
+| `--profile`                       | Print the time spent in each pipeline phase                                       |
+| `--refresh`, `--no-cache`         | Ignore the local Figma cache, or don't write it to disk                           |
 
 Run `alanna --help` for all options.
 
@@ -119,17 +119,24 @@ The screen matches the design, so Alanna reports no differences. Change a paddin
 
 Composables used by the screen are followed into other files in the same project.
 
-**Not checked yet:** shadows and elevation, text alignment, max lines and text overflow, and gradients. A screen without findings can still differ from the design in these areas.
+Alanna compares explicit text alignment and checks the axes, colours and stops of supported full-span linear gradients. Texts are paired by their text, size and position, so text that comes from data is compared too. The wording itself is not compared.
+
+When a condition's value is written in the code, for example `Status(shown = !hidden)` after `Summary(hidden = false)`, Alanna compares the branch that is shown. Other conditions and lists keep all their alternatives. App code is never run.
+
+Known limits:
+
+- Layouts are read from left to right. Right-to-left layouts, for example in Arabic or Hebrew, are not supported.
+- Complex paint, shadow appearance, imagery, exact rendered placement, max lines and overflow are not checked, because Alanna does not render the screen.
 
 ## Project structure
 
-| Module | Purpose |
-|---|---|
+| Module    | Purpose                                                     |
+|-----------|-------------------------------------------------------------|
 | `core-ir` | Shared intermediate representation and normalisation passes |
-| `compose` | Kotlin PSI parsing and Compose-to-IR transformation |
-| `figma` | Figma API client, cache and Figma-to-IR transformation |
-| `diff` | Comparison engine, validation rules and reporters |
-| `cli` | Command line, pipeline orchestration and watch mode |
+| `compose` | Kotlin PSI parsing and Compose-to-IR transformation         |
+| `figma`   | Figma API client, cache and Figma-to-IR transformation      |
+| `diff`    | Comparison engine, validation rules and reporters           |
+| `cli`     | Command line, pipeline orchestration and watch mode         |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for where to start in each module. Run the tests with `./gradlew test`.
 

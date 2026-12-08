@@ -1,19 +1,26 @@
 package alanna.diff.engine
 
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 
@@ -46,8 +53,59 @@ internal fun unwrapOrFoldFigmaWrapper(
     matchHints: LayoutMatchHints = LayoutMatchHints()
 ): LayoutNode = when (compose) {
     is TextNode, is LeafNode -> unwrapUnstyledFigmaLeafWrapper(figma, compose, matchHints)
-    is ContainerNode -> foldSingleChildFigmaContainer(figma, compose, matchHints)
+    is ContainerNode -> projectNavigationRow(figma, compose, matchHints)
+        ?: foldSingleChildFigmaContainer(figma, compose, matchHints)
     else -> figma
+}
+
+/**
+ * Compares a navigation row without adopting the device shell's total height.
+ * The shell and its row retain their original paints and placement context.
+ * Works for a top bar under a status band and for a bottom bar above a home indicator,
+ * once the device layers have been pruned and the row is the shell's only child.
+ * The shell's own padding is moved onto the row, since a Compose bar row holds both insets.
+ *
+ * @param figma Candidate design shell, e.g. a vertical `TopNavigation` frame.
+ * @param compose Compose row marked as the same navigation region.
+ * @param hints Compose navigation regions for the candidate.
+ * @return The design row with the shell's paint, or `null` when the pattern does not apply.
+ */
+private fun projectNavigationRow(
+    figma: LayoutNode,
+    compose: ContainerNode,
+    hints: LayoutMatchHints
+): ContainerNode? {
+    val shell = figma as? ContainerNode ?: return null
+    val region = NavigationRegion.fromLabel(shell.name) ?: return null
+    if (hints.compose.navigationRegion(compose) != region) return null
+    if (shell.direction.knownValue() != LayoutDirection.VERTICAL ||
+        compose.direction.knownValue() != LayoutDirection.HORIZONTAL
+    ) return null
+    val row = shell.children.singleOrNull() as? ContainerNode ?: return null
+    if (row.direction.knownValue() != LayoutDirection.HORIZONTAL) return null
+    if (shell.padding is IrValue.Unknown || shell.style.clipsContent || shell.constraints.offset != IrValue.Absent) return null
+    val padding = projectedRowPadding(shell, row) ?: return null
+    val background = if (row.style.background == IrValue.Absent) shell.style.background else row.style.background
+    return row.copy(padding = padding, style = row.style.copy(background = background))
+}
+
+/**
+ * Adds the shell's own inset to the row's padding, because one Compose row holds both.
+ * A tab bar shell with `paddingTop = 8` around a row without padding becomes a row with 8dp top padding,
+ * matching `Row(Modifier.padding(top = 8.dp))`.
+ *
+ * @param shell Design navigation shell whose only child is [row].
+ * @param row The shell's row.
+ * @return The combined padding, the row's own padding when the shell has none, or `null` when the
+ * row's padding cannot be read.
+ */
+private fun projectedRowPadding(shell: ContainerNode, row: ContainerNode): IrValue<PaddingValues>? {
+    val shellInset = shell.padding.knownValue()?.takeUnless { it.isZero } ?: return row.padding
+    return when (val rowPadding = row.padding) {
+        is IrValue.Unknown -> null
+        IrValue.Absent -> IrValue.Known(shellInset)
+        is IrValue.Known -> IrValue.Known(rowPadding.value + shellInset)
+    }
 }
 
 /**
@@ -245,7 +303,9 @@ internal fun foldSingleChildFigmaContainer(
         return figma
     }
     // Preserve 2-layer Figma <-> Compose pairs when Compose keeps two distinct layers after Compose folding.
-    val effectiveCompose = foldSingleChildComposeContainer(compose, figma, matchHints) as? ContainerNode ?: compose
+    // An edge divider that the design draws as a stroke is not a layer, e.g. `Column { Row(); HorizontalDivider() }`.
+    val effectiveCompose = foldSingleChildComposeContainer(foldEdgeDividerIntoBorder(compose, figma), figma, matchHints)
+        as? ContainerNode ?: compose
     val visualCompose = filterVisualComposeNodes(effectiveCompose.children)
     if (visualCompose.size == 1 && visualCompose.single() is ContainerNode) {
         return figma
@@ -297,7 +357,11 @@ internal fun foldSingleChildFigmaContainer(
  * `--dump-ir=compose` completely untouched—across three general Material 3 patterns:
  * 1. A styled `Card`/`ElevatedCard`/`OutlinedCard`/`Surface` wrapping one unstyled `Column`, `Row`, or `Box`.
  * 2. A transparent `IconButton`/`IconToggleButton` touch target wrapping one styled or explicitly sized container.
- * 3. An unstyled horizontal-inset `Box` inside a `TopAppBar` slot wrapping a visual control.
+ * 3. An unstyled horizontal-inset `Box` inside a top app bar or marked navigation-bar slot wrapping a
+ *    visual control, also through a condition whose branch is chosen against [figma]. The control takes
+ *    over the slot's weight and horizontal placement.
+ * 4. A box that only adds side insets around one text, when [figma] is a text, e.g.
+ *    `Box(Modifier.padding(horizontal = 16.dp)) { Text("Label") }` gives the text.
  *
  * Bails out whenever [figma] itself explicitly declares a two-layer structure with a non-neutral
  * inner container so 2-layer Figma vs 2-layer Compose components continue to match 1:1.
@@ -305,8 +369,9 @@ internal fun foldSingleChildFigmaContainer(
  * @param compose Candidate Compose [LayoutNode] being aligned or evaluated.
  * @param figma Optional corresponding Figma node, used to preserve genuine 2-layer pairs.
  * @param matchHints Design section hints confirming undecorated Figma frames.
- * @param isTopAppBarSlot True when [compose] is a direct child inside a Material 3 top app bar slot.
- * @return Folded Compose [ContainerNode] for diff comparison, or [compose] unchanged.
+ * @param isTopAppBarSlot True when [compose] is a direct child of a Material 3 top app bar or of a
+ *   container marked as a top or bottom navigation region.
+ * @return Folded Compose [ContainerNode], the wrapped text for pattern 4, or [compose] unchanged.
  */
 internal fun foldSingleChildComposeContainer(
     compose: LayoutNode,
@@ -315,6 +380,7 @@ internal fun foldSingleChildComposeContainer(
     isTopAppBarSlot: Boolean = false
 ): LayoutNode {
     if (compose !is ContainerNode) return compose
+    if (figma is TextNode) unwrapPaddedComposeText(compose)?.let { return it }
     if (figma is ContainerNode && figma.children.size == 1) {
         val figmaInner = stripDesignShadowLayers(figma, matchHints).children.singleOrNull() as? ContainerNode
         if (figmaInner != null && !isNeutralInnerContainer(figmaInner, matchHints)) {
@@ -327,7 +393,7 @@ internal fun foldSingleChildComposeContainer(
     while (depth < MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH) {
         val visualChildren = filterVisualComposeNodes(current.children)
         if (visualChildren.size != 1) break
-        val inner = visualChildren.single() as? ContainerNode ?: break
+        val inner = slotContent(current, visualChildren.single(), figma, isTopAppBarSlot) ?: break
         val folded = when {
             isMaterialSurfaceWithLayoutBody(current, inner) -> {
                 current.copy(
@@ -343,9 +409,11 @@ internal fun foldSingleChildComposeContainer(
                     isOptional = current.isOptional || inner.isOptional
                 )
             }
-            isTransparentIconButtonWrapper(current, inner) ||
-                isTopAppBarSlotInsetWrapper(current, isTopAppBarSlot) -> {
+            isTransparentIconButtonWrapper(current, inner) -> {
                 promoteInnerComposeControl(outer = current, inner = inner)
+            }
+            isTopAppBarSlotInsetWrapper(current, isTopAppBarSlot) -> {
+                promoteInnerComposeControl(outer = current, inner = inner).withSlotPlacement(current)
             }
             else -> null
         } ?: break
@@ -353,6 +421,250 @@ internal fun foldSingleChildComposeContainer(
         depth++
     }
     return current
+}
+
+/**
+ * Returns the text inside a Compose box, so it can be compared with a design text, in two cases:
+ * - The box only adds side insets: `Box(Modifier.padding(horizontal = 37.dp)) { Text("Message") }`
+ *   draws the same text as the design layer; the insets only narrow the width the text can wrap in.
+ * - The box is a slot that takes the free width and places one text in it:
+ *   `Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text("Title", maxLines = 1) }`
+ *   draws the text where a filling text with `TextAlign.Center` draws it. The text then takes the
+ *   slot's width and weight, and the slot's horizontal placement as its alignment.
+ *
+ * The box is kept when it paints, clips, has a height of its own or adds top or bottom padding,
+ * because then it changes where or how the text is drawn. A box with no insets and no size of its
+ * own, such as `Column { Text("A") }`, is also kept here and left to the other folds.
+ *
+ * @param compose Compose container paired with a design text.
+ * @return The wrapped [TextNode], with the slot's placement in the second case, or `null`.
+ */
+private fun unwrapPaddedComposeText(compose: ContainerNode): TextNode? {
+    if (compose.style != StyleProperties() || compose.isOverlay || compose.isScrollable) return null
+    val text = filterVisualComposeNodes(compose.children).singleOrNull() as? TextNode ?: return null
+    val padding = when (val value = compose.padding) {
+        IrValue.Absent -> PaddingValues()
+        else -> value.knownValue() ?: return null
+    }
+    // Only side insets are allowed, e.g. `padding(horizontal = 16.dp)`.
+    val top = padding.effectiveDp(PaddingEdge.TOP).knownValue()
+    val bottom = padding.effectiveDp(PaddingEdge.BOTTOM).knownValue()
+    if (top != 0f || bottom != 0f) return null
+    val box = compose.constraints
+    // A plain `Column { Text("A") }` with no insets is left to the other folds.
+    if (box == SizingConstraints()) return if (padding.isZero) null else text
+    return textInWidthSlot(compose, text, padding)
+}
+
+/**
+ * Returns [text] as a filling text placed like the slot [box] places it, or `null` when the box is
+ * not a plain slot that only takes the free width, e.g. `Box(Modifier.weight(1f), contentAlignment = Alignment.Center)`.
+ *
+ * @param box Slot box around [text].
+ * @param text The box's only text.
+ * @param padding The box's padding, which must be zero.
+ * @return The text with the slot's width and alignment, or `null`.
+ */
+private fun textInWidthSlot(box: ContainerNode, text: TextNode, padding: PaddingValues): TextNode? {
+    val slot = box.constraints
+    if (!padding.isZero || box.direction.knownValue() != LayoutDirection.STACK) return null
+    if (slot.vertical != IrValue.Absent || slot.aspectRatio != IrValue.Absent || slot.offset != IrValue.Absent) return null
+    val fillsWidth = slot.weight is IrValue.Known || slot.horizontal.knownValue() is SizingRule.FILL
+    if (!fillsWidth || text.constraints.horizontal != IrValue.Absent || text.constraints.weight != IrValue.Absent) return null
+    // A `Box` keeps its horizontal placement in the counter alignment, e.g. `Alignment.Center` gives CENTER.
+    val placement = when (box.alignment.counter.knownValue()) {
+        CounterAlignment.START -> TextAlign.START
+        CounterAlignment.CENTER -> TextAlign.CENTER
+        CounterAlignment.END -> TextAlign.END
+        null -> return null
+    }
+    // A one-line text that hugs its width is drawn where the slot puts it, whatever its own alignment.
+    // A text that can wrap keeps its own alignment, so the slot's placement must agree with it.
+    val textAlign = when {
+        text.maxLines.knownValue() == 1 -> IrValue.Known(placement)
+        text.textAlign.knownValue() == placement -> text.textAlign
+        else -> return null
+    }
+    return text.copy(
+        textAlign = textAlign,
+        constraints = text.constraints.copy(horizontal = slot.horizontal, weight = slot.weight)
+    )
+}
+
+/**
+ * Moves the outer inset of a design container's first or last child onto the container when the
+ * Compose container holds the same inset itself. The space is drawn the same either way, because
+ * the child paints nothing in it. For example, a design row whose last child has `paddingRight = 16`
+ * draws its content where `Row(Modifier.padding(end = 16.dp)) { ...; Row { ... } }` draws it.
+ *
+ * Only the main-axis edges are moved: start and end in a row, top and bottom in a column.
+ * A child with a background or border keeps its inset, because its painted area would change.
+ *
+ * @param design Design container paired with [compose].
+ * @param compose Compose container paired with [design].
+ * @param toleranceDp Allowed difference between the two insets.
+ * @return [design] with the moved insets, or [design] unchanged.
+ */
+internal fun moveEdgeChildInsetToParent(design: ContainerNode, compose: ContainerNode, toleranceDp: Float): ContainerNode {
+    val direction = design.direction.knownValue() ?: return design
+    if (direction != compose.direction.knownValue() || design.children.isEmpty()) return design
+    val (leading, trailing) = when (direction) {
+        LayoutDirection.HORIZONTAL -> PaddingEdge.START to PaddingEdge.END
+        LayoutDirection.VERTICAL -> PaddingEdge.TOP to PaddingEdge.BOTTOM
+        LayoutDirection.STACK -> return design
+    }
+    val composeChildren = filterVisualComposeNodes(compose.children)
+    if (composeChildren.isEmpty()) return design
+    var result = design
+    result = moveInset(result, 0, leading, compose, composeChildren.first(), toleranceDp)
+    result = moveInset(result, result.children.lastIndex, trailing, compose, composeChildren.last(), toleranceDp)
+    return result
+}
+
+/**
+ * Moves the inset on [edge] of the design child at [index] onto [design] when [compose] holds that
+ * inset and its own edge child [composeChild] has none. See [moveEdgeChildInsetToParent].
+ */
+private fun moveInset(
+    design: ContainerNode,
+    index: Int,
+    edge: PaddingEdge,
+    compose: ContainerNode,
+    composeChild: LayoutNode,
+    toleranceDp: Float
+): ContainerNode {
+    val child = design.children[index] as? ContainerNode ?: return design
+    if (child.style.background != IrValue.Absent || child.style.border != IrValue.Absent) return design
+    val childPadding = child.padding.knownValue() ?: return design
+    val inset = childPadding.plainDp(edge) ?: return design
+    if (inset <= 0f) return design
+    val parentPadding = when (val value = design.padding) {
+        IrValue.Absent -> PaddingValues()
+        else -> value.knownValue() ?: return design
+    }
+    if (parentPadding.plainDp(edge) != 0f) return design
+    val composeInset = compose.padding.knownValue()?.effectiveDp(edge)?.knownValue() ?: return design
+    if (kotlin.math.abs(composeInset - inset) > toleranceDp) return design
+    // The Compose edge child must not hold the inset as well, e.g. `Row(Modifier.padding(end = 16.dp))`.
+    val composeChildInset = when (composeChild) {
+        is ContainerNode -> when (val value = composeChild.padding) {
+            IrValue.Absent -> 0f
+            else -> value.knownValue()?.effectiveDp(edge)?.knownValue() ?: return design
+        }
+        else -> 0f
+    }
+    if (composeChildInset != 0f) return design
+    val movedChild = child.copy(padding = IrValue.Known(childPadding.withEdge(edge, 0f)))
+    return design.copy(
+        padding = IrValue.Known(parentPadding.withEdge(edge, inset)),
+        children = design.children.toMutableList().also { it[index] = movedChild }
+    )
+}
+
+/** Returns the plain dp value on [edge], or `null` when the edge also has named or unreadable terms. */
+private fun PaddingValues.plainDp(edge: PaddingEdge): Float? {
+    if (!contributions[edge].isNullOrEmpty()) return null
+    return when (edge) {
+        PaddingEdge.TOP -> topDp
+        PaddingEdge.START -> startDp
+        PaddingEdge.BOTTOM -> bottomDp
+        PaddingEdge.END -> endDp
+    }
+}
+
+/** Returns these padding values with [edge] set to [dp]. */
+private fun PaddingValues.withEdge(edge: PaddingEdge, dp: Float): PaddingValues = when (edge) {
+    PaddingEdge.TOP -> copy(topDp = dp)
+    PaddingEdge.START -> copy(startDp = dp)
+    PaddingEdge.BOTTOM -> copy(bottomDp = dp)
+    PaddingEdge.END -> copy(endDp = dp)
+}
+
+/**
+ * Moves a divider at the edge of a Compose column onto the column as its border when the paired
+ * design container draws the separator as its own stroke. For example, a design cell `Content` with
+ * a 0.5dp bottom stroke and one child, paired with
+ * `Column { Row { ... }; HorizontalDivider(thickness = 0.5.dp) }`, is compared as
+ * `Column(border = 0.5dp) { Row { ... } }`, so the row pairs with the cell's child.
+ *
+ * The divider is kept as a child when the design has no border, when its stroke is not on the
+ * divider's edge alone, or when the child counts would still differ, so a divider that the design
+ * does not draw is still reported.
+ *
+ * @param compose Compose node paired with [figma].
+ * @param figma Design node paired with [compose].
+ * @return The column without the divider and with the divider as border, or [compose] unchanged.
+ */
+internal fun foldEdgeDividerIntoBorder(compose: LayoutNode, figma: LayoutNode): LayoutNode {
+    if (compose !is ContainerNode || figma !is ContainerNode) return compose
+    if (compose.direction.knownValue() != LayoutDirection.VERTICAL) return compose
+    // The design must draw the line itself, e.g. a stroke on the cell frame.
+    if (figma.style.border !is IrValue.Known || compose.style.border != IrValue.Absent) return compose
+    // A gap between the content and the divider would move the line away from the edge.
+    if (compose.spacing != IrValue.Absent && compose.spacing != IrValue.Known(Spacing.Uniform(0f))) return compose
+    val visual = filterVisualComposeNodes(compose.children)
+    if (visual.size < 2 || visual.size - 1 != figma.children.size) return compose
+    // The divider must be the first or the last visible child, e.g. `Column { Row(); HorizontalDivider() }`.
+    val divider = listOf(visual.first(), visual.last())
+        .firstOrNull { it is LeafNode && it.kind == LeafKind.DIVIDER } as? LeafNode ?: return compose
+    // The design stroke must be on that edge only, e.g. a line under the cell for a divider at the end.
+    // A full outline draws four lines, so the divider stays a child and the difference is reported.
+    val edge = if (divider === visual.last()) PaddingEdge.BOTTOM else PaddingEdge.TOP
+    val designBorder = (figma.style.border as IrValue.Known).value
+    if (designBorder.edges != setOf(edge)) return compose
+    val thickness = (divider.constraints.vertical.knownValue() as? SizingRule.FIXED)
+        ?.measure?.knownValue()?.valueDp?.knownValue()
+    val border = BorderStroke(
+        widthDp = thickness?.let { IrValue.Known(it) } ?: IrValue.Unknown("Divider thickness could not be read"),
+        color = IrValue.Unknown("Divider colour is not read"),
+        edges = setOf(edge)
+    )
+    return compose.copy(
+        children = compose.children.filterNot { it === divider },
+        style = compose.style.copy(border = IrValue.Known(border))
+    )
+}
+
+/**
+ * Returns the container to fold into [outer] from its single visual child [sole].
+ * In a navigation-bar slot the child can be a condition, e.g.
+ * `when { isLoading -> Spinner(); label != null -> Action(label) }`. The branch that best
+ * matches [figma] is chosen with [ChoiceBranchSelector], so the visible action is compared.
+ *
+ * @param outer Current wrapper being folded.
+ * @param sole The wrapper's only visual child.
+ * @param figma Design node paired with [outer], or `null` when unknown.
+ * @param isSlot Whether [outer] sits directly in a top app bar or marked navigation bar.
+ * @return The inner container, or `null` when nothing can be folded.
+ */
+private fun slotContent(
+    outer: ContainerNode,
+    sole: LayoutNode,
+    figma: LayoutNode?,
+    isSlot: Boolean
+): ContainerNode? {
+    if (sole is ContainerNode) return sole
+    if (sole !is ChoiceNode || figma == null || !isTopAppBarSlotInsetWrapper(outer, isSlot)) return null
+    return ChoiceBranchSelector().selectForSingleNode(figma, sole).nodes.singleOrNull() as? ContainerNode
+}
+
+/**
+ * Moves the horizontal placement of a slot box onto the control it wraps.
+ * `Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Row { Text("Next") } }`
+ * places a hugging row at the end of the slot, which equals a filling row whose content is
+ * arranged at the end. The placement only moves when the control has no width of its own.
+ *
+ * @param slot The bypassed `Box`, whose counter alignment is its horizontal alignment.
+ * @return This control with the slot's horizontal placement, or unchanged.
+ */
+private fun ContainerNode.withSlotPlacement(slot: ContainerNode): ContainerNode {
+    if (constraints.horizontal !is IrValue.Absent && constraints.horizontal.knownValue() != SizingRule.HUG) return this
+    val horizontal = slot.alignment.counter.knownValue() ?: return this
+    return when (direction.knownValue()) {
+        LayoutDirection.HORIZONTAL -> copy(alignment = alignment.copy(primary = IrValue.Known(PrimaryAlignment.valueOf(horizontal.name))))
+        LayoutDirection.VERTICAL -> copy(alignment = alignment.copy(counter = IrValue.Known(horizontal)))
+        else -> this
+    }
 }
 
 /**
@@ -397,11 +709,12 @@ private fun isTransparentIconButtonWrapper(
 }
 
 /**
- * Returns `true` when [outer] is an unstyled, unsized `Box` directly in a `TopAppBar` slot that
- * only supplies horizontal positioning padding around its visual button child.
+ * Returns `true` when [outer] is an unstyled, unsized `Box` directly in a navigation-bar slot that
+ * only supplies horizontal positioning padding around its visual button child. A weight such as
+ * `Modifier.weight(1f)` is allowed, because it only divides the bar between its slots.
  *
- * @param outer Outer `Box` inside a `TopAppBar` slot.
- * @param isTopAppBarSlot Whether the current alignment context is a direct `TopAppBar` slot.
+ * @param outer Outer `Box` inside a top app bar or marked navigation-bar slot.
+ * @param isTopAppBarSlot Whether the current alignment context is such a slot.
  * @return `true` when [outer] is purely a slot inset wrapper.
  */
 private fun isTopAppBarSlotInsetWrapper(
@@ -613,8 +926,11 @@ private fun hasZeroOrOpticalIconPadding(padding: IrValue<PaddingValues>): Boolea
 }
 
 /**
- * Returns `true` when [padding] is `Absent` or carries only a small trailing (`END`) inset
- * (`<= 8dp`) with zero `START`/`TOP`/`BOTTOM` padding.
+ * Returns `true` when [padding] around a text is `Absent` or one of two insets that do not move
+ * the text sideways:
+ * - a small trailing (`END`) inset (`<= 8dp`) with zero `START`/`TOP`/`BOTTOM` padding;
+ * - equal top and bottom padding with zero side padding, e.g. a label frame with 11dp above and
+ *   below its text. The text stays centred in the frame, as in a centred Compose row.
  */
 private fun hasZeroOrTrailingTextPadding(padding: IrValue<PaddingValues>): Boolean {
     if (padding == IrValue.Absent) return true
@@ -623,5 +939,6 @@ private fun hasZeroOrTrailingTextPadding(padding: IrValue<PaddingValues>): Boole
     val bottom = known.effectiveDp(PaddingEdge.BOTTOM).knownValue() ?: return false
     val start = known.effectiveDp(PaddingEdge.START).knownValue() ?: return false
     val end = known.effectiveDp(PaddingEdge.END).knownValue() ?: return false
+    if (start == 0f && end == 0f && top == bottom) return true
     return top == 0f && bottom == 0f && start == 0f && end in 0f..8f
 }

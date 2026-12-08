@@ -14,9 +14,10 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
-import org.junit.jupiter.params.provider.Arguments
-import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,6 +39,7 @@ class SystemUiPruningPassTest {
             "StatusBar",
             "StatusBar / iPhone 13",
             "Home Indicator",
+            "HomeIndicator",
             "System Navigation Bar"
         ]
     )
@@ -65,6 +67,73 @@ class SystemUiPruningPassTest {
         val prunedCard = assertIs<ContainerNode>(pruned.children.single())
         assertEquals(1, prunedCard.children.size)
         assertEquals("Title", assertIs<TextNode>(prunedCard.children.single()).text)
+    }
+
+    /**
+     * A dedicated inset band may be excluded only if it contains no separate application content.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `recognizes an isolated platform band without hiding application text`(containsApplicationText: Boolean) {
+        val band = ContainerNode(
+            id = "1:3",
+            direction = IrValue.Unknown(),
+            children = listOf(
+                LeafNode(name = "Status Bar", kind = LeafKind.ICON),
+                if (containsApplicationText) TextNode("Title", IrValue.Known(16f)) else LeafNode(kind = LeafKind.GENERIC)
+            )
+        )
+        val row = ContainerNode(id = "1:4", direction = IrValue.Known(LayoutDirection.HORIZONTAL))
+        val shell = ContainerNode(
+            id = "1:2", name = "Top Navigation", direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(band, row)
+        )
+        val root = ContainerNode(id = "1:1", direction = IrValue.Unknown(), children = listOf(shell))
+        val hints = LayoutMatchHints(mapOf(
+            "1:2" to DesignSectionHints(DesignVerticalBounds(0f, 104f), false),
+            "1:3" to DesignSectionHints(DesignVerticalBounds(0f, 48f), false),
+            "1:4" to DesignSectionHints(DesignVerticalBounds(48f, 104f), true)
+        ))
+
+        val pruned = assertIs<ContainerNode>(root.pruneSystemUiNodes(matchHints = hints))
+        val children = assertIs<ContainerNode>(pruned.children.single()).children
+
+        assertEquals(if (containsApplicationText) listOf("1:3", "1:4") else listOf("1:4"), children.map { it.id })
+    }
+
+    /**
+     * A vector shape counts as band decoration only when it is a full-width backdrop at the band's top.
+     * A small icon of the same kind keeps the band in scope.
+     */
+    @ParameterizedTest(name = "vector shape {0} dp wide removes band: {1}")
+    @CsvSource("375, true", "24, false")
+    fun `treats only a full-width vector shape as a band backdrop`(shapeWidthDp: Float, expectPruned: Boolean) {
+        val band = ContainerNode(
+            id = "1:3",
+            direction = IrValue.Unknown(),
+            children = listOf(
+                LeafNode(name = "Status Bar", kind = LeafKind.ICON),
+                LeafNode(id = "1:5", kind = LeafKind.ICON)
+            )
+        )
+        val row = ContainerNode(id = "1:4", direction = IrValue.Known(LayoutDirection.HORIZONTAL))
+        val shell = ContainerNode(
+            id = "1:2", name = "Top Navigation", direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(band, row)
+        )
+        val root = ContainerNode(id = "1:1", direction = IrValue.Unknown(), children = listOf(shell))
+        val hints = LayoutMatchHints(mapOf(
+            "1:2" to DesignSectionHints(DesignVerticalBounds(0f, 110f), false, widthDp = 375f),
+            "1:3" to DesignSectionHints(DesignVerticalBounds(0f, 54f), false),
+            "1:4" to DesignSectionHints(DesignVerticalBounds(54f, 110f), true),
+            // The backdrop may extend below the band, as a sheet background does.
+            "1:5" to DesignSectionHints(DesignVerticalBounds(0f, 68f), false, widthDp = shapeWidthDp)
+        ))
+
+        val pruned = assertIs<ContainerNode>(root.pruneSystemUiNodes(matchHints = hints))
+        val children = assertIs<ContainerNode>(pruned.children.single()).children
+
+        assertEquals(if (expectPruned) listOf("1:4") else listOf("1:3", "1:4"), children.map { it.id })
     }
 
     /**

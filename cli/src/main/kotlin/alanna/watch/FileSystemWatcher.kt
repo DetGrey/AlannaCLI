@@ -107,6 +107,14 @@ class FileSystemWatcher(
         runCatching { watchService.close() }
     }
 
+    /**
+     * Decides whether a change at [path] should start a new validation run.
+     * Relevant paths are the screen file, the Figma file, every tracked source file, a new `.xml` file in a
+     * tracked `values*` resource folder, and a new `.kt` file next to the screen file.
+     *
+     * @param path Changed file reported by the watch service.
+     * @return `true` when the change can alter the validation result.
+     */
     internal fun isRelevantPath(path: Path): Boolean {
         val normalized = path.toAbsolutePath().normalize()
         if (normalized == normalizedPrimaryFile) {
@@ -121,6 +129,14 @@ class FileSystemWatcher(
         }
         val primaryParent = normalizedPrimaryFile.parent
         val fileName = normalized.fileName?.toString().orEmpty()
+        // A new resource file in a folder that already holds a tracked one, e.g. `res/values/strings_extra.xml`
+        // next to a tracked `res/values/strings.xml`, may define a string the screen reads.
+        val isXml = fileName.endsWith(".xml", ignoreCase = true)
+        val inValuesFolder = normalized.parent?.fileName?.toString()?.startsWith("values") == true
+        if (isXml && inValuesFolder && currentTracked.any {
+                it.parent == normalized.parent && it.fileName.toString().endsWith(".xml", ignoreCase = true)
+            }
+        ) return true
         // New intra-package sibling `.kt` files alongside the entry screen may introduce new composables.
         return primaryParent != null &&
             normalized.parent == primaryParent &&

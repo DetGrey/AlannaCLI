@@ -1,6 +1,7 @@
 package alanna.diff.engine
 
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
@@ -15,10 +16,16 @@ import alanna.core.ir.RepeatNode
  */
 sealed interface ChildAlignmentStep {
 
-    /** A 1:1 matched pair of concrete Figma and Compose child nodes. */
+    /**
+     * A 1:1 matched pair of concrete Figma and Compose child nodes.
+     *
+     * @property designBounds Bounds of a design section built for this pair from loose layers, or
+     *   `null` for a real design layer, whose bounds are found through its ID.
+     */
     data class MatchedPair(
         val figma: LayoutNode,
-        val compose: LayoutNode
+        val compose: LayoutNode,
+        val designBounds: DesignBounds? = null
     ) : ChildAlignmentStep
 
     /** A scrollable content area whose Figma sections are grouped differently from Compose. */

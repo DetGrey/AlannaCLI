@@ -384,6 +384,11 @@ private fun splitFlatTrailingGroup(
     if (design.children.size < 3 || visualCompose.size < 2) return figma
     val composeTail = visualCompose.last() as? ContainerNode ?: return figma
     val composeLead = visualCompose[visualCompose.lastIndex - 1]
+    // With as many design children as Compose children, the sides already line up one to one, e.g.
+    // `[Header, List]` against `Column { Header(); Column { items.forEach { ... } } }`.
+    if (visualCompose.size <= figma.children.size && !composeTail.isOptional && !composeLead.isOptional) {
+        return figma
+    }
     if (composeTail.direction.knownValue() != direction || composeTail.children.isEmpty()) return figma
     val tailChildren = filterVisualComposeNodes(composeTail.children)
     if (composeTail.children.none { it is RepeatNode } && tailChildren.size != design.children.size - 1) {

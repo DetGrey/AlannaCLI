@@ -3,6 +3,7 @@ package alanna.watch
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
@@ -89,6 +90,31 @@ class FileSystemWatcherTest {
 
             watcher.stop()
             watcherThread.join(1_000L)
+        }
+    }
+
+    /**
+     * A new `.xml` file counts only in a `values` folder that already holds a tracked resource file.
+     */
+    @ParameterizedTest(name = "{0} is relevant: {1}")
+    @CsvSource(
+        "res/values/strings_extra.xml, true",
+        "res/values/notes.txt, false",
+        "res/values-da/strings.xml, false",
+        "res/layout/item.xml, false"
+    )
+    fun `treats a new resource file next to a tracked one as relevant`(
+        relativePath: String,
+        expected: Boolean,
+        @TempDir tempDir: Path
+    ) {
+        val screenFile = Files.createDirectories(tempDir.resolve("screen")).resolve("MainScreen.kt")
+        val stringsFile = Files.createDirectories(tempDir.resolve("res/values")).resolve("strings.xml")
+
+        FileSystemWatcher(primarySourceFile = screenFile, pollTimeoutMs = 30L).use { watcher ->
+            watcher.updateWatchedFiles(setOf(screenFile, stringsFile))
+
+            assertEquals(expected, watcher.isRelevantPath(tempDir.resolve(relativePath)))
         }
     }
 

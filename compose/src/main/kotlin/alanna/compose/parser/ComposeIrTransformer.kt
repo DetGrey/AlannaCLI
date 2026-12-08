@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.compose.parser.ComposeIrTransformer.Companion.MAX_CROSS_FILE_INLINING_DEPTH
 import alanna.compose.parser.handlers.ComposableHandlerRegistry
 import alanna.compose.parser.handlers.HandlerExtractionUtils
 import alanna.compose.psi.ParsedKotlinFile
@@ -17,6 +18,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
@@ -28,6 +30,8 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownValue
 import alanna.core.ir.map
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import org.jetbrains.kotlin.com.intellij.openapi.editor.Document
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.diagnostics.PsiDiagnosticUtils
@@ -55,6 +59,8 @@ import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtSafeQualifiedExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtValueArgumentList
+import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
+import org.jetbrains.kotlin.psi.KtWhenEntry
 import org.jetbrains.kotlin.psi.KtWhenExpression
 import java.nio.file.Files
 import java.nio.file.Path
@@ -147,7 +153,8 @@ class ComposeIrTransformer(
         projectRoot: Path? = null,
         nanoTimeProvider: () -> Long = System::nanoTime,
         onThemeResolved: ((Long) -> Unit)? = null,
-        matchHints: ComposeMatchHintsBuilder? = null
+        matchHints: ComposeMatchHintsBuilder? = null,
+        onResourceRead: ((Path) -> Unit)? = null
     ): LayoutNode {
         // Look for colors and text styles in discovered theme files, memoized by KtFile identity.
         val themeStart = if (onThemeResolved != null) nanoTimeProvider() else 0L
@@ -170,7 +177,7 @@ class ComposeIrTransformer(
             filePath = parsedFile.filePath.toAbsolutePath().normalize(),
             functionKey = resolution.target.name.orEmpty()
         )
-        val stringResources = resolveStringResources(parsedFile.filePath, projectRoot)
+        val stringResources = resolveStringResources(parsedFile.filePath, projectRoot, onResourceRead)
         // Build transformation context containing file path, document, intra-file lookup table, recursion guard, and theme tokens
         val context = TransformContext(
             filePath = parsedFile.filePath,
@@ -188,7 +195,8 @@ class ComposeIrTransformer(
             stringResources = stringResources,
             matchHints = matchHints,
             themeFiles = themeFiles,
-            fontResources = AndroidFontResources(parsedFile.filePath)
+            fontResources = AndroidFontResources(parsedFile.filePath),
+            fileDeclarations = extractFileDeclarations(resolution.target, parsedFile, externalLookupSession),
         )
 
         val targetFunction = resolution.target
@@ -218,6 +226,33 @@ class ComposeIrTransformer(
             foldThemeTokens(rootNode, effectiveTokens, matchHints)
         } else {
             rootNode
+        }
+    }
+
+    /**
+     * Collects the named values a composable can read outside its own body: immutable top-level `val`s
+     * in its file, e.g. `private val ItemGap = 8.dp`, and immutable values imported from project
+     * source. A parameter of [function] hides a value with the same name.
+     *
+     * @param function Composable whose body is read.
+     * @param parsedFile Parsed file of [function], used to follow its imports.
+     * @param lookup Session that finds imported values in project source, or `null`.
+     * @return Value expressions by name.
+     */
+    private fun extractFileDeclarations(
+        function: KtNamedFunction,
+        parsedFile: ParsedKotlinFile?,
+        lookup: ExternalComposableLookupSession?
+    ): Map<String, KtExpression> = buildMap {
+        if (parsedFile != null && lookup != null) putAll(lookup.resolveImportedValues(parsedFile))
+        val parameters = function.valueParameters.mapNotNull { it.name }.toSet()
+        parameters.forEach(::remove)
+        for (property in function.containingKtFile.declarations.filterIsInstance<KtProperty>()) {
+            if (property.isVar || property.getter != null) continue
+            val name = property.name ?: continue
+            if (name in parameters) continue
+            val initializer = property.initializer ?: continue
+            put(name, initializer)
         }
     }
 
@@ -287,8 +322,14 @@ class ComposeIrTransformer(
                 val then = statement.then
                 val lastStatement = if (then is KtBlockExpression) then.statements.lastOrNull() else then
                 if (then != null && lastStatement is KtReturnExpression && isReturnFromBlock(lastStatement, block)) {
-                    // The remaining statements are reachable only when the guard is false.
+                    // Only a proven guard can remove one of the alternatives.
+                    val guard = StaticValues.condition(statement.condition, context)
+                    if (guard == false) continue
                     val exitNodes = parseBranchExpression(then, context)
+                    if (guard == true) {
+                        addAll(exitNodes)
+                        break
+                    }
                     val continuation = extractStatements(block, statements, index + 1, context)
                     addAll(createChoice(statement, listOf(exitNodes, continuation), context))
                     break
@@ -349,6 +390,11 @@ class ComposeIrTransformer(
 
         // Case 2: Conditional branching via an if expression.
         if (expr is KtIfExpression) {
+            val condition = StaticValues.condition(expr.condition, context)
+            if (condition != null) {
+                val branch = if (condition) expr.then else expr.`else`
+                return branch?.let { parseBranchExpression(it, context) }.orEmpty()
+            }
             val thenNodes = expr.then?.let { parseBranchExpression(it, context) }.orEmpty()
             // Without else, one node is optional and multiple nodes share a choice with an empty alternative.
             val elseExpr = expr.`else` ?: return wrapInConditionalNodes(expr, thenNodes, context)
@@ -358,6 +404,8 @@ class ComposeIrTransformer(
 
         // Case 3: Preserve each when entry as a separate choice branch, including entries that emit no UI.
         if (expr is KtWhenExpression) {
+            val selected = selectKnownWhenEntry(expr, context)
+            if (selected != null) return selected.expression?.let { parseBranchExpression(it, context) }.orEmpty()
             val alternatives = expr.entries.map { entry ->
                 entry.expression?.let { parseBranchExpression(it, context) }.orEmpty()
             }
@@ -367,6 +415,7 @@ class ComposeIrTransformer(
 
         // Case 4: Safe-call `let` or nullable composable slot invocation (e.g. `subtitle?.invoke()`).
         if (expr is KtSafeQualifiedExpression) {
+            if (StaticValues.read(expr.receiverExpression, context) == JsonNull) return emptyList()
             val call = expr.selectorExpression as? KtCallExpression ?: return emptyList()
             val selectorName = PsiExpressionUtils.extractIdentifierName(call)
             if (selectorName == "invoke") {
@@ -404,6 +453,35 @@ class ComposeIrTransformer(
     }
 
     /**
+     * Selects the `when` entry that runs, when the code proves it. Each entry is checked in order, so
+     * an entry is only selected when every condition before it is known to be false, e.g.
+     * `when (mode) { Mode.Edit -> ...; else -> ... }` after `mode = Mode.Edit`.
+     *
+     * @param expression The `when` expression.
+     * @param context Context holding the values known in the code.
+     * @return The entry that runs, or `null` when a condition before it is not known.
+     */
+    private fun selectKnownWhenEntry(
+        expression: KtWhenExpression,
+        context: TransformContext
+    ): KtWhenEntry? {
+        val subjectExpression = expression.subjectExpression
+        val subject = if (subjectExpression == null) null
+            else StaticValues.read(subjectExpression, context) ?: return null
+        for (entry in expression.entries) {
+            if (entry.isElse) return entry
+            for (condition in entry.conditions) {
+                val value = (condition as? KtWhenConditionWithExpression)?.expression ?: return null
+                val matches = if (subject == null) StaticValues.condition(value, context)
+                    else StaticValues.read(value, context)?.let { it == subject }
+                if (matches == null) return null
+                if (matches) return entry
+            }
+        }
+        return null
+    }
+
+    /**
      * Reads a loop template or dispatches a composable call to its handler, then applies the call's modifiers.
      */
     private fun parseCallExpression(
@@ -423,10 +501,9 @@ class ComposeIrTransformer(
         if (context.inLazyListScope && calleeName in LAZY_ITEM_CALLEE_NAMES) {
             val lambda = PsiExpressionUtils.findLambda(call)
             val body = lambda?.bodyExpression ?: return emptyList()
-            val nodes = extractNodesFromBlock(body, context.copy(inLazyListScope = false))
-            if (calleeName == "item") {
-                return nodes
-            }
+            val itemContext = context.copy(inLazyListScope = false)
+            if (calleeName == "item") return extractNodesFromBlock(body, itemContext)
+            val nodes = extractNodesFromBlock(body, itemContext)
             val location = extractSourceLocation(call, context.filePath, context.document)
             val count = extractItemsCount(call, context.effectiveDeclarations)
             return createRepeatNode(nodes, count, location)
@@ -436,6 +513,7 @@ class ComposeIrTransformer(
         if (calleeName in LOOP_CALLEE_NAMES) {
             val lambda = PsiExpressionUtils.findLambda(call)
             val body = lambda?.bodyExpression
+            val receiver = (call.parent as? KtDotQualifiedExpression)?.receiverExpression
             val nodes = if (body != null) {
                 extractNodesFromBlock(body, context)
             } else {
@@ -445,7 +523,9 @@ class ComposeIrTransformer(
             val count = if (calleeName == "repeat") {
                 extractRepeatCount(call, context.effectiveDeclarations)
             } else {
-                IrValue.Unknown("Dynamic collection size")
+                // `MyEnum.entries.forEach { ... }` repeats once per declared constant.
+                StaticValues.enumEntryCount(receiver, context)?.let { IrValue.Known(it) }
+                    ?: IrValue.Unknown("Dynamic collection size")
             }
             return createRepeatNode(nodes, count, location)
         }
@@ -619,11 +699,13 @@ class ComposeIrTransformer(
             document = target.document,
             intraFileComposables = target.intraFileComposables,
             localDeclarations = emptyMap(),
+            fileDeclarations = extractFileDeclarations(target.function, target.parsedFile, callerContext.externalLookupSession),
             inLazyListScope = callerContext.inLazyListScope && isLazyExtension,
             parsedFile = target.parsedFile,
             crossFileDepth = target.crossFileDepth,
             lambdaSlots = boundSlots.slots,
-            boundParameters = boundParams
+            boundParameters = boundParams,
+            boundValues = bindKnownArguments(call, target.function, callerContext)
         )
 
         callerContext.inliningStack.add(key)
@@ -640,8 +722,34 @@ class ComposeIrTransformer(
         }
 
         val modifierValues = ComposeModifierParser.parse(call, callerContext)
-        return applyModifierToNodes(inlinedNodes, modifierValues, location)
+        val nodes = applyModifierToNodes(inlinedNodes, modifierValues, location)
+        val role = NavigationRegion.fromLabel(target.calleeName)
+        if (role != null && nodes.size == 1) callerContext.matchHints?.markNavigationRegion(nodes.single(), role)
+        return nodes
     }
+
+    /**
+     * Reads the arguments of [call] whose values are known from the code, before changing to the callee's
+     * scope. An expression such as `shown = !hidden` is read here, where `hidden` is visible, e.g. after
+     * `Summary(hidden = false)`. Inside the callee, `when { shown -> ... }` then selects one branch.
+     *
+     * @param call Call of the inlined composable.
+     * @param target Declaration of the called composable.
+     * @param caller Context at the call site, where the argument expressions are read.
+     * @return Known values by parameter name. Arguments with unknown values are left out.
+     */
+    private fun bindKnownArguments(
+        call: KtCallExpression,
+        target: KtNamedFunction,
+        caller: TransformContext
+    ): JsonObject = JsonObject(buildMap {
+        for ((index, parameter) in target.valueParameters.withIndex()) {
+            val name = parameter.name ?: continue
+            if (name == "modifier") continue
+            val argument = PsiExpressionUtils.findArgumentExpression(call, name, index) ?: continue
+            StaticValues.read(argument, caller)?.let { put(name, it) }
+        }
+    })
 
     /**
      * Binds value arguments passed at [call] and parameter defaults on [targetFunction] into a
@@ -1347,18 +1455,20 @@ class ComposeIrTransformer(
     }
 
     /**
-     * Locates and parses Android `strings.xml` files relevant to [sourceFilePath], caching
+     * Locates and parses default Android resource XML files relevant to [sourceFilePath], caching
      * individual parsed files by last-modified timestamp so warm `--watch` cycles stay fast.
      */
     private fun resolveStringResources(
         sourceFilePath: Path,
-        projectRoot: Path?
+        projectRoot: Path?,
+        onResourceRead: ((Path) -> Unit)?
     ): Map<String, String> {
         val resourceFiles = ProjectSourceLocator.candidateStringResourceFiles(sourceFilePath, projectRoot)
         if (resourceFiles.isEmpty()) return emptyMap()
 
         val merged = LinkedHashMap<String, String>()
         for (resourceFile in resourceFiles) {
+            onResourceRead?.invoke(resourceFile)
             val entries = readCachedStringResourceFile(resourceFile)
             for ((key, value) in entries) {
                 merged.putIfAbsent(key, value)

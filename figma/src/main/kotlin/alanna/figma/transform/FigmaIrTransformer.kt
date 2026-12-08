@@ -5,11 +5,13 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.DesignVerticalBounds
-import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DesignBounds
+import alanna.core.ir.DesignSectionHints
+import alanna.core.ir.DesignVerticalBounds
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.FlowLayout
+import alanna.core.ir.GradientOrientation
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -30,26 +32,33 @@ import alanna.core.ir.transform.RoundingGranularity
 import alanna.core.ir.transform.roundSubpixels
 import alanna.figma.model.FigmaAutoLayoutNode
 import alanna.figma.model.FigmaBoundingBox
+import alanna.figma.model.FigmaColor
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
 import alanna.figma.model.FigmaLayoutMode
-import alanna.figma.model.FigmaLayoutWrap
 import alanna.figma.model.FigmaLayoutPositioning
+import alanna.figma.model.FigmaLayoutWrap
 import alanna.figma.model.FigmaNode
 import alanna.figma.model.FigmaPaint
 import alanna.figma.model.FigmaPaintType
 import alanna.figma.model.FigmaPrimaryAxisAlign
-import kotlin.math.abs
 import alanna.figma.model.FigmaSizedNode
+import alanna.figma.model.FigmaStrokeWeights
 import alanna.figma.model.FigmaStyledNode
 import alanna.figma.model.FigmaTextAlignHorizontal
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaTextStyle
 import alanna.figma.model.FigmaUnknownNode
 import alanna.figma.model.FigmaVectorNode
+import alanna.figma.transform.FigmaIrTransformer.CLIP_OVERFLOW_TOLERANCE_PX
+import alanna.figma.transform.FigmaIrTransformer.COEXTENSIVE_BOUNDS_TOLERANCE_PX
+import alanna.figma.transform.FigmaIrTransformer.collectShadowLayerIds
+import alanna.figma.transform.FigmaIrTransformer.isVectorDrawing
+import alanna.figma.transform.FigmaIrTransformer.withSurfaceShapeStyle
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -62,6 +71,12 @@ object FigmaIrTransformer {
     private const val CLIP_OVERFLOW_TOLERANCE_PX = 1.0f
     private const val COEXTENSIVE_BOUNDS_TOLERANCE_PX = 0.9f
     private val SURFACE_BACKGROUND_SHAPE_TYPES = setOf("RECTANGLE", "ELLIPSE")
+    // One 8-bit step of a colour channel, so two colours that differ only by rounding count as equal.
+    private const val ONE_COLOR_STEP = 1f / 255f
+    // Shapes that draw a path, so a frame holding them is a picture rather than boxes.
+    private val DRAWN_PATH_TYPES = setOf("VECTOR", "LINE", "STAR", "REGULAR_POLYGON", "BOOLEAN_OPERATION")
+    // A new line or a Unicode line separator in a text layer, e.g. "Line one\nLine two".
+    private val LINE_BREAKS = listOf('\n', '\u2028')
 
     /**
      * Full transformation pipeline:
@@ -114,6 +129,42 @@ object FigmaIrTransformer {
             }
             pending.addAll(node.children.asReversed())
         }
+    }
+
+    /**
+     * Collects the bounding box of every visible layer by layer ID, so a frame without Auto Layout can be
+     * compared by where its children sit. Layers inside a hidden frame are skipped.
+     *
+     * @param root Root of the Figma document or screen.
+     * @return Bounds by layer ID for every visible layer with a readable bounding box.
+     */
+    fun collectDesignBounds(root: FigmaNode): Map<String, DesignBounds> = buildMap {
+        val pending = ArrayDeque<FigmaNode>()
+        pending.add(root)
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            if (!node.visible) continue
+            val bounds = (node as? FigmaSizedNode)?.let(::mapBounds)
+            if (bounds != null && node.id.isNotBlank()) put(node.id, bounds)
+            if (node is FigmaAutoLayoutNode) pending.addAll(node.children.asReversed())
+        }
+    }
+
+    /**
+     * Reads the full bounding box of a layer.
+     *
+     * @param node Figma layer with an absolute bounding box.
+     * @return The box edges, or `null` when the box is missing, not finite, or has a negative size.
+     */
+    private fun mapBounds(node: FigmaSizedNode): DesignBounds? {
+        val box = node.absoluteBoundingBox ?: return null
+        val top = box.y ?: return null
+        val width = box.width ?: return null
+        val height = box.height ?: return null
+        if (!box.x.isFinite() || !top.isFinite() || !width.isFinite() || !height.isFinite() || width < 0f || height < 0f) {
+            return null
+        }
+        return DesignBounds(left = box.x, top = top, right = box.x + width, bottom = top + height)
     }
 
     /**
@@ -264,15 +315,21 @@ object FigmaIrTransformer {
      * Maps a boolean operation into a single canonical [LeafNode].
      * Child vector paths and union layers represent drawing segments of the shape rather than layout children.
      *
-     * @param node Boolean-operation frame node in Figma.
+     * A vector drawing (see [isVectorDrawing]) is collapsed the same way. When its shapes use more
+     * than one colour, the tint is left unknown, because one Compose `Icon` tint cannot be compared
+     * with a drawing in several colours.
+     *
+     * @param node Boolean-operation frame node, or a frame or instance that holds a vector drawing.
      * @param parentLayoutMode Auto Layout direction of the enclosing parent container.
      * @param isRoot Whether [node] is the document root being transformed.
+     * @param dropOwnFill Leaves out [node]'s own fill, which only repeats the backdrop colour.
      * @return Collapsed [LeafNode] representing the boolean icon, divider, or image.
      */
     private fun mapBooleanOperation(
-        node: FigmaFrameNode,
+        node: FigmaAutoLayoutNode,
         parentLayoutMode: FigmaLayoutMode?,
-        isRoot: Boolean
+        isRoot: Boolean,
+        dropOwnFill: Boolean = false
     ): LeafNode {
         val hasImageFill = hasImageFillInSubtree(node)
         val kind = when {
@@ -280,8 +337,13 @@ object FigmaIrTransformer {
             node.type == "LINE" -> LeafKind.DIVIDER
             else -> LeafKind.ICON
         }
-        val subtreeStyle = extractSubtreeStyle(node)
-        val (tint, effectiveStyle) = extractLeafTintAndStyle(kind, subtreeStyle)
+        val subtreeStyle = extractSubtreeStyle(node, dropOwnFill)
+        val (singleTint, effectiveStyle) = extractLeafTintAndStyle(kind, subtreeStyle)
+        val tint = if (kind == LeafKind.ICON && drawingColors(node).size > 1) {
+            IrValue.Unknown("Figma drawing uses more than one colour")
+        } else {
+            singleTint
+        }
         return LeafNode(
             kind = kind,
             tint = tint,
@@ -292,6 +354,184 @@ object FigmaIrTransformer {
             style = effectiveStyle,
             isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
         )
+    }
+
+    /**
+     * Checks whether [node] is a drawing made of vector shapes, such as an icon instance built from
+     * lines, stars and paths. Such a layer is one picture, like a Compose `Icon(painterResource(...))`.
+     *
+     * The frame or instance must have no Auto Layout and no paint, stroke, radius, effect or clipping of
+     * its own. A fill in the same colour as the layer behind it, e.g. an icon box painted in the tab bar's
+     * colour, draws nothing visible and is allowed. Every visible layer inside it must be a vector shape or a group or boolean operation of
+     * vector shapes, without text or image fill. It needs at least two shapes, and one of them must be a drawn path (a vector, line,
+     * star, polygon or boolean operation). A frame that only holds rectangles and ellipses stays a
+     * container, because Compose often builds such layers as boxes with a background.
+     *
+     * @param node Frame or instance to inspect.
+     * @param backdrop Solid colour of the nearest painted ancestor, or `null` when it is unknown.
+     * @return `true` when [node] can be compared as one icon leaf.
+     */
+    private fun isVectorDrawing(node: FigmaAutoLayoutNode, backdrop: FigmaColor?): Boolean {
+        if (node.layoutMode != null && node.layoutMode != FigmaLayoutMode.NONE) return false
+        if (!isUnstyledFrame(node, ignoreFills = fillMatchesBackdrop(node, backdrop))) return false
+        val shapes = mutableListOf<FigmaNode>()
+        if (!collectDrawingShapes(node.children, shapes)) return false
+        // One shape alone is left to the matching step, which opens the frame to its vector.
+        return shapes.size >= 2 && shapes.any { it.type in DRAWN_PATH_TYPES }
+    }
+
+    /**
+     * Checks whether [characters] only holds icon-font glyphs. Icon fonts such as SF Symbols place their
+     * symbols in the Unicode Private Use Areas, e.g. `\uDBC0\uDD75`, so such a text draws a symbol and
+     * not words. Spaces are ignored.
+     *
+     * @param characters Text of a Figma text layer.
+     * @return `true` when the text has at least one character and all of them are private-use glyphs.
+     */
+    private fun isIconGlyph(characters: String): Boolean {
+        val codePoints = characters.codePoints().toArray().filterNot { Character.isWhitespace(it) }
+        return codePoints.isNotEmpty() && codePoints.all { codePoint ->
+            codePoint in 0xE000..0xF8FF || codePoint in 0xF0000..0xFFFFD || codePoint in 0x100000..0x10FFFD
+        }
+    }
+
+    /**
+     * Maps an icon-font glyph text to an icon leaf. Its text colour becomes the tint, as Compose
+     * `Icon(..., tint = ...)` sets it. A text box that hugs its glyph is measured from the font's line
+     * height and not from the symbol, so that size is left unknown.
+     *
+     * @param node Text layer holding only private-use glyphs.
+     * @param parentLayoutMode Auto Layout direction of the enclosing parent container.
+     * @return Icon [LeafNode] with the text layer's ID and name.
+     */
+    private fun mapIconGlyph(node: FigmaTextNode, parentLayoutMode: FigmaLayoutMode?): LeafNode = LeafNode(
+        kind = LeafKind.ICON,
+        tint = mapFillColor(node.fills, layerOpacity = node.opacity),
+        id = node.id,
+        name = node.name,
+        sourceLocation = null,
+        constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode).let { constraints ->
+            constraints.copy(
+                horizontal = glyphSize(constraints.horizontal),
+                vertical = glyphSize(constraints.vertical)
+            )
+        },
+        style = StyleProperties(),
+        isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, false)
+    )
+
+    /** Leaves a hugging glyph size unknown, because the text box does not measure the symbol. */
+    private fun glyphSize(rule: IrValue<SizingRule>): IrValue<SizingRule> =
+        if (rule == IrValue.Known(SizingRule.HUG)) IrValue.Unknown("Icon glyph size follows its font") else rule
+
+    /**
+     * Maps a vector drawing (see [isVectorDrawing]) to one icon leaf. A fill that only repeats the
+     * backdrop colour is left out, so the leaf takes its tint from the shapes.
+     *
+     * @param node Frame or instance holding the drawing.
+     * @param parentLayoutMode Auto Layout direction of the enclosing parent container.
+     * @param backdrop Solid colour of the nearest painted ancestor, or `null` when it is unknown.
+     * @return Collapsed icon [LeafNode].
+     */
+    private fun mapVectorDrawing(
+        node: FigmaAutoLayoutNode,
+        parentLayoutMode: FigmaLayoutMode?,
+        backdrop: FigmaColor?
+    ): LeafNode = mapBooleanOperation(
+        node = node,
+        parentLayoutMode = parentLayoutMode,
+        isRoot = false,
+        dropOwnFill = fillMatchesBackdrop(node, backdrop)
+    )
+
+    /**
+     * Returns the solid colour that the children of [node] are drawn on: the node's own opaque solid
+     * fill, or [inherited] when the node paints nothing.
+     *
+     * @param node Container whose children are mapped next.
+     * @param inherited Backdrop colour of [node] itself.
+     * @return The children's backdrop colour, or `null` when the node paints a gradient, an image or a
+     * see-through colour.
+     */
+    private fun backdropFor(node: FigmaStyledNode, inherited: FigmaColor?): FigmaColor? {
+        val paints = node.fills.orEmpty().filter { it.visible }
+        if (paints.isEmpty()) return inherited
+        val paint = paints.singleOrNull() ?: return null
+        val color = paint.color ?: return null
+        val opaque = paint.type == FigmaPaintType.SOLID && paint.opacity >= 1f && (color.a ?: 1f) >= 1f
+        return if (opaque) color else null
+    }
+
+    /**
+     * Checks whether every visible fill of [node] is a solid paint in the [backdrop] colour.
+     *
+     * @return `false` when [node] has no visible fill or when [backdrop] is unknown.
+     */
+    private fun fillMatchesBackdrop(node: FigmaAutoLayoutNode, backdrop: FigmaColor?): Boolean {
+        if (backdrop == null) return false
+        val paints = node.fills.orEmpty().filter { it.visible }
+        return paints.isNotEmpty() && paints.all { paint ->
+            val color = paint.color
+            paint.type == FigmaPaintType.SOLID && paint.opacity >= 1f && color != null &&
+                sameChannel(color.r, backdrop.r) && sameChannel(color.g, backdrop.g) &&
+                sameChannel(color.b, backdrop.b) && sameChannel(color.a ?: 1f, backdrop.a ?: 1f)
+        }
+    }
+
+    /** Compares two colour channels (0 to 1) to within one 8-bit step. */
+    private fun sameChannel(a: Float?, b: Float?): Boolean =
+        a != null && b != null && abs(a - b) <= ONE_COLOR_STEP
+
+    /**
+     * Adds the visible vector shapes below [children] to [shapes].
+     *
+     * @return `false` when a visible layer is not part of a vector drawing, e.g. a text or an image fill.
+     */
+    private fun collectDrawingShapes(children: List<FigmaNode>, shapes: MutableList<FigmaNode>): Boolean {
+        for (child in children) {
+            if (!child.visible) continue
+            when (child) {
+                is FigmaVectorNode -> {
+                    if (child.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE }) return false
+                    shapes.add(child)
+                }
+                // A boolean operation such as `Subtract` draws one path from its parts.
+                is FigmaFrameNode if child.type == "BOOLEAN_OPERATION" -> {
+                    if (hasImageFillInSubtree(child)) return false
+                    shapes.add(child)
+                }
+                // A group only gathers shapes, e.g. `Group 394` holding three rectangles.
+                is FigmaFrameNode if child.type == "GROUP" -> {
+                    if (!collectDrawingShapes(child.children, shapes)) return false
+                }
+
+                else -> return false
+            }
+        }
+        return true
+    }
+
+    /**
+     * Collects the distinct visible solid colours that the shapes of a drawing use for fill or stroke.
+     *
+     * @param node Collapsed drawing or boolean operation.
+     * @return Distinct colours, compared as RGBA.
+     */
+    private fun drawingColors(node: FigmaNode): Set<List<Float?>> {
+        val colors = mutableSetOf<List<Float?>>()
+        fun visit(current: FigmaNode) {
+            if (!current.visible) return
+            if (current is FigmaVectorNode) {
+                (current.fills.orEmpty() + current.strokes.orEmpty())
+                    .filter { it.visible && it.type == FigmaPaintType.SOLID }
+                    .mapNotNullTo(colors) { paint ->
+                        paint.color?.let { listOf(it.r, it.g, it.b, (it.a ?: 1f) * paint.opacity) }
+                    }
+            }
+            if (current is FigmaAutoLayoutNode) current.children.forEach(::visit)
+        }
+        visit(node)
+        return colors
     }
 
     /**
@@ -320,8 +560,9 @@ object FigmaIrTransformer {
      * Extracts visual styling for a collapsed vector subtree, prioritizing direct styles on [node]
      * and falling back to the first styled descendant shape.
      */
-    private fun extractSubtreeStyle(node: FigmaNode): StyleProperties {
-        val directStyle = extractDirectNodeStyle(node)
+    private fun extractSubtreeStyle(node: FigmaNode, dropOwnFill: Boolean = false): StyleProperties {
+        val ownStyle = extractDirectNodeStyle(node)
+        val directStyle = if (dropOwnFill) ownStyle.copy(background = IrValue.Absent) else ownStyle
         if (directStyle.background is IrValue.Known || directStyle.border is IrValue.Known) {
             return directStyle
         }
@@ -389,32 +630,42 @@ object FigmaIrTransformer {
      * @param node Source Figma AST node.
      * @param parentLayoutMode Auto Layout direction of the enclosing parent container, or `null` at root.
      * @param isRoot Whether [node] is the root screen node.
+     * @param backdrop Solid colour of the nearest painted ancestor, or `null` when it is unknown.
      * @return Canonical [LayoutNode], or `null` if [node] is pruned (e.g., empty unstyled non-root container).
      */
     private fun mapNode(
         node: FigmaNode,
         parentLayoutMode: FigmaLayoutMode?,
-        isRoot: Boolean = false
+        isRoot: Boolean = false,
+        backdrop: FigmaColor? = null
     ): LayoutNode? = when (node) {
         is FigmaFrameNode -> {
             val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE }
             when {
                 node.type == "BOOLEAN_OPERATION" -> mapBooleanOperation(node, parentLayoutMode, isRoot)
+                !isRoot && isVectorDrawing(node, backdrop) -> mapVectorDrawing(node, parentLayoutMode, backdrop)
                 node.children.isEmpty() && hasImageFill -> mapLeafImage(node, parentLayoutMode, isRoot)
-                else -> mapContainer(node, parentLayoutMode, isRoot)
+                else -> mapContainer(node, parentLayoutMode, isRoot, backdrop)
             }
         }
 
-        is FigmaInstanceNode -> mapContainer(node, parentLayoutMode, isRoot)
+        is FigmaInstanceNode -> if (!isRoot && isVectorDrawing(node, backdrop)) {
+            mapVectorDrawing(node, parentLayoutMode, backdrop)
+        } else {
+            mapContainer(node, parentLayoutMode, isRoot, backdrop)
+        }
 
-        is FigmaTextNode -> TextNode(
+        is FigmaTextNode -> if (!isRoot && isIconGlyph(node.characters)) {
+            mapIconGlyph(node, parentLayoutMode)
+        } else TextNode(
             text = node.characters,
             fontSizeSp = mapFontSize(node.style?.fontSize),
             fontWeight = mapFontWeight(node.style?.fontWeight),
             fontFamily = mapFontFamily(node),
             lineHeightSp = mapLineHeight(node.style),
-            color = mapFillColor(node.fills),
-            textAlign = mapTextAlign(node.style?.textAlignHorizontal),
+            // A text layer at 50% opacity draws its black fill as #80000000, like Color.Black.copy(alpha = 0.5f).
+            color = mapFillColor(node.fills, layerOpacity = node.opacity),
+            textAlign = mapEffectiveTextAlign(node),
             id = node.id,
             name = node.name,
             sourceLocation = null,
@@ -447,7 +698,7 @@ object FigmaIrTransformer {
 
         is FigmaUnknownNode -> {
             val mappedChildren = node.children.mapNotNull { child ->
-                if (child.visible) mapNode(child, parentLayoutMode) else null
+                if (child.visible) mapNode(child, parentLayoutMode, backdrop = backdrop) else null
             }
             if (mappedChildren.isEmpty()) {
                 null
@@ -466,18 +717,155 @@ object FigmaIrTransformer {
     }
 
     /**
+     * Maps the visible children of a frame without Auto Layout. A filled rectangle or ellipse that the
+     * next layers are drawn inside, e.g. an inner circle with a symbol on top, becomes a container that
+     * holds those layers and is painted like the shape. This is how Compose writes it:
+     * `Box(Modifier.background(color, CircleShape)) { Icon(...) }`.
+     *
+     * The shape is only wrapped when exactly one layer lies inside it and that layer is a text or a
+     * leaf, such as an icon. A shape with several layers on top, e.g. a panel with a title and an
+     * image, stays a sibling, because Compose may draw such a panel behind its content as a sibling.
+     *
+     * A shape that covers the whole frame is left to [withSurfaceShapeStyle].
+     *
+     * @param node Frame, group or instance without Auto Layout.
+     * @param backdrop Solid colour the children are drawn on, or `null` when it is unknown.
+     * @return Mapped children in drawing order.
+     */
+    private fun mapFreeChildren(node: FigmaAutoLayoutNode, backdrop: FigmaColor?): List<LayoutNode> {
+        val visible = node.children.filter { it.visible }
+        val mapped = mutableListOf<LayoutNode>()
+        var index = 0
+        while (index < visible.size) {
+            val child = visible[index]
+            val shape = child as? FigmaVectorNode
+            val shapeBox = shape?.absoluteBoundingBox
+            if (shape != null && shapeBox != null && isInsetSurfaceShape(shape, node)) {
+                // Count the layers right after the shape while they lie inside it.
+                var end = index + 1
+                while (end < visible.size && liesInside(visible[end], shapeBox)) end++
+                // Only one text or leaf on the shape is wrapped, e.g. a circle with one symbol on top.
+                val inner = if (end == index + 2) {
+                    mapNode(visible[index + 1], node.layoutMode, backdrop = backdropFor(shape, backdrop))
+                } else {
+                    null
+                }
+                if (inner is LeafNode || inner is TextNode) {
+                    mapped.add(mapShapeContainer(shape, listOf(inner), node.layoutMode))
+                    index = end
+                    continue
+                }
+            }
+            mapNode(child, node.layoutMode, backdrop = backdrop)?.let(mapped::add)
+            index++
+        }
+        return mapped
+    }
+
+    /**
+     * Checks whether [shape] is a painted rectangle or ellipse inside [parent] that does not cover all
+     * of it, so it can be a surface for the layers drawn on top of it.
+     */
+    private fun isInsetSurfaceShape(shape: FigmaVectorNode, parent: FigmaAutoLayoutNode): Boolean =
+        shape.type in SURFACE_BACKGROUND_SHAPE_TYPES &&
+            shape.fills.orEmpty().any { it.visible } &&
+            shape.fills.orEmpty().none { it.visible && it.type == FigmaPaintType.IMAGE } &&
+            !isCoextensiveBounds(shape.absoluteBoundingBox, parent.absoluteBoundingBox)
+
+    /**
+     * Checks whether the bounding box of [layer] lies inside [box], allowing [COEXTENSIVE_BOUNDS_TOLERANCE_PX].
+     */
+    private fun liesInside(layer: FigmaNode, box: FigmaBoundingBox): Boolean {
+        val inner = (layer as? FigmaSizedNode)?.absoluteBoundingBox ?: return false
+        val top = box.y ?: return false
+        val width = box.width ?: return false
+        val height = box.height ?: return false
+        val innerTop = inner.y ?: return false
+        val innerWidth = inner.width ?: return false
+        val innerHeight = inner.height ?: return false
+        val tolerance = COEXTENSIVE_BOUNDS_TOLERANCE_PX
+        return inner.x >= box.x - tolerance && innerTop >= top - tolerance &&
+            inner.x + innerWidth <= box.x + width + tolerance &&
+            innerTop + innerHeight <= top + height + tolerance
+    }
+
+    /**
+     * Builds the container for a surface shape and the layers drawn inside it. The container keeps the
+     * shape's ID, name, size and paint.
+     *
+     * @param shape Rectangle or ellipse that paints the surface.
+     * @param children Mapped layers drawn inside the shape.
+     * @param parentLayoutMode Auto Layout direction of the frame holding the shape.
+     * @return Container without Auto Layout, painted like [shape].
+     */
+    private fun mapShapeContainer(
+        shape: FigmaVectorNode,
+        children: List<LayoutNode>,
+        parentLayoutMode: FigmaLayoutMode?
+    ): ContainerNode = ContainerNode(
+        direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+        spacing = IrValue.Absent,
+        padding = IrValue.Absent,
+        alignment = Alignment(primary = IrValue.Absent, counter = IrValue.Absent),
+        children = children,
+        id = shape.id,
+        name = shape.name,
+        sourceLocation = null,
+        constraints = FigmaConstraintNormalizer.normalizeConstraints(shape, parentLayoutMode),
+        style = shapeStyle(shape),
+        isOverlay = isAbsoluteOverlayInAutoLayout(shape, parentLayoutMode, false)
+    )
+
+    /**
+     * Reads the style of a surface shape. An ellipse with equal sides is a circle, like `CircleShape`.
+     */
+    private fun shapeStyle(shape: FigmaVectorNode): StyleProperties {
+        val style = extractStyle(shape)
+        val box = shape.absoluteBoundingBox
+        val width = box?.width
+        val height = box?.height
+        val isCircle = shape.type == "ELLIPSE" && width != null && height != null &&
+            abs(width - height) <= COEXTENSIVE_BOUNDS_TOLERANCE_PX
+        return if (isCircle) style.copy(cornerRadius = IrValue.Known(CornerRadius.Circular)) else style
+    }
+
+    /**
+     * Gives a frame without its own paint the paint and shape of its first child when that child is a
+     * rectangle or ellipse covering the whole frame. The diff leaves such a child out as the frame's
+     * surface (see [collectShadowLayerIds]), so its paint is compared on the frame instead.
+     *
+     * @param node Container being mapped.
+     * @param style Style read from [node] itself.
+     * @return [style] with the surface shape's background, corner and border, or [style] unchanged.
+     */
+    private fun withSurfaceShapeStyle(node: FigmaAutoLayoutNode, style: StyleProperties): StyleProperties {
+        if (node.fills?.any { it.visible } == true || node.children.size < 2) return style
+        val shape = node.children.first() as? FigmaVectorNode ?: return style
+        if (!shape.visible || shape.type !in SURFACE_BACKGROUND_SHAPE_TYPES) return style
+        if (!isCoextensiveBounds(shape.absoluteBoundingBox, node.absoluteBoundingBox)) return style
+        val surface = shapeStyle(shape)
+        return style.copy(
+            background = surface.background,
+            cornerRadius = surface.cornerRadius,
+            border = if (style.border is IrValue.Absent) surface.border else style.border
+        )
+    }
+
+    /**
      * Builds a container from Figma layout data, style, and visible children.
      * Prunes empty, unstyled non-root containers (no visible children, background, or border).
      *
      * @param node Auto Layout container frame or component instance in Figma.
      * @param parentLayoutMode Auto Layout direction of the enclosing parent container, or `null` at root.
      * @param isRoot Whether [node] is the root screen container.
+     * @param backdrop Solid colour of the nearest painted ancestor, or `null` when it is unknown.
      * @return Mapped [ContainerNode], or `null` when pruned.
      */
     private fun mapContainer(
         node: FigmaAutoLayoutNode,
         parentLayoutMode: FigmaLayoutMode?,
-        isRoot: Boolean = false
+        isRoot: Boolean = false,
+        backdrop: FigmaColor? = null
     ): ContainerNode? {
         val direction: IrValue<LayoutDirection> = when (node.layoutMode) {
             FigmaLayoutMode.VERTICAL -> IrValue.Known(LayoutDirection.VERTICAL)
@@ -509,10 +897,15 @@ object FigmaIrTransformer {
         )
 
         // Filter out hidden elements (visible = false) promptly during ingestion
-        val mappedChildren = node.children.mapNotNull { child ->
-            if (child.visible) mapNode(child, parentLayoutMode = node.layoutMode) else null
+        val childBackdrop = backdropFor(node, backdrop)
+        val mappedChildren = if (direction is IrValue.Unknown) {
+            mapFreeChildren(node, childBackdrop)
+        } else {
+            node.children.mapNotNull { child ->
+                if (child.visible) mapNode(child, parentLayoutMode = node.layoutMode, backdrop = childBackdrop) else null
+            }
         }
-        val style = extractStyle(node)
+        val style = withSurfaceShapeStyle(node, extractStyle(node))
         if (!isRoot && mappedChildren.isEmpty() && style.background == IrValue.Absent && style.border == IrValue.Absent) {
             return null
         }
@@ -589,15 +982,16 @@ object FigmaIrTransformer {
      * holding one vector) can be unwrapped to the Compose `Icon` leaf.
      *
      * @param node Figma frame or instance node inspected for decoration or clipping behavior.
+     * @param ignoreFills Skips the fill check, for a fill that is already known to draw nothing visible.
      * @return `true` when [node] carries no fill, stroke, corner radius, effect, or effective clipping.
      */
-    private fun isUnstyledFrame(node: FigmaAutoLayoutNode): Boolean {
+    private fun isUnstyledFrame(node: FigmaAutoLayoutNode, ignoreFills: Boolean = false): Boolean {
         val (clipsContent, effects) = when (node) {
             is FigmaFrameNode -> node.clipsContent to node.effects
             is FigmaInstanceNode -> node.clipsContent to node.effects
         }
         return !hasEffectiveClipping(node, clipsContent) && effects.isEmpty() &&
-            node.fills?.none { it.visible } == true && node.strokes?.none { it.visible } == true &&
+            (ignoreFills || node.fills?.none { it.visible } == true) && node.strokes?.none { it.visible } == true &&
             (node.cornerRadius == null || node.cornerRadius == 0f) &&
             node.rectangleCornerRadii.all { it == 0f }
     }
@@ -665,6 +1059,21 @@ object FigmaIrTransformer {
         (parentLayoutMode == FigmaLayoutMode.VERTICAL || parentLayoutMode == FigmaLayoutMode.HORIZONTAL)
 
     /**
+     * Maps the text alignment that can change where the text is drawn. A single-line text box that
+     * grows with its text (`textAutoResize = WIDTH_AND_HEIGHT`) is exactly as wide as its text, so
+     * its alignment cannot move the text. It is left [IrValue.Absent], e.g. a one-line heading set
+     * to LEFT is not compared with `TextAlign.Center` on a Compose text.
+     *
+     * @param node Figma text layer.
+     * @return The alignment, or [IrValue.Absent] when it has no visible effect.
+     */
+    private fun mapEffectiveTextAlign(node: FigmaTextNode): IrValue<TextAlign> {
+        val hugsText = node.style?.textAutoResize == "WIDTH_AND_HEIGHT"
+        if (hugsText && LINE_BREAKS.none { it in node.characters }) return IrValue.Absent
+        return mapTextAlign(node.style?.textAlignHorizontal)
+    }
+
+    /**
      * Maps Figma [FigmaTextAlignHorizontal] enum values to canonical [TextAlign].
      *
      * @param align Horizontal text alignment token from `FigmaTextStyle`.
@@ -730,7 +1139,7 @@ object FigmaIrTransformer {
      * Reads the fill, border, and corner radii for a Figma node.
      */
     private fun extractStyle(node: FigmaStyledNode): StyleProperties {
-        val background = mapFillColor(node.fills).map { BackgroundStyle.Solid(it) }
+        val background = mapBackground(node.fills)
         val radius = node.cornerRadius
         val effectiveCornerRadius = if (node.rectangleCornerRadii.isNotEmpty()) {
             val radii = (0..3).map { index ->
@@ -751,7 +1160,8 @@ object FigmaIrTransformer {
             else -> if (node.strokes == null) IrValue.Unknown("Figma did not provide strokes")
             else IrValue.Known(BorderStroke(
                 toPositiveFloatIrValue(node.strokeWeight, "stroke width"),
-                color
+                color,
+                strokeEdges(node.individualStrokeWeights)
             ))
         }
 
@@ -759,31 +1169,95 @@ object FigmaIrTransformer {
             background = background,
             cornerRadius = effectiveCornerRadius,
             border = border,
-            elevationDp = IrValue.Unknown("Figma effects do not specify Compose elevation")
+            elevationDp = IrValue.Unknown("Figma effects do not specify Compose elevation"),
+            clipsContent = when (node) {
+                is FigmaFrameNode -> hasEffectiveClipping(node, node.clipsContent)
+                is FigmaInstanceNode -> hasEffectiveClipping(node, node.clipsContent)
+                else -> false
+            }
         )
+    }
+
+    /**
+     * Reads which edges a stroke is drawn on. A cell with `bottom = 0.5` and the other sides at `0`
+     * gives `{BOTTOM}`. Left and right are read as start and end, as all layouts are read left to right.
+     *
+     * @param weights Per-side stroke widths of the layer, or `null` when all sides share one width.
+     * @return The stroked edges, or `null` when the stroke is drawn on all four edges.
+     */
+    private fun strokeEdges(weights: FigmaStrokeWeights?): Set<PaddingEdge>? {
+        weights ?: return null
+        val edges = buildSet {
+            if (weights.top > 0f) add(PaddingEdge.TOP)
+            if (weights.left > 0f) add(PaddingEdge.START)
+            if (weights.bottom > 0f) add(PaddingEdge.BOTTOM)
+            if (weights.right > 0f) add(PaddingEdge.END)
+        }
+        return edges.takeUnless { it.size == PaddingEdge.entries.size }
+    }
+
+    /**
+     * Maps a layer's fills to a background. A single linear gradient that runs exactly from top to
+     * bottom or from left to right becomes a [BackgroundStyle.Gradient], like Compose
+     * `Brush.verticalGradient(...)`. Any other gradient direction stays unknown. Other fills are read as
+     * one solid colour.
+     *
+     * @param paints The layer's fills.
+     * @return The background, [IrValue.Absent] without visible fills, or [IrValue.Unknown].
+     */
+    private fun mapBackground(paints: List<FigmaPaint>?): IrValue<BackgroundStyle> {
+        val paint = paints?.singleOrNull { it.visible }
+        if (paint?.type != FigmaPaintType.GRADIENT_LINEAR) return mapFillColor(paints).map { BackgroundStyle.Solid(it) }
+        val start = paint.gradientHandlePositions.getOrNull(0)
+            ?: return IrValue.Unknown("Linear gradient start is missing")
+        val end = paint.gradientHandlePositions.getOrNull(1)
+            ?: return IrValue.Unknown("Linear gradient end is missing")
+        val orientation = when {
+            abs(start.x - end.x) < 0.001f && abs(start.y) < 0.001f &&
+                abs(end.y - 1f) < 0.001f -> GradientOrientation.VERTICAL
+            abs(start.y - end.y) < 0.001f && abs(start.x) < 0.001f &&
+                abs(end.x - 1f) < 0.001f -> GradientOrientation.HORIZONTAL
+            else -> return IrValue.Unknown("Linear gradient is not vertical or horizontal")
+        }
+        val offsets = paint.gradientStops.map { it.position }
+        if (offsets.size < 2 || offsets.any { it !in 0f..1f } ||
+            offsets.zipWithNext().any { (first, second) -> first > second }
+        ) return IrValue.Unknown("Linear gradient stops are incomplete")
+        val colors = paint.gradientStops.map {
+            val color = it.color.toArgbHex(paint.opacity)
+                ?: return IrValue.Unknown("Linear gradient color is incomplete")
+            ColorValue.Literal(color)
+        }
+        return IrValue.Known(BackgroundStyle.Gradient(colors, orientation, offsets))
     }
 
     /**
      * Reads one visible solid fill as a color.
      * An empty list confirms absence. Missing or unreadable fill data stays unknown.
+     *
+     * @param paints The node's fills or strokes.
+     * @param kind Word used in the unknown-value reason, e.g. `fill` or `stroke`.
+     * @param layerOpacity The node's own opacity, multiplied into the paint alpha as Figma draws it.
+     * @return The solid color, [IrValue.Absent] when there is no visible paint, or [IrValue.Unknown].
      */
-    private fun mapFillColor(paints: List<FigmaPaint>?, kind: String = "fill"): IrValue<ColorValue> {
+    private fun mapFillColor(paints: List<FigmaPaint>?, kind: String = "fill", layerOpacity: Float = 1f): IrValue<ColorValue> {
         // An empty list confirms absence. Missing data does not tell us whether there was a fill.
         val visible = paints?.filter { it.visible } ?: return IrValue.Unknown("Figma did not provide ${kind}s")
         if (visible.isEmpty()) return IrValue.Absent
         if (visible.size > 1) return IrValue.Unknown("Multiple Figma ${kind}s")
-        return extractFirstSolidColor(visible).knownOrUnknown("Figma $kind is not a readable solid color")
+        return extractFirstSolidColor(visible, layerOpacity).knownOrUnknown("Figma $kind is not a readable solid color")
     }
 
     /**
      * Extracts the first visible solid fill color in normalized `#AARRGGBB` format from [paints].
      *
      * @param paints List of Figma paint layers attached to a node.
+     * @param layerOpacity The node's own opacity, multiplied with the paint opacity.
      * @return Normalized [ColorValue.Literal] for the first visible solid color, or `null` if none applies.
      */
-    private fun extractFirstSolidColor(paints: List<FigmaPaint>): ColorValue.Literal? {
+    private fun extractFirstSolidColor(paints: List<FigmaPaint>, layerOpacity: Float = 1f): ColorValue.Literal? {
         val solidPaint = paints.firstOrNull { it.visible && it.type == FigmaPaintType.SOLID && it.color != null }
             ?: return null
-        return solidPaint.color?.toArgbHex(solidPaint.opacity)?.let { ColorValue.Literal(it) }
+        return solidPaint.color?.toArgbHex(solidPaint.opacity * layerOpacity)?.let { ColorValue.Literal(it) }
     }
 }

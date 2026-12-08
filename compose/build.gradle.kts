@@ -7,6 +7,7 @@ plugins {
 dependencies {
     api(project(":core-ir"))
     api(libs.kotlin.compiler.embeddable)
+    api(libs.kotlinx.serialization.json)
 
     testFixturesApi(libs.junit.jupiter)
     testFixturesApi(libs.kotlin.test.junit5)

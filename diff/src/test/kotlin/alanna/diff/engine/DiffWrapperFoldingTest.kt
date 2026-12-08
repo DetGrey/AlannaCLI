@@ -1,0 +1,393 @@
+package alanna.diff.engine
+
+import alanna.core.ir.Alignment
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
+import alanna.core.ir.ChoiceBranch
+import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ComposeMatchHintsBuilder
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.CounterAlignment
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutWeight
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.NavigationRegion
+import alanna.core.ir.PaddingEdge
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
+import alanna.core.ir.Spacing
+import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextAlign
+import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertSame
+
+/**
+ * Unit tests for diff-time folding of navigation shells, bar slots, edge dividers, text boxes and edge insets in `DiffWrapperFolding.kt`.
+ */
+class DiffWrapperFoldingTest {
+
+    private val shellPaint = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#F9F9F9")))
+
+    /** Builds a design shell named after [region] whose only child is a horizontal row. */
+    private fun shell(region: NavigationRegion, row: ContainerNode) = ContainerNode(
+        id = "shell",
+        name = if (region == NavigationRegion.TOP) "TopNavigation" else "TabBar",
+        direction = IrValue.Known(LayoutDirection.VERTICAL),
+        style = StyleProperties(background = shellPaint),
+        children = listOf(row)
+    )
+
+    private val designRow = ContainerNode(
+        id = "row",
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        children = listOf(TextNode("Home", IrValue.Known(10f)))
+    )
+
+    private val composeRow = ContainerNode(
+        name = "Row",
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        children = listOf(TextNode("Home", IrValue.Known(10f)))
+    )
+
+    /** Builds hints that mark [composeRow] as [region]. */
+    private fun hintsFor(region: NavigationRegion?): LayoutMatchHints {
+        val builder = ComposeMatchHintsBuilder()
+        if (region != null) builder.markNavigationRegion(composeRow, region)
+        return LayoutMatchHints(compose = builder.build())
+    }
+
+    /**
+     * A top or bottom shell pairs its row with a Compose row of the same region and keeps the shell's paint.
+     */
+    @ParameterizedTest
+    @EnumSource(NavigationRegion::class)
+    fun `projects the navigation row for top and bottom bars`(region: NavigationRegion) {
+        val projected = unwrapOrFoldFigmaWrapper(shell(region, designRow), composeRow, hintsFor(region))
+
+        assertEquals("row", projected.id)
+        assertEquals(shellPaint, projected.style.background)
+    }
+
+    /**
+     * A shell whose region differs from the Compose row's region is not projected onto its row.
+     * Only the generic single-child fold can still apply, which keeps the shell's identity.
+     */
+    @Test
+    fun `does not project the row when the Compose row is another navigation region`() {
+        val design = shell(NavigationRegion.BOTTOM, designRow)
+
+        val result = unwrapOrFoldFigmaWrapper(design, composeRow, hintsFor(NavigationRegion.TOP))
+
+        assertEquals("shell", result.id)
+    }
+
+    /**
+     * The row's own paint wins over the shell's paint, so a changed row colour is still compared.
+     */
+    @Test
+    fun `keeps the row's own background when it has one`() {
+        val rowPaint = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF0000")))
+        val paintedRow = designRow.copy(style = StyleProperties(background = rowPaint))
+
+        val projected = unwrapOrFoldFigmaWrapper(
+            shell(NavigationRegion.TOP, paintedRow), composeRow, hintsFor(NavigationRegion.TOP)
+        )
+
+        assertEquals(rowPaint, projected.style.background)
+    }
+
+    /**
+     * The shell's own inset moves onto the projected row and adds to the row's padding,
+     * like `Row(Modifier.padding(top = 8.dp, start = 24.dp))` in Compose.
+     */
+    @ParameterizedTest
+    @CsvSource("8, 0, 8, 0", "8, 24, 8, 24", "0, 24, 0, 24")
+    fun `moves the shell padding onto the projected row`(shellTop: Float, rowStart: Float, expectedTop: Float, expectedStart: Float) {
+        val row = designRow.copy(padding = IrValue.Known(PaddingValues(startDp = rowStart)))
+        val design = shell(NavigationRegion.BOTTOM, row).copy(padding = IrValue.Known(PaddingValues(topDp = shellTop)))
+
+        val projected = assertIs<ContainerNode>(
+            unwrapOrFoldFigmaWrapper(design, composeRow, hintsFor(NavigationRegion.BOTTOM))
+        )
+
+        assertEquals(PaddingValues(topDp = expectedTop, startDp = expectedStart), projected.padding.knownValue())
+    }
+
+    private val weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
+
+    private val action = ContainerNode(
+        name = "Row",
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        padding = IrValue.Known(PaddingValues(startDp = 9f, endDp = 17f)),
+        children = listOf(TextNode("Next", IrValue.Known(17f)))
+    )
+
+    /** Builds `Box(Modifier.weight(1f), contentAlignment = CenterEnd) { content }`. */
+    private fun slot(content: LayoutNode) = ContainerNode(
+        name = "Box",
+        direction = IrValue.Known(LayoutDirection.STACK),
+        alignment = Alignment(IrValue.Known(PrimaryAlignment.CENTER), IrValue.Known(CounterAlignment.END)),
+        constraints = SizingConstraints(weight = weight),
+        children = listOf(content)
+    )
+
+    private val designAction = ContainerNode(
+        id = "action",
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        children = listOf(TextNode("Next", IrValue.Known(17f)))
+    )
+
+    /**
+     * A weighted slot box folds into its action row, which takes the weight and the end placement.
+     */
+    @Test
+    fun `folds a weighted bar slot into its control with the slot placement`() {
+        val folded = assertIs<ContainerNode>(
+            foldSingleChildComposeContainer(slot(action), designAction, isTopAppBarSlot = true)
+        )
+
+        assertEquals(
+            action.copy(
+                constraints = action.constraints.copy(weight = weight),
+                alignment = action.alignment.copy(primary = IrValue.Known(PrimaryAlignment.END))
+            ),
+            folded
+        )
+    }
+
+    /**
+     * Inside a slot, a condition such as `when { loading -> Spinner(); else -> Action() }` folds into
+     * the branch that matches the design.
+     */
+    @Test
+    fun `folds a bar slot through the condition branch that matches the design`() {
+        val spinner = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            padding = IrValue.Known(PaddingValues(endDp = 17f)),
+            children = listOf(LeafNode(name = "CircularProgressIndicator"))
+        )
+        val choice = ChoiceNode(branches = listOf(ChoiceBranch(listOf(spinner)), ChoiceBranch(listOf(action))))
+
+        val folded = assertIs<ContainerNode>(
+            foldSingleChildComposeContainer(slot(choice), designAction, isTopAppBarSlot = true)
+        )
+
+        assertEquals("Row", folded.name)
+    }
+
+    /**
+     * The same box outside a bar slot stays a separate container.
+     */
+    @Test
+    fun `keeps the box outside a bar slot`() {
+        val box = slot(action)
+
+        assertSame(box, foldSingleChildComposeContainer(box, designAction, isTopAppBarSlot = false))
+    }
+
+    /** Builds a design cell stroke of 0.5dp on [edges], or on all four edges when [edges] is `null`. */
+    private fun cellStroke(edges: Set<PaddingEdge>?) = StyleProperties(
+        border = IrValue.Known(
+            BorderStroke(IrValue.Known(0.5f), IrValue.Known(ColorValue.Literal("#5C3C3C43")), edges)
+        )
+    )
+
+    // Design cell content with a 0.5dp line under it and one row, as in `Content { Inner Content { ... } }`.
+    private val strokedCell = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        style = cellStroke(setOf(PaddingEdge.BOTTOM)),
+        children = listOf(designRow)
+    )
+
+    private val divider = LeafNode(
+        kind = LeafKind.DIVIDER,
+        name = "HorizontalDivider",
+        constraints = SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FILL()),
+            vertical = IrValue.Known(SizingRule.FIXED(0.5f))
+        )
+    )
+
+    /** Builds `Column { ... }` with the given children. */
+    private fun cellColumn(vararg children: LayoutNode, spacing: Float = 0f) = ContainerNode(
+        name = "Column",
+        direction = IrValue.Known(LayoutDirection.VERTICAL),
+        spacing = IrValue.Known(Spacing.Uniform(spacing)),
+        children = children.toList()
+    )
+
+    /**
+     * `Column { Row(); HorizontalDivider(thickness = 0.5.dp) }` against a design frame with a line on
+     * the same edge is compared as the column with a 0.5dp border on that edge, at either end of the column.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `moves an edge divider onto the column as its border`(dividerLast: Boolean) {
+        val edge = if (dividerLast) PaddingEdge.BOTTOM else PaddingEdge.TOP
+        val column = if (dividerLast) cellColumn(composeRow, divider) else cellColumn(divider, composeRow)
+        val border = BorderStroke(IrValue.Known(0.5f), IrValue.Unknown("Divider colour is not read"), setOf(edge))
+
+        val folded = foldEdgeDividerIntoBorder(column, strokedCell.copy(style = cellStroke(setOf(edge))))
+
+        assertEquals(column.copy(children = listOf(composeRow), style = StyleProperties(border = IrValue.Known(border))), folded)
+    }
+
+    /**
+     * The divider stays a child when the design draws no line, when the design draws a full outline or
+     * a line on the other edge, when the counts already match, when the divider sits between two
+     * children, or when a gap separates it from the content.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["no stroke", "full outline", "other edge", "same count", "middle divider", "spacing"])
+    fun `keeps the divider when it is not the design's edge line`(case: String) {
+        val (column, design) = when (case) {
+            "no stroke" -> cellColumn(composeRow, divider) to strokedCell.copy(style = StyleProperties())
+            "full outline" -> cellColumn(composeRow, divider) to strokedCell.copy(style = cellStroke(null))
+            "other edge" -> cellColumn(composeRow, divider) to strokedCell.copy(style = cellStroke(setOf(PaddingEdge.TOP)))
+            "same count" -> cellColumn(composeRow, divider) to strokedCell.copy(children = listOf(designRow, designRow))
+            "middle divider" -> cellColumn(composeRow, divider, composeRow) to strokedCell.copy(children = listOf(designRow, designRow))
+            else -> cellColumn(composeRow, divider, spacing = 8f) to strokedCell
+        }
+
+        assertSame(column, foldEdgeDividerIntoBorder(column, design))
+    }
+
+    private val designMessage = TextNode("Message", IrValue.Known(15f), id = "message")
+
+    private val message = TextNode("Message", IrValue.Known(15f), textAlign = IrValue.Known(TextAlign.CENTER))
+
+    /** Builds `Box(...) { Text("Message") }` with the given padding, style and size. */
+    private fun textBox(
+        text: TextNode = message,
+        padding: PaddingValues = PaddingValues(startDp = 37f, endDp = 37f),
+        style: StyleProperties = StyleProperties(),
+        constraints: SizingConstraints = SizingConstraints(),
+        counter: CounterAlignment = CounterAlignment.START
+    ) = ContainerNode(
+        name = "Box",
+        direction = IrValue.Known(LayoutDirection.STACK),
+        alignment = Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(counter)),
+        padding = IrValue.Known(padding),
+        style = style,
+        constraints = constraints,
+        children = listOf(text)
+    )
+
+    /**
+     * `Box(Modifier.padding(horizontal = 37.dp)) { Text("Message") }` is compared as the text itself.
+     */
+    @Test
+    fun `compares a text inside a box with only side insets as the text`() {
+        assertSame(message, foldSingleChildComposeContainer(textBox(), designMessage))
+    }
+
+    /**
+     * The box stays when it moves the text up or down, paints, or has a height of its own.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["top padding", "background", "height"])
+    fun `keeps a box that changes how its text is drawn`(case: String) {
+        val box = when (case) {
+            "top padding" -> textBox(padding = PaddingValues(topDp = 8f, startDp = 37f, endDp = 37f))
+            "background" -> textBox(style = StyleProperties(background = shellPaint))
+            else -> textBox(padding = PaddingValues(), constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(40f))))
+        }
+
+        assertSame(box, foldSingleChildComposeContainer(box, designMessage))
+    }
+
+    /**
+     * `Box(Modifier.weight(1f), contentAlignment = ...) { Text("Title", maxLines = 1) }` is compared
+     * as a filling text with the slot's horizontal placement as its alignment.
+     */
+    @ParameterizedTest
+    @CsvSource("START, START", "CENTER, CENTER", "END, END")
+    fun `gives a one-line text in a weighted slot the slot's placement`(counter: CounterAlignment, expected: TextAlign) {
+        val title = message.copy(maxLines = IrValue.Known(1))
+        val slotBox = textBox(title, PaddingValues(), constraints = SizingConstraints(weight = weight), counter = counter)
+
+        val folded = assertIs<TextNode>(foldSingleChildComposeContainer(slotBox, designMessage))
+
+        assertEquals(title.copy(textAlign = IrValue.Known(expected), constraints = SizingConstraints(weight = weight)), folded)
+    }
+
+    /**
+     * A text that can wrap keeps its own alignment, so a slot that places it elsewhere stays a box.
+     */
+    @Test
+    fun `keeps a slot whose placement differs from its wrapping text's alignment`() {
+        val slotBox = textBox(padding = PaddingValues(), constraints = SizingConstraints(weight = weight), counter = CounterAlignment.END)
+
+        assertSame(slotBox, foldSingleChildComposeContainer(slotBox, designMessage))
+    }
+
+    /** Builds a container in [direction] whose edge inset sits on [padding] and holds [children]. */
+    private fun linear(direction: LayoutDirection, padding: PaddingValues?, vararg children: LayoutNode) = ContainerNode(
+        direction = IrValue.Known(direction),
+        padding = padding?.let { IrValue.Known(it) } ?: IrValue.Absent,
+        children = children.toList()
+    )
+
+    private fun insetOn(edge: String, dp: Float) = when (edge) {
+        "START" -> PaddingValues(startDp = dp)
+        "END" -> PaddingValues(endDp = dp)
+        "TOP" -> PaddingValues(topDp = dp)
+        else -> PaddingValues(bottomDp = dp)
+    }
+
+    private val label = TextNode("Label", IrValue.Known(17f))
+
+    /**
+     * A design row whose edge child holds a 16dp inset is compared as the row holding it, when the
+     * Compose row has `padding(end = 16.dp)` itself. The same holds for the other main-axis edges.
+     */
+    @ParameterizedTest
+    @CsvSource("HORIZONTAL, START", "HORIZONTAL, END", "VERTICAL, TOP", "VERTICAL, BOTTOM")
+    fun `moves an edge child's inset onto the design container`(direction: LayoutDirection, edge: String) {
+        val leading = edge == "START" || edge == "TOP"
+        val edgeChild = linear(direction, insetOn(edge, 16f), label)
+        val design = if (leading) linear(direction, null, edgeChild, label) else linear(direction, null, label, edgeChild)
+        val compose = linear(direction, insetOn(edge, 16f), label, label)
+
+        val moved = moveEdgeChildInsetToParent(design, compose, toleranceDp = 0.5f)
+
+        val movedChild = edgeChild.copy(padding = IrValue.Known(PaddingValues()))
+        val expectedChildren = if (leading) listOf(movedChild, label) else listOf(label, movedChild)
+        assertEquals(design.copy(padding = IrValue.Known(insetOn(edge, 16f)), children = expectedChildren), moved)
+    }
+
+    /**
+     * The inset stays on the child when the child paints, when the Compose edge child holds the
+     * inset too, when the design row already has padding on that edge, or when the insets differ.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["painted child", "compose child inset", "padded parent", "other inset"])
+    fun `keeps an edge child's inset when moving it changes the comparison`(case: String) {
+        val edgeChild = linear(LayoutDirection.HORIZONTAL, insetOn("END", 16f), label)
+        val composeEdge = linear(LayoutDirection.HORIZONTAL, if (case == "compose child inset") insetOn("END", 16f) else null, label)
+        val design = when (case) {
+            "painted child" -> linear(LayoutDirection.HORIZONTAL, null, label, edgeChild.copy(style = StyleProperties(background = shellPaint)))
+            "padded parent" -> linear(LayoutDirection.HORIZONTAL, insetOn("END", 4f), label, edgeChild)
+            else -> linear(LayoutDirection.HORIZONTAL, null, label, edgeChild)
+        }
+        val composeInset = if (case == "other inset") 24f else 16f
+        val compose = linear(LayoutDirection.HORIZONTAL, insetOn("END", composeInset), label, composeEdge)
+
+        assertSame(design, moveEdgeChildInsetToParent(design, compose, toleranceDp = 0.5f))
+    }
+}

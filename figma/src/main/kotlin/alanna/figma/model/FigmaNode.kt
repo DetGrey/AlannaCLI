@@ -39,6 +39,8 @@ sealed interface FigmaStyledNode : FigmaNode {
     val fills: List<FigmaPaint>?
     val strokes: List<FigmaPaint>?
     val strokeWeight: Float?
+    // Per-side stroke widths, or `null` when all sides use [strokeWeight].
+    val individualStrokeWeights: FigmaStrokeWeights?
     val cornerRadius: Float?
     val rectangleCornerRadii: List<Float?>
 }
@@ -106,6 +108,7 @@ data class FigmaFrameNode(
     override val fills: List<FigmaPaint>? = null,
     override val strokes: List<FigmaPaint>? = emptyList(),
     override val strokeWeight: Float? = null,
+    override val individualStrokeWeights: FigmaStrokeWeights? = null,
     override val cornerRadius: Float? = null,
     override val rectangleCornerRadii: List<Float?> = emptyList(),
     val clipsContent: Boolean = false,
@@ -134,7 +137,9 @@ data class FigmaTextNode(
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
-    val fills: List<FigmaPaint>? = null
+    val fills: List<FigmaPaint>? = null,
+    // Layer opacity, which Figma applies on top of the fill's own opacity.
+    val opacity: Float = 1f
 ) : FigmaSizedNode
 
 /**
@@ -159,6 +164,7 @@ data class FigmaVectorNode(
     override val fills: List<FigmaPaint>? = null,
     override val strokes: List<FigmaPaint>? = emptyList(),
     override val strokeWeight: Float? = null,
+    override val individualStrokeWeights: FigmaStrokeWeights? = null,
     override val cornerRadius: Float? = null,
     override val rectangleCornerRadii: List<Float?> = emptyList(),
     val effects: List<JsonElement> = emptyList(),
@@ -202,6 +208,7 @@ data class FigmaInstanceNode(
     override val fills: List<FigmaPaint>? = null,
     override val strokes: List<FigmaPaint>? = emptyList(),
     override val strokeWeight: Float? = null,
+    override val individualStrokeWeights: FigmaStrokeWeights? = null,
     override val cornerRadius: Float? = null,
     override val rectangleCornerRadii: List<Float?> = emptyList(),
     val clipsContent: Boolean = false,

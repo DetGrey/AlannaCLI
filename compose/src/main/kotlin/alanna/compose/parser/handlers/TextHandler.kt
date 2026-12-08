@@ -3,6 +3,7 @@ package alanna.compose.parser.handlers
 import alanna.compose.parser.ComposeTextStyle
 import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
+import alanna.compose.parser.StaticValues
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.resolveTextStyle
 import alanna.core.ir.ChoiceBranch
@@ -15,6 +16,11 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.TextOverflow
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.knownOrUnknown
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
@@ -22,11 +28,14 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtPsiUtil
-import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtWhenExpression
+import java.util.IllegalFormatException
+import java.util.Locale
 
 /**
  * Call handler for typography and text elements: `Text` (FR-01, FR-09).
@@ -302,15 +311,17 @@ class TextHandler : ComposableCallHandler {
         // For stringResource(R.string.cancel) or CoreR.string.cancel, look up static strings.xml first.
         val resourceCall = PsiExpressionUtils.extractCallExpression(preview)
         if (resourceCall != null && PsiExpressionUtils.extractIdentifierName(resourceCall) == "stringResource") {
-            val id = PsiExpressionUtils.findArgumentExpression(resourceCall, "id", positionalIndex = 0)
-            if (id != null && resourceKey.matches(id.text)) {
-                val resolvedText = resolveStaticStringResource(id.text, resourceCall, context.stringResources)
+            val id = resolveResourceId(PsiExpressionUtils.findArgumentExpression(resourceCall, "id", positionalIndex = 0), context)
+            if (id != null) {
+                val resolvedText = resolveStaticStringResource(id.text, resourceCall, context)
                 if (resolvedText != null) {
                     return resolvedText to TextSourceKind.LITERAL
                 }
                 return id.text to TextSourceKind.RESOURCE_REFERENCE
             }
         }
+        val value = StaticValues.read(preview, context) as? JsonPrimitive
+        if (value?.isString == true) return value.content to TextSourceKind.LITERAL
         // For other expressions, show the code as written.
         return preview.text to TextSourceKind.EXPRESSION
     }
@@ -332,18 +343,56 @@ class TextHandler : ComposableCallHandler {
     }
 
     /**
-     * Resolves a static Android string resource when it has no format arguments or format placeholders.
+     * Reads a string resource key, also when a condition with a known value picks it, e.g.
+     * `if (passed) R.string.passed else R.string.failed` after `passed = true`.
+     *
+     * @param expression The `id` argument of `stringResource(...)`.
+     * @param context Context holding the values known in the code.
+     * @return The key expression, or `null` when it is not a resource key or the condition is not known.
+     */
+    private fun resolveResourceId(expression: KtExpression?, context: TransformContext): KtExpression? {
+        var current = expression?.let(KtPsiUtil::deparenthesize)
+        repeat(MAX_CONDITIONAL_BRANCH_DEPTH) {
+            val condition = current as? KtIfExpression
+                ?: return current?.takeIf { resourceKey.matches(it.text) }
+            current = when (StaticValues.condition(condition.condition, context)) {
+                true -> condition.then
+                false -> condition.`else`
+                null -> return null
+            }
+        }
+        return null
+    }
+
+    /**
+     * Reads the text of a default string resource. Format arguments are filled in when their values
+     * are known in the code, e.g. `stringResource(R.string.items, 3)` with `Items %1$d` gives
+     * `Items 3`.
+     *
+     * @param resourceIdText Resource key as written, e.g. `R.string.items`.
+     * @param call The `stringResource(...)` call.
+     * @param context Context holding the string resources and the values known in the code.
+     * @return The text, or `null` when the key, an argument or the format cannot be read.
      */
     private fun resolveStaticStringResource(
         resourceIdText: String,
         call: KtCallExpression,
-        stringResources: Map<String, String>
+        context: TransformContext
     ): String? {
-        if (stringResources.isEmpty() || call.valueArguments.size > 1) return null
         val key = resourceIdText.substringAfterLast('.')
-        val resolved = stringResources[key] ?: return null
-        if (formatPlaceholder.containsMatchIn(resolved)) return null
-        return resolved
+        val resolved = context.stringResources[key] ?: return null
+        val arguments = call.valueArguments.drop(1)
+        if (arguments.isEmpty()) return resolved.takeUnless(formatPlaceholder::containsMatchIn)
+        val values = arguments.map<KtValueArgument, Any> { argument ->
+            val value = StaticValues.read(argument.getArgumentExpression(), context) as? JsonPrimitive ?: return null
+            if (value.isString) value.content
+            else value.intOrNull ?: value.longOrNull ?: value.doubleOrNull ?: value.booleanOrNull ?: return null
+        }
+        return try {
+            String.format(Locale.ROOT, resolved, *values.toTypedArray())
+        } catch (_: IllegalFormatException) {
+            null
+        }
     }
 
     /**

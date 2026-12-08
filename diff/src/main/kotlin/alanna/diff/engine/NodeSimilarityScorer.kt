@@ -3,6 +3,7 @@ package alanna.diff.engine
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ComposeMatchHints
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
@@ -11,6 +12,11 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.knownValue
+import alanna.diff.engine.NodeSimilarityScorer.MAX_OVERLAP_DEPTH
+import alanna.diff.engine.NodeSimilarityScorer.MAX_OVERLAP_NAMES
+import alanna.diff.engine.NodeSimilarityScorer.MAX_OVERLAP_TEXTS
+import alanna.diff.engine.NodeSimilarityScorer.MAX_SCORING_DEPTH
+import alanna.diff.engine.NodeSimilarityScorer.MAX_TEXT_SCAN_DEPTH
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
@@ -75,6 +81,9 @@ object NodeSimilarityScorer {
     private const val SCORE_SAME_LEAF_KIND: Int = 6
     private const val SCORE_SAME_NAME: Int = 4
     private const val SCORE_CANVAS_GRAPHIC_MATCH: Int = 12
+    private const val SCORE_SAME_FONT_SIZE: Int = 4
+    private const val SCORE_SAME_TINT: Int = 2
+    private const val FONT_SIZE_TOLERANCE_SP: Float = 0.5f
     private const val UNMATCHED_NODE_PENALTY: Int = -2
     private const val TEXT_OVERLAP_WEIGHT: Int = 10
     private const val NAME_OVERLAP_WEIGHT: Int = 4
@@ -111,6 +120,7 @@ object NodeSimilarityScorer {
         compose: LayoutNode,
         hints: ComposeMatchHints = ComposeMatchHints.EMPTY
     ): SiblingMatchEvidence {
+        val compose = asShapeLeafFor(figma, compose)
         return when (figma) {
             is TextNode if compose is TextNode -> compareTextSiblings(figma, compose, hints)
             is ContainerNode if compose is ContainerNode -> compareContainers(figma, compose)
@@ -214,9 +224,14 @@ object NodeSimilarityScorer {
             node.textSourceKind != TextSourceKind.EXPRESSION &&
             node.textSourceKind != TextSourceKind.RESOURCE_REFERENCE
 
+    /**
+     * Compares two node names. Different names only count as a conflict when both are labels.
+     * A name without letters or digits, e.g. an icon glyph layer named after its own character
+     * `􀁣`, is not a label and gives no evidence either way.
+     */
     private fun compareNames(figma: String?, compose: String?): SiblingMatchEvidence = when {
         hasMatchingLabel(figma, compose) -> SiblingMatchEvidence.NAME_MATCH
-        !figma.isNullOrBlank() && !compose.isNullOrBlank() -> SiblingMatchEvidence.SEMANTIC_CONFLICT
+        isLabel(figma) && isLabel(compose) -> SiblingMatchEvidence.SEMANTIC_CONFLICT
         else -> SiblingMatchEvidence.TYPE_ONLY
     }
 
@@ -455,7 +470,8 @@ object NodeSimilarityScorer {
      * @param compose Compose IR node to test for structural compatibility.
      * @return `true` when the nodes share a compatible structural kind.
      */
-    fun isStructurallyCompatible(figma: LayoutNode, compose: LayoutNode): Boolean = when (compose) {
+    fun isStructurallyCompatible(figma: LayoutNode, compose: LayoutNode): Boolean =
+        when (val compose = asShapeLeafFor(figma, compose)) {
         is ContainerNode -> figma is ContainerNode
         is TextNode -> figma is TextNode
         is LeafNode -> figma is LeafNode && isCompatibleLeafKind(figma.kind, compose.kind)
@@ -497,7 +513,7 @@ object NodeSimilarityScorer {
         figma: LayoutNode,
         compose: LayoutNode,
         depth: Int = MAX_SCORING_DEPTH
-    ): Int = when (compose) {
+    ): Int = when (val compose = asShapeLeafFor(figma, compose)) {
         is ContainerNode -> if (figma is ContainerNode) scoreContainers(figma, compose, depth) else 0
         is TextNode -> if (figma is TextNode) scoreTexts(figma, compose) else 0
         is LeafNode -> if (figma is LeafNode) scoreLeaves(figma, compose) else 0
@@ -515,6 +531,7 @@ object NodeSimilarityScorer {
      * no text nodes.
      */
     internal fun scoreForUnorderedMatch(figma: LayoutNode, compose: LayoutNode): Int {
+        val compose = asShapeLeafFor(figma, compose)
         if (figma is ContainerNode &&
             compose is LeafNode &&
             compose.kind == LeafKind.GENERIC &&
@@ -538,7 +555,12 @@ object NodeSimilarityScorer {
                 if (!hasContainerMatchEvidence(figma, compose) || score < MIN_UNORDERED_CONTAINER_SCORE) 0 else score
             }
             is TextNode if figma is TextNode -> {
-                if (evidence.hasSemanticMatch || score >= MIN_UNORDERED_LEAF_OR_TEXT_SCORE) score else 0
+                // A text read from data, e.g. `Text(item.title)`, has no wording to compare. The same
+                // font size is then the evidence that it is the design text at this place.
+                val sized = if (evidence == SiblingMatchEvidence.TYPE_ONLY && !hasKnownText(compose) &&
+                    hasSameFontSize(figma, compose)
+                ) score + SCORE_SAME_FONT_SIZE else score
+                if (evidence.hasSemanticMatch || sized >= MIN_UNORDERED_LEAF_OR_TEXT_SCORE) sized else 0
             }
             is LeafNode if figma is LeafNode -> {
                 if (evidence.hasSemanticMatch || score >= MIN_UNORDERED_LEAF_OR_TEXT_SCORE) score else 0
@@ -628,7 +650,7 @@ object NodeSimilarityScorer {
         score += sharedTexts * SCORE_EXACT_TEXT
 
         score += scoreCompositionOverlap(figmaProfile, templateProfile)
-        score += scoreChildShapeAlignment(figma.children, template.children)
+        score += scoreChildShapeAlignment(figma, template.children)
         return score.coerceAtLeast(0)
     }
 
@@ -644,14 +666,27 @@ object NodeSimilarityScorer {
         return score
     }
 
+    /**
+     * Scores how close the child lists of a design item and a repeat template are: a similar child
+     * count adds to the score, and a first child of a different type takes from it.
+     * The first child is only compared when the design item has a known layout direction. In a
+     * group without Auto Layout the first child is the bottom layer, not the first item, e.g. a
+     * row group whose layers are `Text, Line, Icon` against `Column { Row { Icon; Text }; Divider }`.
+     *
+     * @param figma Design item container.
+     * @param templateChildren Children of the Compose repeat template.
+     * @return Score adjustment for the child lists.
+     */
     private fun scoreChildShapeAlignment(
-        figmaChildren: List<LayoutNode>,
+        figma: ContainerNode,
         templateChildren: List<LayoutNode>
     ): Int {
+        val figmaChildren = figma.children
         var score = 0
         if (abs(figmaChildren.size - templateChildren.size) <= 1) {
             score += REPEAT_CHILD_COUNT_CLOSE_BONUS
         }
+        if (figma.direction !is IrValue.Known) return score
         val figmaHead = figmaChildren.firstOrNull()
         val templateHead = templateChildren.firstOrNull { !(it is LeafNode && it.kind == LeafKind.SPACER) }
         if (figmaHead != null && templateHead != null && !isStructurallyCompatible(figmaHead, templateHead)) {
@@ -760,6 +795,13 @@ object NodeSimilarityScorer {
         return score
     }
 
+    /** Returns `true` when both texts have a known font size and the sizes are equal. */
+    private fun hasSameFontSize(figma: TextNode, compose: TextNode): Boolean {
+        val designSize = figma.fontSizeSp.knownValue() ?: return false
+        val composeSize = compose.fontSizeSp.knownValue() ?: return false
+        return abs(designSize - composeSize) < FONT_SIZE_TOLERANCE_SP
+    }
+
     private fun scoreTexts(figma: TextNode, compose: TextNode): Int {
         var score = SCORE_SAME_TYPE
         val figmaText = figma.text.trim()
@@ -777,6 +819,11 @@ object NodeSimilarityScorer {
         return score
     }
 
+    /**
+     * Scores two leaves by kind, name and tint. The same known tint separates icons that only
+     * differ by colour, e.g. `when (state) { Correct -> Icon(tint = Blue); Incorrect -> Icon(tint = Red) }`
+     * against a red design icon.
+     */
     private fun scoreLeaves(figma: LeafNode, compose: LeafNode): Int {
         var score = SCORE_SAME_TYPE
         if (figma.kind == compose.kind) {
@@ -784,6 +831,12 @@ object NodeSimilarityScorer {
         }
         if (hasMatchingLabel(figma.name, compose.name)) {
             score += SCORE_SAME_NAME
+        }
+        // Compare by hex, so a theme token and a literal with the same colour count as the same tint.
+        val figmaTint = figma.tint.knownValue()?.hexValue?.knownValue()
+        val composeTint = compose.tint.knownValue()?.hexValue?.knownValue()
+        if (figmaTint != null && figmaTint.equals(composeTint, ignoreCase = true)) {
+            score += SCORE_SAME_TINT
         }
         return score
     }
@@ -832,6 +885,35 @@ object NodeSimilarityScorer {
         return pureGraphic && hasGraphicLeaf
     }
 
+    /**
+     * Returns [compose] as a shape leaf when [figma] is a shape leaf and [compose] is an empty
+     * container that only paints, e.g. `Box(Modifier.size(25.dp).border(2.dp, color, CircleShape))`
+     * against a design ellipse. Compose has no separate shape element, so an empty painted box is
+     * how a circle or rectangle is drawn. The leaf keeps the box's id, size and style. It has no
+     * name, because a function name such as `EmptyIndicator` is not a layer name and should not
+     * count against a design name such as `Ellipse 2`. The leaf is only used for scoring; the rules
+     * still compare the paint and the size on the original box.
+     *
+     * @param figma Design node the Compose node is compared with.
+     * @param compose Compose node to read as a shape.
+     * @return A [LeafKind.GENERIC] leaf for an empty painted box against a shape leaf, otherwise [compose].
+     */
+    internal fun asShapeLeafFor(figma: LayoutNode, compose: LayoutNode): LayoutNode {
+        if (figma !is LeafNode || figma.kind != LeafKind.GENERIC) return compose
+        if (compose !is ContainerNode || compose.children.isNotEmpty()) return compose
+        // Only a box that draws something counts, e.g. `.background(...)` or `.border(...)`.
+        if (compose.style.background == IrValue.Absent && compose.style.border == IrValue.Absent) return compose
+        return LeafNode(
+            kind = LeafKind.GENERIC,
+            id = compose.id,
+            sourceLocation = compose.sourceLocation,
+            constraints = compose.constraints,
+            style = compose.style,
+            isOptional = compose.isOptional,
+            isOverlay = compose.isOverlay
+        )
+    }
+
     private fun isCompatibleLeafKind(figmaKind: LeafKind, composeKind: LeafKind): Boolean =
         figmaKind == composeKind ||
             figmaKind == LeafKind.GENERIC ||
@@ -853,6 +935,9 @@ object NodeSimilarityScorer {
         val composeKey = normalizeLabel(composeLabel)
         return figmaKey.isNotEmpty() && figmaKey.equals(composeKey, ignoreCase = true)
     }
+
+    /** Returns `true` when [name] holds at least one letter or digit, e.g. `Icon` but not `􀁣`. */
+    private fun isLabel(name: String?): Boolean = name != null && name.any { it.isLetterOrDigit() }
 
     /** Removes word separators so `Top app bar`, `top_app_bar`, and `TopAppBar` compare equal. */
     private fun normalizeLabel(label: String): String =

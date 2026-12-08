@@ -15,6 +15,7 @@ import alanna.core.ir.SourceLocation
 import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 
 /**
@@ -63,7 +64,8 @@ class LazyListHandler : ComposableCallHandler {
             calleeName = calleeName,
             explicitArrangement = explicitArrangement,
             direction = direction,
-            isVertical = isVertical
+            isVertical = isVertical,
+            declarations = context.effectiveDeclarations
         )
 
         val counterAlignment = if (isGrid) {
@@ -103,24 +105,30 @@ class LazyListHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Reads the item arrangement of a lazy list or grid, or a staggered grid's item spacing.
+     * A named gap such as `spacedBy(ItemGap)` is read from [declarations].
+     */
     private fun resolveGridOrListArrangement(
         call: KtCallExpression,
         calleeName: String,
         explicitArrangement: KtValueArgument?,
         direction: LayoutDirection,
-        isVertical: Boolean
+        isVertical: Boolean,
+        declarations: Map<String, KtExpression>
     ): ParsedArrangement {
         if (explicitArrangement != null) {
             return ComposeArrangementParser.parseArrangementExpression(
                 explicitArrangement.getArgumentExpression(),
-                direction
+                direction,
+                declarations
             )
         }
         if (calleeName in STAGGERED_GRID_CALLEES) {
             val spacingArg = if (isVertical) "verticalItemSpacing" else "horizontalItemSpacing"
             val spacingExpr = PsiExpressionUtils.findArgumentExpression(call, spacingArg)
             if (spacingExpr != null) {
-                val spacing = ComposeArrangementParser.extractSpacing(spacingExpr)
+                val spacing = ComposeArrangementParser.extractSpacing(spacingExpr, declarations)
                     .knownOrUnknown("Staggered grid item spacing could not be read")
                 return ParsedArrangement(spacing = spacing)
             }

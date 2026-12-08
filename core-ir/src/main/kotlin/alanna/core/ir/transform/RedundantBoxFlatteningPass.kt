@@ -96,7 +96,7 @@ private fun ContainerNode.isRedundantBox(flattenedChildren: List<LayoutNode>): B
     if (constraints.horizontal != IrValue.Absent || constraints.vertical != IrValue.Absent) return false
     if (constraints.weight != IrValue.Absent) return false
     if (constraints.offset != IrValue.Absent) return false
-    if (constraints.hasSelfAlignment) return false
+    if (constraints.hasSelfAlignment || constraints.minimumInteractiveSizeDp != IrValue.Absent) return false
     if (alignment != Alignment() && alignment != Alignment.ABSENT) return false
     if (spacingLocations.isNotEmpty() || paddingLocations.isNotEmpty()) return false
     return true

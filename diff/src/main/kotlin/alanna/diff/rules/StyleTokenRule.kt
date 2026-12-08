@@ -8,6 +8,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.SizingRule
+import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.diff.engine.DiagnosticSeverity
@@ -16,6 +17,8 @@ import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
 import alanna.diff.engine.formatDecimal
 import alanna.diff.engine.formatDp
+import alanna.diff.rules.StyleTokenRule.Companion.BACKGROUND_GRADIENT_MISMATCH
+import alanna.diff.rules.StyleTokenRule.Companion.HARDCODED_TEXT_DP_WARNING
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -74,6 +77,10 @@ class StyleTokenRule : LayoutValidationRule {
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
         val (figmaBg, composeBg) = compareKnown(figma.style.background, compose.style.background) ?: return
+        if (figmaBg is BackgroundStyle.Gradient && composeBg is BackgroundStyle.Gradient) {
+            validateGradient(figma, compose, figmaBg, composeBg)?.let(diagnostics::add)
+            return
+        }
         if (figmaBg is BackgroundStyle.Gradient || composeBg is BackgroundStyle.Gradient) {
             // TODO: Diff BackgroundStyle.Gradient once gradient extraction is active in Figma and Compose transformers.
             return
@@ -92,6 +99,41 @@ class StyleTokenRule : LayoutValidationRule {
             )
         }
     }
+
+    /**
+     * Compares two linear gradients by direction, colours and stop positions. A Compose gradient
+     * without stops, e.g. `Brush.verticalGradient(listOf(Black, White))`, spreads its colours evenly.
+     *
+     * @param figma Design node.
+     * @param compose Compose node.
+     * @param expected Gradient read from the design.
+     * @param actual Gradient read from the Compose code.
+     * @return A [BACKGROUND_GRADIENT_MISMATCH] diagnostic, or `null` when the gradients are equal or a
+     *   colour is not known as a hex value.
+     */
+    private fun validateGradient(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        expected: BackgroundStyle.Gradient,
+        actual: BackgroundStyle.Gradient
+    ): LayoutDiagnostic? {
+        val expectedColors = expected.colors.map { it.hexValue.knownValue() ?: return null }
+        val actualColors = actual.colors.map { it.hexValue.knownValue() ?: return null }
+        val sameOffsets = gradientOffsets(expected).zip(gradientOffsets(actual))
+            .all { (first, second) -> abs(first - second) <= 0.001f }
+        if (expected.orientation == actual.orientation && expectedColors == actualColors && sameOffsets) return null
+        return LayoutDiagnostic(
+            ruleId = BACKGROUND_GRADIENT_MISMATCH,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Linear gradient differs in color, stop position or axis.",
+            expected = "${expected.orientation} ${expectedColors.zip(gradientOffsets(expected))}",
+            actual = "${actual.orientation} ${actualColors.zip(gradientOffsets(actual))}"
+        ).withNodes(figma, compose)
+    }
+
+    /** Resolves the uniformly distributed stops of an implicit Compose color list. */
+    private fun gradientOffsets(gradient: BackgroundStyle.Gradient): List<Float> =
+        gradient.stopOffsets.ifEmpty { gradient.colors.indices.map { it.toFloat() / (gradient.colors.size - 1).coerceAtLeast(1) } }
 
     /**
      * Emits [HARDCODED_TEXT_DP_WARNING] when Compose text uses hardcoded `.dp`, and compares
@@ -125,6 +167,7 @@ class StyleTokenRule : LayoutValidationRule {
 
         validateFontFamily(figma, compose)?.let(diagnostics::add)
         validateLineHeight(figma, compose)?.let(diagnostics::add)
+        validateTextAlignment(figma, compose)?.let(diagnostics::add)
 
         compareKnown(figma.color, compose.color)?.let { (expectedColor, actualColor) ->
             validateColor(
@@ -141,6 +184,42 @@ class StyleTokenRule : LayoutValidationRule {
         }
 
         // TODO: Diff TextNode.textAlign, TextNode.maxLines, TextNode.overflow, and TextNode.typographyRole once aligned across Figma and Compose transformers.
+    }
+
+    /**
+     * Resolves a logical edge to a physical one. Alanna compares left-to-right layouts only, so
+     * `TextAlign.Start` is the left edge and `TextAlign.End` the right edge.
+     *
+     * @param alignment Text alignment from the design or the Compose code.
+     * @return The physical alignment, e.g. LEFT for START.
+     */
+    private fun resolveAlignment(alignment: TextAlign): TextAlign = when (alignment) {
+        TextAlign.START -> TextAlign.LEFT
+        TextAlign.END -> TextAlign.RIGHT
+        else -> alignment
+    }
+
+    /**
+     * Compares explicit text alignment after resolving logical edges, e.g. a design text aligned left
+     * matches `TextAlign.Start`, while `TextAlign.Center` does not.
+     *
+     * @param figma Design text.
+     * @param compose Compose text.
+     * @return A `TEXT_ALIGNMENT_MISMATCH` diagnostic, or `null` when both are known and equal or one is unknown.
+     */
+    private fun validateTextAlignment(figma: TextNode, compose: TextNode): LayoutDiagnostic? {
+        val (expected, actual) = compareKnown(figma.textAlign, compose.textAlign) ?: return null
+        if (expected == actual) return null
+        val expectedEdge = resolveAlignment(expected)
+        val actualEdge = resolveAlignment(actual)
+        if (expectedEdge == actualEdge) return null
+        return LayoutDiagnostic(
+            ruleId = TEXT_ALIGNMENT_MISMATCH,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Text alignment differs from the design.",
+            expected = expectedEdge.name,
+            actual = actualEdge.name
+        ).withNodes(figma, compose)
     }
 
     /** Reports a font-size mismatch only when every reachable size is beyond the tolerance. */
@@ -519,6 +598,12 @@ class StyleTokenRule : LayoutValidationRule {
 
         /** Diagnostic ID emitted when solid background colors disagree. */
         const val BACKGROUND_COLOR_MISMATCH: String = "BACKGROUND_COLOR_MISMATCH"
+
+        /** Diagnostic ID emitted when linear gradients differ in direction, colours or stop positions. */
+        const val BACKGROUND_GRADIENT_MISMATCH: String = "BACKGROUND_GRADIENT_MISMATCH"
+
+        /** Diagnostic ID emitted when text alignments differ after resolving start and end to left and right. */
+        const val TEXT_ALIGNMENT_MISMATCH: String = "TEXT_ALIGNMENT_MISMATCH"
 
         /** Diagnostic ID emitted when text colors disagree. */
         const val TEXT_COLOR_MISMATCH: String = "TEXT_COLOR_MISMATCH"

@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
@@ -95,7 +96,7 @@ class ComposeThemeParser {
 
         // Pass 1: Extract direct Color(...), Color.X, and literal.copy(alpha = ...) literals
         for (prop in properties) {
-            val name = prop.name ?: continue // Skip unnamed or malformed property declarations
+            val name = paletteKey(prop) ?: continue // Skip unnamed or malformed property declarations
             val initializer = prop.initializer ?: continue // Skip abstract or uninitialized properties
             val color = ComposeValueParser.extractColorLiteralWithAlpha(initializer)
             if (color != null) {
@@ -106,7 +107,7 @@ class ComposeThemeParser {
         // Pass 2: Resolve property-to-property references and Alias.copy(alpha = ...) declarations
         repeat(2) {
             for (prop in properties) {
-                val name = prop.name ?: continue // Skip unnamed or malformed property declarations
+                val name = paletteKey(prop) ?: continue // Skip unnamed or malformed property declarations
                 if (name in palette) continue // Skip properties already resolved
                 val initializer = prop.initializer ?: continue // Skip uninitialized properties
                 val resolvedHex = resolvePaletteExpression(initializer, palette)
@@ -116,7 +117,28 @@ class ComposeThemeParser {
             }
         }
 
-        return palette // Return completed color palette
+        // Keep legacy bare token aliases when exactly one object defines that name.
+        val bareNames = properties.mapNotNull(::paletteKey).filter { '.' in it }.distinct()
+            .groupBy { it.substringAfterLast('.') }
+        for ((name, keys) in bareNames) {
+            val value = keys.singleOrNull()?.let(palette::get) ?: continue
+            palette.putIfAbsent(name, value)
+        }
+        return palette
+    }
+
+    /**
+     * Returns the palette key of a colour property: its full name when it is declared in an object,
+     * e.g. `app.theme.Palette.Blue`, so two objects can use the same short name, or its plain name
+     * otherwise.
+     *
+     * @param property Colour property.
+     * @return The key, or `null` when the property has no name.
+     */
+    private fun paletteKey(property: KtProperty): String? {
+        val objectOwner = property.parent?.parent as? KtObjectDeclaration
+        if (objectOwner?.isCompanion() == false) return property.fqName?.asString()
+        return property.name
     }
 
     /**
@@ -144,6 +166,9 @@ class ComposeThemeParser {
             }
         }
 
+        if (unwrapped is KtDotQualifiedExpression) {
+            qualifiedReferenceNames(unwrapped).firstNotNullOfOrNull(palette::get)?.let { return it }
+        }
         val refName = PsiExpressionUtils.extractIdentifierName(unwrapped)
             ?: unwrapped.text.substringAfterLast('.')
         return palette[refName]

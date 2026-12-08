@@ -2,13 +2,13 @@ package alanna.diff.engine
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.LayoutDirection
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.NavigationRegion
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.knownValue
-import java.util.RandomAccess
 
 /**
  * Result of matching a Compose [RepeatNode] template against consecutive Figma sibling nodes.
@@ -151,6 +151,8 @@ class RepeatNodeMatcher(
         matchHints: LayoutMatchHints
     ): Boolean {
         for ((i, templateNode) in template.withIndex()) {
+            val region = NavigationRegion.fromLabel(figmaGroup[i].name)
+            if (region != null && region != matchHints.compose.navigationRegion(templateNode)) return false
             val effectiveTemplate = foldSingleChildComposeContainer(templateNode, figmaGroup[i], matchHints)
             val effectiveFigma = unwrapOrFoldFigmaWrapper(figmaGroup[i], effectiveTemplate, matchHints)
             if (!scorer.isStructurallyCompatible(effectiveFigma, effectiveTemplate)) {

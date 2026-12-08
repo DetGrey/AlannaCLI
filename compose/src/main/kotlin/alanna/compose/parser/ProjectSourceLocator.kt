@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.compose.parser.ProjectSourceLocator.IGNORED_DISCOVERY_DIRS
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
@@ -115,14 +116,14 @@ internal object ProjectSourceLocator {
     }
 
     /**
-     * Collects existing default-locale `src/main/res/values/strings.xml` files across the calling
-     * file's module, the `app` module, and declared/discovered workspace modules.
+     * Collects existing default-locale XML files in `src/main/res/values` across the calling file's module,
+     * the `app` module, and declared/discovered workspace modules.
      *
-     * Orders the calling module's resource file first so feature-local overrides win on key lookup.
+     * Orders the calling module's resource files first so feature-local overrides win on key lookup.
      *
      * @param filePath Path to the calling Kotlin source file.
      * @param projectRoot Optional explicit workspace/project root override.
-     * @return Deduplicated ordered list of existing `strings.xml` files.
+     * @return Deduplicated ordered list of existing resource XML files.
      */
     fun candidateStringResourceFiles(
         filePath: Path,
@@ -133,13 +134,13 @@ internal object ProjectSourceLocator {
         // Probe the caller's own module first so feature resources take precedence over workspace/core defaults.
         val callingModuleDir = inferEnclosingModuleDir(normalizedFile)
         if (callingModuleDir != null) {
-            addExistingStringResourceFile(callingModuleDir, files)
+            addExistingStringResourceFiles(callingModuleDir, files)
         }
 
         val effectiveRoot = projectRoot?.toAbsolutePath()?.normalize() ?: inferProjectRoot(normalizedFile)
         if (effectiveRoot != null) {
             for (moduleDir in candidateModuleDirs(effectiveRoot)) {
-                addExistingStringResourceFile(moduleDir.toAbsolutePath().normalize(), files)
+                addExistingStringResourceFiles(moduleDir.toAbsolutePath().normalize(), files)
             }
         }
         return files.toList()
@@ -361,21 +362,19 @@ internal object ProjectSourceLocator {
     }
 
     /**
-     * Appends `<moduleDir>/src/main/res/values/strings.xml` to [target] if it exists as a regular file.
+     * Appends the default Android value resources in `values/` in deterministic filename order, with
+     * `strings.xml` first. Strings split over several files, e.g. `strings_quiz.xml`, are read as well.
      *
      * @param moduleDir Candidate module directory to probe.
-     * @param target Mutable set collecting normalized `strings.xml` paths in lookup order.
+     * @param target Mutable set collecting normalized resource XML paths in lookup order.
      */
-    private fun addExistingStringResourceFile(moduleDir: Path, target: MutableSet<Path>) {
-        val stringsFile = moduleDir.resolve("src")
-            .resolve("main")
-            .resolve("res")
-            .resolve("values")
-            .resolve("strings.xml")
-            .toAbsolutePath()
-            .normalize()
-        if (Files.isRegularFile(stringsFile)) {
-            target.add(stringsFile)
+    private fun addExistingStringResourceFiles(moduleDir: Path, target: MutableSet<Path>) {
+        val directory = moduleDir.resolve("src/main/res/values").toAbsolutePath().normalize()
+        if (!Files.isDirectory(directory)) return
+        Files.list(directory).use { files ->
+            files.filter { Files.isRegularFile(it) && it.name.endsWith(".xml") }
+                .sorted(compareBy<Path> { it.name != "strings.xml" }.thenBy { it.name })
+                .forEach { target.add(it) }
         }
     }
 

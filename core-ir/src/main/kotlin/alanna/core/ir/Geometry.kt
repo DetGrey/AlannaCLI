@@ -55,6 +55,7 @@ enum class LayoutDirection {
  * @property aspectRatio Explicit width-to-height ratio constraint.
  * @property offset Hardcoded coordinate offset applied via `Modifier.offset` or `Modifier.absoluteOffset` (FR-07).
  * @property hasSelfAlignment True when an explicit child self-placement modifier (e.g. `Modifier.align(...)`) is present.
+ * @property minimumInteractiveSizeDp Minimum touch size set by `Modifier.minimumInteractiveComponentSize()`, e.g. 48 dp.
  */
 @Serializable
 data class SizingConstraints(
@@ -63,7 +64,8 @@ data class SizingConstraints(
     val weight: IrValue<LayoutWeight> = IrValue.Absent,
     val aspectRatio: IrValue<Float> = IrValue.Absent,
     val offset: IrValue<LayoutOffset> = IrValue.Absent,
-    val hasSelfAlignment: Boolean = false
+    val hasSelfAlignment: Boolean = false,
+    val minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent
 )
 
 /**

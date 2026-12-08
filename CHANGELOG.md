@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Values written in the code, such as call-site arguments, local values, file constants and enum constants, select a conditional branch when its condition is known.
+- Static text alignment checks, read from left to right so `TextAlign.Start` matches a design text aligned left, and a comparison for linear gradients that run exactly from top to bottom or from left to right. Other gradient directions stay unknown.
+- Section matching for design frames without Auto Layout: loose layers whose texts belong to one Compose container (for example a picture, heading and body text for one `Column`) are grouped into one comparison section, with the gaps measured from the layer positions. A section inside a `LazyColumn` gets its own header section.
+- In a design frame without Auto Layout, a child's distance from the frame edge or from the layer above it is compared with the Compose padding that places the content there. Edges that depend on alignment, a weighted sibling or the content's size are left unchecked.
+
+### Changed
+
+- The start scripts run the JVM with the C1 compiler and the serial garbage collector, which shortens single validations without slowing warm `--watch` runs.
+- `LayoutMatchHints` has a new optional `designBounds` map (`DesignBounds` by layer ID), filled by the new `FigmaIrTransformer.collectDesignBounds` for every visible design layer with a readable bounding box, and `ValidationContext` has a new optional `freePositionParent` field. Both default to empty, so existing callers are unaffected.
+- `BorderStroke` has a new optional `edges` field with the edges a stroke is drawn on. It defaults to `null`, meaning all four edges, so existing IR and callers are unaffected. Figma layers fill it from `individualStrokeWeights`.
+
+### Fixed
+
+- Resolved named dimensions in their component's declaring file and discovered nested theme objects and split Android string resources.
+- Kept navigation regions separate from repeat-template candidates in unordered design matching.
+- Recognized a device status band with a full-width vector backdrop, matched system layer names written without spaces such as `HomeIndicator`, and paired bottom navigation rows like top ones.
+- Treated empty, unpainted Compose containers as spacers and folded weighted slot boxes in custom navigation bars, including slots that choose their content with a condition.
+- Counted loops over `Enum.entries` and `Enum.values()` from the enum's declared constants.
+- Wrote redirected standard output and error as UTF-8, so `--json` output stays valid UTF-8 on Windows.
+- Moved a bottom navigation shell's own padding onto the projected row instead of refusing the projection.
+- Applied a Figma text layer's own `opacity` to its text colour, as Figma draws it.
+- Compared a design child that fills a centred row with equal top and bottom padding as a hugging child centred by `verticalAlignment = CenterVertically`. Children with a background or border are still compared as they are.
+- Read named arrangement gaps such as `Arrangement.spacedBy(ItemGap)` from declarations in the same file, and treated `Modifier.selectableGroup()` and `Modifier.clearAndSetSemantics {}` as layout-neutral.
+- Folded the slots of a custom bar marked as a navigation region while its children are paired, so a changed action label still pairs instead of being reported as a missing accessory.
+- Kept a flat trailing design list intact when the design and Compose containers already have the same number of children.
+- Compared a divider at the edge of a Compose column, such as `Column { Row(); HorizontalDivider() }`, as the column's border when the paired design frame draws its separator as a stroke on that edge only (read from Figma's `individualStrokeWeights`). A design frame with a full outline keeps the divider as a child, so the difference is still reported. The row now pairs with the frame's child, and the divider thickness is compared with the stroke width.
+- Stopped reporting a direction difference between a `Row` and a `Column` that each hold one child. Their alignment is still compared on the same physical axis.
+- Compared a text inside a Compose box that only adds side insets, such as `Box(Modifier.padding(horizontal = 37.dp)) { Text(...) }`, as the text itself. A one-line text in a weighted slot box takes the slot's width and horizontal placement. A design frame with equal top and bottom padding around its text is opened in the same way.
+- Left out the alignment of a one-line design text that grows with its width (`textAutoResize = WIDTH_AND_HEIGHT`), because the alignment cannot move such a text.
+- Accepted a design text that fills its frame against a hugging Compose text that its `Box(contentAlignment = ...)` places at the same position, and a hugging design layer whose measured size equals a fixed Compose size.
+- Moved the outer inset of a design container's first or last child onto the container when the Compose container holds that inset itself, e.g. `Row(Modifier.padding(end = 16.dp))`.
+- Skipped an alignment comparison on an axis where the design container's only child fills the measured space, and treated a fixed design height equal to the measured parent height as filling the parent.
+- Compared the top inset of a section built from loose design layers with the Compose column's top padding, when the section starts with the column's first child. The space before a child is now also found through a `when` branch and through the first child of a wrapper column.
+- Read a colour parameter used in `Modifier.background(...)` from its call-site argument, also when the argument names a colour object member such as `AppColors.Blue`. A shape named by a same-file `val` or passed in as a parameter is followed once to its value.
+- Kept loose design layers grouped as one section when exactly one text differs from the Compose text, and grouped the remaining loose layers by elimination when the Compose level has one unmatched container and the layers before and after it are already accounted for.
+- Paired a design text with a Compose text whose value cannot be read statically when both use the same font size, so the pairing no longer depends on list order alone.
+- Left out the top inset of a free-positioned layer that another layer covers from above, moved the space above a padded inner Compose column into the section's top padding, and accepted a fixed design size that equals its parent's inner space against a Compose child that fills the parent.
+- Collapsed a design frame or instance without Auto Layout that only holds two or more vector shapes, including a drawn path, into one icon leaf. A fill in the colour of the layer behind it is allowed, and a drawing in several colours gets an unknown tint.
+- Paired a design icon or image with the Compose one when each is the only leaf of its kind among the children of a free-positioned frame.
+- Mapped a design text that only holds icon-font glyphs from the Unicode Private Use Areas, such as SF Symbols, to an icon leaf with the text colour as tint. A hugging glyph size is left unknown.
+- In a design frame without Auto Layout, wrapped a filled inset rectangle or ellipse and the one text or leaf drawn inside it into one container painted like the shape, as in `Box(Modifier.background(color, CircleShape)) { Icon(...) }`. A shape with several layers on top stays a sibling. An ellipse with equal sides is circular.
+- Gave a design group without paint the background, shape and border of a first rectangle or ellipse that covers it, and paired two containers when each is the only child of its parent.
+- Paired a design text with the Compose text when each is the only text among the children of a free-positioned frame, so a changed font size is reported on the pair.
+- When a design list has no measured parent bounds, compared a fixed design width with the Compose width available to the children.
+- Accepted a fixed-width, start-aligned design text whose width equals the Compose width available to it against a hugging Compose text, and a fixed design child that reaches the inner end edge of its row against a weighted Compose child.
+- Read an empty Compose box that only paints, such as `Box(Modifier.size(25.dp).border(2.dp, color, CircleShape))`, as a shape when it is compared with a design rectangle or ellipse. An optional branch that pairs directly with a design layer is no longer treated as unrelated.
+- Stopped counting a name without letters or digits, such as an icon glyph layer named after its own character, as a conflicting label, and used an equal icon tint as evidence when choosing between branches.
+- Matched a design card drawn behind the rows of a list with the Compose loop, compared the card's fill with the fill of each loop item, and accepted rows drawn as groups without Auto Layout as loop items. In such a row a padded Compose `Row` is opened against the plain layers, and the only line pairs with the only divider, also when the divider is padded.
+- Grouped the plain layers that a padded Compose `Row` pairs with in a design group without Auto Layout into a row section, and compared the row's start and end padding with the distance between those layers and the design card painted behind the loop. An icon glyph narrower than the fixed Compose icon box may sit anywhere in that box, so the padding is accepted within that range. Without bounds the `Row` is still opened, and without a painted card its padding is not compared.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

@@ -40,6 +40,18 @@ data class FigmaColor(
 }
 
 /**
+ * Stroke width per side of a layer, set when the sides have different widths, e.g. a cell with
+ * `bottom = 0.5` and the other sides at `0` draws only a line under it.
+ */
+@Serializable
+data class FigmaStrokeWeights(
+    val top: Float = 0f,
+    val right: Float = 0f,
+    val bottom: Float = 0f,
+    val left: Float = 0f
+)
+
+/**
  * Visual paint element (e.g., solid color, image fill, gradient) in Figma REST API.
  *
  * @property type Paint type (e.g., [FigmaPaintType.SOLID], [FigmaPaintType.IMAGE], [FigmaPaintType.GRADIENT_LINEAR]).
@@ -52,8 +64,18 @@ data class FigmaPaint(
     val type: FigmaPaintType? = null,
     val visible: Boolean = true,
     val opacity: Float = 1f,
-    val color: FigmaColor? = null
+    val color: FigmaColor? = null,
+    val gradientStops: List<FigmaGradientStop> = emptyList(),
+    val gradientHandlePositions: List<FigmaGradientHandle> = emptyList()
 )
+
+/** A color at a position along a gradient axis. */
+@Serializable
+data class FigmaGradientStop(val position: Float, val color: FigmaColor)
+
+/** A gradient handle in normalized design coordinates. */
+@Serializable
+data class FigmaGradientHandle(val x: Float, val y: Float)
 
 /**
  * Typography styling attributes associated with a TEXT node in Figma REST API.
@@ -67,6 +89,8 @@ data class FigmaPaint(
  * @property letterSpacing Tracking / letter spacing in pixels.
  * @property lineHeightPx Line height in pixels.
  * @property lineHeightUnit Unit used to specify the line height, including intrinsic values.
+ * @property textAutoResize How the text box grows with its text: `WIDTH_AND_HEIGHT` hugs the text,
+ *   `HEIGHT` keeps the width and grows downwards, `NONE` and `TRUNCATE` keep a fixed box.
  */
 @Serializable
 data class FigmaTextStyle(
@@ -78,7 +102,8 @@ data class FigmaTextStyle(
     val textAlignVertical: FigmaTextAlignVertical? = null,
     val letterSpacing: Float? = null,
     val lineHeightPx: Float? = null,
-    val lineHeightUnit: String? = null
+    val lineHeightUnit: String? = null,
+    val textAutoResize: String? = null
 )
 
 /**

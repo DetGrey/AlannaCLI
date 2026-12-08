@@ -223,6 +223,31 @@ class StyleTokenRuleTest {
     }
 
     /**
+     * Verifies that two linear gradients are compared by direction, colours and stop positions, and
+     * that a Compose gradient without stops spreads its colours evenly.
+     */
+    @ParameterizedTest(name = "{0} -> mismatch={1}")
+    @CsvSource("same, false", "other colour, true", "other direction, true", "other stop, true")
+    fun `compares linear gradients by direction colours and stops`(case: String, mismatch: Boolean) {
+        val colors = listOf(ColorValue.Literal("#FF000000"), ColorValue.Literal("#FFFFFFFF"))
+        val design = BackgroundStyle.Gradient(colors, GradientOrientation.VERTICAL, listOf(0f, 1f))
+        val code = when (case) {
+            "same" -> BackgroundStyle.Gradient(colors, GradientOrientation.VERTICAL)
+            "other colour" -> BackgroundStyle.Gradient(listOf(colors[0], ColorValue.Literal("#FFFF0000")), GradientOrientation.VERTICAL)
+            "other direction" -> BackgroundStyle.Gradient(colors, GradientOrientation.HORIZONTAL)
+            else -> BackgroundStyle.Gradient(colors, GradientOrientation.VERTICAL, listOf(0f, 0.5f))
+        }
+
+        val diagnostics = rule.evaluate(
+            figmaContainer(style = StyleProperties(background = IrValue.Known(design))),
+            composeContainer(style = StyleProperties(background = IrValue.Known(code))),
+            defaultContext
+        )
+
+        assertEquals(if (mismatch) listOf(StyleTokenRule.BACKGROUND_GRADIENT_MISMATCH) else emptyList(), diagnostics.map { it.ruleId })
+    }
+
+    /**
      * Verifies that fontSizeSp comparison allows sub-epsilon differences and flags larger discrepancies.
      */
     @ParameterizedTest(name = "fontSizeSp figma={0} vs compose={1} expects mismatch={2}")

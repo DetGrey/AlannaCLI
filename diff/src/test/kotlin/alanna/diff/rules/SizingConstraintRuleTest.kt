@@ -3,6 +3,7 @@ package alanna.diff.rules
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DesignBounds
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
@@ -1156,5 +1157,127 @@ class SizingConstraintRuleTest {
             .count { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)
+    }
+
+    /**
+     * A design row that hugs a 44dp child measures 44dp, the same as `Row(Modifier.height(44.dp))`.
+     * A Compose height that differs from the measured size is still reported.
+     */
+    @ParameterizedTest
+    @CsvSource("44, 0", "52, 1")
+    fun `accepts a fixed Compose size equal to the measured size of a hugging design layer`(composeHeight: Float, findings: Int) {
+        val figma = figmaLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.HUG)), id = "row")
+        val compose = composeLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(composeHeight))))
+        val context = ValidationContext(matchHints = LayoutMatchHints(designBounds = mapOf("row" to DesignBounds(0f, 0f, 281f, 44f))))
+
+        assertEquals(findings, rule.evaluate(figma, compose, context).size)
+    }
+
+    /**
+     * `Box(contentAlignment = Alignment.Center) { Text("Title", maxLines = 1) }` draws its text where a
+     * filling design text with CENTER alignment is drawn. A design alignment the box does not give,
+     * or a missing box, keeps the FILL vs HUG message.
+     */
+    @ParameterizedTest
+    @CsvSource("CENTER, CENTER, 0", "LEFT, START, 0", "LEFT, CENTER, 1", "CENTER, , 1")
+    fun `accepts a filling design text placed by its Compose box`(designAlign: TextAlign, placement: TextAlign?, findings: Int) {
+        val figma = TextNode(
+            "Title", IrValue.Known(17f),
+            textAlign = IrValue.Known(designAlign),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+        )
+        val compose = TextNode(
+            "Title", IrValue.Known(17f),
+            // The own END alignment of a one-line text does not move it inside the box.
+            textAlign = IrValue.Known(TextAlign.END),
+            maxLines = IrValue.Known(1),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG))
+        )
+        val context = ValidationContext(parentComposeTextPlacement = placement)
+
+        assertEquals(findings, rule.evaluate(figma, compose, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
+    }
+
+    /**
+     * A 327dp wide design layer in a 327dp wide parent fills it, as `Modifier.fillMaxWidth()` does.
+     * A narrower layer keeps the FIXED vs FILL message.
+     */
+    @ParameterizedTest
+    @CsvSource("327, 0", "300, 1")
+    fun `accepts a full Compose fill against a fixed design size equal to the parent space`(designWidth: Float, findings: Int) {
+        val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(designWidth))))
+        val compose = composeLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
+        val context = ValidationContext(parentDesignBounds = DesignBounds(24f, 501f, 351f, 771f))
+
+        assertEquals(findings, rule.evaluate(figma, compose, context).size)
+    }
+
+    /**
+     * A 343dp wide design layer in a section of loose layers, which has no bounds of its own, fills
+     * a Compose column that passes 343dp on to its children. A narrower layer keeps the message.
+     */
+    @ParameterizedTest
+    @CsvSource("343, 0", "300, 1")
+    fun `accepts a full Compose fill against a fixed design size equal to the Compose width`(designWidth: Float, findings: Int) {
+        val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(designWidth))))
+        val compose = composeLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
+        val context = ValidationContext(composeMaxWidthDp = 343f)
+
+        assertEquals(findings, rule.evaluate(figma, compose, context).size)
+    }
+
+    /**
+     * A design text box of fixed width and a hugging Compose text wrap at the same width when the
+     * Compose parent passes that width on. A start-aligned text then draws the same. A narrower box,
+     * or a centred text, keeps the message.
+     */
+    @ParameterizedTest(name = "box={0}, align={1} -> findings={2}")
+    @CsvSource("327, LEFT, 0", "318, LEFT, 1", "327, CENTER, 1")
+    fun `accepts a hugging Compose text against a fixed design text box of the same wrap width`(
+        designWidth: Float,
+        designAlign: TextAlign,
+        findings: Int
+    ) {
+        val figma = TextNode(
+            text = "A long question heading",
+            fontSizeSp = IrValue.Known(22f),
+            textAlign = IrValue.Known(designAlign),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(designWidth)))
+        )
+        val compose = TextNode(
+            text = "A long question heading",
+            fontSizeSp = IrValue.Known(22f),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG))
+        )
+
+        val diagnostics = rule.evaluate(figma, compose, ValidationContext(composeMaxWidthDp = 327f))
+
+        assertEquals(findings, diagnostics.count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
+    }
+
+    /**
+     * A fixed design child that ends at the inner end edge of its row takes the rest of the row, as a
+     * Compose child with `Modifier.weight(1f)` does. A child that stops before the edge keeps the message.
+     */
+    @ParameterizedTest(name = "right edge={0} -> findings={1}")
+    @CsvSource("1056, 0", "1040, 1")
+    fun `accepts a weighted Compose child against a fixed design child that reaches the row end`(
+        rightEdge: Float,
+        findings: Int
+    ) {
+        val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(rightEdge - 814f))))
+        val compose = composeLeaf(
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
+            )
+        )
+        val context = ValidationContext(
+            parentDirection = IrValue.Known(LayoutDirection.HORIZONTAL),
+            parentDesignBounds = DesignBounds(771f, 43f, 1056f, 68f),
+            matchHints = LayoutMatchHints(designBounds = mapOf("3:10" to DesignBounds(814f, 44f, rightEdge, 66f)))
+        )
+
+        assertEquals(findings, rule.evaluate(figma, compose, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
     }
 }

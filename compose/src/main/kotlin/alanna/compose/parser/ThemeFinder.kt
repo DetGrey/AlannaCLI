@@ -182,6 +182,13 @@ class ThemeFinder(
             val matchedDir = ProjectSourceLocator.findPackageDirectory(root, matchedPackage)
             if (matchedDir != null) {
                 collectAllKotlinFiles(matchedDir, candidatePaths)
+                // An import of theme.brand.Palette also needs the nested brand directory.
+                for (end in themeIndex + 2..segments.size) {
+                    val importedPackage = segments.take(end).joinToString(".")
+                    ProjectSourceLocator.findPackageDirectory(root, importedPackage)?.let {
+                        collectAllKotlinFiles(it, candidatePaths)
+                    }
+                }
             } else {
                 // Fallback: search for directory matching the imported package under the project root, skipping ignored paths
                 runCatching {
@@ -280,9 +287,10 @@ class ThemeFinder(
         if (!Files.isDirectory(dir)) return
         // Collect all .kt files inside confirmed theme directories
         runCatching {
-            Files.list(dir).asSequence()
-                .filter { it.isRegularFile() && it.extension == "kt" }
-                .forEach { candidatePaths.add(it) }
+            Files.list(dir).use { paths ->
+                paths.filter { it.isRegularFile() && it.extension == "kt" }
+                    .sorted().forEach { candidatePaths.add(it) }
+            }
         }
     }
 

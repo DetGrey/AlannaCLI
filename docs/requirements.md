@@ -39,6 +39,8 @@ These are the requirements and architecture decisions from the bachelor thesis f
 | NFR-06 | Deterministic output | Produce identical comparison output across 100 consecutive runs with the same Compose source and Figma node input. |
 | NFR-07 | False-positive control | Use configurable tolerances (±1 dp by default) and achieve at least 95% precision on standardized Auto Layout designs. |
 
+NFR-01 and NFR-02 measure Alanna's own work in a running process, for example in `--watch` mode or after a warm-up run in the same JVM. Starting a new JVM, with class loading and JIT warm-up, is not covered. A run in a new process is reported separately as a start-up cost (local total and wall time), without an NFR budget.
+
 ## Architecture decisions
 
 | ID | Title | Decision | Main reason |

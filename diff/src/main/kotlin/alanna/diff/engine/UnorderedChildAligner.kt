@@ -1,19 +1,34 @@
 package alanna.diff.engine
 
+import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DesignBounds
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.NavigationRegion
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
+import alanna.diff.engine.UnorderedChildAligner.Companion.MAX_UNORDERED_CHOICE_EXPANSIONS
+import alanna.diff.engine.UnorderedChildAligner.Companion.MAX_UNORDERED_WRAPPER_UNWRAP_DEPTH
+import java.util.IdentityHashMap
 import java.util.Locale
-import java.util.RandomAccess
 
 /**
  * Deterministic z-order sibling aligner for non-AutoLayout Figma frames (`direction` is `Unknown`)
  * (NFR-06, NFR-07).
  *
  * Executes four top-down steps:
- * - **Step A:** Expand [ChoiceNode]s and unwrap multi-section or better-matching Compose wrappers.
+ * - **Step A:** Expand [ChoiceNode]s and unwrap multi-section or better-matching Compose wrappers,
+ * then group loose design layers into sections with [DesignSectionGrouping].
  * - **Step B:** Greedily pair concrete siblings by descending score, then match [RepeatNode]s.
  * - **Step C:** Fallback-unwrap leftover single-section Compose wrappers against unmatched Figma siblings.
  * - **Step D:** Collect all steps deterministically in Compose order, followed by unmatched Figma nodes.
@@ -38,15 +53,45 @@ internal class UnorderedChildAligner(
         matchHints: LayoutMatchHints = LayoutMatchHints(),
         isTopAppBarParent: Boolean = false
     ): ChildAlignmentResult {
-        val figma = if (figmaChildren is RandomAccess) figmaChildren else figmaChildren.toList()
+        val layers = if (figmaChildren is RandomAccess) figmaChildren else figmaChildren.toList()
 
         // Step A: Expand ChoiceNodes and pre-unwrap qualifying Compose wrappers (up to depth 2).
-        val expandedCompose = expandUnorderedChoices(figma, visualCompose)
-        val (resolvedCompose, preUnwrapped) = unwrapMultiSectionWrappers(expandedCompose, figma, depth = 0, matchHints)
+        val expandedCompose = expandUnorderedChoices(layers, visualCompose)
+        // A padded `Row` whose children sit side by side as loose layers keeps its padding as a row section.
+        // Each design layer belongs to at most one row section.
+        val rowSections = mutableListOf<Pair<ContainerNode, DesignSection>>()
+        val closedRows = IdentityHashMap<LayoutNode, Unit>()
+        val rowMembers = IdentityHashMap<LayoutNode, Unit>()
+        for (node in expandedCompose) {
+            val row = node as? ContainerNode ?: continue
+            val found = findRowSection(row, layers.filterNot { it in rowMembers }, matchHints) ?: continue
+            rowSections += found
+            closedRows[row] = Unit
+            found.second.members.forEach { rowMembers[it] = Unit }
+        }
+        val (resolvedCompose, preUnwrapped) =
+            unwrapMultiSectionWrappers(expandedCompose, layers, depth = 0, matchHints, closedRows)
         var didUnwrap = preUnwrapped
+        val rowIndices = rowSections.map { (row, _) -> resolvedCompose.indexOfFirst { it === row } }
+        check(rowIndices.none { it < 0 }) { "A closed row must stay among the Compose siblings" }
+
+        // Step A2: Group loose design layers into one section per Compose container that spans them,
+        // e.g. a picture, heading and body text placed separately in the screen frame for one `Column`.
+        val sections = DesignSectionGrouping.group(layers.filterNot { it in rowMembers }, resolvedCompose, matchHints)
+            .filterNot { it.composeIndex in rowIndices } +
+            rowSections.mapIndexed { index, (_, section) -> section.copy(composeIndex = rowIndices[index]) }
+        val groupedLayers = IdentityHashMap<LayoutNode, Unit>()
+        sections.forEach { section -> section.members.forEach { groupedLayers[it] = Unit } }
+        val figma = layers.filterNot { it in groupedLayers } + sections.map { it.section }
 
         val matchedFigma = BooleanArray(figma.size)
         val matchedStepsByComposeIndex = arrayOfNulls<ChildAlignmentStep>(resolvedCompose.size)
+        sections.forEachIndexed { offset, section ->
+            matchedFigma[figma.size - sections.size + offset] = true
+            matchedStepsByComposeIndex[section.composeIndex] =
+                ChildAlignmentStep.MatchedPair(section.section, resolvedCompose[section.composeIndex], section.bounds)
+        }
+        if (sections.isNotEmpty()) didUnwrap = true
 
         // Step B: Pair concrete siblings greedily by score, then pair RepeatNodes.
         pairConcreteAndRepeatNodes(
@@ -124,7 +169,8 @@ internal class UnorderedChildAligner(
         nodes: List<LayoutNode>,
         figma: List<LayoutNode>,
         depth: Int,
-        matchHints: LayoutMatchHints
+        matchHints: LayoutMatchHints,
+        closedRows: IdentityHashMap<LayoutNode, Unit> = IdentityHashMap()
     ): Pair<List<LayoutNode>, Boolean> {
         if (depth >= MAX_UNORDERED_WRAPPER_UNWRAP_DEPTH || figma.size < 2) {
             return nodes to false
@@ -132,7 +178,9 @@ internal class UnorderedChildAligner(
         var anyUnwrapped = false
         val result = mutableListOf<LayoutNode>()
         for (node in nodes) {
-            if (node is ContainerNode && shouldPreUnwrapMultiSectionWrapper(node, figma, depth, matchHints)) {
+            if (node is ContainerNode && node !in closedRows &&
+                shouldPreUnwrapMultiSectionWrapper(node, figma, depth, matchHints)
+            ) {
                 anyUnwrapped = true
                 val innerVisual = expandUnorderedChoices(figma, filterVisualComposeNodes(node.children))
                 val (deeplyUnwrapped, _) = unwrapMultiSectionWrappers(innerVisual, figma, depth + 1, matchHints)
@@ -147,7 +195,8 @@ internal class UnorderedChildAligner(
     /**
      * Returns `true` when [wrapper] should unwrap before greedy pairing because either its sole inner
      * container strictly outscores [wrapper] itself or its descendants match at least two distinct
-     * Figma siblings.
+     * Figma siblings. A wrapper with padding is only opened when the design siblings are all plain
+     * layers, see [canOpenPaddedWrapperInFlatGroup].
      */
     private fun shouldPreUnwrapMultiSectionWrapper(
         wrapper: ContainerNode,
@@ -155,6 +204,9 @@ internal class UnorderedChildAligner(
         depth: Int,
         matchHints: LayoutMatchHints
     ): Boolean {
+        if (!canOpenWrapper(wrapper, matchHints) && !canOpenPaddedWrapperInFlatGroup(wrapper, figma, matchHints)) {
+            return false
+        }
         val wrapperName = wrapper.name?.trim()?.lowercase(Locale.ROOT)
         // Never unwrap a named domain component when a Figma sibling carries that same non-generic name.
         val hasDirectNonGenericLabelMatch = wrapperName != null &&
@@ -364,7 +416,16 @@ internal class UnorderedChildAligner(
                     isTopAppBarSlot = isTopAppBarParent
                 )
                 val effectiveFigma = unwrapOrFoldFigmaWrapper(figma[figmaIndex], effectiveCompose, matchHints)
-                val score = scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose)
+                val designRegion = NavigationRegion.fromLabel(figma[figmaIndex].name)
+                val sourceRegion = matchHints.compose.navigationRegion(composeNode) ?: NavigationRegion.fromLabel(composeNode.name)
+                if (designRegion != null && sourceRegion != null && designRegion != sourceRegion) continue
+                if (matchHints.compose.navigationRegion(composeNode) != null && designRegion == null &&
+                    !scorer.hasMatchingLabel(effectiveFigma.name, effectiveCompose.name)
+                ) continue
+                val score = if (designRegion != null && designRegion == sourceRegion) {
+                    scorer.scoreNodePair(effectiveFigma, effectiveCompose) + 100
+                } else scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose)
+                    .takeIf { it > 0 } ?: soleKindScore(effectiveFigma, effectiveCompose, figma, compose)
                 if (score > 0) {
                     candidates.add(UnorderedPairCandidate(figmaIndex, composeIndex, score))
                 }
@@ -376,6 +437,59 @@ internal class UnorderedChildAligner(
                 .thenBy { it.figmaIndex }
         )
         return candidates
+    }
+
+    /**
+     * Scores two graphic leaves of the same kind that are the only leaves of that kind on each side,
+     * e.g. the one icon in a design tab item and the one `Icon` in its Compose `Column`, or the one
+     * line in a design list row and the one `HorizontalDivider` in its Compose item. Without a
+     * shared name the pair is too weak for unordered matching, but no other pairing is possible.
+     * Two containers pair in the same way when each is the only child of its parent, e.g. the inner
+     * circle of a badge and the inner `Box` of `Box { Box { Icon() } }`. Two texts pair when each is
+     * the only text on its side, e.g. a tab label and `Text(stringResource(tab.labelRes))`, so a
+     * changed font size or wording is reported on the pair instead of as a missing text.
+     *
+     * @param figma Design candidate.
+     * @param compose Compose candidate.
+     * @param figmaSiblings All design children of the parent.
+     * @param composeSiblings All Compose children of the parent.
+     * @return The pair's similarity score, or `0` when another leaf of the kind, a loop or a branch
+     * could also hold the match.
+     */
+    private fun soleKindScore(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        figmaSiblings: List<LayoutNode>,
+        composeSiblings: List<LayoutNode>
+    ): Int {
+        if (figma is ContainerNode && compose is ContainerNode) {
+            val onlyChildren = figmaSiblings.size == 1 && composeSiblings.size == 1
+            return if (onlyChildren) maxOf(scorer.scoreNodePair(figma, compose), 1) else 0
+        }
+        if (composeSiblings.any { it is RepeatNode || it is ChoiceNode }) return 0
+        if (figma is TextNode && compose is TextNode) {
+            val onlyTexts = figmaSiblings.count { it is TextNode } == 1 && composeSiblings.count { it is TextNode } == 1
+            return if (onlyTexts) maxOf(scorer.scoreNodePair(figma, compose), 1) else 0
+        }
+        // A padded divider is written as `HorizontalDivider(Modifier.padding(start = 20.dp))`, a leaf in a one-child box.
+        val composeLeaf = soleLeafOf(compose)
+        if (figma !is LeafNode || composeLeaf !is LeafNode || figma.kind != composeLeaf.kind) return 0
+        if (figma.kind !in SOLE_KIND_LEAVES) return 0
+        val designCount = figmaSiblings.count { it is LeafNode && it.kind == figma.kind }
+        val composeCount = composeSiblings.count { (soleLeafOf(it) as? LeafNode)?.kind == composeLeaf.kind }
+        return if (designCount == 1 && composeCount == 1) scorer.scoreNodePair(figma, composeLeaf) else 0
+    }
+
+    /**
+     * Returns the node inside a chain of one-child containers, e.g. the divider in
+     * `Box(Modifier.padding(start = 20.dp)) { HorizontalDivider() }`, or [node] itself.
+     */
+    private fun soleLeafOf(node: LayoutNode): LayoutNode {
+        var current = node
+        repeat(MAX_SOLE_LEAF_DEPTH) {
+            current = (current as? ContainerNode)?.children?.singleOrNull() ?: return current
+        }
+        return current
     }
 
     /**
@@ -574,7 +688,7 @@ internal class UnorderedChildAligner(
         matchHints: LayoutMatchHints,
         isTopAppBarParent: Boolean
     ): List<ChildAlignmentStep>? {
-        if (remainingDepth <= 0 || matchedFigma.all { it }) return null
+        if (remainingDepth <= 0 || matchedFigma.all { it } || !canOpenWrapper(wrapper, matchHints)) return null
 
         val unmatchedFigmaView = figma.indices.filter { !matchedFigma[it] }.map { figma[it] }
         val innerCompose = expandUnorderedChoices(unmatchedFigmaView, filterVisualComposeNodes(wrapper.children))
@@ -620,6 +734,99 @@ internal class UnorderedChildAligner(
     }
 
     // endregion
+
+    /**
+     * Returns `true` for a `Row` that only adds known padding, when every design sibling is a plain
+     * layer such as a text, icon or line. A design group without Auto Layout often holds the layers of
+     * a list row side by side, e.g. `Text, Line, Icon, Icon`, while Compose nests them as
+     * `Column { Row(Modifier.padding(20.dp)) { Icon; Text; Icon }; Divider }`. No design container can
+     * take the padded `Row` then. [findRowSection] first tries to group the layers into a row section
+     * that keeps the padding. When that fails, the `Row` is opened and its children pair with the
+     * layers, and its padding is not compared.
+     * A padded vertical wrapper stays closed: [DesignSectionGrouping] can turn loose layers into a
+     * vertical section for it and compare the padding with the layer positions.
+     *
+     * @param wrapper Compose container that would be opened.
+     * @param figma Design siblings the wrapper's children are paired with.
+     * @param hints Comparison hints holding the marked navigation regions.
+     */
+    private fun canOpenPaddedWrapperInFlatGroup(
+        wrapper: ContainerNode,
+        figma: List<LayoutNode>,
+        hints: LayoutMatchHints
+    ): Boolean =
+        wrapper.direction.knownValue() == LayoutDirection.HORIZONTAL &&
+            wrapper.padding is IrValue.Known && figma.none { it is ContainerNode } &&
+            canOpenWrapper(wrapper.copy(padding = IrValue.Absent), hints)
+
+    /**
+     * Groups the loose design layers that the children of a padded `Row` pair with into one row section,
+     * so the row's padding can be compared. A design group without Auto Layout often holds the layers
+     * of a list row side by side, e.g. `Text, Line, Icon, Icon`, while Compose nests them as
+     * `Column { Row(Modifier.padding(20.dp)) { Icon; Text; Icon }; Divider }`. The section then holds
+     * `Icon, Text, Icon` from left to right and pairs with the `Row`, while `Line` pairs with the divider.
+     *
+     * Each row child takes the best-scoring free layer. The section is only formed when at least two
+     * children find a layer and every such layer has known bounds. Otherwise the `Row` is opened as
+     * before, see [canOpenPaddedWrapperInFlatGroup].
+     *
+     * @param row Compose container that may become a row section.
+     * @param figma Design siblings, all plain layers.
+     * @param hints Design hints holding the layer bounds.
+     * @return The row and its section, whose compose index is set by the caller, or `null`.
+     */
+    private fun findRowSection(
+        row: ContainerNode,
+        figma: List<LayoutNode>,
+        hints: LayoutMatchHints
+    ): Pair<ContainerNode, DesignSection>? {
+        if (!canOpenPaddedWrapperInFlatGroup(row, figma, hints)) return null
+        val claimed = IdentityHashMap<LayoutNode, Unit>()
+        for (child in expandUnorderedChoices(figma, filterVisualComposeNodes(row.children))) {
+            val best = figma.filterNot { it in claimed }
+                .map { layer -> layer to scorer.scoreForUnorderedMatch(unwrapOrFoldFigmaWrapper(layer, child, hints), child) }
+                .filter { (_, score) -> score > 0 }
+                .maxByOrNull { (_, score) -> score }
+                ?.first ?: continue
+            claimed[best] = Unit
+        }
+        if (claimed.size < 2) return null
+        // Layers in drawing order, placed from left to right.
+        val placed = figma.filter { it in claimed }
+            .map { layer -> layer to (hints.findDesignBounds(layer) ?: return null) }
+            .sortedBy { (_, bounds) -> bounds.left }
+        val members = placed.map { it.first }
+        val unknownSize = IrValue.Unknown("A section of loose layers has no own size")
+        val section = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            // Named after its first and last design layer, e.g. "Icon – Chevron".
+            name = "${members.first().name ?: "Layer"} – ${members.last().name ?: "Layer"}",
+            spacing = IrValue.Unknown("A row of loose layers has no own spacing"),
+            padding = IrValue.Unknown("A section of loose layers has no own padding"),
+            alignment = Alignment(
+                primary = IrValue.Unknown("A section of loose layers has no own alignment"),
+                counter = IrValue.Unknown("A section of loose layers has no own alignment")
+            ),
+            constraints = SizingConstraints(horizontal = unknownSize, vertical = unknownSize),
+            children = members
+        )
+        val bounds = placed.map { it.second }
+        val union = DesignBounds(
+            left = bounds.minOf { it.left },
+            top = bounds.minOf { it.top },
+            right = bounds.maxOf { it.right },
+            bottom = bounds.maxOf { it.bottom }
+        )
+        return row to DesignSection(section, members, composeIndex = -1, bounds = union)
+    }
+
+    /** Keeps visual or positional owners in the tree even when their children resemble other regions. */
+    private fun canOpenWrapper(wrapper: ContainerNode, hints: LayoutMatchHints): Boolean =
+        hints.compose.navigationRegion(wrapper) == null && wrapper.style == StyleProperties() &&
+            wrapper.constraints.offset is IrValue.Absent && !wrapper.constraints.hasSelfAlignment &&
+            wrapper.constraints.minimumInteractiveSizeDp is IrValue.Absent &&
+            wrapper.padding !is IrValue.Unknown &&
+            wrapper.padding.knownValue()?.let { it == PaddingValues() } != false
 
     // region Step D — Deterministic step assembly
 
@@ -671,5 +878,11 @@ internal class UnorderedChildAligner(
     private companion object {
         private const val MAX_UNORDERED_CHOICE_EXPANSIONS: Int = 32
         private const val MAX_UNORDERED_WRAPPER_UNWRAP_DEPTH: Int = 2
+
+        /** Highest number of one-child containers passed when looking for a wrapped leaf. */
+        private const val MAX_SOLE_LEAF_DEPTH: Int = 3
+
+        /** Leaf kinds that pair without a shared name when each side has only one of them. */
+        private val SOLE_KIND_LEAVES = setOf(LeafKind.ICON, LeafKind.IMAGE, LeafKind.DIVIDER)
     }
 }

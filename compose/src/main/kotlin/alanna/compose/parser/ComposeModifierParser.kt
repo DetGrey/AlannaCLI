@@ -5,6 +5,7 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
+import alanna.core.ir.GradientOrientation
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
@@ -91,6 +92,8 @@ object ComposeModifierParser {
         var aspectRatio: IrValue<Float>? = null
         var offset: IrValue<LayoutOffset>? = null
         var hasSelfAlignment = false
+        var clipsContent = false
+        var minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent
         var hasHorizontalScroll = false
         var matchHeightConstraintsFirst = false
 
@@ -131,6 +134,8 @@ object ComposeModifierParser {
                     verticalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
                 }
                 "horizontalScroll" -> hasHorizontalScroll = true
+                "minimumInteractiveComponentSize" -> minimumInteractiveSizeDp =
+                    IrValue.Unknown("Minimum interactive size depends on Material composition locals")
                 "weight" -> {
                     if (weight == null) weight = parseWeight(call)
                 }
@@ -154,6 +159,7 @@ object ComposeModifierParser {
                     border = b
                     if (shapeRadius != null) cornerRadius = shapeRadius
                 }
+                "clipToBounds" -> clipsContent = true
                 "clip" -> {
                     val clipRadius = parseClip(call, themeTokens)
                     cornerRadius = clipRadius
@@ -233,6 +239,8 @@ object ComposeModifierParser {
             offset = offset,
             hasSelfAlignment = hasSelfAlignment,
             hasHorizontalScroll = hasHorizontalScroll,
+            minimumInteractiveSizeDp = minimumInteractiveSizeDp,
+            clipsContent = clipsContent,
             unreadableChain = unreadable
         )
     }
@@ -315,6 +323,7 @@ object ComposeModifierParser {
         "background",
         "border",
         "clip",
+        "clipToBounds",
         "offset",
         "absoluteOffset",
         "shadow",
@@ -323,6 +332,7 @@ object ComposeModifierParser {
 
         // Scroll and container gestures
         "verticalScroll",
+        "minimumInteractiveComponentSize",
         "horizontalScroll",
         "scrollable",
 
@@ -349,12 +359,14 @@ object ComposeModifierParser {
         "toggleable",
         "triStateToggleable",
         "selectable",
+        "selectableGroup",
         "focusable",
         "focusRequester",
         "focusTarget",
         "pointerInput",
         "testTag",
-        "semantics"
+        "semantics",
+        "clearAndSetSemantics"
     )
 
     /**
@@ -367,12 +379,14 @@ object ComposeModifierParser {
         "toggleable",
         "triStateToggleable",
         "selectable",
+        "selectableGroup",
         "focusable",
         "focusRequester",
         "focusTarget",
         "pointerInput",
         "testTag",
-        "semantics"
+        "semantics",
+        "clearAndSetSemantics"
     )
 
     /**
@@ -840,13 +854,77 @@ object ComposeModifierParser {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 0)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
 
-        val bg = if (PsiExpressionUtils.findArgument(call, "brush") != null) {
+        val brush = PsiExpressionUtils.findArgumentExpression(call, "brush") ?: colorExpr
+        val gradient = parseLinearGradient(brush, themeTokens, localDeclarations)
+        val bg = gradient ?: if (PsiExpressionUtils.findArgument(call, "brush") != null) {
             IrValue.Unknown("Brush background is unsupported")
         } else {
-            extractBackgroundPaint(colorExpr, localDeclarations)
+            val original = extractBackgroundPaint(colorExpr, localDeclarations)
+            // A colour parameter, e.g. `.background(iconBackground)` in a cell called with
+            // `iconBackground = AppColors.Blue`, is read from its call-site argument.
+            val paintExpr = boundArgument(colorExpr, localDeclarations) ?: colorExpr
+            if (original is IrValue.Known || paintExpr !is KtDotQualifiedExpression) original
+            else {
+                val known = ComposeValueParser.extractVisualColor(paintExpr, themeTokens, localDeclarations).knownValue()
+                if (known?.hexValue?.knownValue() == null) original else IrValue.Known(BackgroundStyle.Solid(known))
+            }
         }
-        val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it, themeTokens).knownOrUnknown("Shape could not be read") }
+        val shapeRadius = shapeExpr?.let {
+            ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations).knownOrUnknown("Shape could not be read")
+        }
         return Pair(bg, shapeRadius)
+    }
+
+    /**
+     * Returns the call-site argument bound to a parameter name, e.g. `AppColors.Blue` for
+     * `iconBackground` in a component called with `iconBackground = AppColors.Blue`.
+     *
+     * @param expression Expression that may name a parameter.
+     * @param localDeclarations Parameters bound to call-site arguments and local `val`s.
+     * @return The bound argument, or `null` when [expression] is not a bound parameter.
+     */
+    private fun boundArgument(expression: KtExpression?, localDeclarations: Map<String, KtExpression>): KtExpression? {
+        val reference = expression?.let(KtPsiUtil::deparenthesize) as? KtNameReferenceExpression ?: return null
+        if (PsiExpressionUtils.resolveSameFileDeclaration(reference) !is KtParameter) return null
+        val bound = localDeclarations[reference.getReferencedName()]?.takeIf { it != reference } ?: return null
+        return KtPsiUtil.deparenthesize(bound) ?: bound
+    }
+
+    /**
+     * Reads a vertical or horizontal Compose gradient with a written list of colours, e.g.
+     * `Brush.verticalGradient(listOf(Color.Black, Color.White))`. A gradient with its own stops or
+     * start and end positions is left unknown.
+     *
+     * @param expression The `brush` argument, or the first argument of `background(...)`.
+     * @param themeTokens Theme colours used to read named colours.
+     * @param locals In-scope local `val`s and parameters bound to call-site arguments.
+     * @return The gradient, an unknown value when it cannot be read, or `null` when [expression] is no
+     *   vertical or horizontal `Brush` gradient.
+     */
+    private fun parseLinearGradient(
+        expression: KtExpression?,
+        themeTokens: ThemeTokensMap,
+        locals: Map<String, KtExpression>
+    ): IrValue<BackgroundStyle>? {
+        val qualified = expression?.let(KtPsiUtil::deparenthesize) as? KtDotQualifiedExpression ?: return null
+        if (!qualified.receiverExpression.text.endsWith("Brush")) return null
+        val brush = PsiExpressionUtils.extractCallExpression(qualified.selectorExpression) ?: return null
+        val orientation = when (PsiExpressionUtils.extractIdentifierName(brush)) {
+            "verticalGradient" -> GradientOrientation.VERTICAL
+            "horizontalGradient" -> GradientOrientation.HORIZONTAL
+            else -> return null
+        }
+        if (brush.valueArguments.size != 1) return IrValue.Unknown("Gradient stops or start and end positions are not read")
+        val colorsExpr = PsiExpressionUtils.findArgumentExpression(brush, "colors", 0)
+        val list = PsiExpressionUtils.extractCallExpression(colorsExpr)
+        if (list == null || PsiExpressionUtils.extractIdentifierName(list) != "listOf" || list.valueArguments.size < 2) {
+            return IrValue.Unknown("Gradient colors are not available as a literal list")
+        }
+        val colors = list.valueArguments.map {
+            ComposeValueParser.extractVisualColor(it.getArgumentExpression(), themeTokens, locals).knownValue()
+                ?: return IrValue.Unknown("Gradient color could not be resolved")
+        }
+        return IrValue.Known(BackgroundStyle.Gradient(colors, orientation))
     }
 
     /**
@@ -862,7 +940,9 @@ object ComposeModifierParser {
         val directBorder = ComposeValueParser.extractBorder(borderArg, themeTokens, localDeclarations)
         if (directBorder != null) {
             val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
-            val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it, themeTokens).knownOrUnknown("Shape could not be read") }
+            val shapeRadius = shapeExpr?.let {
+                ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations).knownOrUnknown("Shape could not be read")
+            }
             return Pair(IrValue.Known(directBorder), shapeRadius)
         }
 
@@ -876,7 +956,9 @@ object ComposeModifierParser {
 
         val border = if (colorExpr != null) IrValue.Known(BorderStroke(widthDp, color))
         else IrValue.Unknown("Border could not be read")
-        val shapeRadius = shapeExpr?.let { ComposeValueParser.extractCornerRadius(it, themeTokens).knownOrUnknown("Shape could not be read") }
+        val shapeRadius = shapeExpr?.let {
+            ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations).knownOrUnknown("Shape could not be read")
+        }
         return Pair(border, shapeRadius)
     }
 

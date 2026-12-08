@@ -1,5 +1,6 @@
 package alanna.diff.rules
 
+import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
@@ -9,15 +10,18 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.knownValue
+import alanna.core.ir.map
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.NodeSimilarityScorer
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
+import alanna.diff.engine.filterVisualComposeNodes
 import alanna.diff.engine.formatDp
 import alanna.diff.rules.TopologyRule.Companion.CHILD_COUNT_MISMATCH
 import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
@@ -28,6 +32,8 @@ import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
  * Validates matched `(figma, compose)` [ContainerNode] pairs across four structural concerns:
  * 1. **Container direction:** Verifies `VERTICAL`, `HORIZONTAL`, and `STACK` when both sides are
  *    [IrValue.Known], silently skipping [IrValue.Unknown] (e.g. Figma frames without Auto Layout).
+ *    A `HORIZONTAL` and a `VERTICAL` container with one child each are not reported, because the
+ *    direction does not move a single child. Their alignment is compared on the same physical axis.
  * 2. **Visible child count:** Computes Compose's valid child-count interval accounting for
  *    `isOptional`, [ChoiceNode] branches, and [RepeatNode] counts, emitting [CHILD_COUNT_MISMATCH]
  *    when the Figma child count falls outside that range.
@@ -61,13 +67,16 @@ class TopologyRule : LayoutValidationRule {
 
         // TODO: Diff ContainerNode.isScrollable once Figma overflow/scroll semantics are extracted into IR.
         return buildList {
-            val directionMismatch = findDirectionMismatch(figma, compose)
-            val directionsCompatible = directionMismatch == null
-            if (directionMismatch != null) {
-                add(directionMismatch)
-            } else {
+            // `Row { X() }` and `Column { X() }` place their one child the same way, so only the
+            // physical alignment is compared, e.g. Figma counter CENTER (vertical) vs Compose primary.
+            val axisSwapped = asSingleChildAxisSwap(figma, compose)
+            val directionMismatch = if (axisSwapped != null) null else findDirectionMismatch(figma, compose)
+            val directionsCompatible = directionMismatch == null && axisSwapped == null
+            when {
+                directionMismatch != null -> add(directionMismatch)
+                axisSwapped != null -> validateAlignment(figma, axisSwapped, context, this)
                 // Skip axis alignment when container directions disagree to avoid swapped-axis noise (NFR-07).
-                validateAlignment(figma, compose, context, this)
+                else -> validateAlignment(figma, compose, context, this)
             }
             validateFlow(figma, compose, directionsCompatible, context, this)
             validateChildCount(figma, compose, context, this)
@@ -99,6 +108,42 @@ class TopologyRule : LayoutValidationRule {
     }
 
     /**
+     * Returns [compose] seen in [figma]'s direction when both are linear containers with opposite
+     * directions and exactly one child each. A `Column { Row() }` then compares with a design
+     * `Content` (HORIZONTAL) holding one frame without a direction message. The alignments are swapped
+     * so the same physical axis is compared: the column's counter (horizontal) alignment becomes the
+     * primary alignment, and its primary (vertical) alignment becomes the counter alignment.
+     *
+     * @param figma Design container.
+     * @param compose Compose container paired with [figma].
+     * @return [compose] with [figma]'s direction and swapped alignments, or `null` when this does not apply.
+     */
+    private fun asSingleChildAxisSwap(figma: ContainerNode, compose: ContainerNode): ContainerNode? {
+        val figmaDir = figma.direction.knownValue() ?: return null
+        val composeDir = compose.direction.knownValue() ?: return null
+        val linear = setOf(LayoutDirection.HORIZONTAL, LayoutDirection.VERTICAL)
+        if (figmaDir == composeDir || figmaDir !in linear || composeDir !in linear) return null
+        if (figma.children.size != 1) return null
+        // A loop or a condition can produce more than one child at runtime.
+        val sole = filterVisualComposeNodes(compose.children).singleOrNull() ?: return null
+        if (sole is RepeatNode || sole is ChoiceNode) return null
+        return compose.copy(
+            direction = figma.direction,
+            alignment = Alignment(
+                primary = compose.alignment.counter.map { it.toPrimary() },
+                // With one child, `SpaceBetween` puts it at the start.
+                counter = compose.alignment.primary.map { primary ->
+                    when (primary) {
+                        PrimaryAlignment.CENTER -> CounterAlignment.CENTER
+                        PrimaryAlignment.END -> CounterAlignment.END
+                        PrimaryAlignment.START, PrimaryAlignment.SPACE_BETWEEN -> CounterAlignment.START
+                    }
+                }
+            )
+        )
+    }
+
+    /**
      * Validates `alignment.primary` and `alignment.counter` independently when both sides are
      * [IrValue.Known]. Aligns physical horizontal/vertical axes when pairing `HORIZONTAL` with `STACK`,
      * since `STACK` (`Box`) stores vertical placement in `primary` and horizontal placement in `counter`.
@@ -123,7 +168,8 @@ class TopologyRule : LayoutValidationRule {
         val primary = compareKnown(figma.alignment.primary, compose.alignment.primary)
         if (primary != null &&
             primary.figma != primary.compose &&
-            !isPrimaryAlignmentEquivalent(figma, compose, primary.figma, primary.compose)
+            !isPrimaryAlignmentEquivalent(figma, compose, primary.figma, primary.compose) &&
+            !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figmaDir), context)
         ) {
             diagnostics.add(
                 LayoutDiagnostic(
@@ -139,7 +185,8 @@ class TopologyRule : LayoutValidationRule {
         val counter = compareKnown(figma.alignment.counter, compose.alignment.counter)
         if (counter != null &&
             counter.figma != counter.compose &&
-            !isCounterAlignmentNoOp(figma, compose, context)
+            !isCounterAlignmentNoOp(figma, compose, context) &&
+            !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figmaDir)?.not(), context)
         ) {
             diagnostics.add(
                 LayoutDiagnostic(
@@ -151,6 +198,47 @@ class TopologyRule : LayoutValidationRule {
                 ).withNodes(figma, compose)
             )
         }
+    }
+
+    /**
+     * Returns `true` when the primary axis of a design container with [direction] runs left to right.
+     * A stack keeps its vertical placement in `primary`, so it counts as top to bottom.
+     * Returns `null` when the direction is not known.
+     */
+    private fun primaryAxisIsHorizontal(direction: LayoutDirection?): Boolean? = when (direction) {
+        LayoutDirection.HORIZONTAL -> true
+        LayoutDirection.VERTICAL, LayoutDirection.STACK -> false
+        null -> null
+    }
+
+    /**
+     * Returns `true` when the design's only child fills the container on one physical axis, so the
+     * alignment on that axis cannot move it. For example, a 44dp tall cell whose one child is also
+     * 44dp tall draws that child at the same place with `CENTER` and with `START`.
+     * The check uses the measured design bounds and the container's padding on that axis.
+     *
+     * @param figma Design container.
+     * @param horizontal `true` for the left-right axis, `false` for top-bottom, `null` when unknown.
+     * @param context Validation context with the design bounds and the dp tolerance.
+     * @return `true` when the free space on that axis is within tolerance of zero.
+     */
+    private fun hasNoFreeSpace(figma: ContainerNode, horizontal: Boolean?, context: ValidationContext): Boolean {
+        if (horizontal == null) return false
+        val child = figma.children.singleOrNull() ?: return false
+        val parentBounds = context.matchHints.findDesignBounds(figma) ?: return false
+        val childBounds = context.matchHints.findDesignBounds(child) ?: return false
+        val padding = when (val value = figma.padding) {
+            IrValue.Absent -> PaddingValues()
+            else -> value.knownValue()?.takeIf { it.contributions.isEmpty() } ?: return false
+        }
+        val (space, childSize) = if (horizontal) {
+            (parentBounds.right - parentBounds.left - padding.startDp - padding.endDp) to
+                (childBounds.right - childBounds.left)
+        } else {
+            (parentBounds.bottom - parentBounds.top - padding.topDp - padding.bottomDp) to
+                (childBounds.bottom - childBounds.top)
+        }
+        return context.isWithinTolerance(space, childSize)
     }
 
     /**
@@ -282,7 +370,8 @@ class TopologyRule : LayoutValidationRule {
         if (figmaPrimary != null &&
             composeCounter != null &&
             figmaPrimary != composeCounter.toPrimary() &&
-            !isPrimaryAlignmentEquivalent(figma, compose, figmaPrimary, composeCounter.toPrimary())
+            !isPrimaryAlignmentEquivalent(figma, compose, figmaPrimary, composeCounter.toPrimary()) &&
+            !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figma.direction.knownValue()), context)
         ) {
             diagnostics.add(
                 LayoutDiagnostic(
@@ -300,7 +389,8 @@ class TopologyRule : LayoutValidationRule {
         if (figmaCounter != null &&
             composePrimary != null &&
             figmaCounter.toPrimary() != composePrimary &&
-            !isCounterAlignmentNoOp(figma, compose, context)
+            !isCounterAlignmentNoOp(figma, compose, context) &&
+            !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figma.direction.knownValue())?.not(), context)
         ) {
             diagnostics.add(
                 LayoutDiagnostic(

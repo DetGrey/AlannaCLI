@@ -2,11 +2,23 @@ package alanna.core.ir
 
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.Locale
 
 /**
  * Original top and bottom positions used to decide whether two design sections have a visible order.
  */
 data class DesignVerticalBounds(val top: Float, val bottom: Float)
+
+/**
+ * Original position of a design layer on the canvas, in dp. Used where a frame without Auto Layout
+ * places its children by position instead of by padding and spacing.
+ *
+ * @property left Left edge of the layer's bounding box.
+ * @property top Top edge of the layer's bounding box.
+ * @property right Right edge of the layer's bounding box.
+ * @property bottom Bottom edge of the layer's bounding box.
+ */
+data class DesignBounds(val left: Float, val top: Float, val right: Float, val bottom: Float)
 
 /**
  * Information about a design section, indexed by its existing layer ID.
@@ -27,16 +39,58 @@ data class DesignSectionHints(
 )
 
 /**
+ * Top and bottom navigation bars. A bar in the design is paired with the bar in the code before
+ * their contents are compared, so a bar is not matched with a list row of the same shape.
+ */
+enum class NavigationRegion {
+    TOP, BOTTOM;
+
+    companion object {
+        /**
+         * Reads a bar from the end of a layer or composable name. Case, spaces and other separators are
+         * ignored, e.g. `Top Navigation`, `AppTopBar` and `Toolbar` are [TOP], and `Tab Bar`,
+         * `BottomAppBar` and `NavigationBar` are [BOTTOM]. A part of a bar, such as `TabBar-item`, is not read.
+         *
+         * @param label Layer or composable name, or `null`.
+         * @return The region, or `null` when the name does not end with a bar name.
+         */
+        fun fromLabel(label: String?): NavigationRegion? {
+            val name = label?.lowercase(Locale.ROOT)?.filter(Char::isLetterOrDigit) ?: return null
+            return when {
+                name.endsWith("topappbar") || name.endsWith("topbar") || name.endsWith("topnavigation") ||
+                    name.endsWith("toolbar") -> TOP
+                name.endsWith("bottomappbar") || name.endsWith("bottombar") ||
+                    name.endsWith("tabbar") || name.endsWith("navigationbar") -> BOTTOM
+                else -> null
+            }
+        }
+    }
+}
+
+/**
  * Optional comparison information accompanying the design and Compose layout trees.
+ *
+ * @property designSections Section measurements and frame information by design layer ID.
+ * @property compose Compose-side hints such as navigation regions.
+ * @property designBounds Original bounding box of every visible design layer by layer ID.
  */
 data class LayoutMatchHints(
     val designSections: Map<String, DesignSectionHints> = emptyMap(),
-    val compose: ComposeMatchHints = ComposeMatchHints.EMPTY
+    val compose: ComposeMatchHints = ComposeMatchHints.EMPTY,
+    val designBounds: Map<String, DesignBounds> = emptyMap()
 ) {
     /**
      * Finds a design section by its source ID, which survives normalization.
      */
     fun findDesignSection(node: LayoutNode): DesignSectionHints? = node.id?.let(designSections::get)
+
+    /**
+     * Finds the original bounding box of a design layer by its source ID.
+     *
+     * @param node Design layer, for example a text placed in a frame without Auto Layout.
+     * @return The layer's bounds, or `null` when the layer has no ID or no readable bounds.
+     */
+    fun findDesignBounds(node: LayoutNode): DesignBounds? = node.id?.let(designBounds::get)
 }
 
 /**
@@ -44,6 +98,7 @@ data class LayoutMatchHints(
  */
 class ComposeMatchHintsBuilder {
     private val bottomBarNodes = Collections.newSetFromMap(IdentityHashMap<LayoutNode, Boolean>())
+    private val navigationRegions = IdentityHashMap<LayoutNode, NavigationRegion>()
     private val textPrefixes = mutableMapOf<String, String>()
     private val textSuffixes = mutableMapOf<String, String>()
 
@@ -63,8 +118,25 @@ class ComposeMatchHintsBuilder {
      * Moves a marked role when the same element is copied or an outer box is replaced.
      */
     fun replaceNode(original: LayoutNode, replacement: LayoutNode) {
-        if (original !== replacement && bottomBarNodes.remove(original)) {
+        if (original === replacement) return
+        navigationRegions.remove(original)?.let { markNavigationRegion(replacement, it) }
+        if (bottomBarNodes.remove(original)) {
             markBottomBar(replacement)
+        }
+    }
+
+    /**
+     * Marks the node created by a top or bottom bar composable, e.g. `AppTopBar(...)`. When the node is a
+     * [ChoiceNode], each node of each branch is marked too. A bottom region is also marked as a bottom bar.
+     *
+     * @param node Node created by the composable.
+     * @param role Region read from the composable's name.
+     */
+    fun markNavigationRegion(node: LayoutNode, role: NavigationRegion) {
+        navigationRegions[node] = role
+        if (role == NavigationRegion.BOTTOM) markBottomBar(node)
+        if (node is ChoiceNode) {
+            for (branch in node.branches) branch.nodes.forEach { markNavigationRegion(it, role) }
         }
     }
 
@@ -86,7 +158,7 @@ class ComposeMatchHintsBuilder {
     fun build(): ComposeMatchHints {
         val nodes = Collections.newSetFromMap(IdentityHashMap<LayoutNode, Boolean>())
         nodes.addAll(bottomBarNodes)
-        return ComposeMatchHints(nodes, textPrefixes.toMap(), textSuffixes.toMap())
+        return ComposeMatchHints(nodes, textPrefixes.toMap(), textSuffixes.toMap(), IdentityHashMap(navigationRegions))
     }
 }
 
@@ -96,12 +168,21 @@ class ComposeMatchHintsBuilder {
 class ComposeMatchHints internal constructor(
     private val bottomBarNodes: Set<LayoutNode>,
     private val textPrefixes: Map<String, String>,
-    private val textSuffixes: Map<String, String>
+    private val textSuffixes: Map<String, String>,
+    private val navigationRegions: Map<LayoutNode, NavigationRegion> = emptyMap()
 ) {
     /**
      * Returns whether the exact node was emitted by a bottom-bar slot.
      */
     fun isBottomBar(node: LayoutNode): Boolean = bottomBarNodes.contains(node)
+
+    /**
+     * Returns the region marked for the exact node by [ComposeMatchHintsBuilder.markNavigationRegion].
+     *
+     * @param node Compose node to look up.
+     * @return The marked region, or `null` when the node is not marked.
+     */
+    fun navigationRegion(node: LayoutNode): NavigationRegion? = navigationRegions[node]
 
     /**
      * Looks up a literal prefix for a text template without evaluating its expressions.

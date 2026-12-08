@@ -275,6 +275,21 @@ class FigmaGroupingWrapperFoldingTest {
         assertEquals(listOf<LayoutNode>(tagA, tagB), tailContainer.children)
     }
 
+    /**
+     * Keeps a flat trailing list when both sides already have the same number of children,
+     * e.g. `[Header, List]` against `Column { Header(); Column { items.forEach { ... } } }`.
+     */
+    @Test
+    fun `keeps flat trailing group when the child counts already match`() {
+        val header = column(text("Question"), text("Hint"))
+        val list = column(row(text("A")), row(text("B")), row(text("C"))).copy(id = "trailing:list")
+        val figma = column(header, list)
+        val compose = column(column(text("Question"), text("Hint")), column(RepeatNode(nodes = listOf(row(text("Answer"))))))
+        val hints = LayoutMatchHints(mapOf("trailing:list" to DesignSectionHints(null, isUndecoratedFrame = true)))
+
+        assertSame(figma, separateTrailingGroup(figma, compose, hints))
+    }
+
     /** Leaves a trailing group intact when Compose's trailing types are structurally incompatible. */
     @Test
     fun `keeps trailing group when Compose trailing child types do not match`() {

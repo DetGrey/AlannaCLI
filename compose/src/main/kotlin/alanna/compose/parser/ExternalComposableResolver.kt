@@ -5,11 +5,14 @@ import alanna.compose.psi.KotlinSyntaxException
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.TargetComposableResolver
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtDeclaration
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtImportDirective
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
+import org.jetbrains.kotlin.psi.KtProperty
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -112,6 +115,8 @@ class ExternalComposableLookupSession(
     private val kotlinDirFilesCache: MutableMap<Path, List<KotlinFileEntry>> = HashMap()
     private val resolutionCache: MutableMap<ResolutionCacheKey, ExternalComposableResolution?> = HashMap()
     private val modifierExtensions: MutableMap<Pair<Path, String>, KtNamedFunction?> = HashMap()
+    private val importedValues = HashMap<Path, Map<String, KtExpression>>()
+    private val importedEnums = HashMap<Pair<Path, String>, KtClass?>()
 
     private val packageDirsCache: MutableMap<Pair<List<Path>, String>, List<Path>> =
         sharedPackageDirsCache ?: HashMap()
@@ -151,6 +156,79 @@ class ExternalComposableLookupSession(
 
         resolutionCache[cacheKey] = resolved
         return resolved
+    }
+
+    /**
+     * Finds the immutable top-level values that [caller] imports by name from project source, e.g.
+     * `import app.ui.ItemGap` for `val ItemGap = 8.dp`. Imports with `.*`, library imports and values
+     * declared in more than one file are left out. Results are cached per file.
+     *
+     * @param caller File whose imports are read.
+     * @return Value expressions by the name used in [caller], including import aliases.
+     */
+    internal fun resolveImportedValues(caller: ParsedKotlinFile): Map<String, KtExpression> =
+        importedValues.getOrPut(caller.filePath) {
+            val roots = resolveSourceRoots(caller)
+            buildMap {
+                for (directive in caller.ktFile.importDirectives) {
+                    val imported = directive.importPath ?: continue
+                    val path = imported.fqName.asString()
+                    if (imported.isAllUnder || ExternalComposableResolver.isIgnoredImportPrefix(path)) continue
+                    val name = imported.fqName.shortName().asString()
+                    val directory = imported.fqName.parent().asString()
+                    val property = resolveImportedProperty(roots, directory, name) ?: continue
+                    val value = property.initializer ?: continue
+                    put(directive.aliasName ?: name, value)
+                }
+            }
+        }
+
+    /**
+     * Finds an enum class that [caller] imports by name from project source, so its constants can be
+     * counted, e.g. `Tab.entries.forEach { ... }`. The Kotlin class is not loaded. Results are cached.
+     *
+     * @param name Name of the enum as written in [caller].
+     * @param caller File that imports the enum.
+     * @return The enum declaration, or `null` when it is not imported by name, is private or is not
+     *   found exactly once.
+     */
+    internal fun resolveImportedEnum(name: String, caller: ParsedKotlinFile): KtClass? {
+        val key = caller.filePath to name
+        if (key in importedEnums) return importedEnums[key]
+        val import = findExplicitImport(caller.ktFile, name)?.importPath
+        if (import == null || ExternalComposableResolver.isIgnoredImportPrefix(import.fqName.asString())) return null
+        val ownerName = import.fqName.shortName().asString()
+        val packageName = import.fqName.parent().asString()
+        val match = findExistingPackageDirs(resolveSourceRoots(caller), packageName).asSequence()
+            .flatMap { readKotlinDirectoryFiles(it).asSequence() }
+            .filter { entry -> entry.lines.any { it.contains("enum class") && it.contains(ownerName) } }
+            .mapNotNull { parseFileSafely(it.path)?.ktFile }
+            .filter { it.packageFqName.asString() == packageName }
+            .flatMap { it.declarations.asSequence().filterIsInstance<KtClass>() }
+            .filter { it.name == ownerName && it.isEnum() && !isPrivateDeclaration(it) }
+            .take(2).toList().singleOrNull()
+        importedEnums[key] = match
+        return match
+    }
+
+    /**
+     * Finds an immutable, non-private top-level property in one package of the project source.
+     *
+     * @param roots Source roots to search.
+     * @param packageName Package that declares the property.
+     * @param name Property name.
+     * @return The property, or `null` when it is not found exactly once.
+     */
+    private fun resolveImportedProperty(roots: List<Path>, packageName: String, name: String): KtProperty? {
+        val token = Regex("\\bval\\s+" + Regex.escape(name) + "\\b")
+        return findExistingPackageDirs(roots, packageName).asSequence()
+            .flatMap { readKotlinDirectoryFiles(it).asSequence() }
+            .filter { entry -> entry.lines.any { token.containsMatchIn(it) } }
+            .mapNotNull { parseFileSafely(it.path)?.ktFile }
+            .filter { it.packageFqName.asString() == packageName }
+            .flatMap { file -> file.declarations.asSequence().filterIsInstance<KtProperty>() }
+            .filter { it.name == name && !it.isVar && it.getter == null && !isPrivateDeclaration(it) }
+            .take(2).toList().singleOrNull()
     }
 
     /** Resolves a unique top-level Modifier extension in the caller's package. */

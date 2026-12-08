@@ -10,12 +10,12 @@ import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
-import alanna.core.ir.DimensionValue
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
@@ -434,6 +434,14 @@ class RedundantBoxFlatteningPassTest {
                     ContainerNode(
                         direction = IrValue.Known(LayoutDirection.STACK),
                         constraints = SizingConstraints(hasSelfAlignment = true),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
+                    "Minimum touch size (Modifier.minimumInteractiveComponentSize)",
+                    ContainerNode(
+                        direction = IrValue.Known(LayoutDirection.STACK),
+                        constraints = SizingConstraints(minimumInteractiveSizeDp = IrValue.Known(48f)),
                         children = listOf(child)
                     )
                 ),

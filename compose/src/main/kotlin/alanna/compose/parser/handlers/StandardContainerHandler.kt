@@ -72,10 +72,12 @@ class StandardContainerHandler : ComposableCallHandler {
 
         // Both calls list the arrangement within a line first, then the arrangement between lines.
         val items = ComposeArrangementParser.parseArrangementExpression(
-            PsiExpressionUtils.findArgumentExpression(call, withinLine, positionalIndex = 1), direction
+            PsiExpressionUtils.findArgumentExpression(call, withinLine, positionalIndex = 1), direction,
+            context.effectiveDeclarations
         )
         val lines = ComposeArrangementParser.parseFlowLines(
-            PsiExpressionUtils.findArgumentExpression(call, betweenLines, positionalIndex = 2), lineAxis
+            PsiExpressionUtils.findArgumentExpression(call, betweenLines, positionalIndex = 2), lineAxis,
+            context.effectiveDeclarations
         )
         return ContainerNode(
             direction = IrValue.Known(direction),
@@ -111,7 +113,9 @@ class StandardContainerHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
-        val arrangement = ComposeArrangementParser.parse(call, "verticalArrangement", positionalIndex = 1)
+        val arrangement = ComposeArrangementParser.parse(
+            call, "verticalArrangement", positionalIndex = 1, declarations = context.effectiveDeclarations
+        )
         val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment", positionalIndex = 2)
         val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
         val children = HandlerExtractionUtils.extractChildren(call, context)
@@ -135,7 +139,9 @@ class StandardContainerHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
-        val arrangement = ComposeArrangementParser.parse(call, "horizontalArrangement", positionalIndex = 1)
+        val arrangement = ComposeArrangementParser.parse(
+            call, "horizontalArrangement", positionalIndex = 1, declarations = context.effectiveDeclarations
+        )
         val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "verticalAlignment", positionalIndex = 2)
         val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
         val children = HandlerExtractionUtils.extractChildren(call, context)

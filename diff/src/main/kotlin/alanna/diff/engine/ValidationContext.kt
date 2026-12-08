@@ -1,6 +1,7 @@
 package alanna.diff.engine
 
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
@@ -8,6 +9,7 @@ import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingRule
+import alanna.core.ir.TextAlign
 import alanna.core.ir.knownValue
 import alanna.core.ir.transform.PreDiffWarning
 import kotlin.math.abs
@@ -32,7 +34,23 @@ import kotlin.math.abs
  * @property sectionSpacing Sibling gaps carried through an opened design group.
  * @property composeMaxWidthDp The proven upper width bound at the current Compose node.
  * @property parentIsVerticalLazyList Whether the node is an item in a vertical single-column lazy list.
- * @property parentIsTopAppBar True when the enclosing container is a Material 3 top app bar whose direct children represent top-bar slots.
+ * @property freePositionParent Parents of the current pair when the design parent is a frame without Auto Layout,
+ *   so the design child's position can be compared with Compose padding.
+ * @property parentDesignBounds Measured bounds of the enclosing design layer minus its padding, when the design
+ *   file has them, e.g. to see that a 44dp tall child fills a 44dp tall row.
+ * @property parentComposeTextPlacement Horizontal placement of the text when the enclosing Compose container is a
+ *   box holding only that text, e.g. CENTER for `Box(contentAlignment = Alignment.Center) { Text(...) }`.
+ * @property sectionBounds Bounds of the design node when it is a section built from loose layers, which has
+ *   no ID of its own in the design bounds.
+ * @property loopItemSurface Bounds of the painted design card behind a loop, set on each loop item, e.g. a
+ *   white rectangle behind four row groups while Compose paints each item with `Modifier.background(...)`.
+ * @property parentSurfaceBounds The [loopItemSurface] of the enclosing loop item, passed one level down to the
+ *   item's children. A row inside the item is placed from the card's edges, see
+ *   [FreePositionPlacement.withSurfaceInset].
+ * @property parentComposeCentersTextVertically Whether the enclosing Compose container is a row that centres its
+ *   children vertically, e.g. `Row(verticalAlignment = Alignment.CenterVertically)`.
+ * @property parentIsTopAppBar True when the enclosing container is a Material 3 top app bar, or a container marked
+ *   as a top or bottom navigation region, whose direct children represent bar slots.
  */
 data class ValidationContext(
     val toleranceDp: Float = DEFAULT_TOLERANCE_DP,
@@ -50,7 +68,13 @@ data class ValidationContext(
     val parentIsVerticalLazyList: Boolean = false,
     val parentComposeCentersTextVertically: Boolean = false,
     val compareTextInSharedSlot: Boolean = false,
-    val parentFigmaPrimaryAlignment: IrValue<PrimaryAlignment> = IrValue.Absent
+    val parentFigmaPrimaryAlignment: IrValue<PrimaryAlignment> = IrValue.Absent,
+    val freePositionParent: FreePositionParent? = null,
+    val parentDesignBounds: DesignBounds? = null,
+    val parentComposeTextPlacement: TextAlign? = null,
+    val sectionBounds: DesignBounds? = null,
+    val loopItemSurface: DesignBounds? = null,
+    val parentSurfaceBounds: DesignBounds? = null
 ) {
     init {
         require(toleranceDp.isFinite() && toleranceDp >= 0f) {
@@ -99,7 +123,13 @@ data class ValidationContext(
             skipChildCountCheck = false,
             parentIsTopAppBar = isTopAppBar,
             compareTextInSharedSlot = false,
-            parentFigmaPrimaryAlignment = parentFigmaPrimaryAlignment
+            parentFigmaPrimaryAlignment = parentFigmaPrimaryAlignment,
+            freePositionParent = null,
+            parentDesignBounds = null,
+            sectionBounds = null,
+            parentComposeTextPlacement = null,
+            loopItemSurface = null,
+            parentSurfaceBounds = null
         )
     }
 

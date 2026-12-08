@@ -5,10 +5,12 @@ import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DesignBounds
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
@@ -27,7 +29,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
-import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -604,12 +605,16 @@ class TopologyRuleTest {
     }
 
     /**
-     * Verifies that single-child HORIZONTAL and VERTICAL Figma containers do not emit
-     * TOPOLOGY_DIRECTION_MISMATCH when paired with a single-child Compose STACK (`Box`).
+     * Verifies that single-child containers do not emit TOPOLOGY_DIRECTION_MISMATCH when the
+     * direction cannot move the child: a Compose STACK (`Box`) against a linear container, and a
+     * `Row { X() }` against a VERTICAL container with one child (or the other way round).
      */
-    @ParameterizedTest(name = "skips direction mismatch for single-child {0} vs STACK")
-    @CsvSource("HORIZONTAL, STACK", "VERTICAL, STACK", "STACK, HORIZONTAL", "STACK, VERTICAL")
-    fun `skips TOPOLOGY_DIRECTION_MISMATCH for single-child STACK equivalent containers`(
+    @ParameterizedTest(name = "skips direction mismatch for single-child {0} vs {1}")
+    @CsvSource(
+        "HORIZONTAL, STACK", "VERTICAL, STACK", "STACK, HORIZONTAL", "STACK, VERTICAL",
+        "HORIZONTAL, VERTICAL", "VERTICAL, HORIZONTAL"
+    )
+    fun `skips TOPOLOGY_DIRECTION_MISMATCH for single-child containers`(
         figmaDir: LayoutDirection,
         composeDir: LayoutDirection
     ) {
@@ -628,21 +633,21 @@ class TopologyRuleTest {
     }
 
     /**
-     * Verifies that multi-child HORIZONTAL or VERTICAL containers still report
-     * TOPOLOGY_DIRECTION_MISMATCH when paired with a Compose STACK (`Box`).
+     * Verifies that multi-child containers still report TOPOLOGY_DIRECTION_MISMATCH when paired
+     * with a Compose STACK (`Box`) or with the other linear direction.
      */
-    @ParameterizedTest(name = "reports direction mismatch for multi-child {0} vs STACK")
-    @ValueSource(strings = ["HORIZONTAL", "VERTICAL"])
-    fun `reports TOPOLOGY_DIRECTION_MISMATCH for multi-child non-STACK container vs STACK`(
-        figmaDirName: String
+    @ParameterizedTest(name = "reports direction mismatch for multi-child {0} vs {1}")
+    @CsvSource("HORIZONTAL, STACK", "VERTICAL, STACK", "HORIZONTAL, VERTICAL")
+    fun `reports TOPOLOGY_DIRECTION_MISMATCH for multi-child containers with another direction`(
+        figmaDir: LayoutDirection,
+        composeDir: LayoutDirection
     ) {
-        val figmaDir = LayoutDirection.valueOf(figmaDirName)
         val figma = figmaContainer(
             direction = IrValue.Known(figmaDir),
             children = listOf(text("First"), text("Second"))
         )
         val compose = composeContainer(
-            direction = IrValue.Known(LayoutDirection.STACK),
+            direction = IrValue.Known(composeDir),
             children = listOf(text("First"), text("Second"))
         )
 
@@ -686,6 +691,61 @@ class TopologyRuleTest {
         val expected = expectedRules?.split(",")?.filter { it.isNotBlank() }.orEmpty()
 
         assertEquals(expected, actualRules)
+    }
+
+    /**
+     * Verifies that a single-child HORIZONTAL design container and a single-child Compose `Column`
+     * compare alignment on the same physical axis: the design's primary (horizontal) alignment with
+     * the column's counter alignment, and the design's counter (vertical) alignment with the column's
+     * primary alignment.
+     */
+    @ParameterizedTest(name = "HORIZONTAL({0},{1}) vs Column({2},{3}) -> {4}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "END | CENTER | CENTER | END | ",
+            "START | START | SPACE_BETWEEN | START | ",
+            "START | END | CENTER | CENTER | ALIGNMENT_PRIMARY_MISMATCH,ALIGNMENT_COUNTER_MISMATCH"
+        ]
+    )
+    fun `compares physical axes when pairing single-child HORIZONTAL container with a Column`(
+        figmaPrimary: PrimaryAlignment,
+        figmaCounter: CounterAlignment,
+        composePrimaryVertical: PrimaryAlignment,
+        composeCounterHorizontal: CounterAlignment,
+        expectedRules: String?
+    ) {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(IrValue.Known(figmaPrimary), IrValue.Known(figmaCounter)),
+            children = listOf(LeafNode(kind = LeafKind.ICON))
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            alignment = Alignment(IrValue.Known(composePrimaryVertical), IrValue.Known(composeCounterHorizontal)),
+            children = listOf(LeafNode(kind = LeafKind.IMAGE))
+        )
+
+        val actualRules = rule.evaluate(figma, compose, defaultContext).map { it.ruleId }
+
+        assertEquals(expectedRules?.split(",")?.filter { it.isNotBlank() }.orEmpty(), actualRules)
+    }
+
+    /**
+     * Verifies that a loop that is the only Compose child still counts as several children, so a
+     * `Column { items.forEach { ... } }` against a HORIZONTAL design container reports the direction.
+     */
+    @Test
+    fun `reports TOPOLOGY_DIRECTION_MISMATCH when the only Compose child is a loop`() {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(text("First"))
+        )
+        val compose = composeContainer(children = listOf(RepeatNode(listOf(text("First")))))
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(TopologyRule.TOPOLOGY_DIRECTION_MISMATCH, diagnostics.first().ruleId)
     }
 
     /**
@@ -834,5 +894,42 @@ class TopologyRuleTest {
         )
 
         assertTrue(rule.evaluate(figma, compose, defaultContext).isEmpty())
+    }
+
+    /**
+     * A design row whose only child fills one axis gives the same drawing whatever its alignment on
+     * that axis. A 281x44 row with a 281x44 child skips the check; a smaller child keeps it.
+     */
+    @ParameterizedTest(name = "{0} axis, child {1}dp -> {2}")
+    @CsvSource(
+        "counter, 44, ''",
+        "counter, 20, ALIGNMENT_COUNTER_MISMATCH",
+        "primary, 281, ''",
+        "primary, 200, ALIGNMENT_PRIMARY_MISMATCH"
+    )
+    fun `skips an alignment on an axis the only child fills in the design`(axis: String, childSize: Float, expectedRule: String) {
+        val child = text("Label").copy(id = "child")
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(IrValue.Known(PrimaryAlignment.CENTER), IrValue.Known(CounterAlignment.CENTER)),
+            children = listOf(child)
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = if (axis == "counter") {
+                Alignment(IrValue.Known(PrimaryAlignment.CENTER), IrValue.Known(CounterAlignment.START))
+            } else {
+                Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(CounterAlignment.CENTER))
+            },
+            children = listOf(text("Label"))
+        )
+        val childBounds = if (axis == "counter") DesignBounds(0f, 0f, 281f, childSize) else DesignBounds(0f, 0f, childSize, 44f)
+        val context = ValidationContext(
+            matchHints = LayoutMatchHints(designBounds = mapOf("1:42" to DesignBounds(0f, 0f, 281f, 44f), "child" to childBounds))
+        )
+
+        val actualRules = rule.evaluate(figma, compose, context).map { it.ruleId }
+
+        assertEquals(listOf(expectedRule).filter { it.isNotBlank() }, actualRules)
     }
 }

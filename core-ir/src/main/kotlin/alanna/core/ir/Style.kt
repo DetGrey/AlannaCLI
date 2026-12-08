@@ -86,7 +86,8 @@ data class StyleProperties(
     val background: IrValue<BackgroundStyle> = IrValue.Absent,
     val cornerRadius: IrValue<CornerRadius> = IrValue.Absent,
     val border: IrValue<BorderStroke> = IrValue.Absent,
-    val elevationDp: IrValue<Float> = IrValue.Absent
+    val elevationDp: IrValue<Float> = IrValue.Absent,
+    val clipsContent: Boolean = false
 )
 
 /**
@@ -102,18 +103,19 @@ sealed interface BackgroundStyle {
     ) : BackgroundStyle
 
     /**
-     * Linear gradient background representation reserved for future use by the Figma and Compose transformers.
+     * A supported full-span linear gradient with optional explicit stop offsets.
      */
     @Serializable
     @SerialName("gradient")
     data class Gradient(
         val colors: List<ColorValue>,
-        val orientation: GradientOrientation = GradientOrientation.VERTICAL
+        val orientation: GradientOrientation = GradientOrientation.VERTICAL,
+        val stopOffsets: List<Float> = emptyList()
     ) : BackgroundStyle
 }
 
 /**
- * Orientation of a [BackgroundStyle.Gradient] (reserved for future use by the transformers).
+ * Orientation of a [BackgroundStyle.Gradient].
  */
 @Serializable
 enum class GradientOrientation {
@@ -124,11 +126,17 @@ enum class GradientOrientation {
 
 /**
  * Border stroke specification for a layout node.
+ *
+ * @property widthDp Stroke width in dp.
+ * @property color Stroke colour.
+ * @property edges The edges the stroke is drawn on, e.g. only `BOTTOM` for a design cell with a line
+ *   under it. `null` means all four edges, as for Compose `Modifier.border(...)`.
  */
 @Serializable
 data class BorderStroke(
     val widthDp: IrValue<Float>,
-    val color: IrValue<ColorValue>
+    val color: IrValue<ColorValue>,
+    val edges: Set<PaddingEdge>? = null
 ) {
     /**
      * Creates a border with a known width and color.
