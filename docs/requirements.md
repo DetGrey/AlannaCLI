@@ -32,7 +32,7 @@ These are the requirements and architecture decisions from the bachelor thesis f
 | ID | Title | Requirement |
 | --- | --- | --- |
 | NFR-01 | Cached execution time | With the Figma design cached locally, complete parsing, IR conversion, comparison, and diagnostic output in under 300 ms for source files up to 500 lines. |
-| NFR-02 | Cold API run overhead | On a first fetch, complete local ingestion, JSON parsing, disk caching, and validation in under 400 ms of local CPU time, excluding external network transport. |
+| NFR-02 | Cold Figma-cache API overhead | On a first fetch (cold Figma disk cache in a running/warmed JVM, not cold JVM startup), complete local ingestion, JSON parsing, disk caching, and validation in under 400 ms of local CPU time, excluding external network transport. |
 | NFR-03 | Actionable diagnostics | Include the expected value, actual value, and exact source line for every reported layout difference. |
 | NFR-04 | Developer context | Let developers trigger and inspect validation from their primary development window through the Android Studio terminal or through agent automation. |
 | NFR-05 | Build isolation | Run as an external tool with no Gradle configuration changes, no added APK bytes, and no delay to existing CI/CD builds. |

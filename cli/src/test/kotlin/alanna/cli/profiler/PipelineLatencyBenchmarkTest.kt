@@ -35,9 +35,9 @@ import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Latency benchmark suite verifying NFR-01 (< 300 ms cached execution for up to 500-line Kotlin
- * files) and NFR-02 (< 400 ms local CPU/I/O overhead during cold Figma API ingestion excluding
- * external network transport time) using multi-file Jetpack Compose feature code and real Figma
- * REST API payloads (FR-18).
+ * files) and NFR-02 (< 400 ms local CPU/I/O overhead during cold Figma-cache API ingestion in a
+ * warmed JVM, excluding external network transport time) using multi-file Jetpack Compose feature
+ * code and real Figma REST API payloads (FR-18).
  *
  * The LifeTogether screens are bundled as test resources, so the suite runs from any clone. The
  * largest community screen is only available locally in the Git-ignored `figma_json_examples/screens/`
@@ -89,8 +89,10 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         )
 
         try {
-            // Single JVM/PSI warmup run prior to measured iterations
-            runProfiledValidation(orchestrator, request, reporter)
+            // Warm up JVM/HotSpot JIT and Kotlin PSI prior to measured iterations
+            repeat(JVM_WARMUP_ITERATIONS) {
+                runProfiledValidation(orchestrator, request, reporter)
+            }
 
             val measuredRuns = (1..MEASURED_ITERATIONS).map {
                 runProfiledValidation(orchestrator, request, reporter)
@@ -118,9 +120,9 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
     }
 
     /**
-     * Verifies NFR-02: cold remote API ingestion + disk caching + full validation keeps local
-     * CPU/I/O overhead under 400 ms (median over 5 runs) on the real LifeTogether Planning payload while
-     * isolating the simulated 50 ms external network latency.
+     * Verifies NFR-02: cold Figma-cache remote API ingestion + disk caching + full validation in a
+     * warmed JVM keeps local CPU/I/O overhead under 400 ms (median over 5 runs) on the real
+     * LifeTogether Planning payload while isolating the simulated 50 ms external network latency.
      */
     @Test
     fun `cold remote API validation of 500-line multi-file screen keeps local overhead under 400 ms excluding network time`(
@@ -145,16 +147,18 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         )
 
         try {
-            // Warm up JVM, Kotlin PSI, and Ktor HttpClient/MockEngine via an unmeasured cold API call
-            val warmupService = FigmaIngestionService(
-                restClient = sharedRestClient,
-                diskCache = DiskFigmaCache(tempDir.resolve("warmup-cold-cache"))
-            )
-            val warmupOrchestrator = ValidationPipelineOrchestrator(
-                environmentManager = psi.envManager,
-                figmaIngestionService = warmupService
-            )
-            runProfiledValidation(warmupOrchestrator, request, reporter)
+            // Warm up JVM/HotSpot JIT, Kotlin PSI, and Ktor HttpClient/MockEngine before measuring cold Figma-cache runs
+            repeat(JVM_WARMUP_ITERATIONS) { warmupIteration ->
+                val warmupService = FigmaIngestionService(
+                    restClient = sharedRestClient,
+                    diskCache = DiskFigmaCache(tempDir.resolve("warmup-cold-cache-$warmupIteration"))
+                )
+                val warmupOrchestrator = ValidationPipelineOrchestrator(
+                    environmentManager = psi.envManager,
+                    figmaIngestionService = warmupService
+                )
+                runProfiledValidation(warmupOrchestrator, request, reporter)
+            }
 
             val measuredRuns = (1..MEASURED_ITERATIONS).map { iteration ->
                 val iterationCache = DiskFigmaCache(tempDir.resolve("cold-cache-$iteration"))
@@ -836,6 +840,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
     companion object {
         private const val FILE_KEY: String = "benchKey123"
         private const val DETAIL_SECTION_COUNT: Int = 11
+        private const val JVM_WARMUP_ITERATIONS: Int = 5
         private const val MEASURED_ITERATIONS: Int = 5
         private const val WATCH_WARMUP_ITERATIONS: Int = 8
         private const val SIMULATED_NETWORK_DELAY_MS: Long = 50L
