@@ -9,6 +9,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -17,11 +18,11 @@ import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.reflect.KClass
-import org.junit.jupiter.api.io.TempDir
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Unit tests for [FigmaIngestionService], verifying multi-tier caching semantics,
@@ -307,5 +308,55 @@ class FigmaIngestionServiceTest {
         assertEquals(0L, result.metrics.networkDurationNanos)
         assertEquals(2_000_000L, result.metrics.localDurationNanos)
         assertIs<FigmaFrameNode>(result.document)
+    }
+
+    /**
+     * Checks that an HTTP 200 response with a null node entry throws NotFoundException
+     * and does not persist the unusable payload into the cache.
+     */
+    @Test
+    fun `fetchParsedDocument throws NotFoundException on null node entry and leaves cache empty`(): Unit = runBlocking {
+        val nullNodeJson = """{"name": "Project Alpha", "nodes": {"1:65": null}}"""
+        val mockEngine = MockEngine {
+            respond(content = nullNodeJson, status = HttpStatusCode.OK)
+        }
+        val restClient = FigmaRestClient(HttpClient(mockEngine), defaultToken = "token")
+        val diskCache = InMemoryFigmaCache()
+        val service = FigmaIngestionService(restClient, diskCache)
+
+        val ex = assertFailsWith<FigmaApiException.NotFoundException> {
+            service.fetchParsedDocument(
+                alanna.figma.target.FigmaTarget.Remote(fileKey = "file123", nodeId = "1:65")
+            )
+        }
+
+        val message = checkNotNull(ex.message)
+        assertTrue(message.contains("1:65"))
+        assertTrue(message.contains("file123"))
+        assertNull(diskCache.get("file123", "1:65"), "Null-node response must not be cached")
+    }
+
+    /**
+     * Checks that malformed remote JSON fails before caching and preserves any prior cache entry on refresh.
+     */
+    @Test
+    fun `fetchParsedDocument does not overwrite cache when remote JSON is malformed`(): Unit = runBlocking {
+        val oldJson = """{"name": "Stale", "nodes": {"1:65": {"document": {"id": "1:65"}}}}"""
+        val mockEngine = MockEngine {
+            respond(content = "{not-valid-json", status = HttpStatusCode.OK)
+        }
+        val restClient = FigmaRestClient(HttpClient(mockEngine), defaultToken = "token")
+        val diskCache = InMemoryFigmaCache()
+        diskCache.put("file123", "1:65", oldJson)
+        val service = FigmaIngestionService(restClient, diskCache)
+
+        assertFailsWith<Exception> {
+            service.fetchParsedDocument(
+                target = alanna.figma.target.FigmaTarget.Remote(fileKey = "file123", nodeId = "1:65"),
+                refresh = true
+            )
+        }
+
+        assertEquals(oldJson, diskCache.get("file123", "1:65")?.json)
     }
 }

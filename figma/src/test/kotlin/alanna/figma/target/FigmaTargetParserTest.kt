@@ -32,7 +32,15 @@ class FigmaTargetParserTest {
         // Short URL without title segment
         "https://www.figma.com/design/xyz123abc?node-id=42-10, xyz123abc, 42:10",
         // Direct colon in node-id query parameter
-        "https://www.figma.com/design/abc987/Title?node-id=3:14, abc987, 3:14"
+        "https://www.figma.com/design/abc987/Title?node-id=3:14, abc987, 3:14",
+        // Branched Figma URLs resolve to branchKey instead of main fileKey
+        "https://www.figma.com/design/mainFileKey/branch/branchKey123/Order-App?node-id=1-65, branchKey123, 1:65",
+        "https://figma.com/file/mainFileKey/branch/branchKey456?node-id=10-20, branchKey456, 10:20",
+        // Normal file whose title happens to be "branch" keeps main fileKey
+        "https://www.figma.com/design/mainFileKey/branch?node-id=1-65, mainFileKey, 1:65",
+        // Trailing URL fragments are ignored
+        "https://www.figma.com/design/abc987/Title?node-id=1-65#comment-42, abc987, 1:65",
+        "https://www.figma.com/design/mainFileKey/branch/branchKey123/Title?node-id=1-65&m=dev#section, branchKey123, 1:65"
     )
     @DisplayName("parseUrl correctly extracts fileKey and normalizes nodeId")
     fun `parseUrl extracts fileKey and normalizes nodeId`(

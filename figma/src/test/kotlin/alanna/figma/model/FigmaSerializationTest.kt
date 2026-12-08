@@ -1,6 +1,8 @@
 package alanna.figma.model
 
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -468,5 +470,53 @@ class FigmaSerializationTest {
         """.trimIndent()
 
         assertEquals("Order details", FigmaJsonParser.extractDocument(json).name)
+    }
+
+    /**
+     * Checks that extractDocument rejects `/nodes` responses whose node entry is null,
+     * both when a node ID is specified explicitly and when it is omitted.
+     */
+    @ParameterizedTest(name = "[{index}] nodeId={0}")
+    @MethodSource("nullNodeExtractCases")
+    fun `extractDocument throws IllegalArgumentException when node entry is null`(nodeId: String?) {
+        val json = """
+            {
+              "name": "Project",
+              "nodes": {
+                "999:999": null
+              }
+            }
+        """.trimIndent()
+
+        val ex = assertFailsWith<IllegalArgumentException> {
+            FigmaJsonParser.extractDocument(json, nodeId)
+        }
+        val message = checkNotNull(ex.message)
+        assertTrue(message.contains("999:999"))
+    }
+
+    /**
+     * Checks that resolveNodeDocumentOrNull returns null for both missing and explicitly null node entries.
+     */
+    @Test
+    fun `resolveNodeDocumentOrNull returns null for missing and null node entries`() {
+        val json = """
+            {
+              "nodes": {
+                "1:65": { "document": { "id": "1:65", "name": "Screen", "type": "FRAME" } },
+                "999:999": null
+              }
+            }
+        """.trimIndent()
+
+        val response = FigmaJsonParser.parseNodesResponse(json)
+        assertNull(FigmaJsonParser.resolveNodeDocumentOrNull(response, "999:999"))
+        assertNull(FigmaJsonParser.resolveNodeDocumentOrNull(response, "888:888"))
+        assertEquals("Screen", FigmaJsonParser.resolveNodeDocumentOrNull(response, "1-65")?.name)
+    }
+
+    companion object {
+        @JvmStatic
+        fun nullNodeExtractCases(): List<String?> = listOf("999:999", null)
     }
 }

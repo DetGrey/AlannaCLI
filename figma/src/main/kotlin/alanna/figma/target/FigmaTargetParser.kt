@@ -6,13 +6,15 @@ import java.nio.file.Path
 /**
  * Parser and normalizer for Figma design targets (FR-05).
  *
- * Extracts `fileKey` and `nodeId` from direct browser links (supporting `/design/` and `/file/` paths),
- * normalizes node ID notations (`-` and `%3A` to `:`), and transparently supports local `.json` files.
+ * Extracts `fileKey` (or `branchKey` for `/branch/<branchKey>` URLs) from direct browser links
+ * supporting `/design/` and `/file/` paths while ignoring trailing `#fragment`s, normalizes node ID
+ * notations (`-` and `%3A` to `:`), and transparently supports local `.json` files.
  */
 object FigmaTargetParser {
 
+    // Captures: (1) main fileKey, (2) optional branchKey from /branch/<branchKey>, (3) optional query string; ignores trailing #fragment.
     private val FIGMA_URL_REGEX = Regex(
-        """https?://(?:www\.)?figma\.com/(?:design|file)/([a-zA-Z0-9_-]+)(?:/[^?#]*)?(?:\?([^#]*))?""",
+        """https?://(?:www\.)?figma\.com/(?:design|file)/([a-zA-Z0-9_-]+)(?:/branch/([a-zA-Z0-9_-]+))?(?:/[^?#]*)?(?:\?([^#]*))?(?:#.*)?""",
         RegexOption.IGNORE_CASE
     )
 
@@ -61,8 +63,11 @@ object FigmaTargetParser {
     /**
      * Parses a direct Figma browser URL into a [FigmaTarget.Remote].
      *
+     * Supports `/design/` and `/file/` links, resolves `/branch/<branchKey>` links to the branch key,
+     * and ignores trailing `#fragment` suffixes.
+     *
      * @param url Direct browser URL copied from Figma.
-     * @return [FigmaTarget.Remote] with extracted fileKey and normalized nodeId.
+     * @return [FigmaTarget.Remote] with extracted fileKey (or branchKey) and normalized nodeId.
      * @throws IllegalArgumentException If the URL does not match a valid Figma link or lacks `node-id`.
      */
     fun parseUrl(url: String): FigmaTarget.Remote {
@@ -72,8 +77,11 @@ object FigmaTargetParser {
                 "Invalid Figma URL: '$trimmed'. Expected 'https://www.figma.com/design/<fileKey>/...' or 'https://www.figma.com/file/<fileKey>/...'."
             )
 
-        val fileKey = match.groupValues[1]
-        val queryString = match.groupValues.getOrNull(2) ?: ""
+        val mainFileKey = match.groupValues[1]
+        val branchKey = match.groupValues[2]
+        // Figma REST API treats a branch key as its own file_key for /v1/files/{key}/nodes.
+        val fileKey = if (branchKey.isNotEmpty()) branchKey else mainFileKey
+        val queryString = match.groupValues.getOrNull(3) ?: ""
 
         val nodeMatch = NODE_ID_PARAM_REGEX.find(queryString)
             ?: throw IllegalArgumentException(

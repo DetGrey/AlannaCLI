@@ -10,7 +10,8 @@ import kotlinx.serialization.Serializable
  * @property thumbnailUrl URL of the document thumbnail image.
  * @property version Document version string.
  * @property err Error message if the API returned an error string.
- * @property nodes Map of requested node IDs to their deserialized node results.
+ * @property nodes Map of requested node IDs to their deserialized node results, or `null` when Figma
+ * reports a deleted or non-existent node ID inside an otherwise valid file.
  */
 @Serializable
 data class FigmaNodesResponse(
@@ -19,7 +20,7 @@ data class FigmaNodesResponse(
     val thumbnailUrl: String? = null,
     val version: String? = null,
     val err: String? = null,
-    val nodes: Map<String, FigmaNodeResult> = emptyMap()
+    val nodes: Map<String, FigmaNodeResult?> = emptyMap()
 )
 
 /**

@@ -44,6 +44,19 @@ object FigmaJsonParser {
     private const val BYTE_ORDER_MARK: String = "\uFEFF"
 
     /**
+     * Resolves the root [FigmaNode] for [nodeId] from a parsed [FigmaNodesResponse], returning `null`
+     * when the entry is absent or explicitly `null` (which Figma returns for deleted or mistyped node IDs).
+     *
+     * @param response Deserialized Figma `/nodes` response.
+     * @param nodeId Target node identifier (colon or hyphen notation).
+     * @return The matching [FigmaNode] document, or `null` if missing or `null`.
+     */
+    fun resolveNodeDocumentOrNull(response: FigmaNodesResponse, nodeId: String): FigmaNode? {
+        val normalizedId = FigmaTargetParser.normalizeNodeId(nodeId)
+        return (response.nodes[nodeId] ?: response.nodes[normalizedId])?.document
+    }
+
+    /**
      * Extracts the target root [FigmaNode] document from a `/nodes` API response for the given [nodeId].
      *
      * Supports both colon-separated API notation (e.g., "1:65") and hyphen-separated URL notation (e.g., "1-65").
@@ -52,29 +65,37 @@ object FigmaJsonParser {
      * @param jsonString Raw JSON string of the `/nodes` response.
      * @param nodeId The target node identifier (e.g., "1:65" or "1-65"), or null if single node is expected.
      * @return The unwrapped root [FigmaNode] of the requested component.
-     * @throws IllegalArgumentException If [nodeId] is not present or if multiple nodes exist and [nodeId] is null.
+     * @throws IllegalArgumentException If [nodeId] is not present, is `null`, or if multiple nodes exist and [nodeId] is null.
      */
     fun extractDocument(jsonString: String, nodeId: String? = null): FigmaNode {
         val response = parseNodesResponse(jsonString)
 
         if (nodeId == null) {
             if (response.nodes.size == 1) {
-                return response.nodes.values.first().document
+                val entry = response.nodes.entries.first()
+                val result = entry.value
+                if (result != null) {
+                    return result.document
+                }
+                throw IllegalArgumentException("Node ID '${entry.key}' was null in Figma response.")
             }
-            val availableKeys = response.nodes.keys.joinToString(", ")
+            val availableKeys = response.nodes.entries
+                .mapNotNull { (key, value) -> if (value != null) key else null }
+                .joinToString(", ")
             throw IllegalArgumentException(
                 "Multiple nodes found in Figma response, please specify a node ID. Available node IDs: [$availableKeys]"
             )
         }
 
         val normalizedId = FigmaTargetParser.normalizeNodeId(nodeId)
-        val directMatch = response.nodes[nodeId] ?: response.nodes[normalizedId]
-
-        if (directMatch != null) {
-            return directMatch.document
+        val document = resolveNodeDocumentOrNull(response, nodeId)
+        if (document != null) {
+            return document
         }
 
-        val availableKeys = response.nodes.keys.joinToString(", ")
+        val availableKeys = response.nodes.entries
+            .mapNotNull { (key, value) -> if (value != null) key else null }
+            .joinToString(", ")
         throw IllegalArgumentException(
             "Node ID '$nodeId' (normalized: '$normalizedId') was not found in Figma response. Available node IDs: [$availableKeys]"
         )

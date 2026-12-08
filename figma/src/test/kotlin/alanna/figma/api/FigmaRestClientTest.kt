@@ -3,6 +3,9 @@ package alanna.figma.api
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.network.sockets.ConnectTimeoutException
+import io.ktor.client.network.sockets.SocketTimeoutException
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
@@ -11,9 +14,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import java.net.http.HttpTimeoutException
 import kotlin.reflect.KClass
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -179,6 +184,46 @@ class FigmaRestClientTest {
         assertTrue(message.contains("HTTP 429"))
     }
 
+    /**
+     * Verifies that HTTP client timeout exceptions map to [FigmaApiException.FigmaNetworkException]
+     * with an actionable timeout message and preserved cause.
+     */
+    @ParameterizedTest(name = "Timeout {0} maps to FigmaNetworkException")
+    @MethodSource("timeoutExceptionCases")
+    fun `should map timeout exceptions to FigmaNetworkException`(timeoutException: Throwable) {
+        val mockEngine = MockEngine {
+            throw timeoutException
+        }
+
+        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "valid-token")
+        val ex = assertFailsWith<FigmaApiException.FigmaNetworkException> {
+            runBlocking {
+                client.fetchNodeJson("timedOutFile", "1:65")
+            }
+        }
+
+        val message = checkNotNull(ex.message)
+        assertTrue(message.contains("Timed out"))
+        assertTrue(message.contains("timedOutFile"))
+        val cause = assertNotNull(ex.cause)
+        assertEquals(timeoutException::class, cause::class)
+        assertEquals(timeoutException.message, cause.message)
+    }
+
+    /**
+     * Verifies that FigmaRestClient.create builds cleanly with the expected default timeout constants.
+     */
+    @Test
+    fun `create configures default timeouts and closes cleanly`() {
+        assertEquals(10_000L, FigmaRestClient.DEFAULT_CONNECT_TIMEOUT_MILLIS)
+        assertEquals(30_000L, FigmaRestClient.DEFAULT_REQUEST_TIMEOUT_MILLIS)
+        assertEquals(30_000L, FigmaRestClient.DEFAULT_SOCKET_TIMEOUT_MILLIS)
+
+        FigmaRestClient.create(token = "token").use { client ->
+            assertNotNull(client)
+        }
+    }
+
     companion object {
         @JvmStatic
         fun httpErrorStatusCases(): List<Arguments> = listOf(
@@ -186,6 +231,14 @@ class FigmaRestClientTest {
             Arguments.of(HttpStatusCode.Forbidden, FigmaApiException.ForbiddenException::class, "HTTP 403"),
             Arguments.of(HttpStatusCode.NotFound, FigmaApiException.NotFoundException::class, "HTTP 404"),
             Arguments.of(HttpStatusCode.InternalServerError, FigmaApiException.FigmaNetworkException::class, "500")
+        )
+
+        @JvmStatic
+        fun timeoutExceptionCases(): List<Throwable> = listOf(
+            HttpRequestTimeoutException("https://api.figma.com/v1/files/timedOutFile/nodes", 30_000L),
+            ConnectTimeoutException("Connection timed out"),
+            SocketTimeoutException("Read timed out"),
+            HttpTimeoutException("Request timed out")
         )
     }
 }

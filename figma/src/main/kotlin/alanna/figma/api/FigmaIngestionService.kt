@@ -208,8 +208,15 @@ class FigmaIngestionService(
         val networkNanos = elapsedNanosSince(networkStart)
 
         val postStart = nanoTimeProvider()
+        // Parse and verify the requested node before persisting so invalid or missing-node payloads never poison the cache.
+        val response = FigmaJsonParser.parseNodesResponse(networkJson)
+        val document = FigmaJsonParser.resolveNodeDocumentOrNull(response, normalizedId)
+            ?: throw FigmaApiException.NotFoundException(
+                fileKey = target.fileKey,
+                nodeId = normalizedId,
+                message = "Figma node '$normalizedId' was not found in file '${target.fileKey}'. Please check the URL or node ID."
+            )
         targetCache.put(target.fileKey, normalizedId, networkJson)
-        val document = FigmaJsonParser.extractDocument(networkJson, normalizedId)
         val postNanos = elapsedNanosSince(postStart)
 
         return FigmaIngestionResult(
