@@ -2,9 +2,9 @@
 class Alanna < Formula
   desc "Compare Jetpack Compose screens with Figma designs"
   homepage "https://github.com/DetGrey/AlannaCLI"
-  url "https://github.com/DetGrey/AlannaCLI/releases/download/v0.4.0/alanna-0.4.0.zip"
-  version "0.4.0"
-  sha256 "ac8455be57c47904d1ae34a6de937c3b3d2945fbf5b0fcc6228bccfc227b2916"
+  url "https://github.com/DetGrey/AlannaCLI/releases/download/v0.5.0/alanna-0.5.0.zip"
+  version "0.5.0"
+  sha256 "c156589a01fc81197a5991572e693b9620c28ff7c8a118ea75a8aedd17db9277"
   license "Apache-2.0"
 
   depends_on :macos
