@@ -49,7 +49,7 @@ class FigmaSerializationTest {
             }
         """.trimIndent()
 
-        val node = FigmaJsonParser.parseNode(json)
+        val node = FigmaJsonParser.json.decodeFromString(FigmaNodeSerializer, json)
 
         val frame = assertIs<FigmaFrameNode>(node)
         assertEquals("10:1", frame.id)
@@ -113,7 +113,7 @@ class FigmaSerializationTest {
             }
         """.trimIndent()
 
-        val node = FigmaJsonParser.parseNode(json)
+        val node = FigmaJsonParser.json.decodeFromString(FigmaNodeSerializer, json)
 
         val text = assertIs<FigmaTextNode>(node)
         assertEquals("20:5", text.id)
@@ -170,7 +170,7 @@ class FigmaSerializationTest {
             }
         """.trimIndent()
 
-        val node = FigmaJsonParser.parseNode(json)
+        val node = FigmaJsonParser.json.decodeFromString(FigmaNodeSerializer, json)
 
         val vector = assertIs<FigmaVectorNode>(node)
         assertEquals("30:12", vector.id)
@@ -211,7 +211,7 @@ class FigmaSerializationTest {
             }
         """.trimIndent()
 
-        val node = FigmaJsonParser.parseNode(json)
+        val node = FigmaJsonParser.json.decodeFromString(FigmaNodeSerializer, json)
 
         val instance = assertIs<FigmaInstanceNode>(node)
         assertEquals("40:8", instance.id)
@@ -241,7 +241,7 @@ class FigmaSerializationTest {
             }
         """.trimIndent()
 
-        val node = FigmaJsonParser.parseNode(json)
+        val node = FigmaJsonParser.json.decodeFromString(FigmaNodeSerializer, json)
 
         val unknown = assertIs<FigmaUnknownNode>(node)
         assertEquals("99:1", unknown.id)
@@ -436,7 +436,7 @@ class FigmaSerializationTest {
             }
         """.trimIndent()
 
-        val frame = assertIs<FigmaFrameNode>(FigmaJsonParser.parseNode(json))
+        val frame = assertIs<FigmaFrameNode>(FigmaJsonParser.json.decodeFromString(FigmaNodeSerializer, json))
         assertEquals(FigmaLayoutMode.UNKNOWN, frame.layoutMode)
         assertFalse(frame.hasAutoLayout)
         assertEquals(FigmaLayoutSizing.UNKNOWN, frame.layoutSizingHorizontal)

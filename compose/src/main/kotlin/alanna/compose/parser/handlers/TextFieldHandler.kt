@@ -81,9 +81,9 @@ class TextFieldHandler : ComposableCallHandler {
                     nodes.add(
                         TextNode(
                             text = valueText,
-                            fontSizeSp = IrValue.Unknown(),
-                            fontWeight = IrValue.Unknown(),
-                            color = IrValue.Unknown(),
+                            fontSizeSp = IrValue.Unknown(TEXT_FIELD_STYLE_REASON),
+                            fontWeight = IrValue.Unknown(TEXT_FIELD_STYLE_REASON),
+                            color = IrValue.Unknown(TEXT_FIELD_STYLE_REASON),
                             sourceLocation = location
                         )
                     )
@@ -130,5 +130,10 @@ class TextFieldHandler : ComposableCallHandler {
             cornerRadius = cornerRadius,
             border = border
         )
+    }
+
+    private companion object {
+        /** Reason for the value text's style, which comes from the text field and is not read. */
+        const val TEXT_FIELD_STYLE_REASON = "Text field value style comes from the component and is not read"
     }
 }

@@ -27,40 +27,6 @@ class AndroidStringResourceParserTest {
     }
 
     /**
-     * Verifies that valid `strings.xml` entries are parsed while earlier module files
-     * take precedence over later fallback files on duplicate keys.
-     */
-    @Test
-    fun `merges string resources across modules keeping first module override`(@TempDir tempDir: Path) {
-        val featureStrings = tempDir.resolve("feature_strings.xml")
-        val coreStrings = tempDir.resolve("core_strings.xml")
-        Files.writeString(
-            featureStrings,
-            """
-            <resources>
-                <string name="screen_title">Feature Checkout</string>
-                <string name="cta_pay">Pay Now</string>
-            </resources>
-            """.trimIndent()
-        )
-        Files.writeString(
-            coreStrings,
-            """
-            <resources>
-                <string name="screen_title">Default Checkout</string>
-                <string name="common_ok">OK</string>
-            </resources>
-            """.trimIndent()
-        )
-
-        val parsed = AndroidStringResourceParser.parseFiles(listOf(featureStrings, coreStrings))
-
-        assertEquals("Feature Checkout", parsed["screen_title"])
-        assertEquals("Pay Now", parsed["cta_pay"])
-        assertEquals("OK", parsed["common_ok"])
-    }
-
-    /**
      * Verifies that missing or malformed XML resource files fail safely with an empty map
      * rather than aborting extraction.
      */

@@ -1,5 +1,13 @@
-package alanna.watch
+package alanna.cli.watch
 
+import alanna.cli.orchestrator.DumpIrRequest
+import alanna.cli.orchestrator.DumpIrResult
+import alanna.cli.orchestrator.IngestionOptions
+import alanna.cli.orchestrator.PipelineFailure
+import alanna.cli.orchestrator.PipelineOrchestrator
+import alanna.cli.orchestrator.ValidateRequest
+import alanna.cli.orchestrator.ValidationPipelineOrchestrator
+import alanna.cli.orchestrator.ValidationResult
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
@@ -13,14 +21,6 @@ import alanna.figma.api.FigmaIngestionService
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.InMemoryFigmaCache
 import alanna.figma.target.FigmaTarget
-import alanna.orchestrator.DumpIrRequest
-import alanna.orchestrator.DumpIrResult
-import alanna.orchestrator.IngestionOptions
-import alanna.orchestrator.PipelineFailure
-import alanna.orchestrator.PipelineOrchestrator
-import alanna.orchestrator.ValidateRequest
-import alanna.orchestrator.ValidationPipelineOrchestrator
-import alanna.orchestrator.ValidationResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -333,10 +333,10 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
             orchestrator = orchestrator,
             out = { line ->
                 outputs += line
-                if (line.contains("\"status\":\"fail\"")) {
+                if (reportStatus(line) == "fail") {
                     initialReady.countDown()
                 }
-                if (line.contains("\"status\":\"ok\"")) {
+                if (reportStatus(line) == "ok") {
                     revalidatedOk.countDown()
                 }
             },
@@ -363,6 +363,20 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
         }
     }
 
+    /**
+     * Returns the top-level `status` of a JSON report line, or null when the line is not a JSON object.
+     */
+    private fun reportStatus(line: String): String? =
+        try {
+            Json.parseToJsonElement(line).jsonObject["status"]?.jsonPrimitive?.content
+        } catch (_: IllegalArgumentException) {
+            // SerializationException is an IllegalArgumentException, so this covers non-JSON lines too.
+            null
+        }
+
+    /**
+     * Creates a [WatchRunner] with a short debounce, a fast polling watcher and a fixed clock (12:34:56).
+     */
     private fun createRunner(
         tempDir: Path,
         sourceFile: Path,
@@ -392,6 +406,9 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
         timeProvider = { LocalTime.of(12, 34, 56) }
     )
 
+    /**
+     * Builds a successful validation result with one `SPACING_MISMATCH` error in [sourceFile].
+     */
     private fun sampleSuccess(sourceFile: Path): ValidationResult.Success {
         val dummyNode = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL))
         return ValidationResult.Success(
@@ -419,19 +436,31 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
         val recordedRequests = mutableListOf<ValidateRequest>()
         val invalidatedPaths = mutableListOf<Path>()
 
+        /**
+         * Records the request and returns the next queued outcome.
+         */
         override fun validate(request: ValidateRequest): ValidationResult {
             recordedRequests += request
             return outcomes.removeFirst()
         }
 
+        /**
+         * Fails the test, because watch mode never dumps IR.
+         */
         override fun dumpIr(request: DumpIrRequest): DumpIrResult {
             error("dumpIr not expected in WatchRunnerTest")
         }
 
+        /**
+         * Records the path so tests can check which source files were invalidated.
+         */
         override fun invalidateSourceCache(path: Path) {
             invalidatedPaths.add(path)
         }
 
+        /**
+         * Does nothing. The fake holds no resources.
+         */
         override fun close() = Unit
     }
 }

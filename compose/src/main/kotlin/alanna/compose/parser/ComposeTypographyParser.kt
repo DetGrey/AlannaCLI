@@ -102,6 +102,9 @@ data class ComposeTextStyle(
     }
 }
 
+/**
+ * A font size read as sp, or the dp value of a hardcoded dp font size such as `16.dp.toSp()`.
+ */
 private data class ParsedFontSize(
     val sp: Float? = null,
     val hardcodedDp: Float? = null
@@ -120,6 +123,9 @@ internal fun parseThemeTypography(
     // Look for typography = ... inside MaterialTheme calls via single-pass visit without intermediate call lists.
     val themeArguments = buildList {
         val visitor = object : KtTreeVisitorVoid() {
+            /**
+             * Collects the `typography` argument of every `MaterialTheme(...)` call.
+             */
             override fun visitCallExpression(expression: KtCallExpression) {
                 if (PsiExpressionUtils.extractIdentifierName(expression) == "MaterialTheme") {
                     PsiExpressionUtils.findArgumentExpression(expression, "typography")?.let(::add)
@@ -194,12 +200,13 @@ private fun material3Defaults(role: String?): ComposeTextStyle? = when (role) {
 /** Reads named text styles and preserves complete alternatives for conditional style arguments. */
 internal fun resolveTextStyle(expression: KtExpression?, context: TransformContext): ComposeTextStyle? {
     val styles = ComposeValueParser.resolveConditionalValues(expression, context.effectiveDeclarations) {
-        readNamedTextStyle(it, context)
+        resolveNamedTextStyle(it, context)
     }.distinct()
     if (styles.isEmpty()) return null
     if (styles.size == 1) return styles.single()
-    val sizes = styles.mapNotNull { it.fontSizeSp }.toSortedSet().takeIf { styles.all { it.fontSizeSp != null } }.orEmpty()
-    val weights = styles.mapNotNull { it.fontWeight }.toSortedSet().takeIf { styles.all { it.fontWeight != null } }.orEmpty()
+    // Alternatives only count when every branch sets the value; one missing value makes the set empty.
+    val sizes = if (styles.all { it.fontSizeSp != null }) styles.mapNotNull { it.fontSizeSp }.toSortedSet() else emptySet()
+    val weights = if (styles.all { it.fontWeight != null }) styles.mapNotNull { it.fontWeight }.toSortedSet() else emptySet()
     return ComposeTextStyle(
         fontSizeSp = sizes.singleOrNull(),
         fontWeight = weights.singleOrNull(),
@@ -213,7 +220,7 @@ internal fun resolveTextStyle(expression: KtExpression?, context: TransformConte
 }
 
 /** Reads a TextStyle constructor through a local or imported immutable declaration. */
-private fun readNamedTextStyle(expression: KtExpression, context: TransformContext): ComposeTextStyle? {
+private fun resolveNamedTextStyle(expression: KtExpression, context: TransformContext): ComposeTextStyle? {
     val reference = PsiExpressionUtils.resolveSameFileDeclaration(expression) ?: findThemeProperty(expression, context.themeFiles)
     val value = when (reference) {
         is KtProperty if !reference.isVar && reference.getter == null && !reference.hasModifier(KtTokens.OPEN_KEYWORD) ->
@@ -481,13 +488,13 @@ private fun extractFontWeight(expression: KtExpression): Int? {
 /**
  * Reads a foreground color literal, `.copy(alpha = ...)`, 1-hop local alias, or reference
  * (e.g. `Color.Red`, `MaterialTheme.colorScheme.error`, `colors.onPrimaryContainer`, or
- * `Palette.accent`) via [ComposeValueParser.resolveColorExpression].
+ * `Palette.accent`) via [ComposeColorParser.resolveColorExpression].
  */
 internal fun extractSemanticColor(
     expression: KtExpression,
     themeTokens: ThemeTokensMap,
     localDeclarations: Map<String, KtExpression> = emptyMap()
-): ColorValue? = ComposeValueParser.resolveColorExpression(expression, themeTokens, localDeclarations)
+): ColorValue? = ComposeColorParser.resolveColorExpression(expression, themeTokens, localDeclarations)
 
 private fun isSimpleReference(expression: KtExpression): Boolean = when (expression) {
     is KtNameReferenceExpression -> true

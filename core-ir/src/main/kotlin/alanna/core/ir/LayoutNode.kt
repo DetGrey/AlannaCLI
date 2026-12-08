@@ -35,6 +35,8 @@ data class SourceLocation(
  * @property isScrollable Indicates whether this container scrolls its content (e.g. scrollable lists).
  * @property isLazyContainer Indicates whether this container is a lazy list or grid with dynamic item templates
  * rather than a regular scrollable `Column` or `Row` whose fixed spacers represent spacing/padding.
+ * @property role What the container is for, set by the source adapter. `null` when the adapter knows no
+ * role, which is always the case for design layers. The diff engine reads this field instead of source names.
  */
 @Serializable
 @SerialName("container")
@@ -56,8 +58,40 @@ data class ContainerNode(
     val flow: FlowLayout? = null,
     val scrollContentInsets: IrValue<PaddingValues> = IrValue.Absent,
     val isScrollable: Boolean = false,
-    val isLazyContainer: Boolean = false
+    val isLazyContainer: Boolean = false,
+    val role: ContainerRole? = null
 ) : LayoutNode
+
+/**
+ * Source-neutral purpose of a [ContainerNode] (ADR-05).
+ *
+ * A source adapter sets the role when it knows what kind of component built the container, so the
+ * diff engine does not need to know source component names. For example, the Compose adapter gives
+ * `Card { ... }` the role [SURFACE] and `Row { ... }` the role [LAYOUT].
+ */
+@Serializable
+enum class ContainerRole {
+    /** A plain layout container that only places its children, such as a column, row, box or flow. */
+    LAYOUT,
+
+    /** A lazy list that builds its items on demand, such as a vertical or horizontal lazy list. */
+    LAZY_LIST,
+
+    /** A lazy grid or staggered grid that builds its items on demand. */
+    LAZY_GRID,
+
+    /** A surface or card that draws a background, shape or elevation around its content. */
+    SURFACE,
+
+    /** An icon button without its own container colour, whose only visible part is the icon. */
+    ICON_BUTTON,
+
+    /** A top app bar whose direct children fill the navigation, title and action slots. */
+    TOP_APP_BAR,
+
+    /** A screen scaffold that places the top bar, content and bottom bar. */
+    SCAFFOLD
+}
 
 /**
  * A flow wraps its children into rows or columns when they run out of room.
@@ -106,6 +140,9 @@ data class TextNode(
     val lineHeightSp: IrValue<Float> = IrValue.Absent
 ) : LayoutNode
 
+/**
+ * Where a text's content comes from: a literal, a string resource or another expression.
+ */
 @Serializable
 enum class TextSourceKind {
     LITERAL,
@@ -113,6 +150,9 @@ enum class TextSourceKind {
     EXPRESSION
 }
 
+/**
+ * How a text that does not fit is cut off, as in Compose `TextOverflow`.
+ */
 @Serializable
 enum class TextOverflow {
     Clip,

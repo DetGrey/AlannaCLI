@@ -17,10 +17,13 @@ import java.io.Closeable
  *
  * @property httpClient The underlying Ktor [HttpClient] engine.
  * @property defaultToken Optional default token override (defaults to the `FIGMA_TOKEN` environment variable).
+ * @property environmentToken Reads the `FIGMA_TOKEN` environment variable. Tests replace it so the
+ * result does not depend on the machine the tests run on.
  */
 class FigmaRestClient(
     private val httpClient: HttpClient,
-    private val defaultToken: String? = null
+    private val defaultToken: String? = null,
+    private val environmentToken: () -> String? = { System.getenv("FIGMA_TOKEN") }
 ) : Closeable {
 
     /**
@@ -44,7 +47,7 @@ class FigmaRestClient(
     ): String {
         val resolvedToken = token
             ?: defaultToken
-            ?: System.getenv("FIGMA_TOKEN")
+            ?: environmentToken()
 
         if (resolvedToken.isNullOrBlank()) {
             throw FigmaApiException.MissingTokenException()

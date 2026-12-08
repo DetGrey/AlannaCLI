@@ -491,7 +491,7 @@ class ComposeIrTransformerTest {
         val root = transformer.transform(parsed, psi.resolver.resolve(parsed), projectRoot = tempDir)
         val text = assertIs<TextNode>(root)
 
-        assertEquals(Triple("displaySmall", fontSize.knownOrUnknown(), fontWeight.knownOrUnknown()), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
+        assertEquals(Triple("displaySmall", fontSize.knownOrUnknown("Font size could not be read"), fontWeight.knownOrUnknown("Font weight could not be read")), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
     }
 
     /** Keeps the weight of an identified Material 3 role through a size-only copy. */
@@ -2009,6 +2009,59 @@ class ComposeIrTransformerTest {
         val titleNode = assertIs<TextNode>(root)
         assertEquals("Choose Seats", titleNode.text)
         assertEquals(TextSourceKind.LITERAL, titleNode.textSourceKind)
+    }
+
+    /**
+     * Checks that a string in the calling module wins over the same key in the `app` module, while
+     * keys that only the `app` module defines are still found.
+     */
+    @Test
+    fun `resolves stringResource keys with the calling module before the app module`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        Files.writeString(tempDir.resolve("settings.gradle.kts"), """include(":app", ":feature:checkout")""")
+        val featureStrings = tempDir.resolve("feature/checkout/src/main/res/values/strings.xml")
+        val appStrings = tempDir.resolve("app/src/main/res/values/strings.xml")
+        val screenFile = tempDir.resolve("feature/checkout/src/main/kotlin/com/example/CheckoutScreen.kt")
+        listOf(featureStrings, appStrings, screenFile).forEach { Files.createDirectories(it.parent) }
+        Files.writeString(
+            featureStrings,
+            """<resources><string name="screen_title">Feature Checkout</string></resources>"""
+        )
+        Files.writeString(
+            appStrings,
+            """
+            <resources>
+                <string name="screen_title">Default Checkout</string>
+                <string name="common_ok">OK</string>
+            </resources>
+            """.trimIndent()
+        )
+        Files.writeString(
+            screenFile,
+            """
+            package com.example
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.res.stringResource
+
+            @Composable
+            fun CheckoutScreen() {
+                Column {
+                    Text(stringResource(R.string.screen_title))
+                    Text(stringResource(R.string.common_ok))
+                }
+            }
+            """.trimIndent()
+        )
+
+        val parsed = psi.parser.parseFile(screenFile)
+        val resolution = alanna.compose.psi.TargetComposableResolver().resolve(parsed)
+        val root = assertIs<ContainerNode>(ComposeIrTransformer().transform(parsed, resolution, projectRoot = tempDir))
+
+        assertEquals(listOf("Feature Checkout", "OK"), root.children.map { assertIs<TextNode>(it).text })
     }
 
     /**

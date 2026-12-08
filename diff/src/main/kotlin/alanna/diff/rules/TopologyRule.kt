@@ -606,8 +606,14 @@ class TopologyRule : LayoutValidationRule {
         val min: Long,
         val max: Long?
     ) {
+        /**
+         * Returns true when [count] lies inside this range.
+         */
         fun contains(count: Long): Boolean = count >= min && (max == null || count <= max)
 
+        /**
+         * Adds two ranges, capping both ends at the tracked maximum.
+         */
         operator fun plus(other: ChildCountRange): ChildCountRange {
             val nextMin = (min + other.min).coerceAtMost(MAX_TRACKED_COUNT)
             val nextMax = if (max == null || other.max == null) {
@@ -618,6 +624,9 @@ class TopologyRule : LayoutValidationRule {
             return ChildCountRange(nextMin, nextMax)
         }
 
+        /**
+         * Formats the range for a message, e.g. `2`, `1..3` or `2+`.
+         */
         fun format(): String = when {
             max == null -> "$min+"
             min == max -> min.toString()

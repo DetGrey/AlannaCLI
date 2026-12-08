@@ -51,7 +51,7 @@ object PsiExpressionUtils {
      * Reads the member name of a constant on the requested Kotlin owner.
      * Accepts qualified names and matching imports, including imported aliases.
      */
-    internal fun readConstantName(expression: KtExpression?, owner: String): String? {
+    internal fun resolveConstantName(expression: KtExpression?, owner: String): String? {
         return when (val value = resolveLocalValInitializer(expression)) {
             // In Alignment.Bottom, only read Bottom when it belongs to Alignment.
             is KtDotQualifiedExpression -> {

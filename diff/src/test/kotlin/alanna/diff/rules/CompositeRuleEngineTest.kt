@@ -24,11 +24,17 @@ import kotlin.test.assertTrue
  */
 class CompositeRuleEngineTest {
 
+    /**
+     * Creates a rule with [id] whose result comes from [body].
+     */
     private fun stubRule(
         id: String,
         body: (LayoutNode, LayoutNode, ValidationContext) -> List<LayoutDiagnostic>
     ): LayoutValidationRule = object : LayoutValidationRule {
         override val ruleId: String = id
+        /**
+         * Returns the diagnostics from the stub body.
+         */
         override fun evaluate(
             figma: LayoutNode,
             compose: LayoutNode,
@@ -36,6 +42,9 @@ class CompositeRuleEngineTest {
         ): List<LayoutDiagnostic> = body(figma, compose, context)
     }
 
+    /**
+     * Builds a 14 sp text node with a Figma id, a name and a source line.
+     */
     private fun sampleText(
         text: String = "Hello",
         id: String? = "1:10",

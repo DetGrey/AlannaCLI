@@ -26,7 +26,8 @@ object SourceLocationFormatter {
                 path
             }
             relative.toString().replace('\\', '/')
-        } catch (_: Exception) {
+        } catch (_: IllegalArgumentException) {
+            // Path.of rejects an invalid path (InvalidPathException), and relativize rejects paths of different kinds.
             file.replace('\\', '/')
         }
     }

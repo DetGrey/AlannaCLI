@@ -8,6 +8,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.DesignSectionHints
@@ -45,7 +46,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Integration-level unit tests for [ConformanceDiffEngine] and [IRConformanceDiffVisitor],
+ * Integration-level unit tests for [ConformanceDiffEngine] and [IrConformanceDiffVisitor],
  * verifying synchronous Parr Pattern 13 traversal, Unknown Auto Layout tolerance,
  * ChoiceNode splicing, RepeatNode deduplication, optional node skipping, and determinism (NFR-06, NFR-07).
  */
@@ -124,7 +125,7 @@ class ConformanceDiffEngineTest {
             )
         )
 
-        val engine = ConformanceDiffEngine(IRConformanceDiffVisitor(nodePairEvaluator = evaluator))
+        val engine = ConformanceDiffEngine(IrConformanceDiffVisitor(nodePairEvaluator = evaluator))
         val diagnostics = engine.diff(figmaRoot, composeRoot)
 
         assertTrue(diagnostics.isEmpty())
@@ -164,7 +165,7 @@ class ConformanceDiffEngineTest {
             )
         )
 
-        val engine = ConformanceDiffEngine(IRConformanceDiffVisitor(nodePairEvaluator = evaluator))
+        val engine = ConformanceDiffEngine(IrConformanceDiffVisitor(nodePairEvaluator = evaluator))
         engine.diff(figmaRoot, composeRoot)
 
         assertEquals(listOf("Title->Title", "Subtitle->Subtitle", "Footer->Footer"), visitedTexts)
@@ -225,7 +226,7 @@ class ConformanceDiffEngineTest {
             )
         )
 
-        val engine = ConformanceDiffEngine(IRConformanceDiffVisitor(nodePairEvaluator = paddingEvaluator))
+        val engine = ConformanceDiffEngine(IrConformanceDiffVisitor(nodePairEvaluator = paddingEvaluator))
         val diagnostics = engine.diff(figmaRoot, composeRoot)
 
         // Items 1 & 2 share identical (16dp vs 12dp) -> collapsed to 1; Item 3 (24dp vs 12dp) preserved separately
@@ -264,7 +265,7 @@ class ConformanceDiffEngineTest {
 
         assertEquals(1, diagnostics.size)
         val diagnostic = diagnostics.single()
-        assertEquals(IRConformanceDiffVisitor.RULE_REPEAT_COUNT_MISMATCH, diagnostic.ruleId)
+        assertEquals(IrConformanceDiffVisitor.RULE_REPEAT_COUNT_MISMATCH, diagnostic.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, diagnostic.severity)
         assertEquals("5", diagnostic.expected)
         assertEquals("2", diagnostic.actual)
@@ -300,7 +301,7 @@ class ConformanceDiffEngineTest {
             )
         )
 
-        val engine = ConformanceDiffEngine(IRConformanceDiffVisitor(nodePairEvaluator = evaluator))
+        val engine = ConformanceDiffEngine(IrConformanceDiffVisitor(nodePairEvaluator = evaluator))
         engine.diff(figmaRoot, composeRoot)
 
         assertEquals(listOf("Headline", "Body"), visited)
@@ -579,16 +580,16 @@ class ConformanceDiffEngineTest {
         )
         val scaffold = ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                    name = "Row",
+                    name = "Row", role = ContainerRole.LAYOUT,
                     children = listOf(text("Detail Title"))
                 ),
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
-                    name = "Column",
+                    name = "Column", role = ContainerRole.LAYOUT,
                     children = listOf(text("Buy Now"))
                 )
             )
@@ -601,7 +602,7 @@ class ConformanceDiffEngineTest {
 
         val matchedPairs = mutableListOf<Pair<String?, String?>>()
         val engine = ConformanceDiffEngine(
-            IRConformanceDiffVisitor(
+            IrConformanceDiffVisitor(
                 nodePairEvaluator = { figma, compose, _ ->
                     matchedPairs.add(figma.name to compose.name)
                     emptyList()
@@ -669,17 +670,17 @@ class ConformanceDiffEngineTest {
         )
         val composeScaffold = ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                    name = "Row",
+                    name = "Row", role = ContainerRole.LAYOUT,
                     children = listOf(text("My Shopping Cart", sizeSp = 20f))
                 ),
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
                     isLazyContainer = true,
-                    name = "LazyColumn",
+                    name = "LazyColumn", role = ContainerRole.LAZY_LIST,
                     children = listOf(
                         RepeatNode(
                             nodes = listOf(
@@ -700,7 +701,7 @@ class ConformanceDiffEngineTest {
             )
         )
 
-        val engine = ConformanceDiffEngine(IRConformanceDiffVisitor(nodePairEvaluator = evaluator))
+        val engine = ConformanceDiffEngine(IrConformanceDiffVisitor(nodePairEvaluator = evaluator))
         val diagnostics = engine.diff(figmaRoot, composeScaffold)
 
         assertEquals(listOf(StyleTokenRule.FONT_SIZE_MISMATCH), diagnostics.map { it.ruleId })
@@ -800,7 +801,7 @@ class ConformanceDiffEngineTest {
         )
         val composeScaffold = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             children = listOf(figmaHeader.copy(isOverlay = false), figmaMain)
         )
         val syntheticRoot = ContainerNode(
@@ -810,7 +811,7 @@ class ConformanceDiffEngineTest {
         )
 
         val matchedWithoutDialog = mutableListOf<Pair<String?, String?>>()
-        val withoutDialogVisitor = IRConformanceDiffVisitor(
+        val withoutDialogVisitor = IrConformanceDiffVisitor(
             nodePairEvaluator = { figma, compose, _ ->
                 if (figma is ContainerNode && compose is ContainerNode) {
                     matchedWithoutDialog.add(figma.name to compose.name)
@@ -827,7 +828,7 @@ class ConformanceDiffEngineTest {
         assertTrue(("Main" to "Main") in matchedWithoutDialog)
 
         val matchedWithDialog = mutableListOf<Pair<String?, String?>>()
-        val withDialogVisitor = IRConformanceDiffVisitor(
+        val withDialogVisitor = IrConformanceDiffVisitor(
             nodePairEvaluator = { figma, compose, _ ->
                 if (figma is ContainerNode && compose is ContainerNode) {
                     matchedWithDialog.add(figma.name to compose.name)
@@ -899,7 +900,7 @@ class ConformanceDiffEngineTest {
         )
         val composeScaffold = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             children = listOf(
                 figmaHeader.copy(isOverlay = false, name = "CenterAlignedTopAppBar"),
                 figmaMain.copy(name = "LazyColumn"),
@@ -913,7 +914,7 @@ class ConformanceDiffEngineTest {
         )
 
         val matchedClosed = mutableListOf<Pair<String?, String?>>()
-        val closedVisitor = IRConformanceDiffVisitor(
+        val closedVisitor = IrConformanceDiffVisitor(
             nodePairEvaluator = { figma, compose, _ ->
                 if (figma is ContainerNode && compose is ContainerNode) {
                     matchedClosed.add(figma.name to compose.name)
@@ -938,7 +939,7 @@ class ConformanceDiffEngineTest {
             children = figmaClosedScreen.children + figmaUnnamedOpenModal
         )
         val matchedOpen = mutableListOf<Pair<String?, String?>>()
-        val openVisitor = IRConformanceDiffVisitor(
+        val openVisitor = IrConformanceDiffVisitor(
             nodePairEvaluator = { figma, compose, _ ->
                 if (figma is ContainerNode && compose is ContainerNode) {
                     matchedOpen.add(figma.name to compose.name)
@@ -993,7 +994,7 @@ class ConformanceDiffEngineTest {
 
         val composeTopBar = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "CenterAlignedTopAppBar",
+            name = "CenterAlignedTopAppBar", role = ContainerRole.TOP_APP_BAR,
             children = listOf(
                 ChoiceNode(
                     branches = listOf(
@@ -1005,12 +1006,12 @@ class ConformanceDiffEngineTest {
         )
         val composeShoppingList = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "LazyColumn",
+            name = "LazyColumn", role = ContainerRole.LAZY_LIST,
             children = (1..30).map { index -> text("Product $index") }
         )
         val composePlanningList = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "LazyColumn",
+            name = "LazyColumn", role = ContainerRole.LAZY_LIST,
             children = listOf(text("Planning Item"))
         )
         val composeShoppingFooter = ContainerNode(
@@ -1025,7 +1026,7 @@ class ConformanceDiffEngineTest {
         )
         val composeScaffold = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
                 vertical = IrValue.Known(SizingRule.FILL())
@@ -1039,7 +1040,7 @@ class ConformanceDiffEngineTest {
 
         val matchedPairs = mutableListOf<Pair<String?, String?>>()
         val sizingRule = SizingConstraintRule()
-        val visitor = IRConformanceDiffVisitor(
+        val visitor = IrConformanceDiffVisitor(
             nodePairEvaluator = { figma, compose, context ->
                 if (figma is ContainerNode && compose is ContainerNode) {
                     matchedPairs.add(figma.name to compose.name)
@@ -1102,7 +1103,7 @@ class ConformanceDiffEngineTest {
 
         val composeTopBar = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "CenterAlignedTopAppBar",
+            name = "CenterAlignedTopAppBar", role = ContainerRole.TOP_APP_BAR,
             children = listOf(
                 ChoiceNode(
                     branches = listOf(
@@ -1119,12 +1120,12 @@ class ConformanceDiffEngineTest {
         )
         val composeScaffold = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             children = listOf(composeTopBar, composeShoppingFooter)
         )
 
         val matchedPairs = mutableListOf<Pair<String?, String?>>()
-        val visitor = IRConformanceDiffVisitor(
+        val visitor = IrConformanceDiffVisitor(
             nodePairEvaluator = { figma, compose, _ ->
                 if (figma is ContainerNode && compose is ContainerNode) {
                     matchedPairs.add(figma.name to compose.name)
@@ -1195,7 +1196,7 @@ class ConformanceDiffEngineTest {
 
         val composeTopBar = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "CenterAlignedTopAppBar",
+            name = "CenterAlignedTopAppBar", role = ContainerRole.TOP_APP_BAR,
             constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())),
             children = listOf(
                 ChoiceNode(
@@ -1215,7 +1216,7 @@ class ConformanceDiffEngineTest {
         )
         val composeScaffold = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             children = listOf(composeTopBar, composeShoppingFooter)
         )
 
@@ -1226,7 +1227,7 @@ class ConformanceDiffEngineTest {
             SizingConstraintRule(),
             StyleTokenRule()
         )
-        val visitor = IRConformanceDiffVisitor(
+        val visitor = IrConformanceDiffVisitor(
             nodePairEvaluator = { figma, compose, context ->
                 if (figma is ContainerNode && compose is ContainerNode) {
                     matchedPairs.add(figma.name to compose.name)
@@ -1241,7 +1242,7 @@ class ConformanceDiffEngineTest {
         assertTrue(("BottomRow" to "ShoppingFooter") in matchedPairs)
         assertEquals(1, diagnostics.size)
         val missingStatus = diagnostics.single()
-        assertEquals(IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR, missingStatus.ruleId)
+        assertEquals(IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR, missingStatus.ruleId)
         assertEquals("1:208", missingStatus.figmaNodeId)
     }
 
@@ -1266,17 +1267,17 @@ class ConformanceDiffEngineTest {
 
         val composeLazyColumn = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "LazyColumn",
+            name = "LazyColumn", role = ContainerRole.LAZY_LIST,
             children = listOf(RepeatNode(listOf(text("Item")), count = IrValue.Unknown()))
         )
         val composeCompatibleRoot = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             children = listOf(composeLazyColumn)
         )
 
         val matchedPairs = mutableListOf<Pair<String?, String?>>()
-        val visitor = IRConformanceDiffVisitor(
+        val visitor = IrConformanceDiffVisitor(
             nodePairEvaluator = { figma, compose, _ ->
                 if (figma is ContainerNode && compose is ContainerNode) {
                     matchedPairs.add(figma.name to compose.name)
@@ -1289,29 +1290,29 @@ class ConformanceDiffEngineTest {
         assertTrue(("Main" to "LazyColumn") in matchedPairs)
         assertTrue(
             compatibleDiagnostics.none {
-                it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR ||
-                    it.ruleId == IRConformanceDiffVisitor.RULE_EXTRA_NODE_WARNING
+                it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR ||
+                    it.ruleId == IrConformanceDiffVisitor.RULE_EXTRA_NODE_WARNING
             }
         )
 
         val composeLazyRow = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "LazyRow",
+            name = "LazyRow", role = ContainerRole.LAZY_LIST,
             children = listOf(RepeatNode(listOf(text("Item")), count = IrValue.Unknown()))
         )
         val composeIncompatibleRoot = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             children = listOf(composeLazyRow)
         )
         val incompatibleDiagnostics = ConformanceDiffEngine(
-            IRConformanceDiffVisitor(
+            IrConformanceDiffVisitor(
                 nodePairEvaluator = { _, _, _ -> emptyList() },
                 childAlignmentStrategy = SequentialChildAlignmentStrategy()
             )
         ).diff(figmaRoot, composeIncompatibleRoot)
-        assertTrue(incompatibleDiagnostics.any { it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR })
-        assertTrue(incompatibleDiagnostics.any { it.ruleId == IRConformanceDiffVisitor.RULE_EXTRA_NODE_WARNING })
+        assertTrue(incompatibleDiagnostics.any { it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR })
+        assertTrue(incompatibleDiagnostics.any { it.ruleId == IrConformanceDiffVisitor.RULE_EXTRA_NODE_WARNING })
     }
 
     /**
@@ -1345,19 +1346,19 @@ class ConformanceDiffEngineTest {
 
         val matchingFooter = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             padding = IrValue.Known(PaddingValues(topDp = 10f, startDp = 16f, endDp = 16f, bottomDp = 0f)),
             spacing = IrValue.Known(Spacing.Uniform(12f)),
             children = listOf(text("Quick Add"), text("Finish"))
         )
         val matchingScaffold = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             children = listOf(matchingFooter)
         )
         val rules = CompositeRuleEngine(TopologyRule(), SpacingToleranceRule(), SizingConstraintRule(), StyleTokenRule())
         val engine = ConformanceDiffEngine(
-            IRConformanceDiffVisitor(
+            IrConformanceDiffVisitor(
                 nodePairEvaluator = { figma, compose, context -> rules.evaluate(figma, compose, context) },
                 childAlignmentStrategy = SequentialChildAlignmentStrategy()
             )
@@ -1399,7 +1400,7 @@ class ConformanceDiffEngineTest {
 
         val composeBarMatched = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "CenterAlignedTopAppBar",
+            name = "CenterAlignedTopAppBar", role = ContainerRole.TOP_APP_BAR,
             children = listOf(
                 TextNode(
                     text = "Shopping Mode",
@@ -1420,7 +1421,7 @@ class ConformanceDiffEngineTest {
 
         val rules = CompositeRuleEngine(TopologyRule(), StyleTokenRule())
         val engine = ConformanceDiffEngine(
-            IRConformanceDiffVisitor(
+            IrConformanceDiffVisitor(
                 nodePairEvaluator = { figma, compose, context -> rules.evaluate(figma, compose, context) },
                 childAlignmentStrategy = SequentialChildAlignmentStrategy()
             )
@@ -1456,23 +1457,23 @@ class ConformanceDiffEngineTest {
         val figmaRow = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             id = "1:370",
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             children = listOf(figmaButton)
         )
         val composeBox = ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
-            name = "Box",
+            name = "Box", role = ContainerRole.LAYOUT,
             children = listOf(LeafNode(LeafKind.IMAGE, name = "Image"))
         )
         val composeRow = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             children = listOf(composeBox)
         )
 
         val rules = CompositeRuleEngine(TopologyRule(), StyleTokenRule())
         val engine = ConformanceDiffEngine(
-            IRConformanceDiffVisitor(nodePairEvaluator = { figma, compose, ctx -> rules.evaluate(figma, compose, ctx) })
+            IrConformanceDiffVisitor(nodePairEvaluator = { figma, compose, ctx -> rules.evaluate(figma, compose, ctx) })
         )
         val confirmedHints = LayoutMatchHints(
             designSections = mapOf(
@@ -1488,7 +1489,7 @@ class ConformanceDiffEngineTest {
         )
         val unconfirmedDiagnostics = engine.diff(figmaButton, composeBox, ValidationContext(matchHints = unconfirmedHints))
         assertTrue(unconfirmedDiagnostics.any {
-            it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "1:378"
+            it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "1:378"
         })
     }
 
@@ -1522,7 +1523,7 @@ class ConformanceDiffEngineTest {
         )
         val flatComposeRow = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             spacing = IrValue.Known(Spacing.Uniform(12f)),
             padding = IrValue.Known(PaddingValues.all(16f)),
             style = StyleProperties(background = bg),
@@ -1538,13 +1539,13 @@ class ConformanceDiffEngineTest {
 
         val twoLayerCompose = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Card",
+            name = "Card", role = ContainerRole.SURFACE,
             padding = IrValue.Known(PaddingValues.all(16f)),
             style = StyleProperties(background = bg),
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                    name = "Row",
+                    name = "Row", role = ContainerRole.LAYOUT,
                     spacing = IrValue.Known(Spacing.Uniform(12f)),
                     children = listOf(text("Total"), text("$20"))
                 )
@@ -1577,7 +1578,7 @@ class ConformanceDiffEngineTest {
         )
         val flatComposeRow = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             padding = IrValue.Known(PaddingValues.all(8f)),
             children = listOf(text("A"), text("B")),
             sourceLocation = SourceLocation("Screen.kt", 10, 5)
@@ -1616,7 +1617,7 @@ class ConformanceDiffEngineTest {
         )
         val composeRow = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             spacing = IrValue.Known(Spacing.Uniform(8f)),
             padding = IrValue.Known(PaddingValues.all(10f)),
             style = StyleProperties(background = innerBg),
@@ -1628,7 +1629,7 @@ class ConformanceDiffEngineTest {
     }
 
     /**
-     * Verifies end-to-end that [IRConformanceDiffVisitor] extracts root viewport width from Figma
+     * Verifies end-to-end that [IrConformanceDiffVisitor] extracts root viewport width from Figma
      * and propagates it to nested scrollable containers, accepting 390dp FIXED while rejecting 200dp FIXED.
      */
     @Test
@@ -1664,7 +1665,7 @@ class ConformanceDiffEngineTest {
         )
         val composeRoot = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(1f))),
                 vertical = IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))
@@ -1672,7 +1673,7 @@ class ConformanceDiffEngineTest {
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
-                    name = "LazyColumn",
+                    name = "LazyColumn", role = ContainerRole.LAZY_LIST,
                     isScrollable = true,
                     isLazyContainer = true,
                     constraints = SizingConstraints(
@@ -1683,7 +1684,7 @@ class ConformanceDiffEngineTest {
                 ),
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
-                    name = "LazyColumn",
+                    name = "LazyColumn", role = ContainerRole.LAZY_LIST,
                     isScrollable = true,
                     isLazyContainer = true,
                     constraints = SizingConstraints(
@@ -1741,7 +1742,7 @@ class ConformanceDiffEngineTest {
         )
         val unknownInset = IrValue.Unknown("Material TopAppBar horizontal inset is managed by Material 3")
         val composeTopBar = ContainerNode(
-            name = "CenterAlignedTopAppBar",
+            name = "CenterAlignedTopAppBar", role = ContainerRole.TOP_APP_BAR,
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             padding = IrValue.Known(
                 PaddingValues()
@@ -1777,7 +1778,7 @@ class ConformanceDiffEngineTest {
         )
         val styledFigmaBar = figmaTopBar.copy(children = listOf(LeafNode(LeafKind.ICON), styledOverlay))
         val styledErrors = engine.diff(styledFigmaBar, composeTopBar, ValidationContext(matchHints = hints))
-        assertTrue(styledErrors.any { it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR || it.ruleId == IRConformanceDiffVisitor.RULE_NODE_TYPE_MISMATCH })
+        assertTrue(styledErrors.any { it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR || it.ruleId == IrConformanceDiffVisitor.RULE_NODE_TYPE_MISMATCH })
     }
 
     /**
@@ -1808,7 +1809,7 @@ class ConformanceDiffEngineTest {
         )
         val composeRoot = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(1f))),
                 vertical = IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))
@@ -1816,7 +1817,7 @@ class ConformanceDiffEngineTest {
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
-                    name = "LazyColumn",
+                    name = "LazyColumn", role = ContainerRole.LAZY_LIST,
                     isScrollable = true,
                     isLazyContainer = true,
                     constraints = SizingConstraints(
@@ -1856,12 +1857,12 @@ class ConformanceDiffEngineTest {
         )
         val composeCard = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Card",
+            name = "Card", role = ContainerRole.SURFACE,
             style = StyleProperties(background = bg1),
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                    name = "Row",
+                    name = "Row", role = ContainerRole.LAYOUT,
                     spacing = IrValue.Known(Spacing.Uniform(12f)),
                     padding = IrValue.Known(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 8f)),
                     children = listOf(text("Expected"), text("Start"))
@@ -1890,12 +1891,12 @@ class ConformanceDiffEngineTest {
         )
         val composeTwoLayer = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Card",
+            name = "Card", role = ContainerRole.SURFACE,
             style = StyleProperties(background = bg1),
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                    name = "Row",
+                    name = "Row", role = ContainerRole.LAYOUT,
                     style = StyleProperties(background = bg2),
                     children = listOf(text("A"))
                 )
@@ -1947,16 +1948,16 @@ class ConformanceDiffEngineTest {
 
         val composeBackSlot = ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
-            name = "Box",
+            name = "Box", role = ContainerRole.LAYOUT,
             padding = IrValue.Known(PaddingValues(startDp = 12f)),
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                    name = "IconButton",
+                    name = "IconButton", role = ContainerRole.ICON_BUTTON,
                     children = listOf(
                         ContainerNode(
                             direction = IrValue.Known(LayoutDirection.STACK),
-                            name = "Box",
+                            name = "Box", role = ContainerRole.LAYOUT,
                             style = StyleProperties(background = backBg),
                             constraints = SizingConstraints(
                                 horizontal = IrValue.Known(SizingRule.FIXED(40f)),
@@ -1970,17 +1971,17 @@ class ConformanceDiffEngineTest {
         )
         val composeFavSlot = ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
-            name = "Box",
+            name = "Box", role = ContainerRole.LAYOUT,
             isOptional = true,
             padding = IrValue.Known(PaddingValues(endDp = 8f)),
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                    name = "IconToggleButton",
+                    name = "IconToggleButton", role = ContainerRole.ICON_BUTTON,
                     children = listOf(
                         ContainerNode(
                             direction = IrValue.Known(LayoutDirection.STACK),
-                            name = "Box",
+                            name = "Box", role = ContainerRole.LAYOUT,
                             style = StyleProperties(background = favBg),
                             constraints = SizingConstraints(
                                 horizontal = IrValue.Known(SizingRule.FIXED(32f)),
@@ -1994,7 +1995,7 @@ class ConformanceDiffEngineTest {
         )
         val composeTopBar = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "CenterAlignedTopAppBar",
+            name = "CenterAlignedTopAppBar", role = ContainerRole.TOP_APP_BAR,
             children = listOf(composeBackSlot, text("Grocery List"), composeFavSlot)
         )
 
@@ -2016,23 +2017,23 @@ class ConformanceDiffEngineTest {
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
-                    name = "Card",
+                    name = "Card", role = ContainerRole.SURFACE,
                     children = listOf(
                         ContainerNode(
                             direction = IrValue.Known(LayoutDirection.VERTICAL),
-                            name = "Column",
+                            name = "Column", role = ContainerRole.LAYOUT,
                             children = listOf(
                                 ContainerNode(
                                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                                    name = "Row",
+                                    name = "Row", role = ContainerRole.LAYOUT,
                                     children = listOf(
                                         ContainerNode(
                                             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                                            name = "Row",
+                                            name = "Row", role = ContainerRole.LAYOUT,
                                             children = listOf(
                                                 ContainerNode(
                                                     direction = IrValue.Known(LayoutDirection.STACK),
-                                                    name = "Box",
+                                                    name = "Box", role = ContainerRole.LAYOUT,
                                                     children = listOf(text("Add item..."))
                                                 )
                                             )
@@ -2071,7 +2072,7 @@ class ConformanceDiffEngineTest {
         )
         val weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
         fun slot(placement: CounterAlignment, content: LayoutNode) = ContainerNode(
-            name = "Box",
+            name = "Box", role = ContainerRole.LAYOUT,
             direction = IrValue.Known(LayoutDirection.STACK),
             alignment = Alignment(IrValue.Known(PrimaryAlignment.CENTER), IrValue.Known(placement)),
             constraints = SizingConstraints(weight = weight),
@@ -2081,12 +2082,12 @@ class ConformanceDiffEngineTest {
             direction = IrValue.Known(LayoutDirection.STACK),
             children = listOf(LeafNode(name = "CircularProgressIndicator"))
         )
-        val action = ContainerNode(name = "Row", direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text(label).copy(textSourceKind = TextSourceKind.LITERAL)))
+        val action = ContainerNode(name = "Row", role = ContainerRole.LAYOUT, direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text(label).copy(textSourceKind = TextSourceKind.LITERAL)))
         val bar = ContainerNode(
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             children = listOf(
-                slot(CounterAlignment.START, ContainerNode(name = "Row", direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Cancel")))),
+                slot(CounterAlignment.START, ContainerNode(name = "Row", role = ContainerRole.LAYOUT, direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Cancel")))),
                 slot(CounterAlignment.CENTER, text("Question 1")),
                 slot(CounterAlignment.END, ChoiceNode(listOf(ChoiceBranch(listOf(spinner)), ChoiceBranch(listOf(action)))))
             )
@@ -2185,7 +2186,7 @@ class ConformanceDiffEngineTest {
             children = listOf(text("Done"))
         )
         val composeAccessory = ContainerNode(
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             alignment = centred,
             padding = IrValue.Known(PaddingValues(startDp = composeStartDp)),
@@ -2201,7 +2202,7 @@ class ConformanceDiffEngineTest {
             children = listOf(designAccessory)
         )
         val compose = ContainerNode(
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             alignment = centred,
             constraints = rowSize,
@@ -2236,11 +2237,11 @@ class ConformanceDiffEngineTest {
         )
         val compose = ContainerNode(
             IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(
                 ContainerNode(
                     IrValue.Known(LayoutDirection.HORIZONTAL),
-                    name = "Row",
+                    name = "Row", role = ContainerRole.LAYOUT,
                     children = listOf(TextNode("Name", IrValue.Known(17f), textSourceKind = TextSourceKind.LITERAL))
                 ),
                 LeafNode(
@@ -2278,7 +2279,7 @@ class ConformanceDiffEngineTest {
         )
         val compose = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(LeafNode(kind = LeafKind.ICON, name = "Icon"), text("Home"))
         )
 
@@ -2315,11 +2316,11 @@ class ConformanceDiffEngineTest {
         )
         val compose = ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
-            name = "Box",
+            name = "Box", role = ContainerRole.LAYOUT,
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.STACK),
-                    name = "Box",
+                    name = "Box", role = ContainerRole.LAYOUT,
                     children = listOf(LeafNode(kind = LeafKind.ICON, name = "Icon"))
                 )
             )
@@ -2349,7 +2350,7 @@ class ConformanceDiffEngineTest {
         )
         val compose = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(
                 LeafNode(kind = LeafKind.ICON, name = "Icon"),
                 text("label", sizeSp = 13f).copy(textSourceKind = TextSourceKind.EXPRESSION)
@@ -2377,11 +2378,11 @@ class ConformanceDiffEngineTest {
         )
         val compose = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(direction),
-                    name = "Row",
+                    name = "Row", role = ContainerRole.LAYOUT,
                     padding = IrValue.Known(PaddingValues(startDp = 20f, endDp = 20f)),
                     children = listOf(LeafNode(kind = LeafKind.ICON, name = "Icon"), text("Question"))
                 ),
@@ -2413,7 +2414,7 @@ class ConformanceDiffEngineTest {
         )
         val compose = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(
                 text("Question"),
                 ContainerNode(
@@ -2458,13 +2459,13 @@ class ConformanceDiffEngineTest {
         )
         val item = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFFFFFF")))),
             children = listOf(text("item.title").copy(textSourceKind = TextSourceKind.EXPRESSION), LeafNode(kind = LeafKind.ICON, name = "Icon"))
         )
         val compose = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(RepeatNode(nodes = listOf(item)), text("Footer"))
         )
 
@@ -2529,12 +2530,12 @@ class ConformanceDiffEngineTest {
         )
         val item = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             style = fill ?: StyleProperties(),
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                    name = "Row",
+                    name = "Row", role = ContainerRole.LAYOUT,
                     padding = IrValue.Known(PaddingValues(startDp = rowPaddingDp, endDp = rowPaddingDp)),
                     children = listOf(
                         icon,
@@ -2547,7 +2548,7 @@ class ConformanceDiffEngineTest {
         )
         val compose = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(RepeatNode(nodes = listOf(item)), text("Footer"))
         )
         val rowBounds = (0..1).flatMap { index ->

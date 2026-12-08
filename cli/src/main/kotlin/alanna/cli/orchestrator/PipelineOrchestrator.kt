@@ -1,4 +1,4 @@
-package alanna.orchestrator
+package alanna.cli.orchestrator
 
 import java.io.Closeable
 import java.nio.file.Path

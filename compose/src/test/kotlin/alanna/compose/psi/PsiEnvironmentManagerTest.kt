@@ -8,6 +8,9 @@ import kotlin.test.assertTrue
 
 class PsiEnvironmentManagerTest {
 
+    /**
+     * Checks that `PsiEnvironmentManager` initializes lightweight environment and closes idempotently.
+     */
     @Test
     fun `initializes lightweight environment and closes idempotently`() {
         val manager = PsiEnvironmentManager()
@@ -24,6 +27,9 @@ class PsiEnvironmentManagerTest {
         assertTrue(manager.isClosed)
     }
 
+    /**
+     * Checks that `PsiEnvironmentManager` throws IllegalStateException when accessing project after close.
+     */
     @Test
     fun `throws IllegalStateException when accessing project after close`() {
         val manager = PsiEnvironmentManager()

@@ -27,6 +27,9 @@ class ThemeFinder(
     private val enableCache: Boolean = false
 ) {
 
+    /**
+     * Cache key for the theme file candidates of one target file and its imports.
+     */
     private data class ThemeCandidateCacheKey(
         val targetPath: Path,
         val importPaths: List<String>
@@ -96,6 +99,9 @@ class ThemeFinder(
         return discoveredFiles
     }
 
+    /**
+     * Returns the explicit project root, or infers it from the target file and caches it per directory.
+     */
     private fun resolveEffectiveProjectRoot(
         normalizedTarget: Path,
         explicitRoot: Path?
@@ -118,6 +124,10 @@ class ThemeFinder(
         return inferred
     }
 
+    /**
+     * Returns cached theme file candidates for the target file and its imports, or null when
+     * there is no usable cache entry.
+     */
     private fun lookupCachedThemePaths(
         targetFile: ParsedKotlinFile,
         normalizedTarget: Path,
@@ -137,6 +147,10 @@ class ThemeFinder(
         return cached
     }
 
+    /**
+     * Caches the theme file candidates for the target file and its imports.
+     * Nothing is cached when an explicit project root is used.
+     */
     private fun storeCachedThemePaths(
         targetFile: ParsedKotlinFile,
         normalizedTarget: Path,
@@ -152,6 +166,10 @@ class ThemeFinder(
         cache[key] = paths
     }
 
+    /**
+     * Adds theme files that the target file imports, e.g. `import com.app.ui.theme.AppTheme`,
+     * to [candidatePaths].
+     */
     private fun findThemePathsFromImports(
         targetFile: ParsedKotlinFile,
         root: Path?,
@@ -202,6 +220,10 @@ class ThemeFinder(
         }
     }
 
+    /**
+     * Adds theme files found in the target file's folder and its parent folders, at most six
+     * folders in all and never above the project root, to [candidatePaths].
+     */
     private fun findLocalThemePaths(
         targetFilePath: Path,
         root: Path?,
@@ -237,6 +259,10 @@ class ThemeFinder(
         }
     }
 
+    /**
+     * Walks the project, at most 12 levels deep, and adds every Kotlin file that looks like a
+     * theme file to [candidatePaths].
+     */
     private fun scanDirectoryForThemeFiles(
         root: Path,
         candidatePaths: MutableSet<Path>
@@ -251,6 +277,10 @@ class ThemeFinder(
         }
     }
 
+    /**
+     * Returns true when the file name follows a theme naming convention or the file text
+     * contains a colour scheme call such as `lightColorScheme` or `darkColors`.
+     */
     private fun isThemeCandidateFile(path: Path): Boolean {
         // Match standard Jetpack Compose theme naming conventions
         if (matchesThemeFileNameConvention(path)) {

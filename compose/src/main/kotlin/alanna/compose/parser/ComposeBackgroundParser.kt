@@ -46,14 +46,14 @@ private fun extractPaint(
             ?: IrValue.Unknown("Background paint is missing")
     }
 
-    ComposeValueParser.extractColorLiteral(expression)?.let { return IrValue.Known(BackgroundStyle.Solid(it)) }
+    ComposeColorParser.extractColorLiteral(expression)?.let { return IrValue.Known(BackgroundStyle.Solid(it)) }
 
     if (expression is KtDotQualifiedExpression) {
         val selector = expression.selectorExpression
         val receiver = expression.receiverExpression
         // Keep the theme token so theme folding can attach light and dark palette values.
         if (selector is KtNameReferenceExpression &&
-            ComposeValueParser.isMaterialColorSchemeReceiver(receiver, localDeclarations)
+            ComposeColorParser.isMaterialColorSchemeReceiver(receiver, localDeclarations)
         ) {
             return IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(selector.getReferencedName())))
         }
@@ -74,13 +74,15 @@ private fun extractPaint(
             // Allow single-hop lookup for immutable locals and explicitly bound inlined parameters
             // so a background passed to an inlined composable can be resolved from its call site.
             val initializer = when (declaration) {
-                is KtProperty -> declaration
-                    .takeIf { !it.isVar && it.getter == null && !it.hasModifier(KtTokens.OPEN_KEYWORD) }
-                    ?.initializer
+                is KtProperty -> {
+                    val isImmutable = !declaration.isVar && declaration.getter == null &&
+                        !declaration.hasModifier(KtTokens.OPEN_KEYWORD)
+                    if (isImmutable) declaration.initializer else null
+                }
                 is KtParameter -> {
                     val paramName = (expression as? KtNameReferenceExpression)?.getReferencedName()
                     val bound = if (paramName != null) localDeclarations[paramName] else null
-                    bound?.takeIf { it != expression }?.let { KtPsiUtil.deparenthesize(it) ?: it }
+                    if (bound != null && bound != expression) KtPsiUtil.deparenthesize(bound) ?: bound else null
                 }
                 else -> null
             }

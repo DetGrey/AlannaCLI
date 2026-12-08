@@ -17,6 +17,9 @@ import kotlin.test.assertNull
  */
 class ComposableHandlerRegistryTest {
 
+    /**
+     * Checks that the default registry resolves all built-in composable callees.
+     */
     @ParameterizedTest(name = "registry resolves default callee: {0}")
     @ValueSource(
         strings = [
@@ -45,6 +48,9 @@ class ComposableHandlerRegistryTest {
         assertNotNull(handler)
     }
 
+    /**
+     * Checks that `get` returns null for unregistered composable callee.
+     */
     @Test
     fun `get returns null for unregistered composable callee`() {
         val registry = ComposableHandlerRegistry()
@@ -52,6 +58,9 @@ class ComposableHandlerRegistryTest {
         assertNull(registry.get("ModalBottomSheet"))
     }
 
+    /**
+     * Checks that the registry initializes with custom handler list.
+     */
     @Test
     fun `registry initializes with custom handler list`() {
         val customHandler = object : ComposableCallHandler {

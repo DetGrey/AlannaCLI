@@ -1,5 +1,9 @@
-package alanna.profiler
+package alanna.cli.profiler
 
+import alanna.cli.orchestrator.IngestionOptions
+import alanna.cli.orchestrator.ValidateRequest
+import alanna.cli.orchestrator.ValidationPipelineOrchestrator
+import alanna.cli.orchestrator.ValidationResult
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.diff.report.TerminalConsoleReporter
@@ -8,10 +12,6 @@ import alanna.figma.api.FigmaIngestionSource
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.DiskFigmaCache
 import alanna.figma.target.FigmaTarget
-import alanna.orchestrator.IngestionOptions
-import alanna.orchestrator.ValidateRequest
-import alanna.orchestrator.ValidationPipelineOrchestrator
-import alanna.orchestrator.ValidationResult
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -388,6 +388,11 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         return Files.readString(checkNotNull(resolved), StandardCharsets.UTF_8)
     }
 
+    /**
+     * Writes a small multi-file feature project with theme files and a ~500-line entry screen.
+     *
+     * @return The path of the entry screen file.
+     */
     private fun writeRealisticFeatureProject(projectDir: Path): Path {
         Files.createDirectories(projectDir)
         Files.writeString(projectDir.resolve("build.gradle.kts"), "// Benchmark feature project marker\n")
@@ -673,6 +678,9 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         }
     """.trimIndent() + "\n"
 
+    /**
+     * Builds the source of the ~500-line `ShoppingBagScreen.kt` entry screen used by the benchmark.
+     */
     private fun shoppingBagScreenContent(): String = buildString {
         appendLine("package com.example.shop")
         appendLine()
@@ -819,6 +827,9 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
         val bundledResource: String? = null,
         val localScreenPath: String? = null
     ) {
+        /**
+         * Returns the label so JUnit shows it as the parameterized test name.
+         */
         override fun toString(): String = label
     }
 

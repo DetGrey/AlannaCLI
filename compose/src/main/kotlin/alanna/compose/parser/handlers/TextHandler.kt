@@ -83,11 +83,14 @@ class TextHandler : ComposableCallHandler {
         )
         val fontFamily = finalStyle.fontResources?.let { context.fontResources?.resolveFamily(it) }
 
-        val maxLines = PsiExpressionUtils.findArgumentExpression(call, "maxLines")?.let {
-            ComposeValueParser.extractIntegerLiteral(it)?.takeIf { value -> value > 0 }.knownOrUnknown()
-        } ?: IrValue.Absent
+        val maxLinesExpression = PsiExpressionUtils.findArgumentExpression(call, "maxLines")
+        val maxLines = if (maxLinesExpression == null) {
+            IrValue.Absent
+        } else {
+            mapMaxLines(ComposeValueParser.extractIntegerLiteral(maxLinesExpression))
+        }
         val overflow = PsiExpressionUtils.findArgumentExpression(call, "overflow")
-            ?.let { extractOverflow(it).knownOrUnknown() } ?: IrValue.Absent
+            ?.let { extractOverflow(it).knownOrUnknown("Text overflow could not be read") } ?: IrValue.Absent
         val textAlign = extractTextAlignment(
             PsiExpressionUtils.findArgumentExpression(call, "textAlign")
                 ?: copyCall?.let { PsiExpressionUtils.findArgumentExpression(it, "textAlign") }
@@ -176,8 +179,8 @@ class TextHandler : ComposableCallHandler {
     ): TextNode = TextNode(
         text = preview,
         fontSizeSp = resolveFontSize(finalStyle),
-        fontWeight = finalStyle.fontWeight.knownOrUnknown(),
-        color = finalStyle.color.knownOrUnknown(),
+        fontWeight = finalStyle.fontWeight.knownOrUnknown("Font weight could not be read"),
+        color = finalStyle.color.knownOrUnknown("Text color could not be read"),
         textAlign = textAlign,
         sourceLocation = location,
         name = "Text",
@@ -270,13 +273,24 @@ class TextHandler : ComposableCallHandler {
     }
 
     /**
+     * Maps a `maxLines` argument to IR. A value that cannot be read or is not positive stays unknown.
+     *
+     * @param value Integer read from the argument, or null when it is not a literal.
+     */
+    private fun mapMaxLines(value: Int?): IrValue<Int> = when {
+        value == null -> IrValue.Unknown("maxLines could not be read")
+        value <= 0 -> IrValue.Unknown("maxLines is not positive ($value)")
+        else -> IrValue.Known(value)
+    }
+
+    /**
      * Converts the resolved typography font size into an [IrValue], attaching an explicit
      * FR-13 reason when the source used hardcoded `dp` instead of scalable `sp`.
      */
     private fun resolveFontSize(style: ComposeTextStyle): IrValue<Float> {
         val sp = style.fontSizeSp
         if (sp != null) return IrValue.Known(sp)
-        val hardcodedDp = style.hardcodedFontSizeDp ?: return IrValue.Unknown()
+        val hardcodedDp = style.hardcodedFontSizeDp ?: return IrValue.Unknown("Font size could not be read")
         val formattedDp = if (hardcodedDp % 1f == 0f) hardcodedDp.toInt().toString() else hardcodedDp.toString()
         return IrValue.Unknown("Font size uses hardcoded dp (${formattedDp}dp) instead of scalable sp")
     }
@@ -320,7 +334,7 @@ class TextHandler : ComposableCallHandler {
                 return id.text to TextSourceKind.RESOURCE_REFERENCE
             }
         }
-        val value = StaticValues.read(preview, context) as? JsonPrimitive
+        val value = StaticValues.resolve(preview, context) as? JsonPrimitive
         if (value?.isString == true) return value.content to TextSourceKind.LITERAL
         // For other expressions, show the code as written.
         return preview.text to TextSourceKind.EXPRESSION
@@ -355,7 +369,7 @@ class TextHandler : ComposableCallHandler {
         repeat(MAX_CONDITIONAL_BRANCH_DEPTH) {
             val condition = current as? KtIfExpression
                 ?: return current?.takeIf { resourceKey.matches(it.text) }
-            current = when (StaticValues.condition(condition.condition, context)) {
+            current = when (StaticValues.resolveCondition(condition.condition, context)) {
                 true -> condition.then
                 false -> condition.`else`
                 null -> return null
@@ -382,9 +396,12 @@ class TextHandler : ComposableCallHandler {
         val key = resourceIdText.substringAfterLast('.')
         val resolved = context.stringResources[key] ?: return null
         val arguments = call.valueArguments.drop(1)
-        if (arguments.isEmpty()) return resolved.takeUnless(formatPlaceholder::containsMatchIn)
+        if (arguments.isEmpty()) {
+            // A resource with a placeholder such as `%1$s` but no arguments cannot be filled in.
+            return if (formatPlaceholder.containsMatchIn(resolved)) null else resolved
+        }
         val values = arguments.map<KtValueArgument, Any> { argument ->
-            val value = StaticValues.read(argument.getArgumentExpression(), context) as? JsonPrimitive ?: return null
+            val value = StaticValues.resolve(argument.getArgumentExpression(), context) as? JsonPrimitive ?: return null
             if (value.isString) value.content
             else value.intOrNull ?: value.longOrNull ?: value.doubleOrNull ?: value.booleanOrNull ?: return null
         }
@@ -399,7 +416,7 @@ class TextHandler : ComposableCallHandler {
      * Reads one of the explicit Compose text alignments. A missing value may be inherited.
      */
     private fun extractTextAlignment(expression: KtExpression?): IrValue<TextAlign> {
-        val name = PsiExpressionUtils.readConstantName(expression, "androidx.compose.ui.text.style.TextAlign")
+        val name = PsiExpressionUtils.resolveConstantName(expression, "androidx.compose.ui.text.style.TextAlign")
         return when (name) {
             "Start" -> TextAlign.START
             "Center" -> TextAlign.CENTER

@@ -1,10 +1,16 @@
 package alanna.core.ir
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ValueObjectsTest {
@@ -87,71 +93,33 @@ class ValueObjectsTest {
     }
 
     /**
-     * Checks that Spacing serializes polymorphically to JSON with uniform and variable discriminators.
+     * Checks that each polymorphic value object writes the expected `type` discriminator.
      */
-    @Test
-    fun `Spacing serializes polymorphically to JSON with type discriminator`() {
-        val uniform: Spacing = Spacing.Uniform(12f)
-        val uniformJson = json.encodeToString(uniform)
-        assertTrue(uniformJson.contains("\"type\": \"uniform\""))
-        assertEquals(uniform, json.decodeFromString<Spacing>(uniformJson))
+    @ParameterizedTest(name = "[{index}] {1}")
+    @MethodSource("polymorphicCases")
+    fun `polymorphic value objects write their type discriminator`(
+        serializer: KSerializer<Any>,
+        value: Any,
+        expectedType: String
+    ) {
+        val encoded = json.parseToJsonElement(json.encodeToString(serializer, value))
 
-        val variable: Spacing = Spacing.Variable(listOf(4f, 8f, 16f))
-        val variableJson = json.encodeToString(variable)
-        assertTrue(variableJson.contains("\"type\": \"variable\""))
-        val deserializedVariable = json.decodeFromString<Spacing>(variableJson)
-        assertEquals(variable, deserializedVariable)
-        assertIs<Spacing.Variable>(deserializedVariable)
-        assertEquals(listOf(4f, 8f, 16f), deserializedVariable.valuesDp)
+        assertEquals(expectedType, encoded.jsonObject["type"]?.jsonPrimitive?.content)
     }
 
     /**
-     * Checks that `SizingRule` supports fill, hug, and fixed dimensions polymorphically.
+     * Checks that each polymorphic value object decodes back to an equal value.
      */
-    @Test
-    fun `SizingRule supports fill, hug, and fixed dimensions polymorphically`() {
-        val fill: SizingRule = SizingRule.FILL(fraction = IrValue.Known(2.5f))
-        val hug: SizingRule = SizingRule.HUG
-        val fixed: SizingRule = SizingRule.FIXED(valueDp = 48f)
+    @ParameterizedTest(name = "[{index}] {1}")
+    @MethodSource("polymorphicCases")
+    fun `polymorphic value objects round-trip through JSON`(
+        serializer: KSerializer<Any>,
+        value: Any,
+        @Suppress("UNUSED_PARAMETER") expectedType: String
+    ) {
+        val encoded = json.encodeToString(serializer, value)
 
-        val fillJson = json.encodeToString(fill)
-        assertTrue(fillJson.contains("\"type\": \"fill\""))
-        assertEquals(fill, json.decodeFromString<SizingRule>(fillJson))
-
-        val hugJson = json.encodeToString(hug)
-        assertTrue(hugJson.contains("\"type\": \"hug\""))
-        assertEquals(hug, json.decodeFromString<SizingRule>(hugJson))
-
-        val fixedJson = json.encodeToString(fixed)
-        assertTrue(fixedJson.contains("\"type\": \"fixed\""))
-        assertEquals(fixed, json.decodeFromString<SizingRule>(fixedJson))
-    }
-
-    /**
-     * Checks that `BackgroundStyle` supports solid color and linear gradient.
-     */
-    @Test
-    fun `BackgroundStyle supports solid color and linear gradient`() {
-        val solid: BackgroundStyle = BackgroundStyle.Solid(ColorValue.Literal("#FFFFFF"))
-        val gradient: BackgroundStyle = BackgroundStyle.Gradient(
-            colors = listOf(
-                ColorValue.Literal("#000000"),
-                ColorValue.Literal("#FFFFFF")
-            ),
-            orientation = GradientOrientation.DIAGONAL
-        )
-
-        val solidJson = json.encodeToString(solid)
-        assertTrue(solidJson.contains("\"type\": \"solid\""))
-        assertEquals(solid, json.decodeFromString<BackgroundStyle>(solidJson))
-
-        val gradientJson = json.encodeToString(gradient)
-        assertTrue(gradientJson.contains("\"type\": \"gradient\""))
-        assertTrue(gradientJson.contains("\"orientation\": \"DIAGONAL\""))
-        val deserializedGradient = json.decodeFromString<BackgroundStyle>(gradientJson)
-        assertEquals(gradient, deserializedGradient)
-        assertIs<BackgroundStyle.Gradient>(deserializedGradient)
-        assertEquals(2, deserializedGradient.colors.size)
+        assertEquals(value, json.decodeFromString(serializer, encoded))
     }
 
     /**
@@ -179,33 +147,6 @@ class ValueObjectsTest {
         assertEquals(IrValue.Known("#FF0000"), literal.hexValue)
         assertEquals(IrValue.Known("#6750A4"), tokenResolved.hexValue)
         assertEquals(IrValue.Unknown(), tokenUnresolved.hexValue)
-    }
-
-    /**
-     * Checks that ColorValue serializes polymorphically to JSON preserving literal values and token references.
-     */
-    @Test
-    fun `ColorValue serializes polymorphically to JSON preserving token references`() {
-        val literal: ColorValue = ColorValue.Literal("#FF0000")
-        val tokenResolved: ColorValue = ColorValue.TokenRef("primary", IrValue.Known("#6750A4"))
-        val tokenUnresolved: ColorValue = ColorValue.TokenRef("secondary")
-
-        // Round-trip literal
-        val literalJson = json.encodeToString(literal)
-        assertTrue(literalJson.contains("\"type\": \"literal\""))
-        assertEquals(literal, json.decodeFromString<ColorValue>(literalJson))
-
-        // Round-trip resolved token
-        val tokenResolvedJson = json.encodeToString(tokenResolved)
-        assertTrue(tokenResolvedJson.contains("\"type\": \"token\""))
-        assertEquals(tokenResolved, json.decodeFromString<ColorValue>(tokenResolvedJson))
-
-        // Round-trip unresolved token (resolvedHex is null)
-        val tokenUnresolvedJson = json.encodeToString(tokenUnresolved)
-        assertTrue(tokenUnresolvedJson.contains("\"type\": \"token\""))
-        val deserializedUnresolved = json.decodeFromString<ColorValue>(tokenUnresolvedJson)
-        assertEquals(tokenUnresolved, deserializedUnresolved)
-        assertEquals(IrValue.Unknown(), deserializedUnresolved.hexValue)
     }
 
     /**
@@ -316,5 +257,47 @@ class ValueObjectsTest {
         assertEquals(16, location.column)
         val serialized = json.encodeToString(location)
         assertEquals(location, json.decodeFromString<SourceLocation>(serialized))
+    }
+
+    /**
+     * Checks that withAlpha replaces only the alpha byte, accepts 6-digit input and clamps alpha to `0f..1f`.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "#FF112233, 0.5, #80112233",
+        "#112233, 1.0, #FF112233",
+        "#FFabcdef, 0.0, #00abcdef",
+        "#FF112233, 1.5, #FF112233",
+        "#FF112233, -0.5, #00112233"
+    )
+    fun `withAlpha replaces the alpha byte and keeps the RGB part`(argbHex: String, alpha: Float, expected: String) {
+        assertEquals(expected, withAlpha(argbHex, alpha))
+    }
+
+    companion object {
+        /**
+         * Supplies one value per subtype of the polymorphic value objects, with its serializer
+         * and the expected `type` discriminator.
+         */
+        @JvmStatic
+        fun polymorphicCases(): List<Arguments> = listOf(
+            Arguments.of(Spacing.serializer(), Spacing.Uniform(12f), "uniform"),
+            Arguments.of(Spacing.serializer(), Spacing.Variable(listOf(4f, 8f, 16f)), "variable"),
+            Arguments.of(SizingRule.serializer(), SizingRule.FILL(fraction = IrValue.Known(2.5f)), "fill"),
+            Arguments.of(SizingRule.serializer(), SizingRule.HUG, "hug"),
+            Arguments.of(SizingRule.serializer(), SizingRule.FIXED(valueDp = 48f), "fixed"),
+            Arguments.of(BackgroundStyle.serializer(), BackgroundStyle.Solid(ColorValue.Literal("#FFFFFF")), "solid"),
+            Arguments.of(
+                BackgroundStyle.serializer(),
+                BackgroundStyle.Gradient(
+                    colors = listOf(ColorValue.Literal("#000000"), ColorValue.Literal("#FFFFFF")),
+                    orientation = GradientOrientation.HORIZONTAL
+                ),
+                "gradient"
+            ),
+            Arguments.of(ColorValue.serializer(), ColorValue.Literal("#FF0000"), "literal"),
+            Arguments.of(ColorValue.serializer(), ColorValue.TokenRef("primary", IrValue.Known("#6750A4")), "token"),
+            Arguments.of(ColorValue.serializer(), ColorValue.TokenRef("secondary"), "token")
+        )
     }
 }

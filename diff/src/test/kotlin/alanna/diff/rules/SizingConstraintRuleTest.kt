@@ -3,6 +3,7 @@ package alanna.diff.rules
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DimensionValue
@@ -86,7 +87,7 @@ class SizingConstraintRuleTest {
         )
         val weighted = composeLeaf(SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(fill)))))
         val actual = expected.copy(
-            name = "Row", constraints = SizingConstraints(), children = listOf(weighted), isScrollable = scrollable
+            name = "Row", role = ContainerRole.LAYOUT, constraints = SizingConstraints(), children = listOf(weighted), isScrollable = scrollable
         )
         val context = ValidationContext(composeMaxWidthDp = if (bounded) 320f else null)
 
@@ -739,7 +740,7 @@ class SizingConstraintRuleTest {
         )
         val composeRoot = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             sourceLocation = SourceLocation("Toolbar.kt", 10, 5),
             children = listOf(
                 TextNode(
@@ -853,7 +854,7 @@ class SizingConstraintRuleTest {
         )
         val compose = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Scaffold",
+            name = "Scaffold", role = ContainerRole.SCAFFOLD,
             sourceLocation = SourceLocation("Screen.kt", 10, 5),
             constraints = SizingConstraints(
                 horizontal = parseSizingRule(composeHKind),
@@ -924,6 +925,7 @@ class SizingConstraintRuleTest {
         val compose = ContainerNode(
             direction = IrValue.Known(direction),
             name = if (isScrollable) "LazyColumn" else "Column",
+            role = if (isScrollable) ContainerRole.LAZY_LIST else ContainerRole.LAYOUT,
             isScrollable = isScrollable,
             isLazyContainer = isScrollable,
             sourceLocation = SourceLocation("Screen.kt", 12, 5),

@@ -9,6 +9,7 @@ import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -89,6 +90,7 @@ class StandardContainerHandler : ComposableCallHandler {
             children = HandlerExtractionUtils.extractChildren(call, context),
             sourceLocation = location,
             name = calleeName,
+            role = ContainerRole.LAYOUT,
             // Item alignment is at position 3. The two limits come after it.
             flow = lines.copy(
                 maxItemsPerLine = parseFlowLimit(PsiExpressionUtils.findArgument(call, itemLimit, positionalIndex = 4)),
@@ -101,7 +103,11 @@ class StandardContainerHandler : ComposableCallHandler {
     private fun parseFlowLimit(argument: KtValueArgument?): IrValue<Int> {
         if (argument == null) return IrValue.Absent
         val value = ComposeValueParser.extractIntegerLiteral(argument.getArgumentExpression())
-        return if (value != null && value >= 0) IrValue.Known(value) else IrValue.Unknown()
+        return when {
+            value == null -> IrValue.Unknown("Flow limit could not be read")
+            value < 0 -> IrValue.Unknown("Flow limit is negative ($value)")
+            else -> IrValue.Known(value)
+        }
     }
 
     /**
@@ -126,7 +132,8 @@ class StandardContainerHandler : ComposableCallHandler {
             alignment = alignment,
             children = children,
             sourceLocation = location,
-            name = calleeName
+            name = calleeName,
+            role = ContainerRole.LAYOUT
         )
     }
 
@@ -152,7 +159,8 @@ class StandardContainerHandler : ComposableCallHandler {
             alignment = alignment,
             children = children,
             sourceLocation = location,
-            name = calleeName
+            name = calleeName,
+            role = ContainerRole.LAYOUT
         )
     }
 
@@ -179,7 +187,8 @@ class StandardContainerHandler : ComposableCallHandler {
                 alignment = alignment,
                 children = children,
                 sourceLocation = location,
-                name = "Box"
+                name = "Box",
+                role = ContainerRole.LAYOUT
             )
         )
     }

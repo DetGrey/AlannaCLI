@@ -111,23 +111,17 @@ class ValidationContextAndCollectorTest {
     }
 
     /**
-     * Verifies that DiagnosticCollector preserves insertion order and reports severity flags accurately.
+     * Verifies that DiagnosticCollector returns diagnostics in the order they were added.
      */
     @Test
-    fun `DiagnosticCollector preserves order and tracks error and warning flags`() {
+    fun `DiagnosticCollector preserves insertion order`() {
         val collector = DiagnosticCollector()
-        assertTrue(collector.isEmpty)
-        assertFalse(collector.hasErrors)
-        assertFalse(collector.hasWarnings)
-
         val warning = LayoutDiagnostic("CODE_SMELL", DiagnosticSeverity.WARNING, "Redundant Box")
         val error = LayoutDiagnostic("SPACING_MISMATCH", DiagnosticSeverity.ERROR, "Expected 16dp, found 12dp")
+
         collector.add(warning)
         collector.add(error)
 
-        assertEquals(2, collector.size)
-        assertTrue(collector.hasWarnings)
-        assertTrue(collector.hasErrors)
         assertEquals(listOf(warning, error), collector.diagnostics())
     }
 

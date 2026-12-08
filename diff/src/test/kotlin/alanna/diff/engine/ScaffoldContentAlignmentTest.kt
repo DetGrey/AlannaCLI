@@ -1,7 +1,8 @@
 package alanna.diff.engine
 
-import alanna.core.ir.ContainerNode
 import alanna.core.ir.ComposeMatchHintsBuilder
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DesignVerticalBounds
 import alanna.core.ir.IrValue
@@ -93,7 +94,7 @@ class ScaffoldContentAlignmentTest {
         val result = diff(createScreen(omitBottomBar = true))
 
         assertTrue(result.diagnostics.any {
-            it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "panel-margin"
+            it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "panel-margin"
         })
     }
 
@@ -134,7 +135,7 @@ class ScaffoldContentAlignmentTest {
     private fun diff(fixture: ScreenFixture): Comparison {
         val pairs = mutableMapOf<String, String?>()
         val engine = ConformanceDiffEngine(
-            IRConformanceDiffVisitor(nodePairEvaluator = { figma, compose, _ ->
+            IrConformanceDiffVisitor(nodePairEvaluator = { figma, compose, _ ->
                 figma.id?.let { pairs[it] = compose.name }
                 emptyList()
             })
@@ -197,7 +198,7 @@ class ScaffoldContentAlignmentTest {
         )
         return ScreenFixture(
             design,
-            section(null, "Scaffold").copy(children = composeChildren),
+            section(null, "Scaffold").copy(role = ContainerRole.SCAFFOLD, children = composeChildren),
             LayoutMatchHints(designHints, composeHints.build())
         )
     }

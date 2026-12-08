@@ -2,6 +2,7 @@ package alanna.diff.engine
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
@@ -12,8 +13,6 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.diff.engine.NodeSimilarityScorer.SiblingMatchEvidence
-import java.util.Locale
-import java.util.RandomAccess
 import kotlin.math.abs
 
 /**
@@ -478,8 +477,7 @@ internal class SequentialChildAligner(
     ): Boolean {
         if (match != SiblingMatchEvidence.SEMANTIC_CONFLICT) return false
         if (figma !is ContainerNode || compose !is ContainerNode) return false
-        val composeName = compose.name?.trim()?.lowercase(Locale.ROOT) ?: return false
-        if (composeName !in GENERIC_AND_SURFACE_CONTAINER_NAMES) return false
+        if (compose.name.isNullOrBlank() || compose.role !in GENERIC_AND_SURFACE_ROLES) return false
         if (isUnmatchedContainerConflict(figma, compose, match)) return false
         val figmaTexts = scorer.collectSubtreeSignals(listOf(figma)).texts
         val composeTexts = scorer.collectSubtreeSignals(listOf(compose)).texts
@@ -555,14 +553,12 @@ internal class SequentialChildAligner(
     ): Boolean {
         if (match != SiblingMatchEvidence.SEMANTIC_CONFLICT) return false
         if (scorer.hasContainerMatchEvidence(figma, compose)) return false
-        val composeName = compose.name?.trim()?.lowercase(Locale.ROOT)
-        if (composeName in GENERIC_LIST_CONTAINER_NAMES) {
+        if (compose.role in LAZY_ROLES) {
             val hasRepeat = compose.children.any { it is RepeatNode }
             return !hasRepeat && abs(figma.children.size - compose.children.size) > MAX_GENERIC_CONTAINER_CHILD_DELTA
         }
         // Material surfaces (Card/Surface/IconButton) carry no layer name of their own, like Row/Box.
-        val composeHasGenericName = composeName in GENERIC_AND_SURFACE_CONTAINER_NAMES
-        if (!composeHasGenericName) return true
+        if (compose.role !in GENERIC_AND_SURFACE_ROLES) return true
         // A loop such as `Row { repeat(totalSteps) { Box(...) } }` emits any number of children, so its
         // single RepeatNode cannot be compared by child count. The repeat matcher checks the items instead.
         if (compose.children.any { it is RepeatNode }) return false
@@ -693,15 +689,24 @@ internal class SequentialChildAligner(
             return node
         }
 
+        /**
+         * A Compose sibling that must be matched, with the number of design slots it needs.
+         */
         private data class RequiredSibling(val node: LayoutNode, val slots: Long)
     }
 
+    /**
+     * A possible overlay pair with its similarity score.
+     */
     private data class OverlayPairCandidate(
         val figmaIndex: Int,
         val composeIndex: Int,
         val score: Int
     )
 
+    /**
+     * The chosen overlay pair and the siblings left unmatched.
+     */
     private data class ResolvedOverlayPair(
         val targetFigma: LayoutNode,
         val targetCompose: LayoutNode,
@@ -712,15 +717,12 @@ internal class SequentialChildAligner(
         private const val MAX_GENERIC_CONTAINER_CHILD_DELTA: Int = 2
         private const val MAX_DIRECTION_MATCH_CHILDREN: Int = 4
         private const val MAX_OVERLAY_CHOICE_EXPANSIONS: Int = 32
-        private val GENERIC_AND_SURFACE_CONTAINER_NAMES: Set<String> =
-            GENERIC_COMPOSE_CONTAINER_NAMES + setOf("surface", "card", "elevatedcard", "outlinedcard", "iconbutton", "icontogglebutton")
-        private val GENERIC_LIST_CONTAINER_NAMES: Set<String> = setOf(
-            "lazycolumn",
-            "lazyrow",
-            "lazyverticalgrid",
-            "lazyhorizontalgrid",
-            "lazyverticalstaggeredgrid",
-            "lazyhorizontalstaggeredgrid"
-        )
+
+        /** Roles of containers that carry no layer name of their own, such as a row, card or icon button. */
+        private val GENERIC_AND_SURFACE_ROLES: Set<ContainerRole> =
+            setOf(ContainerRole.LAYOUT, ContainerRole.SURFACE, ContainerRole.ICON_BUTTON)
+
+        /** Roles of lazy lists and grids, whose child count depends on their items. */
+        private val LAZY_ROLES: Set<ContainerRole> = setOf(ContainerRole.LAZY_LIST, ContainerRole.LAZY_GRID)
     }
 }

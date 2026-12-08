@@ -20,8 +20,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Unit tests for [ComposeValueParser], verifying literal and token extraction for colors,
- * shapes, dimensions, and borders.
+ * Unit tests for [ComposeValueParser], verifying literal and token extraction for shapes,
+ * dimensions, numbers and borders. Colour parsing is tested in [ComposeColorParserTest].
  */
 @ExtendWith(PsiTestExtension::class)
 class ComposeValueParserTest {
@@ -48,35 +48,9 @@ class ComposeValueParserTest {
             IrValue.Known(ColorValue.Literal("#FFFF0000"))), border)
     }
 
-    @ParameterizedTest(name = "extracts {0} -> {1}")
-    @CsvSource(
-        "Color.White, #FFFFFFFF",
-        "androidx.compose.ui.graphics.Color.White, #FFFFFFFF",
-        "Color.Black, #FF000000",
-        "Color.Red, #FFFF0000",
-        "Color.Blue, #FF0000FF",
-        "Color.Transparent, #00000000",
-        "'Color(0xFF1E88E5)', #FF1E88E5",
-        "'Color(255, 0, 0)', #FFFF0000",
-        "'Color(0, 255, 0, 128)', #8000FF00",
-        "'Color(0.0f, 1.0f, 0.0f)', #FF00FF00",
-        "'Color(1.0f, 0.0f, 0.0f, 0.5f)', #80FF0000",
-        "'Color(alpha = 128, blue = 0, red = 255, green = 0)', #80FF0000",
-        "'Color(0x80_FF_00_00L)', #80FF0000",
-        "'Color(0x112233)', #00112233"
-    )
-    fun `extracts Color from various literal representations`(
-        colorExpression: String,
-        expectedHex: String,
-        psi: PsiTestEnvironment
-    ) {
-        val call = psi.parseCall("Surface(color = $colorExpression) {}")
-        val colorArg = call.valueArguments.first().getArgumentExpression()
-        val color = ComposeValueParser.extractColor(colorArg)
-
-        assertEquals(ColorValue.Literal(expectedHex), color)
-    }
-
+    /**
+     * Checks that `ComposeValueParser` extracts dp dimensions across literal and extension variants.
+     */
     @ParameterizedTest(name = "extracts dp from {0} -> {1}f")
     @CsvSource(
         "16.dp, 16.0",
@@ -97,6 +71,9 @@ class ComposeValueParserTest {
         assertEquals(IrValue.Known(expectedDp), extracted)
     }
 
+    /**
+     * Checks that `ComposeValueParser` extracts DimensionValue Literal across numeric and dp expressions.
+     */
     @ParameterizedTest(name = "extracts DimensionValue Literal from {0} -> {1}f")
     @CsvSource(
         "16.dp, 16.0",
@@ -118,6 +95,9 @@ class ComposeValueParserTest {
         assertEquals(IrValue.Known(expectedDp), literal.valueDp)
     }
 
+    /**
+     * Checks that `ComposeValueParser` extracts DimensionValue TokenRef with suggestedDp across design token variants.
+     */
     @ParameterizedTest(name = "extracts TokenRef from {0} -> name={1}, suggestedDp={2}")
     @CsvSource(
         delimiter = '|',
@@ -147,6 +127,9 @@ class ComposeValueParserTest {
         assertTrue(token.isSuggested)
     }
 
+    /**
+     * Checks that `ComposeValueParser` extracts CornerRadius from dot-qualified RoundedCornerShape call.
+     */
     @Test
     fun `extracts CornerRadius from dot-qualified RoundedCornerShape call`(
         psi: PsiTestEnvironment
@@ -161,6 +144,9 @@ class ComposeValueParserTest {
         assertEquals(CornerRadius.all(20f), radius)
     }
 
+    /**
+     * Checks that `ComposeValueParser` extracts CircleShape as CornerRadius Circular without magic numbers.
+     */
     @Test
     fun `extracts CircleShape as CornerRadius Circular without magic numbers`(
         psi: PsiTestEnvironment
@@ -236,6 +222,9 @@ class ComposeValueParserTest {
         assertEquals(CornerRadius.Circular, radius)
     }
 
+    /**
+     * Checks that `ComposeValueParser` extracts BorderStroke with explicit dp width and color literal.
+     */
     @Test
     fun `extracts BorderStroke with explicit dp width and color literal`(
         psi: PsiTestEnvironment
@@ -251,6 +240,9 @@ class ComposeValueParserTest {
         assertEquals(ColorValue.Literal("#FFFF0000"), border.color.knownValue())
     }
 
+    /**
+     * Checks that `ComposeValueParser` extracts BorderStroke and falls back to TokenRef for semantic theme tokens.
+     */
     @Test
     fun `extracts BorderStroke and falls back to TokenRef for semantic theme tokens`(
         psi: PsiTestEnvironment
@@ -267,6 +259,9 @@ class ComposeValueParserTest {
         assertEquals("outline", token.name)
     }
 
+    /**
+     * Checks that `extractDp` preserves uncertainty for null and invalid expressions.
+     */
     @Test
     fun `extractDp preserves uncertainty for null and invalid expressions`(
         psi: PsiTestEnvironment
@@ -278,62 +273,9 @@ class ComposeValueParserTest {
         assertEquals(IrValue.Unknown("Dimension could not be read"), ComposeValueParser.extractDp(arg))
     }
 
-    @Test
-    fun `extractColor safely returns null for null or invalid expressions`(
-        psi: PsiTestEnvironment
-    ) {
-        assertNull(ComposeValueParser.extractColor(null))
-
-        val call = psi.parseCall("Surface(color = 42) {}")
-        val arg = call.valueArguments.first().getArgumentExpression()
-        assertNull(ComposeValueParser.extractColor(arg))
-    }
-
-    @Test
-    fun `extractColor returns TokenRef for semantic theme references`(
-        psi: PsiTestEnvironment
-    ) {
-        val call = psi.parseCall("Surface(color = MaterialTheme.colorScheme.primary) {}")
-        val arg = call.valueArguments.first().getArgumentExpression()
-        val color = ComposeValueParser.extractColor(arg)
-
-        val token = assertIs<ColorValue.TokenRef>(color)
-        assertEquals("primary", token.name)
-    }
-
-    @Test
-    fun `extractColor resolves token name from copy expression on theme token`(
-        psi: PsiTestEnvironment
-    ) {
-        val call = psi.parseCall("Surface(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) {}")
-        val arg = call.valueArguments.first().getArgumentExpression()
-        val color = ComposeValueParser.extractColor(arg)
-
-        val token = assertIs<ColorValue.TokenRef>(color)
-        assertEquals("primary", token.name)
-    }
-
-    @ParameterizedTest(name = "extracts token {0} -> name {1}")
-    @CsvSource(
-        "AppDesign.brandAccent, brandAccent",
-        "CustomColor.White, White",
-        "CustomDS.primary, primary",
-        "LocalColors.current.surface, surface",
-        "Purple40, Purple40"
-    )
-    fun `extractColor universally resolves custom design tokens and identifier references`(
-        colorExpression: String,
-        expectedTokenName: String,
-        psi: PsiTestEnvironment
-    ) {
-        val call = psi.parseCall("Surface(color = $colorExpression) {}")
-        val arg = call.valueArguments.first().getArgumentExpression()
-        val color = ComposeValueParser.extractColor(arg)
-
-        val token = assertIs<ColorValue.TokenRef>(color)
-        assertEquals(expectedTokenName, token.name)
-    }
-
+    /**
+     * Checks that `extractCornerRadius` safely returns null for null or unsupported shape expressions.
+     */
     @Test
     fun `extractCornerRadius safely returns null for null or unsupported shape expressions`(
         psi: PsiTestEnvironment
@@ -345,6 +287,9 @@ class ComposeValueParserTest {
         assertNull(ComposeValueParser.extractCornerRadius(arg))
     }
 
+    /**
+     * Checks that `extractBorder` safely returns null for null or non-border expressions.
+     */
     @Test
     fun `extractBorder safely returns null for null or non-border expressions`(
         psi: PsiTestEnvironment
@@ -394,42 +339,5 @@ class ComposeValueParserTest {
         val call = psi.parseCall("RatioConsumer(1f / 0f)")
         val arg = call.valueArguments.first().getArgumentExpression()
         assertNull(ComposeValueParser.extractFloat(arg))
-    }
-
-    /**
-     * Checks that resolveColorExpression resolves local MaterialTheme colorScheme aliases and
-     * `.copy(alpha = ...)` variants while leaving custom `Palette.primary` tokens unguessed.
-     */
-    @Test
-    fun `resolveColorExpression resolves colorScheme aliases and copy alpha while isolating custom objects`(
-        psi: PsiTestEnvironment
-    ) {
-        val tokens = ThemeTokensMap(
-            light = mapOf("primary" to "#FF7E1E80", "onPrimaryContainer" to "#FF31111D"),
-            dark = mapOf("primary" to "#FFEBB2FF", "onPrimaryContainer" to "#FFFFD8E4")
-        )
-        val aliasExpr = psi.parseCall("Holder(MaterialTheme.colorScheme)").valueArguments.single().getArgumentExpression()!!
-        val locals = mapOf("colors" to aliasExpr)
-
-        val directAlias = psi.parseCall("Text(color = colors.onPrimaryContainer)").valueArguments.single().getArgumentExpression()
-        val copiedAlias = psi.parseCall("Text(color = colors.onPrimaryContainer.copy(alpha = 0.5f))").valueArguments.single().getArgumentExpression()
-        val customObj = psi.parseCall("Text(color = Palette.primary)").valueArguments.single().getArgumentExpression()
-
-        val resolvedAlias = assertIs<ColorValue.TokenRef>(
-            ComposeValueParser.resolveColorExpression(directAlias, tokens, locals)
-        )
-        assertEquals(IrValue.Known("#FF31111D"), resolvedAlias.resolvedHex)
-        assertEquals(IrValue.Known("#FFFFD8E4"), resolvedAlias.resolvedDarkHex)
-
-        val resolvedCopy = assertIs<ColorValue.TokenRef>(
-            ComposeValueParser.resolveColorExpression(copiedAlias, tokens, locals)
-        )
-        assertEquals(IrValue.Known("#8031111D"), resolvedCopy.resolvedHex)
-        assertEquals(IrValue.Known("#80FFD8E4"), resolvedCopy.resolvedDarkHex)
-
-        val unresolvedCustom = assertIs<ColorValue.TokenRef>(
-            ComposeValueParser.resolveColorExpression(customObj, tokens, locals)
-        )
-        assertEquals(IrValue.Unknown(), unresolvedCustom.resolvedHex)
     }
 }

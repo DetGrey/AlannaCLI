@@ -138,6 +138,9 @@ object AsciiTreePrinter {
         return parts.joinToString(" ")
     }
 
+    /**
+     * Formats the first part of a tree line: the node type with its direction, text preview or kind.
+     */
     private fun formatNodeHeader(node: LayoutNode, verbose: Boolean): String = when (node) {
         is ContainerNode -> {
             val dir = when (val d = node.direction) {
@@ -169,7 +172,12 @@ object AsciiTreePrinter {
         }
     }
 
+    /**
+     * Adds a container's role, alignment, spacing, padding and flow settings to [parts].
+     * Alignment is shown per physical axis, e.g. `horizontal=CENTER`.
+     */
     private fun formatContainerMetrics(node: ContainerNode, verbose: Boolean, parts: MutableList<String>) {
+        node.role?.let { parts.add("role=$it") }
         val row = node.direction.knownValue() == LayoutDirection.HORIZONTAL
         val primary = formatAxis(node.alignment.primary, PrimaryAlignment.START, verbose)
         val counter = formatAxis(node.alignment.counter, CounterAlignment.START, verbose)
@@ -187,6 +195,10 @@ object AsciiTreePrinter {
         }
     }
 
+    /**
+     * Adds a text's typography, colour and line settings to [parts].
+     * The default font weight 400 is left out unless [verbose] is set.
+     */
     private fun formatTextTypography(node: TextNode, verbose: Boolean, parts: MutableList<String>) {
         node.typographyRole?.let { parts.add("typography=$it") }
         formatValue(node.fontSizeSp, verbose) { "${it.formatClean()}sp" }?.let { parts.add("fontSize=$it") }

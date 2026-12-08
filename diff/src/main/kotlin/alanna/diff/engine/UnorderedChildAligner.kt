@@ -3,6 +3,7 @@ package alanna.diff.engine
 import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -210,7 +211,7 @@ internal class UnorderedChildAligner(
         val wrapperName = wrapper.name?.trim()?.lowercase(Locale.ROOT)
         // Never unwrap a named domain component when a Figma sibling carries that same non-generic name.
         val hasDirectNonGenericLabelMatch = wrapperName != null &&
-            wrapperName !in GENERIC_COMPOSE_CONTAINER_NAMES &&
+            wrapper.role != ContainerRole.LAYOUT &&
             figma.any { scorer.hasMatchingLabel(it.name, wrapper.name) }
         if (hasDirectNonGenericLabelMatch) return false
 
@@ -247,7 +248,7 @@ internal class UnorderedChildAligner(
         innerVisual: List<LayoutNode>,
         figma: List<LayoutNode>
     ): Boolean {
-        if (wrapperName != null && wrapperName !in GENERIC_COMPOSE_CONTAINER_NAMES) return false
+        if (wrapperName != null && wrapper.role != ContainerRole.LAYOUT) return false
         val innerContainers = innerVisual.filterIsInstance<ContainerNode>()
         if (innerContainers.isEmpty()) return false
 
@@ -424,8 +425,11 @@ internal class UnorderedChildAligner(
                 ) continue
                 val score = if (designRegion != null && designRegion == sourceRegion) {
                     scorer.scoreNodePair(effectiveFigma, effectiveCompose) + 100
-                } else scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose)
-                    .takeIf { it > 0 } ?: soleKindScore(effectiveFigma, effectiveCompose, figma, compose)
+                } else {
+                    val unorderedScore = scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose)
+                    // With no structural score, fall back to pairing the only leaf of its kind on each side.
+                    if (unorderedScore > 0) unorderedScore else soleKindScore(effectiveFigma, effectiveCompose, figma, compose)
+                }
                 if (score > 0) {
                     candidates.add(UnorderedPairCandidate(figmaIndex, composeIndex, score))
                 }
@@ -511,7 +515,7 @@ internal class UnorderedChildAligner(
             val wrappedListMatchIndex = findBestWrappedRepeatContainerIndex(node, figma, matchedFigma, matchHints)
             if (wrappedListMatchIndex != null) {
                 matchedFigma[wrappedListMatchIndex] = true
-                // MatchedPair delegates the RepeatNode against figmaContainer.children in IRConformanceDiffVisitor.
+                // MatchedPair delegates the RepeatNode against figmaContainer.children in IrConformanceDiffVisitor.
                 matchedStepsByComposeIndex[composeIndex] =
                     ChildAlignmentStep.MatchedPair(figma[wrappedListMatchIndex], node)
                 matchedCount++
@@ -623,6 +627,10 @@ internal class UnorderedChildAligner(
         )
     }
 
+    /**
+     * Orders wrapped repeat candidates by average score, then by matched groups, then by the
+     * earlier design position.
+     */
     private fun isBetterWrappedRepeatCandidate(
         candidate: WrappedRepeatCandidate,
         incumbent: WrappedRepeatCandidate
@@ -636,6 +644,9 @@ internal class UnorderedChildAligner(
         return candidate.figmaIndex < incumbent.figmaIndex
     }
 
+    /**
+     * A design wrapper that may hold a repeated list, with its average match score.
+     */
     private data class WrappedRepeatCandidate(
         val figmaIndex: Int,
         val averageScoreScaled: Int,
@@ -869,6 +880,9 @@ internal class UnorderedChildAligner(
 
     // endregion
 
+    /**
+     * A possible design/Compose pair with its similarity score.
+     */
     private data class UnorderedPairCandidate(
         val figmaIndex: Int,
         val composeIndex: Int,

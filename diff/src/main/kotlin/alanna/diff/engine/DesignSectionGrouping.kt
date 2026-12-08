@@ -293,8 +293,10 @@ internal object DesignSectionGrouping {
         val visual = filterVisualComposeNodes(container.children)
         val anchored = visual.indices.filter { index -> collectComposeAnchors(visual[index]).any(anchors::contains) }
         if (anchored.isEmpty()) return null
-        fun inner(node: LayoutNode): Pair<Int, Int>? =
-            (node as? ContainerNode)?.takeIf(isSpread)?.let { countEdgeChildren(it, anchors, isSpread) }
+        fun inner(node: LayoutNode): Pair<Int, Int>? {
+            if (node !is ContainerNode || !isSpread(node)) return null
+            return countEdgeChildren(node, anchors, isSpread)
+        }
         val innerLeading = inner(visual[anchored.first()])?.first ?: 0
         val innerTrailing = inner(visual[anchored.last()])?.second ?: 0
         return (anchored.first() + innerLeading) to (visual.lastIndex - anchored.last() + innerTrailing)

@@ -1,6 +1,7 @@
 package alanna.diff.engine
 
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
@@ -46,7 +47,7 @@ internal fun foldFigmaGroupingWrappers(
     val direction = figma.direction.knownValue() ?: return original
     if (direction == LayoutDirection.STACK || direction != compose.direction.knownValue() || figma.children.isEmpty()) return original
     // Scaffold sections are projected by ScaffoldContentAlignment, which needs the original wrappers.
-    if (compose.name == "Scaffold") return original
+    if (compose.role == ContainerRole.SCAFFOLD) return original
     val composeChildren = filterVisualComposeNodes(compose.children)
     val hasRepeat = composeChildren.any { it is RepeatNode }
     val flattenAllowed = hasRepeat || (composeChildren.size >= 2 && composeChildren.size >= figma.children.size)
@@ -55,18 +56,19 @@ internal fun foldFigmaGroupingWrappers(
     fun run(flatten: Boolean): FlatResult? =
         GroupingFolder(direction, matchHints, marginsAllowed, flatten, hasRepeat).process(figma, allowEdgeMargins = false)
 
-    val flattened = if (flattenAllowed) run(true)?.takeIf {
-        it.pieces.first().lead == 0f && it.pieces.last().trail == 0f
-    }?.let { candidate ->
-        when {
-            hasRepeat -> candidate
-            candidate.pieces.size == composeChildren.size + 1 ->
-                exposeSingleMissingText(candidate, composeChildren, figma, matchHints)
-            composeChildren.size > figma.children.size &&
-                fitsChildSequence(candidate, composeChildren, figma, matchHints) -> candidate
-            else -> null
-        }
-    } else null
+    val candidate = if (flattenAllowed) run(true) else null
+    // A flattened result only counts when it has no margin before the first or after the last piece.
+    val hasNoEdgeMargins = candidate != null &&
+        candidate.pieces.first().lead == 0f && candidate.pieces.last().trail == 0f
+    val flattened = when {
+        candidate == null || !hasNoEdgeMargins -> null
+        hasRepeat -> candidate
+        candidate.pieces.size == composeChildren.size + 1 ->
+            exposeSingleMissingText(candidate, composeChildren, figma, matchHints)
+        composeChildren.size > figma.children.size &&
+            fitsChildSequence(candidate, composeChildren, figma, matchHints) -> candidate
+        else -> null
+    }
     val result = flattened ?: run(false) ?: return original
     if (!result.changed) return original
 

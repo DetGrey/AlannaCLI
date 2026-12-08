@@ -4,6 +4,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PaddingValues
@@ -29,6 +30,8 @@ import kotlin.test.assertTrue
  */
 @ExtendWith(PsiTestExtension::class)
 class LazyListHandlerTest {
+
+    private val handler = LazyListHandler()
 
     /**
      * Checks that the handler uses reverse layout for the default arrangement only.
@@ -59,7 +62,7 @@ class LazyListHandlerTest {
             }
         """)
 
-        assertEquals(placement.knownOrUnknown(), assertIs<ContainerNode>(root).alignment.primary)
+        assertEquals(placement.knownOrUnknown("reverseLayout value could not be read"), assertIs<ContainerNode>(root).alignment.primary)
     }
 
     /**
@@ -114,30 +117,9 @@ class LazyListHandlerTest {
     fun `wires arrangement parameter into container spacing for both vertical and horizontal lists`(
         calleeName: String,
         arrangementArg: String,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "${calleeName}SpacingScreen.kt",
-            """
-            package test
-            import androidx.compose.foundation.layout.Arrangement
-            import androidx.compose.foundation.lazy.$calleeName
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-            import androidx.compose.ui.unit.dp
-
-            @Composable
-            fun ${calleeName}SpacingScreen() {
-                $calleeName($arrangementArg = Arrangement.spacedBy(16.dp)) {
-                    item {
-                        Text("Header")
-                    }
-                }
-            }
-            """
-        )
+        val root = psi.handleCall(handler, "$calleeName($arrangementArg = Arrangement.spacedBy(16.dp)) {}").single()
 
         val container = assertIs<ContainerNode>(root)
         assertEquals(Spacing.Uniform(16f), container.spacing.knownValue())
@@ -268,28 +250,9 @@ class LazyListHandlerTest {
     @ValueSource(strings = ["LazyColumn", "LazyRow"])
     fun `extracts contentPadding parameter on scrollable list`(
         calleeName: String,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "${calleeName}PaddingScreen.kt",
-            """
-            package test
-            import androidx.compose.foundation.layout.PaddingValues
-            import androidx.compose.foundation.lazy.$calleeName
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-            import androidx.compose.ui.unit.dp
-
-            @Composable
-            fun ${calleeName}PaddingScreen() {
-                $calleeName(contentPadding = PaddingValues(16.dp)) {
-                    item { Text("Padded list item") }
-                }
-            }
-            """
-        )
+        val root = psi.handleCall(handler, "$calleeName(contentPadding = PaddingValues(16.dp)) {}").single()
 
         val container = assertIs<ContainerNode>(root)
         assertEquals(PaddingValues.all(16f), container.scrollContentInsets.knownValue())
@@ -707,5 +670,23 @@ class LazyListHandlerTest {
         assertEquals(2, container.children.size)
         assertEquals("Promo Banner", assertIs<TextNode>(container.children[0]).text)
         assertIs<RepeatNode>(container.children[1])
+    }
+
+    /**
+     * Checks that lazy lists get the lazy list role and lazy grids get the lazy grid role.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "LazyColumn, LAZY_LIST",
+        "LazyRow, LAZY_LIST",
+        "LazyVerticalGrid, LAZY_GRID",
+        "LazyHorizontalGrid, LAZY_GRID",
+        "LazyVerticalStaggeredGrid, LAZY_GRID",
+        "LazyHorizontalStaggeredGrid, LAZY_GRID"
+    )
+    fun `gives lazy lists and grids their own roles`(calleeName: String, expected: ContainerRole, psi: PsiTestEnvironment) {
+        val container = assertIs<ContainerNode>(psi.handleCall(handler, "$calleeName {}").single())
+
+        assertEquals(expected, container.role)
     }
 }

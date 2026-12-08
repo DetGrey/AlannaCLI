@@ -3,6 +3,7 @@ package alanna.compose.parser
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.ThemeTokensMap
+import alanna.core.ir.withAlpha
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
@@ -41,11 +42,17 @@ class ComposeThemeParser {
         val dimensionCalls = ArrayList<KtCallExpression>()
         // Single-pass AST walk avoids building large intermediate lists of unrelated UI calls.
         val visitor = object : KtTreeVisitorVoid() {
+            /**
+             * Collects every property declaration, e.g. `val Primary = Color(0xFF6200EE)`.
+             */
             override fun visitProperty(property: KtProperty) {
                 properties.add(property)
                 super.visitProperty(property)
             }
 
+            /**
+             * Collects dp constructor parameters of token classes, e.g. `class Spacing(val small: Dp = 4.dp)`.
+             */
             override fun visitClass(klass: KtClass) {
                 if (klass.hasPrimaryConstructor()) {
                     for (param in klass.primaryConstructorParameters) {
@@ -57,6 +64,9 @@ class ComposeThemeParser {
                 super.visitClass(klass)
             }
 
+            /**
+             * Collects colour scheme, `Shapes` and dimension holder calls, e.g. `lightColorScheme(primary = ...)`.
+             */
             override fun visitCallExpression(expression: KtCallExpression) {
                 val calleeName = PsiExpressionUtils.extractIdentifierName(expression)
                 if (calleeName != null) {
@@ -98,7 +108,7 @@ class ComposeThemeParser {
         for (prop in properties) {
             val name = paletteKey(prop) ?: continue // Skip unnamed or malformed property declarations
             val initializer = prop.initializer ?: continue // Skip abstract or uninitialized properties
-            val color = ComposeValueParser.extractColorLiteralWithAlpha(initializer)
+            val color = ComposeColorParser.extractColorLiteralWithAlpha(initializer)
             if (color != null) {
                 palette[name] = color.hex // Register resolved hex value in palette
             }
@@ -149,7 +159,7 @@ class ComposeThemeParser {
         expr: KtExpression,
         palette: Map<String, String>
     ): String? {
-        ComposeValueParser.extractColorLiteralWithAlpha(expr)?.let { return it.hex }
+        ComposeColorParser.extractColorLiteralWithAlpha(expr)?.let { return it.hex }
 
         val unwrapped = KtPsiUtil.deparenthesize(expr) ?: expr
         if (unwrapped is KtDotQualifiedExpression) {
@@ -162,7 +172,7 @@ class ComposeThemeParser {
                 if (PsiExpressionUtils.extractArgumentName(alphaArg) !in setOf(null, "alpha")) return null
                 val alpha = ComposeValueParser.extractFloat(alphaArg.getArgumentExpression()) ?: return null
                 if (alpha !in 0f..1f) return null
-                return ComposeValueParser.applyAlphaOverride(baseHex, alpha)
+                return withAlpha(baseHex, alpha)
             }
         }
 
@@ -210,6 +220,10 @@ class ComposeThemeParser {
             calleeName.equals("darkTheme", ignoreCase = true)
     }
 
+    /**
+     * Reads the colour arguments of a colour scheme call, e.g. `lightColorScheme(primary = Purple40)`,
+     * into [targetMap]. Unnamed arguments take the name of their position in the standard parameter list.
+     */
     private fun parseSchemeCall(
         call: KtCallExpression,
         palette: Map<String, String>,

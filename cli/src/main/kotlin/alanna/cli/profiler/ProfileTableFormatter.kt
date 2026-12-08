@@ -1,4 +1,4 @@
-package alanna.profiler
+package alanna.cli.profiler
 
 import java.util.Locale
 
@@ -118,6 +118,9 @@ object ProfileTableFormatter {
             COLUMN_GAP +
             COL_SHARE.padStart(SHARE_WIDTH)
 
+    /**
+     * Formats one table row with the phase label, duration and, when given, its share in percent.
+     */
     private fun formatRow(
         label: String,
         durationMillis: Double,

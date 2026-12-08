@@ -57,7 +57,7 @@ class TextHandlerTest {
         val call = psi.parseCall("Text(value, style = if (compact) TextStyle(fontSize = 10.sp) else TextStyle(fontSize = 11.sp))")
         val text = assertIs<TextNode>(handler.handle(call, dummyLocation, scope).single())
 
-        assertEquals(expected.knownOrUnknown() to if (expected == null) setOf(10f, 11f) else emptySet(),
+        assertEquals(expected.knownOrUnknown("Font size could not be read") to if (expected == null) setOf(10f, 11f) else emptySet(),
             text.fontSizeSp to text.possibleFontSizesSp)
     }
 
@@ -76,7 +76,7 @@ class TextHandlerTest {
         val text = assertIs<TextNode>(handler.handle(call, dummyLocation, scope).single())
         val alternatives = if (condition == "runtime") setOf(400, 700) else emptySet()
 
-        assertEquals(expectedWeight.knownOrUnknown() to alternatives, text.fontWeight to text.possibleFontWeights)
+        assertEquals(expectedWeight.knownOrUnknown("Font weight could not be read") to alternatives, text.fontWeight to text.possibleFontWeights)
     }
 
     /**
@@ -133,7 +133,7 @@ class TextHandlerTest {
     ) {
         val text = extractText(callCode, psi)
 
-        assertEquals(Triple(role, size.knownOrUnknown(), weight.knownOrUnknown()), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
+        assertEquals(Triple(role, size.knownOrUnknown("Font size could not be read"), weight.knownOrUnknown("Font weight could not be read")), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
     }
 
     // Palette.primary and MaterialTheme.colorScheme.primary can point to different colors.
@@ -158,7 +158,7 @@ class TextHandlerTest {
     ) {
         val text = extractText(callCode, psi)
 
-        assertEquals(name?.let { ColorValue.TokenRef(it, resolvedHex = hex.knownOrUnknown()) }.knownOrUnknown(), text.color)
+        assertEquals(name?.let { ColorValue.TokenRef(it, resolvedHex = hex.knownOrUnknown()) }.knownOrUnknown("Text color could not be read"), text.color)
     }
 
     /**
@@ -183,7 +183,7 @@ class TextHandlerTest {
         val text = extractText(callCode, psi)
 
         val expected = if (callCode == "Text(title)") IrValue.Absent to IrValue.Absent
-        else maxLines.knownOrUnknown() to overflow.knownOrUnknown()
+        else maxLines.knownOrUnknown("maxLines is not positive (0)") to overflow.knownOrUnknown("Text overflow could not be read")
         assertEquals(expected, text.maxLines to text.overflow)
     }
 
@@ -236,7 +236,7 @@ class TextHandlerTest {
         val text = extractText(callCode, psi)
 
         assertEquals(null, text.hardcodedFontSizeDp)
-        assertEquals(expectedSp.knownOrUnknown(), text.fontSizeSp)
+        assertEquals(expectedSp.knownOrUnknown("Font size could not be read"), text.fontSizeSp)
     }
 
     /**

@@ -12,18 +12,18 @@ import alanna.core.ir.LayoutNode
  * @property visitor External visitor (Parr Pattern 13) executing synchronous tree traversal.
  */
 class ConformanceDiffEngine(
-    private val visitor: IRConformanceDiffVisitor = IRConformanceDiffVisitor()
+    private val visitor: IrConformanceDiffVisitor = IrConformanceDiffVisitor()
 ) {
 
     /**
      * Convenience constructor creating a [ConformanceDiffEngine] backed by a default
-     * [IRConformanceDiffVisitor] configured with [nodePairEvaluator] (such as a `CompositeRuleEngine`).
+     * [IrConformanceDiffVisitor] configured with [nodePairEvaluator] (such as a `CompositeRuleEngine`).
      *
      * @param nodePairEvaluator Evaluator invoked for each matched `(figma, compose)` node pair.
      */
     constructor(
         nodePairEvaluator: NodePairEvaluator
-    ) : this(IRConformanceDiffVisitor(nodePairEvaluator = nodePairEvaluator))
+    ) : this(IrConformanceDiffVisitor(nodePairEvaluator = nodePairEvaluator))
 
     /**
      * Compares [figmaTree] against [composeTree] under [context] and returns an immutable,

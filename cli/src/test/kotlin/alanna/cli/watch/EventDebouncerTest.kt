@@ -1,4 +1,4 @@
-package alanna.watch
+package alanna.cli.watch
 
 import org.junit.jupiter.api.Test
 import java.util.concurrent.CountDownLatch

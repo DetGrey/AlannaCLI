@@ -1,16 +1,16 @@
-package alanna.watch
+package alanna.cli.watch
 
+import alanna.cli.orchestrator.PipelineFailure
+import alanna.cli.orchestrator.PipelineOrchestrator
+import alanna.cli.orchestrator.ValidateRequest
+import alanna.cli.orchestrator.ValidationResult
+import alanna.cli.profiler.PipelineProfile
+import alanna.cli.profiler.ProfileTableFormatter
 import alanna.diff.report.DiagnosticReporter
 import alanna.diff.report.ReportFormat
 import alanna.diff.report.ReporterConfig
 import alanna.diff.report.ReporterFactory
 import alanna.figma.target.FigmaTarget
-import alanna.orchestrator.PipelineFailure
-import alanna.orchestrator.PipelineOrchestrator
-import alanna.orchestrator.ValidateRequest
-import alanna.orchestrator.ValidationResult
-import alanna.profiler.PipelineProfile
-import alanna.profiler.ProfileTableFormatter
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.Closeable
@@ -78,6 +78,9 @@ class WatchRunner(
         config.request
     }
 
+    /**
+     * JSON shape of a watch status line printed with `--json`.
+     */
     @Serializable
     private data class JsonWatchStatus(
         val status: String,
@@ -320,6 +323,9 @@ class WatchRunner(
             encodeDefaults = false
         }
 
+        /**
+         * Creates the terminal or JSON reporter for the watch session.
+         */
         private fun createReporter(config: WatchSessionConfig): DiagnosticReporter {
             val reporterConfig = when (config.format) {
                 ReportFormat.TERMINAL -> ReporterConfig.Terminal(

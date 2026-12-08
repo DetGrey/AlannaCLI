@@ -1,6 +1,7 @@
 package alanna.diff.engine
 
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -15,7 +16,7 @@ import alanna.core.ir.transform.PreDiffWarning
 import kotlin.math.abs
 
 /**
- * Immutable execution context threaded through [IRConformanceDiffVisitor] and validation rules
+ * Immutable execution context threaded through [IrConformanceDiffVisitor] and validation rules
  * during a conformance diff run (FR-08, FR-13, NFR-07).
  *
  * Carries configurable numerical tolerance thresholds, pre-diff warnings emitted by normalization
@@ -139,7 +140,7 @@ data class ValidationContext(
      */
     internal fun withComposeWidthForChildren(container: ContainerNode): ValidationContext {
         val direction = container.direction.knownValue()
-        val isVerticalList = container.name == "LazyColumn" && container.isLazyContainer && direction == LayoutDirection.VERTICAL
+        val isVerticalList = container.role == ContainerRole.LAZY_LIST && direction == LayoutDirection.VERTICAL
         val canPassWidth = (direction == LayoutDirection.VERTICAL || direction == LayoutDirection.STACK) &&
             (!container.isScrollable || isVerticalList)
         val width = if (canPassWidth) {

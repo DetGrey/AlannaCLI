@@ -227,12 +227,18 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
     }
 
     companion object {
+        /**
+         * Supplies the cases for `parses UTF-8 content consistently across line separator formats`.
+         */
         @JvmStatic
         fun lineSeparatorCases(): List<Arguments> = listOf(
             Arguments.of("LF (\\n)", "\n"),
             Arguments.of("CRLF (\\r\\n)", "\r\n")
         )
 
+        /**
+         * Supplies the cases for `fails fast with KotlinSyntaxException and 1-based file-line-column formatting`.
+         */
         @JvmStatic
         fun syntaxErrorCases(): List<Arguments> = listOf(
             Arguments.of(

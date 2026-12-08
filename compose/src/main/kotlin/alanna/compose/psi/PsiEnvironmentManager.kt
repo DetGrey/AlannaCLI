@@ -57,10 +57,16 @@ class PsiEnvironmentManager : Closeable {
     val isClosed: Boolean
         get() = closed.get()
 
+    /**
+     * Throws [IllegalStateException] when the environment has already been closed.
+     */
     internal fun ensureOpen() {
         check(!closed.get()) { "PsiEnvironmentManager has already been closed." }
     }
 
+    /**
+     * Disposes the PSI environment. Calling it more than once has no further effect.
+     */
     override fun close() {
         if (closed.compareAndSet(false, true)) {
             Disposer.dispose(disposable)
@@ -68,6 +74,9 @@ class PsiEnvironmentManager : Closeable {
     }
 
     private companion object {
+        /**
+         * Creates a compiler configuration that only supports parsing, without diagnostics output.
+         */
         fun createLightweightConfiguration(): CompilerConfiguration =
             // Suppress internal compiler diagnostics; syntax errors are surfaced explicitly via PSI.
             CompilerConfiguration.create(messageCollector = MessageCollector.NONE)

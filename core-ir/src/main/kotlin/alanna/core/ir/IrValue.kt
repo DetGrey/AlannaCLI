@@ -46,6 +46,9 @@ fun <T : Any> T?.knownOrUnknown(reason: String? = null): IrValue<T> =
  */
 fun <T : Any> IrValue<T>.knownValue(): T? = (this as? IrValue.Known)?.value
 
+/**
+ * Serializes [IrValue] states to JSON in the compact or the verbose profile.
+ */
 internal class IrValueSerializer<T : Any>(private val valueSerializer: KSerializer<T>) : KSerializer<IrValue<T>> {
     override val descriptor = buildClassSerialDescriptor("alanna.core.ir.IrValue", valueSerializer.descriptor)
 

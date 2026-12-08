@@ -4,6 +4,7 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
@@ -23,7 +24,6 @@ import alanna.diff.rules.SpacingToleranceRule
 internal object SiblingMarginAlignment {
     private val vertical = IrValue.Known(LayoutDirection.VERTICAL)
     private val horizontal = IrValue.Known(LayoutDirection.HORIZONTAL)
-    private val surfaceNames = setOf("Surface", "Card", "ElevatedCard", "OutlinedCard")
 
     /**
      * Replaces any supported margin-wrapped section pairs in [steps] and checks the combined outer
@@ -187,7 +187,7 @@ internal object SiblingMarginAlignment {
 
     /** Locates the matched Material surface before layout folding, including inside a ChoiceNode branch. */
     private fun findOriginalSurface(pair: ContainerNode, siblings: List<LayoutNode>): ContainerNode? {
-        if (pair.name !in surfaceNames) return null
+        if (pair.role != ContainerRole.SURFACE) return null
         val candidates = siblings.asSequence().flatMap { sibling ->
             when (sibling) {
                 is ChoiceNode -> sibling.branches.asSequence().flatMap { it.nodes.asSequence() }

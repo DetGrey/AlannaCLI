@@ -103,5 +103,8 @@ class AndroidFontResources internal constructor(sourceFile: Path) {
         }
     }
 
+    /**
+     * Location of the `name` table inside a font file.
+     */
     private data class NameTable(val offset: Long, val size: Long)
 }

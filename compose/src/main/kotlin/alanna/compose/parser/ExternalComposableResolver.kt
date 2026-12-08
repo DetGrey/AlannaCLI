@@ -612,6 +612,10 @@ class ExternalComposableLookupSession(
             packageName
         }
 
+    /**
+     * Finds the directories of [packageName] that exist under the source roots.
+     * Empty results are not cached, because the directory may be created later.
+     */
     private fun findExistingPackageDirs(sourceRoots: List<Path>, packageName: String): List<Path> {
         val key = sourceRoots to packageName
         packageDirsCache[key]?.let { return it }
@@ -647,6 +651,14 @@ class ExternalComposableLookupSession(
         val checkCallingFileFirst: Boolean
         val namedArguments: Set<String>
 
+        /**
+         * Looks for the target composable in one parsed file.
+         *
+         * @param parsedFile File to search.
+         * @param resolvedSymbolName Name the call refers to after import aliases are resolved.
+         * @param allowPrivate True when private declarations may match, i.e. in the calling file.
+         * @return The resolved composable, or null when the file does not declare it.
+         */
         fun findInFile(
             parsedFile: ParsedKotlinFile,
             resolvedSymbolName: String,
@@ -654,6 +666,9 @@ class ExternalComposableLookupSession(
         ): ExternalComposableResolution?
     }
 
+    /**
+     * Lookup for an imported top-level composable, e.g. `import com.app.ui.PrimaryButton`.
+     */
     private inner class TopLevelFunctionTarget(
         override val importedSymbolName: String,
         override val namedArguments: Set<String>
@@ -661,6 +676,9 @@ class ExternalComposableLookupSession(
         override val declarationKeyword: String = "fun "
         override val checkCallingFileFirst: Boolean = false
 
+        /**
+         * Finds a top-level `@Composable fun` with the imported name.
+         */
         override fun findInFile(
             parsedFile: ParsedKotlinFile,
             resolvedSymbolName: String,
@@ -669,6 +687,9 @@ class ExternalComposableLookupSession(
             findTopLevelComposableInFile(parsedFile, resolvedSymbolName, namedArguments)
     }
 
+    /**
+     * Lookup for a composable declared inside an object, e.g. `AppButtons.Primary(...)`.
+     */
     private inner class ObjectMemberTarget(
         override val importedSymbolName: String,
         override val namedArguments: Set<String>,
@@ -677,6 +698,9 @@ class ExternalComposableLookupSession(
         override val declarationKeyword: String = "object "
         override val checkCallingFileFirst: Boolean = true
 
+        /**
+         * Finds a composable member function declared inside the imported object.
+         */
         override fun findInFile(
             parsedFile: ParsedKotlinFile,
             resolvedSymbolName: String,
@@ -691,6 +715,9 @@ class ExternalComposableLookupSession(
             )
     }
 
+    /**
+     * Cache key for one resolved call: calling file, receiver, callee and named arguments.
+     */
     private data class ResolutionCacheKey(
         val callingFilePath: Path,
         val receiverName: String?,
@@ -698,6 +725,9 @@ class ExternalComposableLookupSession(
         val namedArguments: Set<String>
     )
 
+    /**
+     * A Kotlin file in a searched directory with its lines and whether it declares a composable.
+     */
     private data class KotlinFileEntry(
         val path: Path,
         val lines: List<String>,

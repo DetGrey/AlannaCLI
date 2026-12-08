@@ -1,37 +1,36 @@
 package alanna.compose.parser
 
+import alanna.compose.parser.CallSiteModifierApplier.applyModifierToNodes
+import alanna.compose.parser.CallSiteModifierApplier.hasVisualStyling
+import alanna.compose.parser.CallSiteModifierApplier.unwrapTransparentWrapper
+import alanna.compose.parser.ComposableArgumentBinder.bindKnownArguments
+import alanna.compose.parser.ComposableArgumentBinder.bindLambdaSlots
+import alanna.compose.parser.ComposableArgumentBinder.bindParameterArguments
+import alanna.compose.parser.ComposableArgumentBinder.resolveBoundArgumentExpression
 import alanna.compose.parser.ComposeIrTransformer.Companion.MAX_CROSS_FILE_INLINING_DEPTH
+import alanna.compose.parser.RepeatNodeFactory.createRepeatNode
+import alanna.compose.parser.RepeatNodeFactory.extractItemsCount
+import alanna.compose.parser.RepeatNodeFactory.extractRepeatCount
+import alanna.compose.parser.ThemeTokenFolding.foldThemeTokens
 import alanna.compose.parser.handlers.ComposableHandlerRegistry
 import alanna.compose.parser.handlers.HandlerExtractionUtils
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.TargetComposableResolution
-import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.DimensionValue
-import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
-import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.NavigationRegion
-import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
-import alanna.core.ir.SizingConstraints
-import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
-import alanna.core.ir.Spacing
-import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
-import alanna.core.ir.knownValue
-import alanna.core.ir.map
 import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
 import org.jetbrains.kotlin.com.intellij.openapi.editor.Document
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.diagnostics.PsiDiagnosticUtils
@@ -44,17 +43,13 @@ import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
-import org.jetbrains.kotlin.psi.KtFunctionType
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.jetbrains.kotlin.psi.KtNullableType
-import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtSafeQualifiedExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
@@ -94,35 +89,20 @@ class ComposeIrTransformer(
         private val SAFE_LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed")
         private val TRANSPARENT_RUNTIME_WRAPPERS: Set<String> = setOf("key")
         private val TRANSPARENT_ANIMATION_WRAPPERS: Set<String> = setOf("AnimatedContent", "Crossfade", "AnimatedVisibility")
-
-        /**
-         * Material Design components (buttons and chips) that are structurally rendered with two nested layers:
-         * an outer interactive container shell (providing shape, surface background, and elevation) and an inner
-         * layout content row. Used during tree normalization to align Compose AST with Figma master components.
-         */
-        private val TWO_LAYER_COMPONENTS: Set<String> = setOf(
-            "Button",
-            "ElevatedButton",
-            "FilledTonalButton",
-            "OutlinedButton",
-            "TextButton",
-            "FloatingActionButton",
-            "SmallFloatingActionButton",
-            "LargeFloatingActionButton",
-            "ExtendedFloatingActionButton",
-            "AssistChip",
-            "FilterChip",
-            "InputChip",
-            "SuggestionChip"
-        )
     }
 
+    /**
+     * Theme tokens and text styles read from the theme files of the previous run.
+     */
     private data class CachedThemeSnapshot(
         val relevantFiles: List<KtFile>,
         val themeTokens: ThemeTokensMap,
         val typographyStyles: Map<String, ComposeTextStyle>
     )
 
+    /**
+     * Parsed entries of one `strings.xml` file with its last modification time.
+     */
     private data class CachedStringResourceFile(
         val lastModified: FileTime?,
         val entries: Map<String, String>
@@ -323,7 +303,7 @@ class ComposeIrTransformer(
                 val lastStatement = if (then is KtBlockExpression) then.statements.lastOrNull() else then
                 if (then != null && lastStatement is KtReturnExpression && isReturnFromBlock(lastStatement, block)) {
                     // Only a proven guard can remove one of the alternatives.
-                    val guard = StaticValues.condition(statement.condition, context)
+                    val guard = StaticValues.resolveCondition(statement.condition, context)
                     if (guard == false) continue
                     val exitNodes = parseBranchExpression(then, context)
                     if (guard == true) {
@@ -390,7 +370,7 @@ class ComposeIrTransformer(
 
         // Case 2: Conditional branching via an if expression.
         if (expr is KtIfExpression) {
-            val condition = StaticValues.condition(expr.condition, context)
+            val condition = StaticValues.resolveCondition(expr.condition, context)
             if (condition != null) {
                 val branch = if (condition) expr.then else expr.`else`
                 return branch?.let { parseBranchExpression(it, context) }.orEmpty()
@@ -415,7 +395,7 @@ class ComposeIrTransformer(
 
         // Case 4: Safe-call `let` or nullable composable slot invocation (e.g. `subtitle?.invoke()`).
         if (expr is KtSafeQualifiedExpression) {
-            if (StaticValues.read(expr.receiverExpression, context) == JsonNull) return emptyList()
+            if (StaticValues.resolve(expr.receiverExpression, context) == JsonNull) return emptyList()
             val call = expr.selectorExpression as? KtCallExpression ?: return emptyList()
             val selectorName = PsiExpressionUtils.extractIdentifierName(call)
             if (selectorName == "invoke") {
@@ -467,13 +447,13 @@ class ComposeIrTransformer(
     ): KtWhenEntry? {
         val subjectExpression = expression.subjectExpression
         val subject = if (subjectExpression == null) null
-            else StaticValues.read(subjectExpression, context) ?: return null
+            else StaticValues.resolve(subjectExpression, context) ?: return null
         for (entry in expression.entries) {
             if (entry.isElse) return entry
             for (condition in entry.conditions) {
                 val value = (condition as? KtWhenConditionWithExpression)?.expression ?: return null
-                val matches = if (subject == null) StaticValues.condition(value, context)
-                    else StaticValues.read(value, context)?.let { it == subject }
+                val matches = if (subject == null) StaticValues.resolveCondition(value, context)
+                    else StaticValues.resolve(value, context)?.let { it == subject }
                 if (matches == null) return null
                 if (matches) return entry
             }
@@ -729,126 +709,8 @@ class ComposeIrTransformer(
     }
 
     /**
-     * Reads the arguments of [call] whose values are known from the code, before changing to the callee's
-     * scope. An expression such as `shown = !hidden` is read here, where `hidden` is visible, e.g. after
-     * `Summary(hidden = false)`. Inside the callee, `when { shown -> ... }` then selects one branch.
-     *
-     * @param call Call of the inlined composable.
-     * @param target Declaration of the called composable.
-     * @param caller Context at the call site, where the argument expressions are read.
-     * @return Known values by parameter name. Arguments with unknown values are left out.
+     * A project composable that is inlined at its call site, with the file it is declared in.
      */
-    private fun bindKnownArguments(
-        call: KtCallExpression,
-        target: KtNamedFunction,
-        caller: TransformContext
-    ): JsonObject = JsonObject(buildMap {
-        for ((index, parameter) in target.valueParameters.withIndex()) {
-            val name = parameter.name ?: continue
-            if (name == "modifier") continue
-            val argument = PsiExpressionUtils.findArgumentExpression(call, name, index) ?: continue
-            StaticValues.read(argument, caller)?.let { put(name, it) }
-        }
-    })
-
-    /**
-     * Binds value arguments passed at [call] and parameter defaults on [targetFunction] into a
-     * parameter lookup map for the inlined callee scope.
-     *
-     * Resolves identifier arguments one hop in [callerContext] so local `val` bindings (such as
-     * `stringResource(...)`, color aliases, or dp literals) propagate across composable boundaries,
-     * and forwards unshadowed `MaterialTheme.colorScheme` aliases so passed color tokens stay valid.
-     *
-     * @param call Invocation expression at the call site.
-     * @param targetFunction Target `@Composable` declaration being inlined.
-     * @param callerContext Active transformation context in the caller scope.
-     * @return Map from callee parameter or color-scheme alias names to resolved PSI expressions.
-     */
-    private fun bindParameterArguments(
-        call: KtCallExpression,
-        targetFunction: KtNamedFunction,
-        callerContext: TransformContext
-    ): Map<String, KtExpression> {
-        val parameters = targetFunction.valueParameters
-        val bound = LinkedHashMap<String, KtExpression>()
-        val callerDeclarations = callerContext.effectiveDeclarations
-
-        // Seed parameter defaults first so explicit call-site arguments override them cleanly.
-        for (param in parameters) {
-            val paramName = param.name ?: continue
-            if (paramName == "modifier" || isFunctionOrSlotParameter(param)) continue
-            val defaultExpr = param.defaultValue ?: continue
-            bound[paramName] = KtPsiUtil.deparenthesize(defaultExpr) ?: defaultExpr
-        }
-
-        val paramsByName = parameters.mapNotNull { param -> param.name?.let { it to param } }.toMap()
-        // Bind positional (unnamed) value arguments by parameter declaration order.
-        for ((index, arg) in call.valueArgumentList?.arguments.orEmpty().withIndex()) {
-            if (PsiExpressionUtils.extractArgumentName(arg) != null) continue
-            val param = parameters.getOrNull(index) ?: continue
-            val paramName = param.name ?: continue
-            if (paramName == "modifier" || isFunctionOrSlotParameter(param)) continue
-            val argExpr = arg.getArgumentExpression() ?: continue
-            bound[paramName] = resolveBoundArgumentExpression(argExpr, callerDeclarations)
-        }
-
-        // Bind named value arguments (excluding modifiers and callback/content lambdas).
-        for (arg in call.valueArguments) {
-            val argName = PsiExpressionUtils.extractArgumentName(arg) ?: continue
-            if (argName == "modifier") continue
-            val targetParam = paramsByName[argName] ?: continue
-            if (isFunctionOrSlotParameter(targetParam)) continue
-            val argExpr = arg.getArgumentExpression() ?: continue
-            bound[argName] = resolveBoundArgumentExpression(argExpr, callerDeclarations)
-        }
-
-        // Forward unshadowed MaterialTheme.colorScheme aliases so passed expressions like `colors.primary` stay resolvable.
-        val parameterNames = paramsByName.keys
-        for ((aliasName, expr) in callerDeclarations) {
-            if (aliasName in parameterNames || aliasName in bound) continue
-            val unwrapped = KtPsiUtil.deparenthesize(expr) ?: expr
-            if (unwrapped.text in ComposeValueParser.MATERIAL_COLOR_SCHEME_RECEIVERS) {
-                bound[aliasName] = unwrapped
-            }
-        }
-
-        return bound
-    }
-
-    /**
-     * Resolves a call-site argument identifier one hop through [callerDeclarations] or a same-file
-     * immutable local `val`, preserving arbitrary expressions as deparenthesized AST nodes.
-     *
-     * @param expr Argument expression passed at the call site.
-     * @param callerDeclarations Effective declarations in the enclosing caller scope.
-     * @return Deparenthesized resolved expression, or the deparenthesized original expression.
-     */
-    private fun resolveBoundArgumentExpression(
-        expr: KtExpression,
-        callerDeclarations: Map<String, KtExpression>
-    ): KtExpression {
-        val unwrapped = KtPsiUtil.deparenthesize(expr) ?: expr
-        if (unwrapped !is KtNameReferenceExpression) return unwrapped
-        val resolved = callerDeclarations[unwrapped.getReferencedName()]
-            ?: PsiExpressionUtils.resolveLocalValInitializer(unwrapped)
-            ?: return unwrapped
-        return KtPsiUtil.deparenthesize(resolved) ?: resolved
-    }
-
-    /**
-     * Returns `true` when [parameter] accepts a `@Composable` slot or Kotlin function/callback type
-     * such as `() -> Unit`, excluding it from value-parameter binding.
-     *
-     * @param parameter Parameter declared on an inlined `@Composable` function.
-     * @return `true` when [parameter] represents a function or slot parameter.
-     */
-    private fun isFunctionOrSlotParameter(parameter: KtParameter): Boolean {
-        if (isComposableSlotParameter(parameter)) return true
-        val typeRef = parameter.typeReference ?: return false
-        val innerType = (typeRef.typeElement as? KtNullableType)?.innerType ?: typeRef.typeElement
-        return innerType is KtFunctionType
-    }
-
     private data class InlineTarget(
         val calleeName: String,
         val functionKey: String,
@@ -972,217 +834,6 @@ class ComposeIrTransformer(
         return extractNodesFromBlock(slot.body, slot.callerContext)
     }
 
-    /**
-     * Maps named, positional, and trailing `@Composable` lambda arguments at [call] to parameter
-     * names of [calleeFunction], skipping non-composable event callbacks (`onClick`, `onToggle`, etc.)
-     * so trailing click handlers never trigger unconsumed-slot fallback.
-     */
-    private fun bindLambdaSlots(
-        call: KtCallExpression,
-        calleeFunction: KtNamedFunction,
-        callerContext: TransformContext
-    ): BoundLambdaSlots {
-        val slots = LinkedHashMap<String, LambdaSlot>()
-        val parameters = calleeFunction.valueParameters
-        val paramsByName = parameters.mapNotNull { param -> param.name?.let { it to param } }.toMap()
-
-        // 1. Named `@Composable` lambda arguments (e.g. `loadingContent = { ... }`) and forwarded slots
-        for (arg in call.valueArguments) {
-            val paramName = PsiExpressionUtils.extractArgumentName(arg) ?: continue
-            val targetParam = paramsByName[paramName]
-            if (targetParam != null && !isComposableSlotParameter(targetParam)) continue
-            val slot = resolveArgumentLambdaSlot(arg.getArgumentExpression(), callerContext) ?: continue
-            slots[paramName] = slot
-        }
-
-        // 2. Positional (unnamed) `@Composable` lambda arguments aligned with parameter declaration order
-        val argumentList = call.valueArgumentList?.arguments.orEmpty()
-        for ((index, arg) in argumentList.withIndex()) {
-            if (PsiExpressionUtils.extractArgumentName(arg) != null) continue
-            val param = parameters.getOrNull(index) ?: continue
-            if (!isComposableSlotParameter(param)) continue
-            val paramName = param.name ?: continue
-            if (paramName in slots) continue
-            val slot = resolveArgumentLambdaSlot(arg.getArgumentExpression(), callerContext) ?: continue
-            slots[paramName] = slot
-        }
-
-        // 3. Trailing lambda argument binds only when the final callee parameter accepts `@Composable` content
-        var trailingSlot: LambdaSlot? = null
-        val trailingBody = call.lambdaArguments.firstOrNull()?.getLambdaExpression()?.bodyExpression
-        if (trailingBody != null) {
-            val lastParam = parameters.lastOrNull()
-            val lastParamName = lastParam?.name
-            if (isComposableSlotParameter(lastParam) && lastParamName != null) {
-                val slot = LambdaSlot(body = trailingBody, callerContext = callerContext)
-                trailingSlot = slot
-                if (lastParamName !in slots) {
-                    slots[lastParamName] = slot
-                }
-            }
-        }
-
-        return BoundLambdaSlots(slots = slots, trailingSlot = trailingSlot)
-    }
-
-    /**
-     * Returns true when [parameter] declares a `@Composable` lambda type, or (when untyped) does not
-     * follow standard `on<Event>` callback naming.
-     */
-    private fun isComposableSlotParameter(parameter: KtParameter?): Boolean {
-        if (parameter == null) return false
-        val typeRef = parameter.typeReference
-        if (typeRef != null) {
-            return typeRef.annotationEntries.any { it.shortName?.asString() == "Composable" } ||
-                typeRef.text.contains("@Composable") ||
-                isLazyDslScopeType(typeRef.text)
-        }
-        val name = parameter.name.orEmpty()
-        return !(name.startsWith("on") && name.length > 2 && name[2].isUpperCase())
-    }
-
-    /**
-     * Returns `true` when [typeText] declares a Compose lazy list/grid DSL receiver block
-     * (`LazyListScope.() -> Unit` or `LazyGridScope.() -> Unit`), which accepts item templates
-     * without requiring a `@Composable` annotation on the lambda parameter itself.
-     *
-     * @param typeText Rendered Kotlin parameter type text.
-     * @return `true` if [typeText] represents a lazy scope builder lambda.
-     */
-    private fun isLazyDslScopeType(typeText: String): Boolean =
-        typeText.contains("LazyListScope.") || typeText.contains("LazyGridScope.")
-
-    /**
-     * Extracts a [LambdaSlot] from an argument expression, supporting inline lambdas and forwarded slot references.
-     */
-    private fun resolveArgumentLambdaSlot(
-        expression: KtExpression?,
-        callerContext: TransformContext
-    ): LambdaSlot? {
-        val lambdaBody = PsiExpressionUtils.unwrapLambda(expression)?.bodyExpression
-        if (lambdaBody != null) {
-            return LambdaSlot(body = lambdaBody, callerContext = callerContext)
-        }
-        val unwrapped = expression?.let { KtPsiUtil.deparenthesize(it) }
-        val refName = (unwrapped as? KtNameReferenceExpression)?.getReferencedName() ?: return null
-        return callerContext.lambdaSlots[refName]
-    }
-
-    private data class BoundLambdaSlots(
-        val slots: Map<String, LambdaSlot>,
-        val trailingSlot: LambdaSlot?
-    )
-
-    /**
-     * Returns `true` when [modifierValues] carries visual decoration (background, border, or corner radius)
-     * that defines an explicit visual container surface.
-     *
-     * @param modifierValues Parsed Compose modifier properties.
-     * @return `true` if background, border, or corner radius is present.
-     */
-    private fun hasVisualStyling(modifierValues: ModifierValues): Boolean =
-        modifierValues.background != null ||
-            modifierValues.border != null ||
-            modifierValues.cornerRadius != null
-
-    /**
-     * Transparently unwraps [children] from an animation or logical wrapper while preserving layout semantics:
-     * forwards [modifierValues] directly onto a single child or each branch of an inner `ChoiceNode`, and keeps a
-     * synthetic wrapper container only when multiple direct siblings share concrete visual styling or padding.
-     *
-     * @param wrapperName Composable name of the unwrapped wrapper, or `null` inside choice branches.
-     * @param children Extracted IR children from the wrapper's content lambda.
-     * @param modifierValues Parsed modifiers applied to the wrapper call.
-     * @param location Source location of the wrapper call.
-     * @return Transformed list of child nodes with modifiers applied.
-     */
-    private fun unwrapTransparentWrapper(
-        wrapperName: String?,
-        children: List<LayoutNode>,
-        modifierValues: ModifierValues,
-        location: SourceLocation
-    ): List<LayoutNode> {
-        if (children.isEmpty()) return emptyList()
-        if (children.size > 1 && (hasVisualStyling(modifierValues) || modifierValues.hasConcretePadding)) {
-            val container = ContainerNode(
-                direction = IrValue.Known(LayoutDirection.STACK),
-                name = wrapperName,
-                children = children,
-                sourceLocation = location
-            )
-            return applyModifierToNodes(listOf(container), modifierValues, location)
-        }
-        return applyModifierToNodes(children, modifierValues, location)
-    }
-
-    /**
-     * Applies the call's modifiers to the first emitted node.
-     * Forwards modifiers into every non-empty choice branch and wraps leaves/two-layer controls that need outer padding.
-     *
-     * @param nodes Nodes emitted by the called composable or handler.
-     * @param modifierValues Modifiers declared on the call site.
-     * @param callLocation Source location of the call site.
-     * @return Nodes with the call-site modifiers applied.
-     */
-    private fun applyModifierToNodes(
-        nodes: List<LayoutNode>,
-        modifierValues: ModifierValues,
-        callLocation: SourceLocation
-    ): List<LayoutNode> {
-        if (nodes.isEmpty() || modifierValues.isEmpty) return nodes
-
-        val first = nodes.first()
-        val rest = nodes.drop(1)
-
-        if (first is ChoiceNode) {
-            // Propagate wrapper/call-site modifiers (weight, padding, sizing, styling) to each non-empty branch
-            // so whichever branch matches Figma keeps the layout and style of the original wrapper.
-            val branches = first.branches.map { branch ->
-                if (branch.nodes.isEmpty()) {
-                    branch
-                } else {
-                    branch.copy(nodes = unwrapTransparentWrapper(null, branch.nodes, modifierValues, callLocation))
-                }
-            }
-            return listOf(first.copy(branches = branches)) + rest
-        }
-
-        // Case 1: Two-Layer Hierarchy for Buttons and Chips with internal padding and outer Modifier.padding
-        if (first is ContainerNode && first.name in TWO_LAYER_COMPONENTS && first.padding.knownValue()?.isZero != true && modifierValues.hasPadding) {
-            return listOf(wrapWithModifierPadding(first, modifierValues, callLocation)) + rest
-        }
-
-        // Case 2: Option 1A - Synthetic Container Wrapping for LeafNode and TextNode with Modifier.padding
-        if ((first is LeafNode || first is TextNode) && modifierValues.hasPadding) {
-            return listOf(wrapWithModifierPadding(first, modifierValues, callLocation)) + rest
-        }
-
-        return listOf(modifierValues.applyTo(first)) + rest
-    }
-
-    /**
-     * Creates a stack for modifier padding and keeps layout weight on the wrapper seen by the parent.
-     */
-    private fun wrapWithModifierPadding(
-        child: LayoutNode,
-        modifiers: ModifierValues,
-        location: SourceLocation
-    ): ContainerNode {
-        // The parent lays out the padding wrapper, so it carries the weight and self-alignment for the child.
-        val weight = modifiers.weight?.let { IrValue.Known(it) } ?: child.constraints.weight
-        val selfAligned = modifiers.hasSelfAlignment || child.constraints.hasSelfAlignment
-        val innerNode = modifiers.copy(padding = PaddingValues(), hasSelfAlignment = false)
-            .applyTo(child, keepWeight = false)
-        return ContainerNode(
-            direction = IrValue.Known(LayoutDirection.STACK),
-            padding = IrValue.Known(modifiers.padding),
-            children = listOf(innerNode),
-            sourceLocation = location,
-            constraints = SizingConstraints(weight = weight, hasSelfAlignment = selfAligned),
-            isOptional = child.isOptional
-        )
-    }
-
     private fun parseBranchExpression(
         branchExpr: KtExpression,
         context: TransformContext
@@ -1231,6 +882,9 @@ class ComposeIrTransformer(
         is RepeatNode -> copy(isOptional = true)
     }
 
+    /**
+     * Converts the start offset of [element] to a 1-based line and column in [filePath].
+     */
     private fun extractSourceLocation(
         element: PsiElement,
         filePath: Path,
@@ -1245,213 +899,6 @@ class ComposeIrTransformer(
             line = lineAndCol.line,
             column = lineAndCol.column
         )
-    }
-
-    /**
-     * Walks the IR tree, including each choice branch, and resolves theme colors and dimension tokens.
-     */
-    private fun foldThemeTokens(
-        node: LayoutNode,
-        themeTokens: ThemeTokensMap,
-        matchHints: ComposeMatchHintsBuilder?
-    ): LayoutNode {
-        val resolvedConstraints = foldConstraints(node.constraints, themeTokens)
-        val replacement = when (node) {
-            is ContainerNode -> node.copy(
-                constraints = resolvedConstraints,
-                style = foldStyle(node.style, themeTokens),
-                spacing = foldSpacing(node.spacing, themeTokens),
-                padding = foldPadding(node.padding, themeTokens),
-                scrollContentInsets = foldPadding(node.scrollContentInsets, themeTokens),
-                flow = node.flow?.let { foldFlow(it, themeTokens) },
-                children = node.children.map { foldThemeTokens(it, themeTokens, matchHints) }
-            )
-            is TextNode -> node.copy(
-                constraints = resolvedConstraints,
-                style = foldStyle(node.style, themeTokens)
-            )
-            is LeafNode -> node.copy(
-                constraints = resolvedConstraints,
-                style = foldStyle(node.style, themeTokens)
-            )
-            is ChoiceNode -> node.copy(
-                constraints = resolvedConstraints,
-                style = foldStyle(node.style, themeTokens),
-                branches = node.branches.map { branch ->
-                    branch.copy(nodes = branch.nodes.map { foldThemeTokens(it, themeTokens, matchHints) })
-                }
-            )
-            is RepeatNode -> node.copy(
-                constraints = resolvedConstraints,
-                style = foldStyle(node.style, themeTokens),
-                nodes = node.nodes.map { foldThemeTokens(it, themeTokens, matchHints) }
-            )
-        }
-        matchHints?.replaceNode(node, replacement)
-        return replacement
-    }
-
-    /**
-     * Resolves dimension tokens embedded in fixed sizing rules and coordinate offsets.
-     */
-    private fun foldConstraints(constraints: SizingConstraints, themeTokens: ThemeTokensMap): SizingConstraints {
-        if (themeTokens.dimensions.isEmpty()) return constraints
-        val horizontal = constraints.horizontal.map { rule -> foldSizingRule(rule, themeTokens) }
-        val vertical = constraints.vertical.map { rule -> foldSizingRule(rule, themeTokens) }
-        val offset = constraints.offset.map { pos ->
-            LayoutOffset(
-                x = pos.x.map { foldDimension(it, themeTokens) },
-                y = pos.y.map { foldDimension(it, themeTokens) }
-            )
-        }
-        return constraints.copy(horizontal = horizontal, vertical = vertical, offset = offset)
-    }
-
-    private fun foldSizingRule(rule: SizingRule, themeTokens: ThemeTokensMap): SizingRule = when (rule) {
-        is SizingRule.FIXED -> rule.copy(measure = rule.measure.map { foldDimension(it, themeTokens) })
-        is SizingRule.FILL, SizingRule.HUG -> rule
-    }
-
-    private fun foldSpacing(spacing: IrValue<Spacing>, themeTokens: ThemeTokensMap): IrValue<Spacing> {
-        if (themeTokens.dimensions.isEmpty()) return spacing
-        return spacing.map { value ->
-            when (value) {
-                is Spacing.Token -> Spacing.Token(themeTokens.resolveDimensionToken(value.token))
-                is Spacing.WithSpacers -> value.copy(base = foldSpacing(value.base, themeTokens))
-                is Spacing.Uniform, is Spacing.Variable -> value
-            }
-        }
-    }
-
-    private fun foldPadding(padding: IrValue<PaddingValues>, themeTokens: ThemeTokensMap): IrValue<PaddingValues> {
-        if (themeTokens.dimensions.isEmpty()) return padding
-        return padding.map { values ->
-            if (values.contributions.isEmpty()) {
-                values
-            } else {
-                values.copy(
-                    contributions = values.contributions.mapValues { (_, list) ->
-                        list.map { item -> item.map { foldDimension(it, themeTokens) } }
-                    }
-                )
-            }
-        }
-    }
-
-    private fun foldFlow(flow: FlowLayout, themeTokens: ThemeTokensMap): FlowLayout {
-        if (themeTokens.dimensions.isEmpty()) return flow
-        return flow.copy(lineSpacing = foldSpacing(flow.lineSpacing, themeTokens))
-    }
-
-    private fun foldDimension(dimension: DimensionValue, themeTokens: ThemeTokensMap): DimensionValue =
-        if (dimension is DimensionValue.TokenRef) themeTokens.resolveDimensionToken(dimension) else dimension
-
-    /**
-     * Wraps the extracted template nodes in a [RepeatNode] if any UI was emitted.
-     * Loops yielding no UI emit no node.
-     *
-     * @param nodes The template child nodes emitted for a single iteration.
-     * @param count The known or unknown iteration count.
-     * @param location Source code position of the loop.
-     * @return List containing one [RepeatNode], or empty if no UI nodes were produced.
-     */
-    private fun createRepeatNode(
-        nodes: List<LayoutNode>,
-        count: IrValue<Int>,
-        location: SourceLocation
-    ): List<LayoutNode> {
-        if (nodes.isEmpty()) return emptyList()
-        return listOf(
-            RepeatNode(
-                nodes = nodes,
-                count = count,
-                sourceLocation = location
-            )
-        )
-    }
-
-    /**
-     * Resolves a non-negative integer literal from an expression, checking in-scope local
-     * declarations before falling back to single-file declaration resolution.
-     *
-     * @param expression The AST expression to unpack and resolve.
-     * @param localDeclarations In-scope local variable bindings.
-     * @return The non-negative integer value, or null if the expression cannot be statically resolved.
-     */
-    private fun resolvePositiveIntLiteral(
-        expression: KtExpression?,
-        localDeclarations: Map<String, KtExpression>
-    ): Int? {
-        if (expression == null) return null
-        val name = PsiExpressionUtils.extractIdentifierName(expression)
-        val source = (if (name != null) localDeclarations[name] else null)
-            ?: PsiExpressionUtils.resolveLocalValInitializer(expression)
-            ?: expression
-        val text = (source as? KtConstantExpression)?.text ?: source.text
-        return text?.toIntOrNull()?.takeIf { it >= 0 }
-    }
-
-    /**
-     * Extracts an integer repetition count from a `repeat(times)` call.
-     *
-     * @param call The `repeat(...)` call expression.
-     * @param localDeclarations In-scope local variable bindings.
-     * @return [IrValue.Known] if an integer literal >= 0 is resolved, otherwise [IrValue.Unknown].
-     */
-    private fun extractRepeatCount(
-        call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression>
-    ): IrValue<Int> {
-        val arg = PsiExpressionUtils.findArgumentExpression(call, "times", 0)
-            ?: return IrValue.Unknown("Missing repeat count")
-        val count = resolvePositiveIntLiteral(arg, localDeclarations)
-        return if (count != null) {
-            IrValue.Known(count)
-        } else {
-            IrValue.Unknown("Dynamic or non-literal repeat count: ${arg.text}")
-        }
-    }
-
-    /**
-     * Extracts an integer repetition count from a lazy list `items(count = N)` call.
-     *
-     * @param call The `items(...)` or `itemsIndexed(...)` call expression.
-     * @param localDeclarations In-scope local variable bindings.
-     * @return [IrValue.Known] if an integer literal >= 0 is resolved, otherwise [IrValue.Unknown].
-     */
-    private fun extractItemsCount(
-        call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression>
-    ): IrValue<Int> {
-        val namedCount = PsiExpressionUtils.findArgumentExpression(call, "count")
-        val firstPositional = call.valueArguments.firstOrNull { it.getArgumentName() == null }?.getArgumentExpression()
-        val arg = namedCount ?: firstPositional
-            ?: return IrValue.Unknown("Dynamic collection size")
-        val count = resolvePositiveIntLiteral(arg, localDeclarations)
-        return if (count != null) {
-            IrValue.Known(count)
-        } else {
-            IrValue.Unknown("Dynamic collection size")
-        }
-    }
-
-    /**
-     * Looks up light and dark theme colors for a known background or border.
-     * Preserves the state of an unknown or absent background.
-     */
-    private fun foldStyle(style: StyleProperties, themeTokens: ThemeTokensMap): StyleProperties {
-        val background = style.background.map { paint ->
-            when (paint) {
-                is BackgroundStyle.Solid -> paint.copy(color = themeTokens.resolveColor(paint.color))
-                is BackgroundStyle.Gradient -> paint.copy(colors = paint.colors.map(themeTokens::resolveColor))
-            }
-        }
-
-        val resolvedBorder = style.border.map { border ->
-            border.copy(color = border.color.map(themeTokens::resolveColor))
-        }
-
-        return style.copy(background = background, border = resolvedBorder)
     }
 
     /**
@@ -1491,6 +938,10 @@ class ComposeIrTransformer(
         return parsed
     }
 
+    /**
+     * Reads theme tokens and text styles from the theme files that can hold them.
+     * Reuses the previous result when the same files are passed again.
+     */
     private fun resolveThemeAndTypography(
         themeFiles: List<KtFile>
     ): Pair<ThemeTokensMap, Map<String, ComposeTextStyle>> {

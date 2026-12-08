@@ -22,6 +22,9 @@ class PsiAstCache(
         require(maxEntries > 0) { "maxEntries must be positive, but was $maxEntries." }
     }
 
+    /**
+     * A parsed file together with the timestamp and size it was parsed at.
+     */
     private data class CacheEntry(
         val lastModifiedTime: FileTime,
         val fileSize: Long,
@@ -36,6 +39,9 @@ class PsiAstCache(
         0.75f,
         true
     ) {
+        /**
+         * Evicts the least recently used entry when the cache grows past its limit.
+         */
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Path, CacheEntry>): Boolean =
             size > maxEntries
     }

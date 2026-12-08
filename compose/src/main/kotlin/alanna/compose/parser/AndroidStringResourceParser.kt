@@ -22,27 +22,6 @@ internal object AndroidStringResourceParser {
     private val UNICODE_ESCAPE_REGEX = Regex("\\\\u([0-9a-fA-F]{4})")
 
     /**
-     * Parses all [files] in order and merges their string entries into a single lookup map.
-     *
-     * Earlier files in [files] take precedence when identical resource keys appear in multiple
-     * Gradle modules (typically calling module -> `app` -> dependency modules).
-     *
-     * @param files Ordered list of `strings.xml` paths.
-     * @return Merged map from Android string resource name to normalized text content.
-     */
-    fun parseFiles(files: Collection<Path>): Map<String, String> {
-        if (files.isEmpty()) return emptyMap()
-        val merged = LinkedHashMap<String, String>()
-        for (file in files) {
-            val entries = parseFile(file)
-            for ((key, value) in entries) {
-                merged.putIfAbsent(key, value)
-            }
-        }
-        return merged
-    }
-
-    /**
      * Reads and parses a single Android `strings.xml` [file] into a `key -> text` map.
      *
      * @param file Path to a `strings.xml` file.

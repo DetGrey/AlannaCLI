@@ -3,9 +3,22 @@ package alanna.cli
 import alanna.cli.AlannaCommand.Companion.EXIT_CODE_FATAL_ERROR
 import alanna.cli.AlannaCommand.Companion.EXIT_CODE_OK
 import alanna.cli.AlannaCommand.Companion.EXIT_CODE_VALIDATION_ERROR
+import alanna.cli.orchestrator.DumpIrRequest
+import alanna.cli.orchestrator.DumpIrResult
+import alanna.cli.orchestrator.DumpTarget
+import alanna.cli.orchestrator.IngestionOptions
+import alanna.cli.orchestrator.PipelineFailure
+import alanna.cli.orchestrator.PipelineOrchestrator
+import alanna.cli.orchestrator.ValidateRequest
+import alanna.cli.orchestrator.ValidationPipelineOrchestrator
+import alanna.cli.orchestrator.ValidationResult
+import alanna.cli.profiler.PipelineProfile
+import alanna.cli.profiler.ProfileTableFormatter
 import alanna.cli.update.PendingUpdateCheck
 import alanna.cli.update.UpdateCheckResult
 import alanna.cli.update.UpdateNotifier
+import alanna.cli.watch.WatchRunner
+import alanna.cli.watch.WatchSessionConfig
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
 import alanna.diff.engine.DiagnosticSeverity
@@ -16,19 +29,6 @@ import alanna.diff.report.ReporterConfig
 import alanna.diff.report.ReporterFactory
 import alanna.figma.target.FigmaTarget
 import alanna.figma.target.FigmaTargetParser
-import alanna.orchestrator.DumpIrRequest
-import alanna.orchestrator.DumpIrResult
-import alanna.orchestrator.DumpTarget
-import alanna.orchestrator.IngestionOptions
-import alanna.orchestrator.PipelineFailure
-import alanna.orchestrator.PipelineOrchestrator
-import alanna.orchestrator.ValidateRequest
-import alanna.orchestrator.ValidationPipelineOrchestrator
-import alanna.orchestrator.ValidationResult
-import alanna.profiler.PipelineProfile
-import alanna.profiler.ProfileTableFormatter
-import alanna.watch.WatchRunner
-import alanna.watch.WatchSessionConfig
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.core.UsageError
@@ -357,6 +357,9 @@ class AlannaCommand(
             ?: usageError("Invalid --dump-ir target '$raw'. Expected 'all', 'compose', or 'figma'.")
     }
 
+    /**
+     * Resolves the output format from `--format` and `--json`, and rejects combinations that disagree.
+     */
     private fun resolveReportFormat(): ReportFormat {
         val rawFormat = formatOption
         if (rawFormat != null) {
@@ -393,6 +396,10 @@ class AlannaCommand(
             ?: usageError("Missing Kotlin source file. Provide SOURCE argument or --source flag.")
     }
 
+    /**
+     * Resolves the Figma target from `--url`, `--file` with `--node-id`, or the positional
+     * argument, in that order. Returns null when none is given.
+     */
     private fun resolveFigmaTargetOrNull(): FigmaTarget? {
         val url = urlOption
         if (!url.isNullOrBlank()) {
@@ -424,7 +431,8 @@ class AlannaCommand(
     private inline fun parseTargetOrThrow(contextMessage: String, parseAction: () -> FigmaTarget): FigmaTarget {
         return try {
             parseAction()
-        } catch (e: Exception) {
+        } catch (e: IllegalArgumentException) {
+            // FigmaTargetParser reports an invalid URL or file target with IllegalArgumentException.
             usageError("$contextMessage: ${e.message}")
         }
     }
@@ -432,25 +440,49 @@ class AlannaCommand(
     private fun usageError(message: String): Nothing =
         throw UsageError(message = message, statusCode = EXIT_CODE_FATAL_ERROR)
 
+    /**
+     * The single action a parsed command line asks for.
+     */
     private sealed interface CommandAction {
+        /**
+         * Checks for a newer Alanna release without running a validation.
+         */
         data object CheckForUpdates : CommandAction
+        /**
+         * Prints the extracted IR tree(s) without comparing them (`--dump-ir`).
+         */
         data class DumpIr(val request: DumpIrRequest, val format: ReportFormat) : CommandAction
+        /**
+         * Validates once and again on every source change (`--watch`).
+         */
         data class Watch(val request: ValidateRequest, val format: ReportFormat) : CommandAction
+        /**
+         * Runs one validation of the Compose source against the Figma design.
+         */
         data class Validate(val request: ValidateRequest, val format: ReportFormat) : CommandAction
     }
 
+    /**
+     * JSON shape of `--dump-ir --json`, holding the Compose and/or Figma IR tree.
+     */
     @Serializable
     private data class IrDumpOutput(
         val compose: LayoutNode? = null,
         val figma: LayoutNode? = null
     )
 
+    /**
+     * JSON shape of a status line, such as a pipeline error, printed with `--json`.
+     */
     @Serializable
     private data class JsonStatusOutput(
         val status: String,
         val message: String
     )
 
+    /**
+     * Prints the diagnostics or the pipeline error in [reportFormat] and ends with the matching exit code.
+     */
     private fun handleValidationResult(result: ValidationResult, reportFormat: ReportFormat) {
         when (result) {
             is ValidationResult.Success -> {
@@ -480,6 +512,10 @@ class AlannaCommand(
         }
     }
 
+    /**
+     * Prints the extracted IR as JSON or an ASCII tree, or the pipeline error, and ends with
+     * the matching exit code.
+     */
     private fun handleDumpResult(result: DumpIrResult, reportFormat: ReportFormat) {
         when (result) {
             is DumpIrResult.Success -> {
@@ -524,6 +560,10 @@ class AlannaCommand(
         throw ProgramResult(EXIT_CODE_FATAL_ERROR)
     }
 
+    /**
+     * Returns the validation error exit code when there is an error, or a warning with
+     * `--fail-on-warning`, and success otherwise.
+     */
     private fun resolveValidationExitCode(
         diagnostics: List<LayoutDiagnostic>,
         failOnWarning: Boolean
@@ -538,6 +578,9 @@ class AlannaCommand(
         return EXIT_CODE_OK
     }
 
+    /**
+     * Formats the Compose and/or Figma IR as ASCII trees under a heading each.
+     */
     private fun formatAsciiDump(result: DumpIrResult.Success): String = buildString {
         if (result.target.includesCompose) {
             appendLine("=== Compose Canonical IR ===")

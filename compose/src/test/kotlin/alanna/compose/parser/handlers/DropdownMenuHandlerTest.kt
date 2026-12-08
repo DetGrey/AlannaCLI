@@ -115,6 +115,9 @@ class DropdownMenuHandlerTest {
         assertTrue(nodes.isEmpty())
     }
 
+    /**
+     * Creates a context with no composables in scope and an optional block extractor.
+     */
     private fun emptyContext(
         extractBlock: (org.jetbrains.kotlin.psi.KtBlockExpression, TransformContext) -> List<alanna.core.ir.LayoutNode> = { _, _ -> emptyList() }
     ): TransformContext = TransformContext(

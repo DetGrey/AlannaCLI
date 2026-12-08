@@ -1,4 +1,4 @@
-package alanna.watch
+package alanna.cli.watch
 
 import java.io.Closeable
 import java.io.IOException
@@ -96,6 +96,9 @@ class FileSystemWatcher(
         active.set(false)
     }
 
+    /**
+     * Stops the watch loop, cancels every registered directory key and closes the watch service.
+     */
     override fun close() {
         active.set(false)
         synchronized(lock) {
@@ -143,6 +146,9 @@ class FileSystemWatcher(
             fileName.endsWith(".kt", ignoreCase = true)
     }
 
+    /**
+     * Returns the folders to watch: the parent folder of every tracked file and of the Figma file.
+     */
     private fun resolveDesiredDirectories(trackedFiles: Set<Path>): Set<Path> = buildSet {
         for (file in trackedFiles) {
             val parent = file.parent ?: continue
@@ -156,6 +162,9 @@ class FileSystemWatcher(
         }
     }
 
+    /**
+     * Cancels watch keys for folders no longer needed and registers the new ones.
+     */
     private fun syncDirectoryRegistrations(desiredDirectories: Set<Path>) {
         // Cancel stale directory keys no longer needed by the active screen graph.
         val staleDirs = registeredKeys.keys.filter { it !in desiredDirectories }
@@ -186,6 +195,9 @@ class FileSystemWatcher(
         }
     }
 
+    /**
+     * Reports each relevant change in the key's events. An overflow event is reported with a null path.
+     */
     private fun processWatchKey(key: WatchKey, onRelevantChange: (Path?) -> Unit) {
         val dir = key.watchable() as? Path
         for (event in key.pollEvents()) {

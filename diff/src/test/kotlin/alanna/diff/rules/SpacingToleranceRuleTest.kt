@@ -2,6 +2,7 @@ package alanna.diff.rules
 
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
@@ -26,9 +27,9 @@ import alanna.diff.engine.ProjectedSectionSpacing
 import alanna.diff.engine.ValidationContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -48,6 +49,9 @@ class SpacingToleranceRuleTest {
         TextNode(text = "Second", fontSizeSp = IrValue.Known(14f))
     )
 
+    /**
+     * Builds a vertical Figma container with two text children unless other values are given.
+     */
     private fun figmaContainer(
         spacing: IrValue<Spacing> = IrValue.Known(Spacing.Uniform(0f)),
         padding: IrValue<PaddingValues> = IrValue.Known(PaddingValues()),
@@ -65,6 +69,9 @@ class SpacingToleranceRuleTest {
         name = name
     )
 
+    /**
+     * Builds a vertical Compose `Column` with two text children unless other values are given.
+     */
     private fun composeContainer(
         spacing: IrValue<Spacing> = IrValue.Known(Spacing.Uniform(0f)),
         padding: IrValue<PaddingValues> = IrValue.Known(PaddingValues()),
@@ -83,7 +90,7 @@ class SpacingToleranceRuleTest {
         paddingLocations = paddingLocations,
         children = children,
         isScrollable = isScrollable,
-        name = "Column",
+        name = "Column", role = ContainerRole.LAYOUT,
         sourceLocation = SourceLocation("Screen.kt", line, 5)
     )
 

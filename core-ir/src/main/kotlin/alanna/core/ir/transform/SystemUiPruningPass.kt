@@ -81,6 +81,10 @@ private fun LayoutNode.pruneSystemUiAtDepth(
     is TextNode, is LeafNode -> this
 }
 
+/**
+ * Removes overlay nodes named like system UI, e.g. a status bar, within [maxDepth] levels
+ * and prunes the remaining nodes further down.
+ */
 private fun pruneOverlayNodes(
     nodes: List<LayoutNode>,
     depth: Int,

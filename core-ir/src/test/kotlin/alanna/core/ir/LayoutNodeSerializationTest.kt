@@ -1,12 +1,13 @@
 package alanna.core.ir
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class LayoutNodeSerializationTest {
 
@@ -53,6 +54,20 @@ class LayoutNodeSerializationTest {
 
         assertEquals(json.parseToJsonElement(expected), json.parseToJsonElement(encoded))
         assertEquals(node, json.decodeFromString<LayoutNode>(encoded))
+    }
+
+    /**
+     * Checks that a container role is written as its enum name and read back, and that older IR without a role reads as `null`.
+     */
+    @Test
+    fun `container role round trips and older IR without a role reads as null`() {
+        val node = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), role = ContainerRole.SCAFFOLD)
+        val encoded = json.encodeToString<LayoutNode>(node)
+        val older = json.decodeFromString<LayoutNode>("""{"type":"container","direction":"VERTICAL"}""")
+
+        assertEquals("SCAFFOLD", json.parseToJsonElement(encoded).jsonObject["role"]?.jsonPrimitive?.content)
+        assertEquals(node, json.decodeFromString<LayoutNode>(encoded))
+        assertEquals(null, assertIs<ContainerNode>(older).role)
     }
 
     /**
@@ -178,8 +193,9 @@ class LayoutNodeSerializationTest {
     fun `LeafNode with LeafKind IMAGE preserves kind across serialization`() {
         val imageLeaf = LeafNode(kind = LeafKind.IMAGE, name = "HeroBanner")
         val jsonOutput = json.encodeToString<LayoutNode>(imageLeaf)
-        assertTrue(jsonOutput.contains("\"type\": \"leaf\""))
-        assertTrue(jsonOutput.contains("\"kind\": \"IMAGE\""))
+        val encodedObject = json.parseToJsonElement(jsonOutput).jsonObject
+        assertEquals("leaf", encodedObject["type"]?.jsonPrimitive?.content)
+        assertEquals("IMAGE", encodedObject["kind"]?.jsonPrimitive?.content)
 
         val deserialized = json.decodeFromString<LayoutNode>(jsonOutput)
         assertEquals(imageLeaf, deserialized)
@@ -205,7 +221,7 @@ class LayoutNodeSerializationTest {
         )
 
         val encoded = json.encodeToString<LayoutNode>(repeatNode)
-        assertTrue(encoded.contains("\"type\": \"repeat\""))
+        assertEquals("repeat", json.parseToJsonElement(encoded).jsonObject["type"]?.jsonPrimitive?.content)
 
         val deserialized = json.decodeFromString<LayoutNode>(encoded)
         assertEquals(repeatNode, deserialized)
@@ -227,8 +243,9 @@ class LayoutNodeSerializationTest {
         )
 
         val encoded = json.encodeToString<LayoutNode>(node)
-        assertTrue(encoded.contains("\"type\": \"unknown\""))
-        assertTrue(encoded.contains("Figma container lacks Auto Layout direction"))
+        val direction = json.parseToJsonElement(encoded).jsonObject["direction"]?.jsonObject
+        assertEquals("unknown", direction?.get("type")?.jsonPrimitive?.content)
+        assertEquals("Figma container lacks Auto Layout direction", direction?.get("reason")?.jsonPrimitive?.content)
 
         val deserialized = json.decodeFromString<LayoutNode>(encoded)
         assertEquals(node, deserialized)

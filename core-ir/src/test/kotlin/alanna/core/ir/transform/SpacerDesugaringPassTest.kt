@@ -852,6 +852,9 @@ class SpacerDesugaringPassTest {
         fontSizeSp = IrValue.Known(14f)
     )
 
+    /**
+     * Builds a spacer with a fixed size along [direction]. A `STACK` spacer is fixed on both axes.
+     */
     private fun createFixedSpacer(
         direction: LayoutDirection,
         valueDp: Float,

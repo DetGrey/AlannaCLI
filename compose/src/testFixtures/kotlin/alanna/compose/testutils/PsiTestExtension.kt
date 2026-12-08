@@ -1,11 +1,14 @@
 package alanna.compose.testutils
 
 import alanna.compose.parser.ComposeIrTransformer
+import alanna.compose.parser.TransformContext
+import alanna.compose.parser.handlers.ComposableCallHandler
 import alanna.compose.psi.KotlinFileParser
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.PsiEnvironmentManager
 import alanna.compose.psi.TargetComposableResolver
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.SourceLocation
 import alanna.core.ir.ThemeTokensMap
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -80,6 +83,39 @@ class PsiTestEnvironment(
      */
     fun parseCall(code: String): KtCallExpression =
         parseExpression(code) as KtCallExpression
+
+    /**
+     * Parses [code] as one call and runs only [handler] on it, without the full transformer.
+     *
+     * Child lambdas and modifier chains are not transformed, so use this for tests that check
+     * the handler's own node. Tests that need child nodes, local declarations or inlining should
+     * use [createAndTransform].
+     *
+     * @param themeTokens Theme colors the handler can resolve, such as `MaterialTheme.colorScheme.error`.
+     * @param localDeclarations Local `val`s in scope of the call, keyed by name, such as
+     * `colors` for `val colors = MaterialTheme.colorScheme`.
+     * @return The nodes the handler emits for the call.
+     */
+    fun handleCall(
+        handler: ComposableCallHandler,
+        code: String,
+        themeTokens: ThemeTokensMap = ThemeTokensMap(),
+        localDeclarations: Map<String, KtExpression> = emptyMap()
+    ): List<LayoutNode> {
+        val location = SourceLocation("Test.kt", 1, 1)
+        val context = TransformContext(
+            filePath = Path.of("Test.kt"),
+            document = null,
+            intraFileComposables = emptyMap(),
+            inliningStack = mutableSetOf(),
+            extractNodesFromBlock = { _, _ -> emptyList() },
+            parseExpression = { _, _ -> emptyList() },
+            extractSourceLocation = { _, _ -> location },
+            themeTokens = themeTokens,
+            localDeclarations = localDeclarations
+        )
+        return handler.handle(parseCall(code), location, context)
+    }
 }
 
 /**
@@ -93,18 +129,27 @@ class PsiTestExtension : BeforeAllCallback, AfterAllCallback, ParameterResolver 
         private const val ENV_KEY = "PSI_TEST_ENVIRONMENT"
     }
 
+    /**
+     * Creates one PSI environment and stores it in the root store, so all test classes share it.
+     */
     override fun beforeAll(context: ExtensionContext) {
         val envManager = PsiEnvironmentManager()
         val environment = PsiTestEnvironment(envManager)
         context.root.getStore(NAMESPACE).put(ENV_KEY, EnvironmentHolder(environment))
     }
 
+    /**
+     * Closes the shared PSI environment and removes it from the root store.
+     */
     override fun afterAll(context: ExtensionContext) {
         val holder = context.root.getStore(NAMESPACE).get(ENV_KEY, EnvironmentHolder::class.java)
         holder?.environment?.envManager?.close()
         context.root.getStore(NAMESPACE).remove(ENV_KEY)
     }
 
+    /**
+     * Returns true for [PsiTestEnvironment], [KotlinFileParser] and [PsiEnvironmentManager] parameters.
+     */
     override fun supportsParameter(
         parameterContext: ParameterContext,
         extensionContext: ExtensionContext
@@ -115,6 +160,11 @@ class PsiTestExtension : BeforeAllCallback, AfterAllCallback, ParameterResolver 
                 type == PsiEnvironmentManager::class.java
     }
 
+    /**
+     * Returns the shared environment, or its parser or manager, for the requested parameter type.
+     *
+     * @throws IllegalStateException when [beforeAll] has not stored an environment.
+     */
     override fun resolveParameter(
         parameterContext: ParameterContext,
         extensionContext: ExtensionContext
@@ -131,8 +181,14 @@ class PsiTestExtension : BeforeAllCallback, AfterAllCallback, ParameterResolver 
         }
     }
 
+    /**
+     * Wraps the environment so JUnit closes it when the root store is closed.
+     */
     private class EnvironmentHolder(val environment: PsiTestEnvironment) :
         ExtensionContext.Store.CloseableResource {
+        /**
+         * Closes the PSI environment.
+         */
         override fun close() {
             environment.envManager.close()
         }

@@ -1,5 +1,6 @@
-package alanna.orchestrator
+package alanna.cli.orchestrator
 
+import alanna.cli.profiler.PipelinePhase
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
@@ -14,7 +15,6 @@ import alanna.figma.api.FigmaIngestionSource
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.InMemoryFigmaCache
 import alanna.figma.target.FigmaTarget
-import alanna.profiler.PipelinePhase
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -43,6 +43,9 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
     private lateinit var ingestionService: FigmaIngestionService
     private lateinit var orchestrator: ValidationPipelineOrchestrator
 
+    /**
+     * Creates an orchestrator with an in-memory Figma cache, so no test calls the Figma API.
+     */
     @BeforeEach
     fun setUp() {
         inMemoryCache = InMemoryFigmaCache()
@@ -57,6 +60,9 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         )
     }
 
+    /**
+     * Closes the ingestion service and its HTTP client.
+     */
     @AfterEach
     fun tearDown() {
         ingestionService.close()
@@ -635,6 +641,11 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         assertEquals(11, tokenWarning.sourceLocation?.line)
     }
 
+    /**
+     * Writes a Compose screen and a Figma node whose spacing between two children differs.
+     *
+     * @return The Compose file path and the Figma JSON file path.
+     */
     private fun createTwoChildSpacingMismatchFixture(tempDir: Path): Pair<Path, Path> {
         val composeFile = tempDir.resolve("SpacingScreen.kt")
         Files.writeString(

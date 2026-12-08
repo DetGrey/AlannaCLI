@@ -144,6 +144,9 @@ class MultiFileFeasibilityTest {
         val iterations: Int
     )
 
+    /**
+     * Filters third-party library imports and resolves local project imports.
+     */
     @Test
     @DisplayName("Unit: Filters third-party library imports and resolves local project imports")
     fun `resolves local project imports and filters third-party dependencies`(
@@ -189,6 +192,9 @@ class MultiFileFeasibilityTest {
         assertFalse(resolved.any { it.toString().contains("Date") }, "Should not resolve java classes to files")
     }
 
+    /**
+     * Resolves intra-package sibling composables without imports.
+     */
     @Test
     @DisplayName("Unit: Resolves intra-package sibling composables without imports")
     fun `resolves intra-package sibling composables without explicit import statements`(
@@ -229,6 +235,9 @@ class MultiFileFeasibilityTest {
         assertTrue(siblings.contains(siblingFile), "Expected sibling FeatureCard.kt to be resolved")
     }
 
+    /**
+     * Benchmark 1: Synthetic scaling linearity across 1 to 5 Compose files (~150 lines each).
+     */
     @Test
     @DisplayName("Benchmark 1: Synthetic scaling linearity across 1 to 5 Compose files (~150 lines each)")
     fun `benchmark synthetic scaling linearity across 1 to 5 compose files`(
@@ -297,6 +306,9 @@ class MultiFileFeasibilityTest {
         println("==========================================================================================\n")
     }
 
+    /**
+     * Benchmark 2: Theme discovery and token extraction latency across 3 search strategies.
+     */
     @Test
     @DisplayName("Benchmark 2: Theme discovery and token extraction latency across 3 search strategies")
     fun `benchmark theme discovery and token extraction across search strategies`(
@@ -411,6 +423,9 @@ class MultiFileFeasibilityTest {
         println("==========================================================================================\n")
     }
 
+    /**
+     * Benchmark 3: Real-World Android Screen Multi-File Inlining (lifetogether & a-bookshelf).
+     */
     @Test
     @DisplayName("Benchmark 3: Real-World Android Screen Multi-File Inlining (lifetogether & a-bookshelf)")
     fun `benchmark real-world android screen multi-file inlining and token extraction`(
@@ -559,6 +574,10 @@ class MultiFileFeasibilityTest {
         println("==========================================================================================\n")
     }
 
+    /**
+     * Measures the full Compose transform with multi-file inlining for one screen and prints the
+     * timing statistics after a warm-up.
+     */
     private fun benchmarkProductionPipeline(
         scenarioName: String,
         screenPath: Path,
@@ -601,6 +620,10 @@ class MultiFileFeasibilityTest {
         )
     }
 
+    /**
+     * Measures import resolution, sibling lookup and theme parsing for one screen of a real
+     * project and prints the timing statistics after a warm-up.
+     */
     private fun benchmarkRealProjectScreen(
         projectName: String,
         screenPath: Path,
@@ -756,6 +779,9 @@ class MultiFileFeasibilityTest {
         return null
     }
 
+    /**
+     * Generates a synthetic Compose file of about 150 lines. [index] makes the names unique.
+     */
     private fun generateSyntheticComposeFile(index: Int): String {
         return """
         package com.example.benchmark

@@ -1,11 +1,11 @@
-package alanna.orchestrator
+package alanna.cli.orchestrator
 
+import alanna.cli.profiler.PipelineProfile
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.dump.toCompilerPrefix
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.engine.LayoutDiagnostic
-import alanna.profiler.PipelineProfile
 import java.nio.file.Path
 
 /**

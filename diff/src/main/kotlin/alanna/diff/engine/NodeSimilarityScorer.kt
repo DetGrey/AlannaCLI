@@ -129,6 +129,10 @@ object NodeSimilarityScorer {
         }
     }
 
+    /**
+     * Finds the strongest evidence that two containers belong together: a matching name,
+     * shared texts, or a compatible direction.
+     */
     private fun compareContainers(figma: ContainerNode, compose: ContainerNode): SiblingMatchEvidence {
         if (hasMatchingLabel(figma.name, compose.name)) {
             return SiblingMatchEvidence.NAME_MATCH
@@ -235,6 +239,10 @@ object NodeSimilarityScorer {
         else -> SiblingMatchEvidence.TYPE_ONLY
     }
 
+    /**
+     * Compares two leaves by kind and name. Pairs of different or generic kinds rank below
+     * pairs of the same kind.
+     */
     private fun compareLeaves(figma: LeafNode, compose: LeafNode): SiblingMatchEvidence {
         if (!isCompatibleLeafKind(figma.kind, compose.kind)) return SiblingMatchEvidence.INCOMPATIBLE_TYPES
         val nameMatch = compareNames(figma.name, compose.name)
@@ -405,6 +413,9 @@ object NodeSimilarityScorer {
         return overlap
     }
 
+    /**
+     * Collects the literal texts under [root], trimmed and in lower case, up to a fixed limit.
+     */
     private fun collectKnownTexts(root: ContainerNode, maxDepth: Int = MAX_TEXT_SCAN_DEPTH): Set<String> {
         val texts = LinkedHashSet<String>()
         forEachBoundedNode(
@@ -654,6 +665,9 @@ object NodeSimilarityScorer {
         return score.coerceAtLeast(0)
     }
 
+    /**
+     * Adds a bonus for each kind of content (text, image, icon, nested container) both profiles hold.
+     */
     private fun scoreCompositionOverlap(
         figmaProfile: CompositionProfile,
         templateProfile: CompositionProfile
@@ -695,6 +709,9 @@ object NodeSimilarityScorer {
         return score
     }
 
+    /**
+     * Which kinds of content a container holds, used to compare two containers.
+     */
     private data class CompositionProfile(
         val hasText: Boolean,
         val hasImage: Boolean,
@@ -702,6 +719,9 @@ object NodeSimilarityScorer {
         val hasNestedContainer: Boolean
     )
 
+    /**
+     * Records which kinds of content the children of [root] hold, stopping once all are found.
+     */
     private fun collectCompositionProfile(root: ContainerNode): CompositionProfile {
         var hasText = false
         var hasImage = false
@@ -759,6 +779,10 @@ object NodeSimilarityScorer {
         return total
     }
 
+    /**
+     * Scores two containers by direction and children. Direction is skipped when either side
+     * is unknown, e.g. a design frame without Auto Layout.
+     */
     private fun scoreContainers(
         figma: ContainerNode,
         compose: ContainerNode,
@@ -802,6 +826,9 @@ object NodeSimilarityScorer {
         return abs(designSize - composeSize) < FONT_SIZE_TOLERANCE_SP
     }
 
+    /**
+     * Scores two texts by their content, with less for a case-insensitive match, and by name.
+     */
     private fun scoreTexts(figma: TextNode, compose: TextNode): Int {
         var score = SCORE_SAME_TYPE
         val figmaText = figma.text.trim()
@@ -841,6 +868,9 @@ object NodeSimilarityScorer {
         return score
     }
 
+    /**
+     * Scores a design node against the first node of each branch and returns the best score.
+     */
     private fun scoreChoiceAgainstSingle(
         figma: LayoutNode,
         choice: ChoiceNode,

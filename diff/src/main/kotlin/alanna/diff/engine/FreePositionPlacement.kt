@@ -218,8 +218,8 @@ internal object FreePositionPlacement {
         val icon = composeEdge as? LeafNode ?: return inset
         if (glyph.kind != LeafKind.ICON || icon.kind != LeafKind.ICON) return inset
         // Only a plain literal such as `padding(start = 20.dp)` is placed in the range.
-        val composeInset = composePadding?.takeIf { it.contributions[edge].isNullOrEmpty() }?.baseLiteralDp(edge)
-            ?: return inset
+        if (composePadding == null || !composePadding.contributions[edge].isNullOrEmpty()) return inset
+        val composeInset = composePadding.baseLiteralDp(edge)
         val glyphBounds = hints.findDesignBounds(glyph) ?: return inset
         // `Icon(Modifier.size(20.dp))` has a fixed 20dp box.
         val box = (icon.constraints.horizontal.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()

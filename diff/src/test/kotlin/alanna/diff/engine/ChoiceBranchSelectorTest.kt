@@ -5,6 +5,7 @@ import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafKind
@@ -348,12 +349,12 @@ class ChoiceBranchSelectorTest {
         )
         val planningList = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "LazyColumn",
+            name = "LazyColumn", role = ContainerRole.LAZY_LIST,
             children = listOf(RepeatNode(listOf(text("PlanningCategory")), count = IrValue.Unknown()))
         )
         val shoppingList = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "LazyColumn",
+            name = "LazyColumn", role = ContainerRole.LAZY_LIST,
             children = listOf(
                 text("Estimated Total"),
                 text("Bought"),
@@ -387,7 +388,7 @@ class ChoiceBranchSelectorTest {
         val ring = StyleProperties(border = IrValue.Known(BorderStroke(2f, ColorValue.Literal("#1F000000"))))
         val ellipse = LeafNode(kind = LeafKind.GENERIC, name = "Ellipse 2", style = ring)
         val checked = ChoiceBranch(listOf(
-            ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), name = "Box",
+            ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), name = "Box", role = ContainerRole.LAYOUT,
                 children = listOf(LeafNode(kind = LeafKind.ICON, name = "Icon")))
         ))
         val empty = ChoiceBranch(listOf(

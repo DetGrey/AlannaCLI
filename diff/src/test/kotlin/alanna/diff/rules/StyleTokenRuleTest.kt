@@ -35,6 +35,9 @@ class StyleTokenRuleTest {
     private val rule = StyleTokenRule()
     private val defaultContext = ValidationContext()
 
+    /**
+     * Builds a vertical Figma container with the given style and constraints.
+     */
     private fun figmaContainer(
         style: StyleProperties = StyleProperties(),
         constraints: SizingConstraints = SizingConstraints(),
@@ -59,6 +62,9 @@ class StyleTokenRuleTest {
         sourceLocation = SourceLocation("Card.kt", line, 9)
     )
 
+    /**
+     * Builds a Figma text node with the given style values.
+     */
     private fun figmaText(
         fontSizeSp: IrValue<Float> = IrValue.Known(16f),
         fontWeight: IrValue<Int> = IrValue.Known(400),
@@ -74,6 +80,9 @@ class StyleTokenRuleTest {
         name = name
     )
 
+    /**
+     * Builds a Compose text node with the given style values and a source location.
+     */
     private fun composeText(
         fontSizeSp: IrValue<Float> = IrValue.Known(16f),
         fontWeight: IrValue<Int> = IrValue.Known(400),

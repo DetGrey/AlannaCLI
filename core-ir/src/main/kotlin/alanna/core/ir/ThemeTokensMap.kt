@@ -16,23 +16,6 @@ data class ThemeTokensMap(
     val palette: Map<String, String> = emptyMap()
 ) {
     /**
-     * Resolves a token name to its hex string, prioritizing active color schemes before falling back to [palette].
-     */
-    fun resolveColorHex(tokenName: String, isDark: Boolean = false): String? =
-        if (isDark) dark[tokenName] ?: light[tokenName] ?: palette[tokenName]
-        else light[tokenName] ?: palette[tokenName]
-
-    /**
-     * Resolves a shape token name (e.g. "large", "medium") to its resolved [CornerRadius].
-     */
-    fun resolveShape(tokenName: String): CornerRadius? = shapes[tokenName]
-
-    /**
-     * Resolves a dimension token name to its resolved dp value.
-     */
-    fun resolveDimension(tokenName: String): Float? = dimensions[tokenName]
-
-    /**
      * Enriches an existing [DimensionValue.TokenRef] with the resolved dp value if present.
      */
     fun resolveDimensionToken(token: DimensionValue.TokenRef): DimensionValue.TokenRef {

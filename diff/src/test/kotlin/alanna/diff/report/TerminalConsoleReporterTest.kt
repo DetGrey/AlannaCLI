@@ -303,12 +303,18 @@ class TerminalConsoleReporterTest {
     }
 
     companion object {
+        /**
+         * Supplies the cases for `applies expected ANSI color per severity and strips escapes when disabled`.
+         */
         @JvmStatic
         fun severityColorCases(): List<Arguments> = listOf(
             Arguments.of(DiagnosticSeverity.ERROR, TerminalConsoleReporter.ANSI_RED),
             Arguments.of(DiagnosticSeverity.WARNING, TerminalConsoleReporter.ANSI_YELLOW)
         )
 
+        /**
+         * Supplies the cases for `formats optional Figma node traceability suffix cleanly`.
+         */
         @JvmStatic
         fun figmaReferenceCases(): List<Arguments> = listOf(
             Arguments.of("HeaderColumn", "1:46", " (Figma: HeaderColumn [1:46])"),
@@ -318,6 +324,9 @@ class TerminalConsoleReporterTest {
             Arguments.of("   ", "\t", "")
         )
 
+        /**
+         * Supplies the cases for `formats summary line with accurate singular plural grammar and severity color`.
+         */
         @JvmStatic
         fun summaryCases(): List<Arguments> = listOf(
             Arguments.of(0, 1, "Summary: 0 errors, 1 warning.", TerminalConsoleReporter.ANSI_YELLOW),

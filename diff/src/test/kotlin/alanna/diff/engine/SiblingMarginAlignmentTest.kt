@@ -1,11 +1,12 @@
 package alanna.diff.engine
 
 import alanna.core.ir.BackgroundStyle
-import alanna.core.ir.ColorValue
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DesignVerticalBounds
@@ -56,7 +57,7 @@ class SiblingMarginAlignmentTest {
         val missingId = listOf("upper", "lower")[missingRow]
 
         assertTrue(compare(missingRow = missingRow).diagnostics.any {
-            it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == missingId
+            it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == missingId
         })
     }
 
@@ -67,7 +68,7 @@ class SiblingMarginAlignmentTest {
     @CsvSource("true, false", "false, true")
     fun `reports an independent visible layer but not a confirmed shadow`(confirmedShadow: Boolean, expected: Boolean) {
         val reportsLayer = compare(confirmedShadow = confirmedShadow).diagnostics.any {
-            it.ruleId == IRConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "surface-layer"
+            it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "surface-layer"
         }
 
         assertEquals(expected, reportsLayer)
@@ -169,19 +170,19 @@ class SiblingMarginAlignmentTest {
         val lazyList = column("compose-list", listOf(summary, repeated)).copy(isLazyContainer = true)
         val composeCardForm = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Card",
+            name = "Card", role = ContainerRole.SURFACE,
             style = surface,
             children = listOf(
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
-                    name = "Column",
+                    name = "Column", role = ContainerRole.LAYOUT,
                     padding = IrValue.Known(PaddingValues.all(8f)),
                     children = listOf(row("Add row", "Add item..."), row("Price row", "Price (kr.)"))
                 )
             )
         )
         val composeFooter = column("footer", listOf(composeCardForm))
-        val scaffold = ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), name = "Scaffold", children = listOf(lazyList, composeFooter))
+        val scaffold = ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), name = "Scaffold", role = ContainerRole.SCAFFOLD, children = listOf(lazyList, composeFooter))
         val hints = LayoutMatchHints(
             designSections = mapOf(
                 "list" to DesignSectionHints(null, true),
@@ -218,7 +219,7 @@ class SiblingMarginAlignmentTest {
 
         val composeHeader = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Card",
+            name = "Card", role = ContainerRole.SURFACE,
             style = surface,
             padding = IrValue.Known(PaddingValues(bottomDp = 8f)),
             sourceLocation = SourceLocation("Screen.kt", 10, 5),
@@ -270,10 +271,11 @@ class SiblingMarginAlignmentTest {
         val reviewControl = if (surfacePrevious) {
             val control = reviewPlaceholder.copy(
                 name = "Surface",
+                role = ContainerRole.SURFACE,
                 direction = IrValue.Known(LayoutDirection.VERTICAL),
                 style = surface,
                 sourceLocation = SourceLocation("Review.kt", 12, 4),
-                children = listOf(row("Row", "Review").copy(padding = IrValue.Known(PaddingValues(bottomDp = 7f))))
+                children = listOf(row("Row", "Review").copy(role = ContainerRole.LAYOUT, padding = IrValue.Known(PaddingValues(bottomDp = 7f))))
             )
             ChoiceNode(listOf(ChoiceBranch(listOf(control)), ChoiceBranch(emptyList())))
         } else reviewPlaceholder

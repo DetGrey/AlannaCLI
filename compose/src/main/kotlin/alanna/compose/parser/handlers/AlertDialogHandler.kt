@@ -8,10 +8,17 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
 
-/** Extracts the visual slots of a Material AlertDialog. */
-class AlertDialogHandler : ComposableCallHandler { //TODO skal måske senere blive til en DialogHandler som kan klare flere forskellige
+/**
+ * Extracts the visual slots of a Material AlertDialog.
+ */
+// TODO: Consider replacing this with a general DialogHandler that supports several dialog types.
+class AlertDialogHandler : ComposableCallHandler {
     override val supportedCallees: Set<String> = setOf("AlertDialog")
 
+    /**
+     * Maps `AlertDialog` to a vertical container with its title, its text and a row holding
+     * the dismiss and confirm buttons.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,

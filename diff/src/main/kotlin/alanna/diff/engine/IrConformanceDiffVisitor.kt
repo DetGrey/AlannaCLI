@@ -3,6 +3,7 @@ package alanna.diff.engine
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ComposeMatchHints
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
@@ -22,7 +23,7 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectDirectSuggestedTokenWarnings
-import alanna.diff.engine.IRConformanceDiffVisitor.Companion.MAX_ROOT_UNWRAP_HOPS
+import alanna.diff.engine.IrConformanceDiffVisitor.Companion.MAX_ROOT_UNWRAP_HOPS
 
 /**
  * Walks the Figma and Compose layout trees together (Terence Parr's External Visitor,
@@ -37,7 +38,7 @@ import alanna.diff.engine.IRConformanceDiffVisitor.Companion.MAX_ROOT_UNWRAP_HOP
  *
  * Calls [nodePairEvaluator] to check node pairs and adds the findings to [DiagnosticCollector].
  */
-class IRConformanceDiffVisitor(
+class IrConformanceDiffVisitor(
     private val nodePairEvaluator: NodePairEvaluator = NodePairEvaluator.NO_OP,
     private val childAlignmentStrategy: ChildAlignmentStrategy = SequentialChildAlignmentStrategy(),
     private val choiceBranchSelector: ChoiceBranchSelector = ChoiceBranchSelector(),
@@ -190,7 +191,7 @@ class IRConformanceDiffVisitor(
             }
 
             if (primary == null || optionalSiblings.isEmpty()) return null
-            if (primary.name != "Scaffold" && primary.children.size < 2) return null
+            if (primary.role != ContainerRole.SCAFFOLD && primary.children.size < 2) return null
             if (hasOptionalSiblingSemanticMatch(figma, primary, optionalSiblings)) return null
             return primary
         }
@@ -309,98 +310,143 @@ class IRConformanceDiffVisitor(
         ) {
             emitActiveSuggestedTokenWarnings(compose, context, collector)
             if (figma is ContainerNode && compose is ContainerNode) {
-                val strippedOuter = stripDesignShadowLayers(figma, context.matchHints)
-                val strippedChildren = stripChildDesignShadowLayers(strippedOuter.children, context.matchHints)
-                val preparedFigma = strippedOuter.copy(children = strippedChildren)
-                val effectiveCompose = foldSingleChildComposeContainer(
-                    // `Column { Row(); HorizontalDivider() }` against a design frame with a stroke is
-                    // compared as the column with a border, so the row pairs with the frame's child.
-                    compose = foldEdgeDividerIntoBorder(compose, preparedFigma),
-                    figma = preparedFigma,
-                    matchHints = context.matchHints,
-                    isTopAppBarSlot = context.parentIsTopAppBar
-                ) as ContainerNode
-                val unfoldedFigma = foldSingleChildFigmaContainer(
-                    figma = preparedFigma,
-                    compose = effectiveCompose,
-                    matchHints = context.matchHints
-                ) as ContainerNode
-                val keepWrappedMargin = SiblingMarginAlignment.hasMatchingWrappedSection(
-                    unfoldedFigma,
-                    effectiveCompose,
-                    context.matchHints
-                )
-                val groupedFigma = if (keepWrappedMargin) FigmaGroupingFold(unfoldedFigma)
-                    else foldFigmaGroupingWrappers(unfoldedFigma, effectiveCompose, context.matchHints)
-                val foldedFigma = normalizeFigmaIconBoxContainer(
-                    figma = groupedFigma.container,
-                    compose = effectiveCompose,
-                    matchHints = context.matchHints
-                )
-                val groupedPrices = separateTrailingGroup(foldedFigma, effectiveCompose, context.matchHints)
-                // `Row(Modifier.padding(end = 16.dp)) { ...; Row { ... } }` against a design row whose last
-                // child holds the 16dp end inset: the inset is moved onto the design row before pairing.
-                val contentFigma = moveEdgeChildInsetToParent(
-                    stripDesignShadowLayers(groupedPrices, context.matchHints), effectiveCompose, context.toleranceDp
-                )
-                val alignableChildren = stripChildDesignShadowLayers(contentFigma.children, context.matchHints)
-                val alignment = childAlignmentStrategy.alignWithMetadata(
-                    figmaChildren = alignableChildren,
-                    composeChildren = effectiveCompose.children,
-                    figmaDirection = contentFigma.direction,
-                    matchHints = context.matchHints,
-                    // A custom bar such as `AppTopBar { Row { Box(weight) ... } }` needs slot folding while
-                    // its children are paired, not only after, or a changed label breaks the slot pairing.
-                    isTopAppBarParent = isBarContainer(compose, context.matchHints) ||
-                        isBarContainer(effectiveCompose, context.matchHints)
-                )
-                val siblingMargins = SiblingMarginAlignment.align(effectiveCompose, alignment.steps, context)
-                val steps = siblingMargins?.steps ?: if (effectiveCompose.name == "Scaffold")
-                    ScaffoldContentAlignment.align(alignment.steps, effectiveCompose, context.matchHints)
-                    else alignment.steps
-                val reportsMissingLabel = groupedFigma.missingLabel != null && steps.any {
-                    it is ChildAlignmentStep.UnmatchedFigma && it.figma === groupedFigma.missingLabel
-                }
-                val evaluationContext = if (alignment.unwrappedComposeWrappers || reportsMissingLabel ||
-                    hasNestedBottomBar(contentFigma, steps, alignment, context.matchHints.compose)
-                ) {
-                    context.copy(skipChildCountCheck = true)
-                } else {
-                    context
-                }
-                val centeredSlot = hasCenteredTextSlot(contentFigma, effectiveCompose, steps, context)
-                val designForRules = when {
-                    centeredSlot -> withoutCenteredTextPadding(contentFigma)
-                    // A design child that fills a centred row with equal top and bottom padding sits where
-                    // a hugging child centred by `verticalAlignment = CenterVertically` sits.
-                    isCenteredFillLikeHug(contentFigma, effectiveCompose, context) ->
-                        withComposeVerticalPlacement(contentFigma, effectiveCompose)
-                    else -> contentFigma
-                }.let { design ->
-                    // A frame without Auto Layout places this child by position, not by padding.
-                    val freeParent = context.freePositionParent
-                    val sectionBounds = context.sectionBounds
-                    when {
-                        context.matchHints.compose.navigationRegion(compose) != null -> design
-                        // A row of loose layers, e.g. `Icon, Text, Icon` for a padded `Row`, is placed from the
-                        // edges of the painted card, not from the design group that hugs its layers.
-                        sectionBounds != null && design.direction.knownValue() == LayoutDirection.HORIZONTAL ->
-                            FreePositionPlacement.withSurfaceInset(
-                                design, effectiveCompose, sectionBounds, context.parentSurfaceBounds, context.matchHints
-                            )
-                        freeParent == null -> design
-                        else -> FreePositionPlacement.withPositionInset(
-                            design, compose, effectiveCompose, freeParent, context.matchHints, context.toleranceDp,
-                            sectionBounds
-                        )
-                    }
-                }
-                collector.addAll(nodePairEvaluator.evaluate(designForRules, effectiveCompose, evaluationContext))
-                siblingMargins?.gaps?.let(collector::addAll)
-                scheduleAlignedSteps(contentFigma, effectiveCompose, steps, context, collector, centeredSlot)
+                visitContainerPair(figma, compose, context, collector)
                 return
             }
             collector.addAll(nodePairEvaluator.evaluate(figma, compose, context))
+        }
+
+        /**
+         * Checks two containers: folds wrappers on both sides, pairs their children, runs the rules on
+         * the containers and schedules the child pairs.
+         */
+        private fun visitContainerPair(
+            figma: ContainerNode,
+            compose: ContainerNode,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
+            val prepared = prepareContainerPair(figma, compose, context)
+            val effectiveCompose = prepared.compose
+            val contentFigma = prepared.contentFigma
+            val alignment = childAlignmentStrategy.alignWithMetadata(
+                figmaChildren = stripChildDesignShadowLayers(contentFigma.children, context.matchHints),
+                composeChildren = effectiveCompose.children,
+                figmaDirection = contentFigma.direction,
+                matchHints = context.matchHints,
+                // A custom bar such as `AppTopBar { Row { Box(weight) ... } }` needs slot folding while
+                // its children are paired, not only after, or a changed label breaks the slot pairing.
+                isTopAppBarParent = isBarContainer(compose, context.matchHints) ||
+                    isBarContainer(effectiveCompose, context.matchHints)
+            )
+            val siblingMargins = SiblingMarginAlignment.align(effectiveCompose, alignment.steps, context)
+            val steps = siblingMargins?.steps ?: if (effectiveCompose.role == ContainerRole.SCAFFOLD)
+                ScaffoldContentAlignment.align(alignment.steps, effectiveCompose, context.matchHints)
+                else alignment.steps
+            val reportsMissingLabel = prepared.missingLabel != null && steps.any {
+                it is ChildAlignmentStep.UnmatchedFigma && it.figma === prepared.missingLabel
+            }
+            // Folded wrappers and a reported missing label change the child count, so it is not compared again.
+            val evaluationContext = if (alignment.unwrappedComposeWrappers || reportsMissingLabel ||
+                hasNestedBottomBar(contentFigma, steps, alignment, context.matchHints.compose)
+            ) {
+                context.copy(skipChildCountCheck = true)
+            } else {
+                context
+            }
+            val centeredSlot = hasCenteredTextSlot(contentFigma, effectiveCompose, steps, context)
+            val designForRules = resolveDesignForRules(contentFigma, compose, effectiveCompose, context, centeredSlot)
+            collector.addAll(nodePairEvaluator.evaluate(designForRules, effectiveCompose, evaluationContext))
+            siblingMargins?.gaps?.let(collector::addAll)
+            scheduleAlignedSteps(contentFigma, effectiveCompose, steps, context, collector, centeredSlot)
+        }
+
+        /**
+         * Folds the wrappers of both containers so their children can be paired: design shadow layers,
+         * single-child wrappers, design grouping frames, icon boxes and edge insets.
+         *
+         * @return The Compose container and the design container to compare, with a design label
+         * that grouping left without a Compose partner.
+         */
+        private fun prepareContainerPair(
+            figma: ContainerNode,
+            compose: ContainerNode,
+            context: ValidationContext
+        ): PreparedContainerPair {
+            val strippedOuter = stripDesignShadowLayers(figma, context.matchHints)
+            val strippedChildren = stripChildDesignShadowLayers(strippedOuter.children, context.matchHints)
+            val preparedFigma = strippedOuter.copy(children = strippedChildren)
+            val effectiveCompose = foldSingleChildComposeContainer(
+                // `Column { Row(); HorizontalDivider() }` against a design frame with a stroke is
+                // compared as the column with a border, so the row pairs with the frame's child.
+                compose = foldEdgeDividerIntoBorder(compose, preparedFigma),
+                figma = preparedFigma,
+                matchHints = context.matchHints,
+                isTopAppBarSlot = context.parentIsTopAppBar
+            ) as ContainerNode
+            val unfoldedFigma = foldSingleChildFigmaContainer(
+                figma = preparedFigma,
+                compose = effectiveCompose,
+                matchHints = context.matchHints
+            ) as ContainerNode
+            val keepWrappedMargin = SiblingMarginAlignment.hasMatchingWrappedSection(
+                unfoldedFigma,
+                effectiveCompose,
+                context.matchHints
+            )
+            val groupedFigma = if (keepWrappedMargin) FigmaGroupingFold(unfoldedFigma)
+                else foldFigmaGroupingWrappers(unfoldedFigma, effectiveCompose, context.matchHints)
+            val foldedFigma = normalizeFigmaIconBoxContainer(
+                figma = groupedFigma.container,
+                compose = effectiveCompose,
+                matchHints = context.matchHints
+            )
+            val groupedPrices = separateTrailingGroup(foldedFigma, effectiveCompose, context.matchHints)
+            // `Row(Modifier.padding(end = 16.dp)) { ...; Row { ... } }` against a design row whose last
+            // child holds the 16dp end inset: the inset is moved onto the design row before pairing.
+            val contentFigma = moveEdgeChildInsetToParent(
+                stripDesignShadowLayers(groupedPrices, context.matchHints), effectiveCompose, context.toleranceDp
+            )
+            return PreparedContainerPair(effectiveCompose, contentFigma, groupedFigma.missingLabel)
+        }
+
+        /**
+         * Returns the design container the rules compare with the Compose container. Padding that only
+         * centres a text slot is removed, and a container placed by position without Auto Layout gets
+         * the inset its position implies.
+         */
+        private fun resolveDesignForRules(
+            contentFigma: ContainerNode,
+            compose: ContainerNode,
+            effectiveCompose: ContainerNode,
+            context: ValidationContext,
+            centeredSlot: Boolean
+        ): ContainerNode {
+            val design = when {
+                centeredSlot -> withoutCenteredTextPadding(contentFigma)
+                // A design child that fills a centred row with equal top and bottom padding sits where
+                // a hugging child centred by `verticalAlignment = CenterVertically` sits.
+                isCenteredFillLikeHug(contentFigma, effectiveCompose, context) ->
+                    withComposeVerticalPlacement(contentFigma, effectiveCompose)
+                else -> contentFigma
+            }
+            // A frame without Auto Layout places this child by position, not by padding.
+            val freeParent = context.freePositionParent
+            val sectionBounds = context.sectionBounds
+            return when {
+                context.matchHints.compose.navigationRegion(compose) != null -> design
+                // A row of loose layers, e.g. `Icon, Text, Icon` for a padded `Row`, is placed from the
+                // edges of the painted card, not from the design group that hugs its layers.
+                sectionBounds != null && design.direction.knownValue() == LayoutDirection.HORIZONTAL ->
+                    FreePositionPlacement.withSurfaceInset(
+                        design, effectiveCompose, sectionBounds, context.parentSurfaceBounds, context.matchHints
+                    )
+                freeParent == null -> design
+                else -> FreePositionPlacement.withPositionInset(
+                    design, compose, effectiveCompose, freeParent, context.matchHints, context.toleranceDp,
+                    sectionBounds
+                )
+            }
         }
 
         /**
@@ -411,7 +457,7 @@ class IRConformanceDiffVisitor(
          * @param hints Comparison hints holding the marked navigation regions.
          */
         private fun isBarContainer(compose: LayoutNode, hints: LayoutMatchHints): Boolean =
-            compose.name in TOP_APP_BAR_CONTAINER_NAMES || hints.compose.navigationRegion(compose) != null
+            (compose as? ContainerNode)?.role == ContainerRole.TOP_APP_BAR || hints.compose.navigationRegion(compose) != null
 
         /** Identifies an undecorated input slot whose sole optional label is centered by its Compose row. */
         private fun hasCenteredTextSlot(
@@ -420,7 +466,7 @@ class IRConformanceDiffVisitor(
             steps: List<ChildAlignmentStep>,
             context: ValidationContext
         ): Boolean {
-            if (!context.parentComposeCentersTextVertically || compose.name != "Box" ||
+            if (!context.parentComposeCentersTextVertically || !compose.isPlainStack ||
                 compose.constraints.weight.knownValue()?.fill?.knownValue() != true ||
                 compose.constraints.vertical != IrValue.Absent ||
                 context.matchHints.findDesignSection(figma)?.isUndecoratedFrame != true
@@ -785,7 +831,8 @@ class IRConformanceDiffVisitor(
                 id = node.id,
                 name = node.name,
                 sourceLocation = node.sourceLocation,
-                style = StyleProperties(background = node.style.background)
+                style = StyleProperties(background = node.style.background),
+                role = node.role
             )
             return shell(figma) to shell(item)
         }
@@ -833,6 +880,22 @@ class IRConformanceDiffVisitor(
         }
     }
 
+    /**
+     * A container pair after wrapper folding.
+     *
+     * @property compose Compose container to compare.
+     * @property contentFigma Design container to compare.
+     * @property missingLabel Design text that grouping kept apart because Compose has no partner for it.
+     */
+    private data class PreparedContainerPair(
+        val compose: ContainerNode,
+        val contentFigma: ContainerNode,
+        val missingLabel: TextNode?
+    )
+
+    /**
+     * Builds the diagnostic for a pair whose node types differ, e.g. a text against a container.
+     */
     private fun buildTypeMismatch(figma: LayoutNode, compose: LayoutNode): LayoutDiagnostic {
         val expected = describeType(figma)
         val actual = describeType(compose)

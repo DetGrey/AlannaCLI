@@ -1,7 +1,6 @@
 package alanna.core.ir.dump
 
 import alanna.core.ir.SourceLocation
-import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
@@ -43,9 +42,11 @@ class SourceLocationFormatterTest {
         assertEquals("[$expectedPath:42:1]", location.toBracketedString(baseDir))
     }
 
+    /**
+     * Checks that a path that is already relative is printed unchanged.
+     */
     @Test
-    @DisplayName("handles already relative path cleanly")
-    fun handlesAlreadyRelativePath() {
+    fun `handles already relative path cleanly`() {
         val location = SourceLocation(
             file = "src/main/Screen.kt",
             line = 1,

@@ -176,6 +176,10 @@ class ChoiceBranchSelector(
         return choice.branches + ChoiceBranch(emptyList())
     }
 
+    /**
+     * Scores a branch against one design node. A branch with several nodes, e.g. an early
+     * return guard, is compared with the design node's children.
+     */
     private fun scoreSingleNodeBranch(figmaNode: LayoutNode, branch: ChoiceBranch): Int {
         if (branch.nodes.isEmpty()) return EMPTY_SINGLE_NODE_BRANCH_SCORE
         if (branch.nodes.size == 1) {
@@ -188,6 +192,10 @@ class ChoiceBranchSelector(
         return scorer.scoreNodePair(figmaNode, branch.nodes.first())
     }
 
+    /**
+     * Scores a branch against the next design siblings. A branch of containers only wins over
+     * an empty alternative when there is evidence beyond the container type.
+     */
     private fun scoreContainerBranch(
         branch: ChoiceBranch,
         lookaheadSiblings: List<LayoutNode>,

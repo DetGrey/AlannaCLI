@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ColorValue
@@ -9,7 +8,6 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.SizingRule
-import alanna.core.ir.SourceLocation
 import alanna.core.ir.ThemeTokensMap
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -30,24 +28,12 @@ import kotlin.test.assertIs
 class VisualLeafHandlerTest {
 
     private val handler = VisualLeafHandler()
-    private val dummyLocation = SourceLocation("Test.kt", 1, 1)
 
-    private fun testContext(
-        themeTokens: ThemeTokensMap = ThemeTokensMap(
-            light = mapOf("error" to "#FFB00020"),
-            dark = mapOf("error" to "#FFCF6679")
-        )
-    ): TransformContext =
-        TransformContext(
-            filePath = Path.of("Test.kt"),
-            document = null,
-            intraFileComposables = emptyMap(),
-            inliningStack = mutableSetOf(),
-            extractNodesFromBlock = { _, _ -> emptyList() },
-            parseExpression = { _, _ -> emptyList() },
-            extractSourceLocation = { _, _ -> dummyLocation },
-            themeTokens = themeTokens
-        )
+    /** Theme with only the `error` color, used to check tint resolution. */
+    private val errorTheme = ThemeTokensMap(
+        light = mapOf("error" to "#FFB00020"),
+        dark = mapOf("error" to "#FFCF6679")
+    )
 
     /**
      * Verifies that visual leaf composables transform into a LeafNode with the expected LeafKind.
@@ -67,8 +53,7 @@ class VisualLeafHandlerTest {
         expectedKind: LeafKind,
         psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall("$calleeName()")
-        val nodes = handler.handle(call, dummyLocation, testContext())
+        val nodes = psi.handleCall(handler, "$calleeName()", errorTheme)
         val leaf = assertIs<LeafNode>(nodes.single())
 
         assertEquals(expectedKind, leaf.kind)
@@ -86,8 +71,7 @@ class VisualLeafHandlerTest {
         calleeName: String,
         psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall("$calleeName()")
-        val nodes = handler.handle(call, dummyLocation, testContext())
+        val nodes = psi.handleCall(handler, "$calleeName()", errorTheme)
         val leaf = assertIs<LeafNode>(nodes.single())
 
         assertEquals(LeafKind.ICON, leaf.kind)
@@ -109,8 +93,7 @@ class VisualLeafHandlerTest {
         expectedTint: IrValue<ColorValue>,
         psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall(callCode)
-        val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, testContext()).single())
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, callCode, errorTheme).single())
 
         assertEquals(expectedTint, leaf.tint)
     }
@@ -122,8 +105,7 @@ class VisualLeafHandlerTest {
     fun `keeps tint Absent on non-Icon leaf composables`(
         psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall("Image(painter = iconPainter, contentDescription = null)")
-        val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, testContext()).single())
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, "Image(painter = iconPainter, contentDescription = null)", errorTheme).single())
 
         assertEquals(IrValue.Absent, leaf.tint)
     }
@@ -178,10 +160,14 @@ class VisualLeafHandlerTest {
         psi: PsiTestEnvironment
     ) {
         val colorSchemeInit = psi.parseCall("Holder(MaterialTheme.colorScheme)").valueArguments.single().getArgumentExpression()!!
-        val ctx = testContext().copy(localDeclarations = mapOf("colors" to colorSchemeInit))
-        val call = psi.parseCall("Icon(Icons.Default.Delete, null, tint = colors.error.copy(alpha = 0.5f))")
-
-        val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, ctx).single())
+        val leaf = assertIs<LeafNode>(
+            psi.handleCall(
+                handler,
+                "Icon(Icons.Default.Delete, null, tint = colors.error.copy(alpha = 0.5f))",
+                errorTheme,
+                localDeclarations = mapOf("colors" to colorSchemeInit)
+            ).single()
+        )
         assertEquals(
             IrValue.Known(
                 ColorValue.TokenRef(
@@ -271,9 +257,7 @@ class VisualLeafHandlerTest {
         "'Modifier, 0.5.dp', 0.5"
     )
     fun `reads HorizontalDivider thickness as fixed height`(args: String, expectedDp: Float, psi: PsiTestEnvironment) {
-        val call = psi.parseCall("HorizontalDivider($args)")
-
-        val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, testContext()).single())
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, "HorizontalDivider($args)", errorTheme).single())
         assertEquals(IrValue.Known(SizingRule.FIXED(expectedDp)), leaf.constraints.vertical)
     }
 
@@ -326,9 +310,7 @@ class VisualLeafHandlerTest {
      */
     @Test
     fun `keeps unreadable HorizontalDivider thickness unknown`(psi: PsiTestEnvironment) {
-        val call = psi.parseCall("HorizontalDivider(thickness = computeThickness())")
-
-        val leaf = assertIs<LeafNode>(handler.handle(call, dummyLocation, testContext()).single())
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, "HorizontalDivider(thickness = computeThickness())", errorTheme).single())
         assertIs<IrValue.Unknown>(leaf.constraints.vertical)
     }
 }

@@ -81,6 +81,9 @@ class JsonAgentReporter(
         else -> STATUS_OK
     }
 
+    /**
+     * Top-level JSON report shape read by AI agents.
+     */
     @Serializable
     private data class JsonAgentReport(
         val status: String,
@@ -89,6 +92,9 @@ class JsonAgentReporter(
         val diagnostics: List<JsonDiagnosticEntry>
     )
 
+    /**
+     * JSON shape of one diagnostic in the agent report.
+     */
     @Serializable
     private data class JsonDiagnosticEntry(
         val rule: String,

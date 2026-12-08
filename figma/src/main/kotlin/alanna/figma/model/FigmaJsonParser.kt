@@ -32,17 +32,6 @@ object FigmaJsonParser {
     }
 
     /**
-     * Deserializes a single standalone Figma node JSON object into a polymorphically typed [FigmaNode].
-     *
-     * @param jsonString Raw JSON string representing an individual node object. A leading UTF-8 byte
-     * order mark is ignored.
-     * @return Deserialized [FigmaNode] (e.g., [FigmaFrameNode], [FigmaTextNode], etc.).
-     */
-    fun parseNode(jsonString: String): FigmaNode {
-        return json.decodeFromString(FigmaNodeSerializer, stripByteOrderMark(jsonString))
-    }
-
-    /**
      * Removes a leading UTF-8 byte order mark (`U+FEFF`). Windows PowerShell 5.1 writes one when a
      * Figma export is saved with `Out-File` or `Set-Content -Encoding utf8`, and the JSON decoder
      * rejects it as an unexpected token.

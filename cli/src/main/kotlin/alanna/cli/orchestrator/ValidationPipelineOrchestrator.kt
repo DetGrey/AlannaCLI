@@ -1,5 +1,7 @@
-package alanna.orchestrator
+package alanna.cli.orchestrator
 
+import alanna.cli.profiler.PipelinePhase
+import alanna.cli.profiler.PipelineProfiler
 import alanna.compose.parser.ComposeIrTransformer
 import alanna.compose.parser.ExternalComposableResolver
 import alanna.compose.parser.ThemeFinder
@@ -35,9 +37,8 @@ import alanna.figma.api.FigmaIngestionService
 import alanna.figma.api.FigmaIngestionSource
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.target.FigmaTarget
+import alanna.figma.transform.FigmaDesignHintsCollector
 import alanna.figma.transform.FigmaIrTransformer
-import alanna.profiler.PipelinePhase
-import alanna.profiler.PipelineProfiler
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.nio.file.Path
@@ -76,6 +77,10 @@ open class ValidationPipelineOrchestrator(
     private val nanoTimeProvider: () -> Long = System::nanoTime
 ) : PipelineOrchestrator {
 
+    /**
+     * Figma IR kept in memory between watch runs, with the local file's timestamp and size
+     * so a changed design file is read again.
+     */
     private data class CachedFigmaIr(
         val target: FigmaTarget,
         val comparison: Boolean,
@@ -137,6 +142,11 @@ open class ValidationPipelineOrchestrator(
         )
     }
 
+    /**
+     * Drops the cached Kotlin syntax tree for [path], so the next run parses the file again.
+     *
+     * @param path Kotlin source file that changed on disk.
+     */
     override fun invalidateSourceCache(path: Path) {
         kotlinFileParser.invalidateCache(path)
     }
@@ -444,8 +454,8 @@ open class ValidationPipelineOrchestrator(
         return try {
             val result = measurePhase(profiler, PipelinePhase.FIGMA_IR) {
                 val rawIr = figmaTransformer.transform(ingestion.document)
-                val designHints = figmaTransformer.collectDesignSectionHints(ingestion.document)
-                val designBounds = figmaTransformer.collectDesignBounds(ingestion.document)
+                val designHints = FigmaDesignHintsCollector.collectDesignSectionHints(ingestion.document)
+                val designBounds = FigmaDesignHintsCollector.collectDesignBounds(ingestion.document)
                 val ir = if (comparison) rawIr.pruneSystemUiNodes(matchHints = LayoutMatchHints(designHints)) else rawIr
                 IrResult.Success(ir = ir.flattenRedundantBoxes().node, designHints = designHints, designBounds = designBounds)
             }
@@ -462,6 +472,10 @@ open class ValidationPipelineOrchestrator(
         }
     }
 
+    /**
+     * Returns the cached Figma IR when it was built for the same target and mode, and a local
+     * design file has not changed since. A stale or missing file clears the cache.
+     */
     private fun lookupFreshFigmaIr(target: FigmaTarget, profiler: PipelineProfiler?, comparison: Boolean): IrResult.Success? {
         val lookupStart = if (profiler != null) nanoTimeProvider() else 0L
         val cached = synchronized(figmaCacheLock) { cachedFigmaIr } ?: return null
@@ -495,6 +509,9 @@ open class ValidationPipelineOrchestrator(
         return cached.result
     }
 
+    /**
+     * Caches the Figma IR, with the timestamp and size of a local design file.
+     */
     private fun storeFigmaIrInCache(target: FigmaTarget, result: IrResult.Success, comparison: Boolean) {
         val entry = when (target) {
             is FigmaTarget.LocalFile -> {
@@ -533,11 +550,23 @@ open class ValidationPipelineOrchestrator(
      * Outcome wrapper for intermediate pipeline sub-steps returning either a typed `value` or a [PipelineFailure].
      */
     private sealed interface StepResult<out T> {
+        /**
+         * A pipeline step that produced [value].
+         */
         data class Success<out T>(val value: T) : StepResult<T>
+        /**
+         * A pipeline step that stopped the run with [error].
+         */
         data class Failure(val error: PipelineFailure) : StepResult<Nothing>
     }
 
+    /**
+     * Result of extracting one side (Compose or Figma) into normalized IR.
+     */
     private sealed interface IrResult {
+        /**
+         * Normalized IR with the warnings, matching hints and resource files collected on the way.
+         */
         data class Success(
             val ir: LayoutNode,
             val warnings: List<PreDiffWarning> = emptyList(),
@@ -547,9 +576,15 @@ open class ValidationPipelineOrchestrator(
             val resourceFiles: Set<Path> = emptySet()
         ) : IrResult
 
+        /**
+         * Extraction stopped with [error].
+         */
         data class Failure(val error: PipelineFailure) : IrResult
     }
 
+    /**
+     * Closes the Figma ingestion service and the PSI environment owned by this orchestrator.
+     */
     override fun close() {
         figmaIngestionService.close()
         environmentManager.close()

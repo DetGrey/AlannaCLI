@@ -32,21 +32,21 @@ internal object StaticValues {
     private const val MAX_DEPTH = 24
     private val integer = Regex("-?(0|[1-9][0-9]*)")
 
-    /** Reads immutable literals, bound arguments, constants and supported predicates. */
-    fun read(expression: KtExpression?, context: TransformContext): JsonElement? =
-        read(expression, context, 0)
+    /** Resolves immutable literals, bound arguments, constants and supported predicates. */
+    fun resolve(expression: KtExpression?, context: TransformContext): JsonElement? =
+        resolve(expression, context, 0)
 
     /** Resolves a Boolean condition, preserving unknown conditions. */
-    fun condition(expression: KtExpression?, context: TransformContext): Boolean? =
-        read(expression, context).asBoolean()
+    fun resolveCondition(expression: KtExpression?, context: TransformContext): Boolean? =
+        resolve(expression, context).asBoolean()
 
-    /** Reads a value while bounding recursive initializer chains. */
-    private fun read(expression: KtExpression?, context: TransformContext, depth: Int): JsonElement? {
+    /** Resolves a value while bounding recursive initializer chains. */
+    private fun resolve(expression: KtExpression?, context: TransformContext, depth: Int): JsonElement? {
         if (depth >= MAX_DEPTH) return null
         val node = expression?.let(KtPsiUtil::deparenthesize) ?: return null
-        fun next(value: KtExpression?) = read(value, context, depth + 1)
+        fun next(value: KtExpression?) = resolve(value, context, depth + 1)
         return when (node) {
-            is KtConstantExpression -> readConstant(node.text)
+            is KtConstantExpression -> parseConstant(node.text)
             is KtLambdaExpression, is KtCallableReferenceExpression -> JsonObject(emptyMap())
             is KtStringTemplateExpression -> if (node.hasInterpolation()) null
                 else JsonPrimitive(node.entries.joinToString("") { it.text })
@@ -56,15 +56,15 @@ internal object StaticValues {
                 if (local != null) next(local)
                 else context.boundValues[name] ?: next(context.effectiveDeclarations[name])
             }
-            is KtDotQualifiedExpression -> readProperty(next(node.receiverExpression), node.selectorExpression)
-                ?: readEnumConstant(node, context)
+            is KtDotQualifiedExpression -> resolveProperty(next(node.receiverExpression), node.selectorExpression)
+                ?: resolveEnumConstant(node, context)
             is KtSafeQualifiedExpression -> {
                 val receiver = next(node.receiverExpression)
-                if (receiver == JsonNull) JsonNull else readProperty(receiver, node.selectorExpression)
+                if (receiver == JsonNull) JsonNull else resolveProperty(receiver, node.selectorExpression)
             }
             is KtPrefixExpression -> if (node.operationReference.text == "!")
                 next(node.baseExpression).asBoolean()?.not()?.let(::JsonPrimitive)
-                else readConstant(node.text)
+                else parseConstant(node.text)
             is KtBinaryExpression -> evaluateBinary(node.operationReference.text, next(node.left)) { next(node.right) }
             is KtIfExpression -> when (next(node.condition).asBoolean()) {
                 true -> next(node.then)
@@ -76,7 +76,7 @@ internal object StaticValues {
     }
 
     /** Resolves a member only when PSI confirms the owner and entry are Kotlin enum declarations. */
-    private fun readEnumConstant(expression: KtDotQualifiedExpression, context: TransformContext): JsonElement? {
+    private fun resolveEnumConstant(expression: KtDotQualifiedExpression, context: TransformContext): JsonElement? {
         val owner = expression.receiverExpression as? KtNameReferenceExpression ?: return null
         val enum = resolveEnumClass(owner, context) ?: return null
         val member = (expression.selectorExpression as? KtNameReferenceExpression)?.getReferencedName() ?: return null
@@ -120,7 +120,7 @@ internal object StaticValues {
     }
 
     /** Reads language literals without invoking Kotlin or running application code. */
-    private fun readConstant(source: String): JsonElement? = when (source) {
+    private fun parseConstant(source: String): JsonElement? = when (source) {
         "null" -> JsonNull
         "true" -> JsonPrimitive(true)
         "false" -> JsonPrimitive(false)
@@ -134,7 +134,7 @@ internal object StaticValues {
      * @param selector Call after the dot.
      * @return The Boolean result, or `null` for any other receiver or call.
      */
-    private fun readProperty(value: JsonElement?, selector: KtExpression?): JsonElement? {
+    private fun resolveProperty(value: JsonElement?, selector: KtExpression?): JsonElement? {
         if (selector !is KtCallExpression || selector.valueArguments.isNotEmpty() || selector.lambdaArguments.isNotEmpty()) return null
         val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
         return when (selector.calleeExpression?.text) {

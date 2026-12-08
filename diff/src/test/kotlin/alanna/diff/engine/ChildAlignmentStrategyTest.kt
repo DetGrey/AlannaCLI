@@ -7,6 +7,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.IrValue
@@ -95,16 +96,16 @@ class ChildAlignmentStrategyTest {
     fun `folds centered Box inside a Surface without losing its icon placement`() {
         val icon = LeafNode(kind = LeafKind.ICON)
         val box = ContainerNode(
-            name = "Box",
+            name = "Box", role = ContainerRole.LAYOUT,
             direction = IrValue.Known(LayoutDirection.STACK),
             alignment = Alignment(IrValue.Known(PrimaryAlignment.CENTER), IrValue.Known(CounterAlignment.CENTER)),
             children = listOf(icon)
         )
-        val surface = ContainerNode(name = "Surface", direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(box))
+        val surface = ContainerNode(name = "Surface", role = ContainerRole.SURFACE, direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(box))
 
         val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(surface))
 
-        assertEquals(box.copy(name = "Surface"), folded)
+        assertEquals(box.copy(name = "Surface", role = ContainerRole.SURFACE), folded)
     }
     /**
      * Verifies that one extra sibling does not shift subsequent same-type pairs.
@@ -297,7 +298,7 @@ class ChildAlignmentStrategyTest {
         )
         val composeScrollCol = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(
                 TextNode("Screen", IrValue.Known(14f)),
                 TextNode("Seats", IrValue.Known(14f)),
@@ -338,12 +339,12 @@ class ChildAlignmentStrategyTest {
         )
         val composeTopBar = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             children = listOf(TextNode("Choose Your Bike", IrValue.Known(20f)))
         )
         val composeContentCol = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(
                 TextNode("Catalog", IrValue.Known(16f)),
                 TextNode("Items", IrValue.Known(14f)),
@@ -411,13 +412,13 @@ class ChildAlignmentStrategyTest {
         val gridWrapper = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             isLazyContainer = true,
-            name = "LazyVerticalStaggeredGrid",
+            name = "LazyVerticalStaggeredGrid", role = ContainerRole.LAZY_GRID,
             children = listOf(promoCard, categories, repeatProducts)
         )
         val scrollWrapper = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             isScrollable = true,
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(topNav, gridWrapper)
         )
 
@@ -453,12 +454,12 @@ class ChildAlignmentStrategyTest {
         )
         val innerRow = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             children = listOf(TextNode("My Shopping Cart", IrValue.Known(18f)))
         )
         val singleChildWrapper = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(LeafNode(LeafKind.SPACER, name = "Spacer"), innerRow)
         )
         val footer = ContainerNode(
@@ -551,7 +552,7 @@ class ChildAlignmentStrategyTest {
         )
         val wrapper = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(header, footer)
         )
 
@@ -792,17 +793,17 @@ class ChildAlignmentStrategyTest {
         )
         val composeTopRow = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             children = listOf(TextNode("Choose Your Bike", IrValue.Known(20f)), LeafNode(LeafKind.ICON))
         )
         val composeGrid = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "LazyVerticalStaggeredGrid",
+            name = "LazyVerticalStaggeredGrid", role = ContainerRole.LAZY_GRID,
             children = listOf(TextNode("Road", IrValue.Known(14f)))
         )
         val composeColumnWrapper = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(composeTopRow, composeGrid)
         )
 
@@ -841,7 +842,7 @@ class ChildAlignmentStrategyTest {
         )
         val composeColumn = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            name = "Column",
+            name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(TextNode("Choose Your Bike", IrValue.Known(20f)), LeafNode(LeafKind.ICON))
         )
 
@@ -890,7 +891,7 @@ class ChildAlignmentStrategyTest {
         val composeApply = TextNode("Apply", IrValue.Known(16f))
         val composeContainer = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             children = listOf(TextNode("Inside", IrValue.Known(14f)))
         )
 
@@ -954,7 +955,7 @@ class ChildAlignmentStrategyTest {
         )
         val composeBox = ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
-            name = "Box",
+            name = "Box", role = ContainerRole.LAYOUT,
             children = listOf(LeafNode(LeafKind.IMAGE))
         )
 
@@ -976,7 +977,7 @@ class ChildAlignmentStrategyTest {
         )
         val composeBox = ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
-            name = "Box",
+            name = "Box", role = ContainerRole.LAYOUT,
             children = listOf(LeafNode(LeafKind.ICON), LeafNode(LeafKind.IMAGE))
         )
 
@@ -1115,7 +1116,7 @@ class ChildAlignmentStrategyTest {
         @JvmStatic
         fun semanticCases(): List<Arguments> {
             val title = TextNode("Save", IrValue.Known(14f), name = "Primary Action")
-            val card = ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), name = "Card")
+            val card = ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), name = "Card", role = ContainerRole.SURFACE)
             val icon = LeafNode(LeafKind.ICON)
 
             return listOf(
@@ -1143,10 +1144,10 @@ class ChildAlignmentStrategyTest {
             name = "Progress",
             children = List(4) { step }
         )
-        val box = ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Box")
+        val box = ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Box", role = ContainerRole.LAYOUT)
         val composeRow = ContainerNode(
             IrValue.Known(LayoutDirection.HORIZONTAL),
-            name = "Row",
+            name = "Row", role = ContainerRole.LAYOUT,
             children = listOf(if (hasRepeat) RepeatNode(listOf(box), count = IrValue.Unknown()) else box)
         )
 

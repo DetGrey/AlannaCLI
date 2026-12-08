@@ -7,6 +7,7 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
@@ -40,6 +41,9 @@ class ButtonHandlerTest {
     private val handler = ButtonHandler()
     private val dummyLocation = SourceLocation("Test.kt", 1, 1)
 
+    /**
+     * Creates a context whose block extractor turns each `Text("...")` call into a [TextNode].
+     */
     private fun testContext(): TransformContext =
         TransformContext(
             filePath = Path.of("Test.kt"),
@@ -304,5 +308,25 @@ class ButtonHandlerTest {
         )
 
         assertEquals(SizingConstraints(), button.constraints)
+    }
+
+    /**
+     * Checks that only icon buttons without their own container colour get the icon button role.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "IconButton, ICON_BUTTON",
+        "IconToggleButton, ICON_BUTTON",
+        "FilledIconButton, ",
+        "Button, "
+    )
+    fun `gives only transparent icon buttons the ICON_BUTTON role`(
+        calleeName: String,
+        expected: ContainerRole?,
+        psi: PsiTestEnvironment
+    ) {
+        val container = assertIs<ContainerNode>(psi.handleCall(handler, "$calleeName(onClick = {}) {}").single())
+
+        assertEquals(expected, container.role)
     }
 }

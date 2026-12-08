@@ -1,6 +1,7 @@
 package alanna.diff.engine
 
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -9,6 +10,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.knownValue
 
 /**
  * Atomic alignment step produced when synchronizing a Figma container's children
@@ -83,7 +85,7 @@ data class ChildAlignmentResult(
 /**
  * Pluggable strategy for aligning a Figma container's child list with a Compose container's child list.
  *
- * Decouples [IRConformanceDiffVisitor] from child-matching heuristics.
+ * Decouples [IrConformanceDiffVisitor] from child-matching heuristics.
  */
 fun interface ChildAlignmentStrategy {
 
@@ -207,13 +209,13 @@ class SequentialChildAlignmentStrategy(
     }
 }
 
-/** Canonical lowercase names for standard structural Compose containers. */
-internal val GENERIC_COMPOSE_CONTAINER_NAMES: Set<String> =
-    setOf("column", "row", "box", "flowrow", "flowcolumn")
+/** `true` for a plain layout container that does not wrap into lines, such as a column, row or box. */
+internal val ContainerNode.isPlainLayout: Boolean
+    get() = role == ContainerRole.LAYOUT && flow == null
 
-/** Material 3 top app bar container names whose direct children occupy navigation, title, or action slots. */
-internal val TOP_APP_BAR_CONTAINER_NAMES: Set<String> =
-    setOf("TopAppBar", "CenterAlignedTopAppBar", "MediumTopAppBar", "LargeTopAppBar")
+/** `true` for a plain layout container that stacks its children on top of each other, such as a box. */
+internal val ContainerNode.isPlainStack: Boolean
+    get() = isPlainLayout && direction.knownValue() == LayoutDirection.STACK
 
 /**
  * Filters out non-visual residual `Spacer` leaves from [composeChildren] before sibling matching.

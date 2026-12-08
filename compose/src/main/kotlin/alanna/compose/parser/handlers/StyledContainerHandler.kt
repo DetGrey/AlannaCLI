@@ -8,6 +8,7 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -50,7 +51,8 @@ class StyledContainerHandler : ComposableCallHandler {
                 children = children,
                 sourceLocation = location,
                 style = style,
-                name = calleeName
+                name = calleeName,
+                role = ContainerRole.SURFACE
             )
         )
     }

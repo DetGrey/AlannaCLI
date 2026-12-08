@@ -1,14 +1,13 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PrimaryAlignment
-import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
@@ -17,7 +16,6 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
-import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -29,7 +27,6 @@ import kotlin.test.assertTrue
 class StandardContainerHandlerTest {
 
     private val handler = StandardContainerHandler()
-    private val dummyLocation = SourceLocation("Test.kt", 1, 1)
 
     /**
      * Checks that the handler supportedCallees contains Column Row Box FlowRow and FlowColumn.
@@ -55,18 +52,7 @@ class StandardContainerHandlerTest {
         expectedDirection: LayoutDirection,
         psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall("$calleeName {}")
-        val context = TransformContext(
-            filePath = Path.of("Test.kt"),
-            document = null,
-            intraFileComposables = emptyMap(),
-            inliningStack = mutableSetOf(),
-            extractNodesFromBlock = { _, _ -> emptyList() },
-            parseExpression = { _, _ -> emptyList() },
-            extractSourceLocation = { _, _ -> dummyLocation }
-        )
-
-        val nodes = handler.handle(call, dummyLocation, context)
+        val nodes = psi.handleCall(handler, "$calleeName {}")
         assertEquals(1, nodes.size)
         val container = assertIs<ContainerNode>(nodes.first())
         assertEquals(expectedDirection, container.direction.knownValue())
@@ -181,34 +167,15 @@ class StandardContainerHandlerTest {
     fun `returns empty list when callee is not supported`(
         psi: PsiTestEnvironment
     ) {
-        val call = psi.parseCall("LazyColumn {}")
-        val context = TransformContext(
-            filePath = Path.of("Test.kt"),
-            document = null,
-            intraFileComposables = emptyMap(),
-            inliningStack = mutableSetOf(),
-            extractNodesFromBlock = { _, _ -> emptyList() },
-            parseExpression = { _, _ -> emptyList() },
-            extractSourceLocation = { _, _ -> dummyLocation }
-        )
-
-        val nodes = handler.handle(call, dummyLocation, context)
+        val nodes = psi.handleCall(handler, "LazyColumn {}")
         assertTrue(nodes.isEmpty())
     }
 
-    private fun parseFlow(callCode: String, psi: PsiTestEnvironment): ContainerNode {
-        val call = psi.parseCall("$callCode { Text(\"Item\") }")
-        val context = TransformContext(
-            filePath = Path.of("Test.kt"),
-            document = null,
-            intraFileComposables = emptyMap(),
-            inliningStack = mutableSetOf(),
-            extractNodesFromBlock = { _, _ -> emptyList() },
-            parseExpression = { _, _ -> emptyList() },
-            extractSourceLocation = { _, _ -> dummyLocation }
-        )
-        return assertIs<ContainerNode>(handler.handle(call, dummyLocation, context).single())
-    }
+    /**
+     * Handles a flow layout call such as `FlowRow(maxItemsInEachRow = 3)` with one `Text` child.
+     */
+    private fun parseFlow(callCode: String, psi: PsiTestEnvironment): ContainerNode =
+        assertIs<ContainerNode>(psi.handleCall(handler, "$callCode { Text(\"Item\") }").single())
 
     /**
      * Checks that the handler stores item placement on the counter axis.
@@ -237,5 +204,16 @@ class StandardContainerHandlerTest {
     }
 
     private fun expectedLimit(value: String): IrValue<Int> =
-        if (value == "omitted") IrValue.Absent else value.toIntOrNull().knownOrUnknown()
+        if (value == "omitted") IrValue.Absent else value.toIntOrNull().knownOrUnknown("Flow limit could not be read")
+
+    /**
+     * Checks that every column, row, box and flow call gets the layout role.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["Column", "Row", "Box", "FlowRow", "FlowColumn"])
+    fun `gives layout containers the LAYOUT role`(calleeName: String, psi: PsiTestEnvironment) {
+        val container = assertIs<ContainerNode>(psi.handleCall(handler, "$calleeName {}").single())
+
+        assertEquals(ContainerRole.LAYOUT, container.role)
+    }
 }

@@ -4,6 +4,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -29,6 +30,8 @@ import kotlin.test.assertTrue
  */
 @ExtendWith(PsiTestExtension::class)
 class AppBarHandlerTest {
+
+    private val handler = AppBarHandler()
 
     /**
      * Checks that the handler transforms TopAppBar variants into horizontal container with sequential navigation, title, and actions.
@@ -287,28 +290,28 @@ class AppBarHandlerTest {
      * places the top app bar slots with its own insets.
      */
     @Test
-    fun `marks TopAppBar slot spacing as managed by Material`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "SpacingTopAppBarScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.TopAppBar
-            import androidx.compose.material3.Icon
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-
-            @Composable
-            fun SpacingTopAppBarScreen() {
-                TopAppBar(
-                    navigationIcon = { Icon() },
-                    title = { Text("App Title") }
-                )
-            }
-            """
-        )
+    fun `marks TopAppBar slot spacing as managed by Material`(psi: PsiTestEnvironment) {
+        val root = psi.handleCall(handler, """TopAppBar(navigationIcon = { Icon() }, title = { Text("App Title") })""").single()
 
         val bar = assertIs<ContainerNode>(root)
         assertIs<IrValue.Unknown>(bar.spacing)
+    }
+
+    /**
+     * Checks that top app bars get the top app bar role and bottom bars get no role.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "TopAppBar, TOP_APP_BAR",
+        "CenterAlignedTopAppBar, TOP_APP_BAR",
+        "MediumTopAppBar, TOP_APP_BAR",
+        "LargeTopAppBar, TOP_APP_BAR",
+        "BottomAppBar, ",
+        "NavigationBar, "
+    )
+    fun `gives only top app bars the TOP_APP_BAR role`(calleeName: String, expected: ContainerRole?, psi: PsiTestEnvironment) {
+        val container = assertIs<ContainerNode>(psi.handleCall(handler, "$calleeName {}").single())
+
+        assertEquals(expected, container.role)
     }
 }

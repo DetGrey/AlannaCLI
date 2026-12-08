@@ -21,6 +21,7 @@ import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
 import alanna.diff.engine.formatDecimal
 import alanna.diff.engine.formatDp
+import alanna.diff.engine.isPlainLayout
 import alanna.diff.rules.SizingConstraintRule.Companion.HARDCODED_OFFSET_WARNING
 import kotlin.math.abs
 
@@ -75,6 +76,7 @@ class SizingConstraintRule(
         validateWeight(figma, compose, context, this)
         validateAspectRatio(figma, compose, this)
         validateHardcodedOffset(figma, compose, this)
+        // TODO: Account for SizingConstraints.minimumInteractiveSizeDp (e.g. 48 dp from `Modifier.minimumInteractiveComponentSize()`) when comparing sizes. Figma has no matching field, so today it only stops wrapper folding.
     }
 
     /**
@@ -610,7 +612,7 @@ class SizingConstraintRule(
 
     /** A bounded Row fills when all participating weights require their allocated width. */
     private fun hasFillingRowWeights(row: ContainerNode, context: ValidationContext): Boolean {
-        if (context.composeMaxWidthDp == null || row.name != "Row" || row.isScrollable ||
+        if (context.composeMaxWidthDp == null || !row.isPlainLayout || row.isScrollable ||
             row.direction.knownValue() != LayoutDirection.HORIZONTAL
         ) return false
         var hasRequiredWeight = false
@@ -818,6 +820,9 @@ class SizingConstraintRule(
     private fun isKnownZero(axisOffset: IrValue<DimensionValue>): Boolean =
         axisOffset.knownValue()?.valueDp?.knownValue() == 0f
 
+    /**
+     * Formats one offset axis for a message: a dp value, a token name, `unknown` or `0dp`.
+     */
     private fun formatOffsetAxis(axisOffset: IrValue<DimensionValue>): String = when (axisOffset) {
         is IrValue.Known -> when (val dim = axisOffset.value) {
             is DimensionValue.Literal -> formatDp(dim.dp)
@@ -830,6 +835,9 @@ class SizingConstraintRule(
         IrValue.Absent -> "0dp"
     }
 
+    /**
+     * Formats a sizing rule for a message, e.g. `FILL`, `HUG` or `FIXED(48dp)`.
+     */
     private fun formatSizingRule(rule: SizingRule): String = when (rule) {
         is SizingRule.FILL -> {
             val fraction = rule.fraction.knownValue()
@@ -842,6 +850,9 @@ class SizingConstraintRule(
         }
     }
 
+    /**
+     * A layout axis with its message label, rule ID and matching parent direction.
+     */
     private enum class SizingAxis(
         val label: String,
         val ruleId: String,
@@ -850,6 +861,9 @@ class SizingConstraintRule(
         HORIZONTAL("horizontal", SIZING_HORIZONTAL_MISMATCH, LayoutDirection.HORIZONTAL),
         VERTICAL("vertical", SIZING_VERTICAL_MISMATCH, LayoutDirection.VERTICAL);
 
+        /**
+         * Returns the node's sizing rule on this axis.
+         */
         fun select(node: LayoutNode): IrValue<SizingRule> = when (this) {
             HORIZONTAL -> node.constraints.horizontal
             VERTICAL -> node.constraints.vertical
@@ -866,6 +880,9 @@ class SizingConstraintRule(
             VERTICAL -> context.rootHeightDp
         }
 
+        /**
+         * Returns true when this axis is the main axis of a parent with [parentDirection].
+         */
         fun isPrimaryIn(parentDirection: IrValue<LayoutDirection>): Boolean =
             parentDirection.knownValue() == primaryDirection
     }

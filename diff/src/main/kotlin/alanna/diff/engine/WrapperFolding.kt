@@ -3,6 +3,7 @@ package alanna.diff.engine
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -23,15 +24,6 @@ import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
-
-private val MATERIAL_SURFACE_CONTAINER_NAMES: Set<String> =
-    setOf("Card", "ElevatedCard", "OutlinedCard", "Surface")
-
-private val SURFACE_BODY_CONTAINER_NAMES: Set<String> =
-    setOf("Column", "Row", "Box")
-
-private val TRANSPARENT_ICON_BUTTON_NAMES: Set<String> =
-    setOf("IconButton", "IconToggleButton")
 
 private const val MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH: Int = 2
 private const val MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH: Int = 2
@@ -100,7 +92,8 @@ private fun projectNavigationRow(
  * row's padding cannot be read.
  */
 private fun projectedRowPadding(shell: ContainerNode, row: ContainerNode): IrValue<PaddingValues>? {
-    val shellInset = shell.padding.knownValue()?.takeUnless { it.isZero } ?: return row.padding
+    val shellInset = shell.padding.knownValue()
+    if (shellInset == null || shellInset.isZero) return row.padding
     return when (val rowPadding = row.padding) {
         is IrValue.Unknown -> null
         IrValue.Absent -> IrValue.Known(shellInset)
@@ -668,8 +661,8 @@ private fun ContainerNode.withSlotPlacement(slot: ContainerNode): ContainerNode 
 }
 
 /**
- * Returns `true` when [outer] is a `Card`/`Surface` container wrapping an unstyled
- * `Column`, `Row`, or `Box` body with a known layout direction.
+ * Returns `true` when [outer] has the [ContainerRole.SURFACE] role (for example `Card` or `Surface`)
+ * and wraps an unstyled plain layout body (for example `Column`, `Row`, or `Box`) with a known layout direction.
  *
  * @param outer Outer Material surface container.
  * @param inner Sole visual child container inside [outer].
@@ -678,18 +671,18 @@ private fun ContainerNode.withSlotPlacement(slot: ContainerNode): ContainerNode 
 private fun isMaterialSurfaceWithLayoutBody(
     outer: ContainerNode,
     inner: ContainerNode
-): Boolean = outer.name in MATERIAL_SURFACE_CONTAINER_NAMES &&
+): Boolean = outer.role == ContainerRole.SURFACE &&
     !outer.isOverlay &&
     !outer.isScrollable &&
-    inner.name in SURFACE_BODY_CONTAINER_NAMES &&
+    inner.isPlainLayout &&
     !inner.isOverlay &&
     !inner.isScrollable &&
     inner.style == StyleProperties() &&
     inner.direction is IrValue.Known
 
 /**
- * Returns `true` when [outer] is an unstyled, zero-padded, unsized `IconButton` or
- * `IconToggleButton` touch target wrapping a styled or explicitly sized visual inner container.
+ * Returns `true` when [outer] is an unstyled, zero-padded, unsized [ContainerRole.ICON_BUTTON] touch target
+ * (for example `IconButton`) wrapping a styled or explicitly sized visual inner container.
  *
  * @param outer Outer touch-target button container.
  * @param inner Sole visual child container inside [outer].
@@ -699,7 +692,7 @@ private fun isTransparentIconButtonWrapper(
     outer: ContainerNode,
     inner: ContainerNode
 ): Boolean {
-    if (outer.name !in TRANSPARENT_ICON_BUTTON_NAMES || outer.isOverlay || outer.isScrollable) return false
+    if (outer.role != ContainerRole.ICON_BUTTON || outer.isOverlay || outer.isScrollable) return false
     if (outer.style.background != IrValue.Absent || outer.style.border != IrValue.Absent) return false
     if (!isZeroOrAbsentPadding(outer.padding)) return false
     if (outer.constraints.horizontal != IrValue.Absent || outer.constraints.vertical != IrValue.Absent) return false
@@ -709,7 +702,7 @@ private fun isTransparentIconButtonWrapper(
 }
 
 /**
- * Returns `true` when [outer] is an unstyled, unsized `Box` directly in a navigation-bar slot that
+ * Returns `true` when [outer] is an unstyled, unsized plain stack (for example `Box`) directly in a navigation-bar slot that
  * only supplies horizontal positioning padding around its visual button child. A weight such as
  * `Modifier.weight(1f)` is allowed, because it only divides the bar between its slots.
  *
@@ -721,7 +714,7 @@ private fun isTopAppBarSlotInsetWrapper(
     outer: ContainerNode,
     isTopAppBarSlot: Boolean
 ): Boolean {
-    if (!isTopAppBarSlot || outer.name != "Box") return false
+    if (!isTopAppBarSlot || !outer.isPlainStack) return false
     if (outer.direction.knownValue() != LayoutDirection.STACK || outer.isOverlay || outer.isScrollable) return false
     if (outer.style != StyleProperties()) return false
     if (outer.constraints.horizontal != IrValue.Absent || outer.constraints.vertical != IrValue.Absent) return false

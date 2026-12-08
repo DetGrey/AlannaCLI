@@ -15,6 +15,9 @@ import kotlinx.serialization.Transient
 sealed interface DimensionValue {
     val valueDp: IrValue<Float>
 
+    /**
+     * A dimension written as a number, e.g. `16.dp`.
+     */
     @Serializable
     @SerialName("literal")
     data class Literal(val dp: Float) : DimensionValue {
@@ -22,6 +25,13 @@ sealed interface DimensionValue {
         override val valueDp: IrValue<Float> = IrValue.Known(dp)
     }
 
+    /**
+     * A dimension that refers to a named design token, e.g. `Spacing.medium`.
+     *
+     * @property name Token name as written in the source.
+     * @property resolvedDp Token value in dp when it was found in the theme.
+     * @property suggestedDp Standard value used as a hint when the token could not be resolved.
+     */
     @Serializable
     @SerialName("token")
     @OptIn(ExperimentalSerializationApi::class)
@@ -97,6 +107,9 @@ sealed interface SizingRule {
         val fraction: IrValue<Float> = IrValue.Absent
     ) : SizingRule
 
+    /**
+     * The node takes the size of its content.
+     */
     @Serializable
     @SerialName("hug")
     data object HUG : SizingRule
@@ -125,6 +138,9 @@ sealed interface Spacing {
      */
     fun gapDp(index: Int): IrValue<Float>
 
+    /**
+     * The same distance between all children, e.g. `Arrangement.spacedBy(8.dp)`.
+     */
     @Serializable
     @SerialName("uniform")
     data class Uniform(val valueDp: Float = 0f) : Spacing {
@@ -144,6 +160,9 @@ sealed interface Spacing {
         override fun gapDp(index: Int): IrValue<Float> = valuesDp.getOrNull(index).knownOrUnknown()
     }
 
+    /**
+     * The same distance between all children, given by a design token.
+     */
     @Serializable
     @SerialName("token")
     data class Token(val token: DimensionValue.TokenRef) : Spacing {
@@ -153,6 +172,12 @@ sealed interface Spacing {
         override fun gapDp(index: Int): IrValue<Float> = token.valueDp
     }
 
+    /**
+     * Base spacing plus the `Spacer` sizes that spacer desugaring moved into each gap.
+     *
+     * @property base Spacing of the container before spacers were added.
+     * @property gaps Spacer contributions per gap, in child order.
+     */
     @Serializable
     @SerialName("withSpacers")
     data class WithSpacers(val base: IrValue<Spacing>, val gaps: List<List<SpacerContribution>>) : Spacing {
@@ -315,6 +340,9 @@ data class Alignment(
     }
 }
 
+/**
+ * Placement of children along the container's main axis.
+ */
 @Serializable
 enum class PrimaryAlignment {
     START,
@@ -323,6 +351,9 @@ enum class PrimaryAlignment {
     SPACE_BETWEEN
 }
 
+/**
+ * Placement of children across the container's main axis.
+ */
 @Serializable
 enum class CounterAlignment {
     START,

@@ -42,6 +42,9 @@ class KotlinSyntaxException(
     fun formatCompilerErrors(): String = formatCompilerErrors(errors)
 
     private companion object {
+        /**
+         * Joins the syntax errors into one message with one compiler-style line per error.
+         */
         fun formatCompilerErrors(errors: List<KotlinSyntaxError>): String =
             errors.joinToString(separator = "\n") { it.formatCompilerError() }
     }

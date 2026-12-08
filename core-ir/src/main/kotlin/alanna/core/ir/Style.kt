@@ -5,6 +5,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Dual representation of colors (ADR-05 & FR-15).
@@ -14,6 +16,9 @@ import kotlinx.serialization.Transient
 sealed interface ColorValue {
     val hexValue: IrValue<String>
 
+    /**
+     * A colour written as a value, stored as `#AARRGGBB`.
+     */
     @Serializable
     @SerialName("literal")
     data class Literal(val hex: String) : ColorValue {
@@ -21,6 +26,13 @@ sealed interface ColorValue {
         override val hexValue: IrValue<String> = IrValue.Known(hex)
     }
 
+    /**
+     * A colour that refers to a theme token, e.g. `MaterialTheme.colorScheme.primary`.
+     *
+     * @property name Token name as written in the source.
+     * @property resolvedHex Light theme value when the token was found.
+     * @property resolvedDarkHex Dark theme value when the token was found.
+     */
     @Serializable
     @OptIn(ExperimentalSerializationApi::class)
     @SerialName("token")
@@ -31,6 +43,22 @@ sealed interface ColorValue {
     ) : ColorValue {
         override val hexValue: IrValue<String> get() = resolvedHex
     }
+}
+
+/**
+ * Replaces the alpha channel of a colour hex string with [alpha].
+ *
+ * Example: `withAlpha("#FF112233", 0.5f)` returns `"#80112233"`.
+ *
+ * @param argbHex Base `#AARRGGBB` (or `#RRGGBB`) hex string whose RGB part is kept.
+ * @param alpha Opacity factor; values outside `0f..1f` are clamped.
+ * @return Uppercase `#AARRGGBB` hex string with the new alpha byte.
+ */
+fun withAlpha(argbHex: String, alpha: Float): String {
+    val alphaByte = (alpha.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+    val alphaHex = alphaByte.toString(16).uppercase(Locale.ROOT).padStart(2, '0')
+    val rgbHex = argbHex.removePrefix("#").takeLast(6)
+    return "#$alphaHex$rgbHex"
 }
 
 /**
@@ -115,13 +143,13 @@ sealed interface BackgroundStyle {
 }
 
 /**
- * Orientation of a [BackgroundStyle.Gradient].
+ * Orientation of a [BackgroundStyle.Gradient]. Gradients in other directions are not mapped
+ * into IR; both parsers report them as [IrValue.Unknown].
  */
 @Serializable
 enum class GradientOrientation {
     VERTICAL,
-    HORIZONTAL,
-    DIAGONAL
+    HORIZONTAL
 }
 
 /**

@@ -5,15 +5,14 @@ import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -25,33 +24,16 @@ import kotlin.test.assertNotNull
 @ExtendWith(PsiTestExtension::class)
 class StyledContainerHandlerTest {
 
+    private val handler = StyledContainerHandler()
+
     /**
      * Checks that the handler transforms Card with RoundedCornerShape into ContainerNode with CornerRadius.
      */
     @Test
     fun `transforms Card with RoundedCornerShape into ContainerNode with CornerRadius`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "CardScreen.kt",
-            """
-            package test
-            import androidx.compose.foundation.shape.RoundedCornerShape
-            import androidx.compose.material3.Card
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-            import androidx.compose.ui.unit.dp
-
-            @Composable
-            fun CardScreen() {
-                Card(shape = RoundedCornerShape(16.dp)) {
-                    Text("Inside Card")
-                }
-            }
-            """
-        )
+        val root = psi.handleCall(handler, "Card(shape = RoundedCornerShape(16.dp)) {}").single()
 
         val card = assertIs<ContainerNode>(root)
         assertEquals("Card", card.name)
@@ -65,23 +47,9 @@ class StyledContainerHandlerTest {
     @ValueSource(strings = ["Card", "ElevatedCard", "OutlinedCard"])
     fun `styled cards apply default 12dp corner radius when shape parameter is omitted`(
         calleeName: String,
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "${calleeName}DefaultScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.$calleeName
-            import androidx.compose.runtime.Composable
-
-            @Composable
-            fun ${calleeName}DefaultScreen() {
-                $calleeName {}
-            }
-            """
-        )
+        val root = psi.handleCall(handler, "$calleeName {}").single()
 
         val card = assertIs<ContainerNode>(root)
         assertEquals(calleeName, card.name)
@@ -93,26 +61,9 @@ class StyledContainerHandlerTest {
      */
     @Test
     fun `transforms OutlinedCard with default 1dp BorderStroke`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "OutlinedCardScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.OutlinedCard
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-
-            @Composable
-            fun OutlinedCardScreen() {
-                OutlinedCard {
-                    Text("Outlined")
-                }
-            }
-            """
-        )
+        val root = psi.handleCall(handler, "OutlinedCard {}").single()
 
         val card = assertIs<ContainerNode>(root)
         assertEquals("OutlinedCard", card.name)
@@ -126,31 +77,24 @@ class StyledContainerHandlerTest {
      */
     @Test
     fun `transforms Surface with color parameter into ContainerNode with BackgroundStyle Solid`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "SurfaceScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.Surface
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-            import androidx.compose.ui.graphics.Color
-
-            @Composable
-            fun SurfaceScreen() {
-                Surface(color = Color.White) {
-                    Text("White Surface")
-                }
-            }
-            """
-        )
+        val root = psi.handleCall(handler, "Surface(color = Color.White) {}").single()
 
         val surface = assertIs<ContainerNode>(root)
         assertEquals("Surface", surface.name)
         val solid = assertIs<BackgroundStyle.Solid>((surface.style.background as IrValue.Known).value)
         assertNotNull(solid.color)
+    }
+
+    /**
+     * Checks that every card and surface call gets the surface role.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["Card", "ElevatedCard", "OutlinedCard", "Surface"])
+    fun `gives cards and surfaces the SURFACE role`(calleeName: String, psi: PsiTestEnvironment) {
+        val container = assertIs<ContainerNode>(psi.handleCall(handler, "$calleeName {}").single())
+
+        assertEquals(ContainerRole.SURFACE, container.role)
     }
 }

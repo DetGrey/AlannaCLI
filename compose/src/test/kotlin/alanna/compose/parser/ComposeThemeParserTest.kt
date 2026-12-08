@@ -247,31 +247,6 @@ class ComposeThemeParserTest {
     }
 
     /**
-     * Checks that `ThemeTokensMap` resolves tokens with dark mode priority and light fallback.
-     */
-    @ParameterizedTest(name = "ThemeTokensMap resolveColorHex {0} (isDark={1}) -> {2}")
-    @CsvSource(
-        "primary, false, #LIGHT_PRI",
-        "primary, true, #DARK_PRI",
-        "surface, true, #LIGHT_SURF",
-        "missing, false, NULL",
-        "missing, true, NULL"
-    )
-    fun `ThemeTokensMap resolves tokens with dark mode priority and light fallback`(
-        tokenName: String,
-        isDark: Boolean,
-        expectedResult: String
-    ) {
-        val expected = if (expectedResult == "NULL") null else expectedResult
-        val map = ThemeTokensMap(
-            light = mapOf("primary" to "#LIGHT_PRI", "surface" to "#LIGHT_SURF"),
-            dark = mapOf("primary" to "#DARK_PRI")
-        )
-
-        assertEquals(expected, map.resolveColorHex(tokenName, isDark))
-    }
-
-    /**
      * Checks that a token reference receives the hex values from both palettes.
      */
     @Test
@@ -331,16 +306,13 @@ class ComposeThemeParserTest {
     }
 
     /**
-     * Checks that ThemeTokensMap resolves dimension tokens when present and keeps unknown otherwise.
+     * Checks that a dimension token receives its dp value when the theme defines it and stays unresolved otherwise.
      */
     @Test
     fun `ThemeTokensMap resolves dimension tokens when present and keeps unknown otherwise`() {
         val map = ThemeTokensMap(
             dimensions = mapOf("spacing.small" to 8f, "spacing.medium" to 16f)
         )
-
-        assertEquals(8f, map.resolveDimension("spacing.small"))
-        assertEquals(null, map.resolveDimension("spacing.large"))
 
         val knownToken = DimensionValue.TokenRef("spacing.small")
         val resolvedKnown = map.resolveDimensionToken(knownToken)
@@ -379,10 +351,10 @@ class ComposeThemeParserTest {
 
         val tokens = themeParser.parse(file.ktFile)
 
-        assertEquals(CornerRadius.all(12f), tokens.resolveShape("small"))
-        assertEquals(CornerRadius.all(16f), tokens.resolveShape("medium"))
-        assertEquals(CornerRadius.all(20f), tokens.resolveShape("large"))
-        assertEquals(CornerRadius.all(24f), tokens.resolveShape("extraLarge"))
+        assertEquals(CornerRadius.all(12f), tokens.shapes["small"])
+        assertEquals(CornerRadius.all(16f), tokens.shapes["medium"])
+        assertEquals(CornerRadius.all(20f), tokens.shapes["large"])
+        assertEquals(CornerRadius.all(24f), tokens.shapes["extraLarge"])
     }
 
     /**
@@ -411,7 +383,7 @@ class ComposeThemeParserTest {
 
         val tokens = themeParser.parse(file.ktFile)
 
-        assertEquals(CornerRadius.all(20f), tokens.resolveShape("large"))
+        assertEquals(CornerRadius.all(20f), tokens.shapes["large"])
     }
 
     /**
@@ -437,9 +409,9 @@ class ComposeThemeParserTest {
 
         val tokens = themeParser.parse(file.ktFile)
 
-        assertEquals(8f, tokens.resolveDimension("SpacingSmall"))
-        assertEquals(16f, tokens.resolveDimension("SpacingMedium"))
-        assertEquals(16f, tokens.resolveDimension("SpacingDefault"))
+        assertEquals(8f, tokens.dimensions["SpacingSmall"])
+        assertEquals(16f, tokens.dimensions["SpacingMedium"])
+        assertEquals(16f, tokens.dimensions["SpacingDefault"])
     }
 
     /**
@@ -563,9 +535,9 @@ class ComposeThemeParserTest {
 
         val tokens = themeParser.parse(spacingFile.ktFile)
 
-        assertEquals(8f, tokens.resolveDimension("small"))
-        assertEquals(16f, tokens.resolveDimension("medium"))
-        assertEquals(28f, tokens.resolveDimension("large"))
-        assertEquals(null, tokens.resolveDimension("columns"))
+        assertEquals(8f, tokens.dimensions["small"])
+        assertEquals(16f, tokens.dimensions["medium"])
+        assertEquals(28f, tokens.dimensions["large"])
+        assertEquals(null, tokens.dimensions["columns"])
     }
 }

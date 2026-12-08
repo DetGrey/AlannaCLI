@@ -8,6 +8,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -37,9 +38,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertSame
 
 /**
- * Unit tests for diff-time folding of navigation shells, bar slots, edge dividers, text boxes and edge insets in `DiffWrapperFolding.kt`.
+ * Unit tests for diff-time folding of navigation shells, bar slots, edge dividers, text boxes and edge insets in `WrapperFolding.kt`.
  */
-class DiffWrapperFoldingTest {
+class WrapperFoldingTest {
 
     private val shellPaint = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#F9F9F9")))
 
@@ -59,7 +60,7 @@ class DiffWrapperFoldingTest {
     )
 
     private val composeRow = ContainerNode(
-        name = "Row",
+        name = "Row", role = ContainerRole.LAYOUT,
         direction = IrValue.Known(LayoutDirection.HORIZONTAL),
         children = listOf(TextNode("Home", IrValue.Known(10f)))
     )
@@ -131,7 +132,7 @@ class DiffWrapperFoldingTest {
     private val weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
 
     private val action = ContainerNode(
-        name = "Row",
+        name = "Row", role = ContainerRole.LAYOUT,
         direction = IrValue.Known(LayoutDirection.HORIZONTAL),
         padding = IrValue.Known(PaddingValues(startDp = 9f, endDp = 17f)),
         children = listOf(TextNode("Next", IrValue.Known(17f)))
@@ -139,7 +140,7 @@ class DiffWrapperFoldingTest {
 
     /** Builds `Box(Modifier.weight(1f), contentAlignment = CenterEnd) { content }`. */
     private fun slot(content: LayoutNode) = ContainerNode(
-        name = "Box",
+        name = "Box", role = ContainerRole.LAYOUT,
         direction = IrValue.Known(LayoutDirection.STACK),
         alignment = Alignment(IrValue.Known(PrimaryAlignment.CENTER), IrValue.Known(CounterAlignment.END)),
         constraints = SizingConstraints(weight = weight),
@@ -225,7 +226,7 @@ class DiffWrapperFoldingTest {
 
     /** Builds `Column { ... }` with the given children. */
     private fun cellColumn(vararg children: LayoutNode, spacing: Float = 0f) = ContainerNode(
-        name = "Column",
+        name = "Column", role = ContainerRole.LAYOUT,
         direction = IrValue.Known(LayoutDirection.VERTICAL),
         spacing = IrValue.Known(Spacing.Uniform(spacing)),
         children = children.toList()
@@ -279,7 +280,7 @@ class DiffWrapperFoldingTest {
         constraints: SizingConstraints = SizingConstraints(),
         counter: CounterAlignment = CounterAlignment.START
     ) = ContainerNode(
-        name = "Box",
+        name = "Box", role = ContainerRole.LAYOUT,
         direction = IrValue.Known(LayoutDirection.STACK),
         alignment = Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(counter)),
         padding = IrValue.Known(padding),

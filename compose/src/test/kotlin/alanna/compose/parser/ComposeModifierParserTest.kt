@@ -443,26 +443,27 @@ class ComposeModifierParserTest {
     @CsvSource(
         delimiter = '|',
         value = [
-            "weight(2f) | 2 | true",
-            "weight(2f, false) | 2 | false",
-            "weight(fill = false, weight = 2f) | 2 | false",
-            "weight(0f) | | true",
-            "weight(-2f, fill = false) | | false",
-            "weight(getShare(), fill = false) | | false",
-            "weight(2f, fill = getFill()) | 2 | ",
-            "weight(1f).weight(2f, fill = false) | 1 | true",
-            "then(Modifier.weight(getShare(), fill = false)).weight(2f) | | false"
+            "weight(2f) | 2 | true | ",
+            "weight(2f, false) | 2 | false | ",
+            "weight(fill = false, weight = 2f) | 2 | false | ",
+            "weight(0f) | | true | Weight is not positive (0.0)",
+            "weight(-2f, fill = false) | | false | Weight is not positive (-2.0)",
+            "weight(getShare(), fill = false) | | false | Weight could not be read",
+            "weight(2f, fill = getFill()) | 2 | | ",
+            "weight(1f).weight(2f, fill = false) | 1 | true | ",
+            "then(Modifier.weight(getShare(), fill = false)).weight(2f) | | false | Weight could not be read"
         ]
     )
     fun `reads the first weight call without guessing unknown arguments`(
         modifier: String,
         weight: Float?,
         fill: Boolean?,
+        weightReason: String?,
         psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall("Box(modifier = Modifier.$modifier)")
 
-        assertEquals(LayoutWeight(weight.knownOrUnknown(), fill.knownOrUnknown()), ComposeModifierParser.parse(call).weight)
+        assertEquals(expectedWeight(weight, weightReason, fill), ComposeModifierParser.parse(call).weight)
     }
 
     /**
@@ -506,8 +507,14 @@ class ComposeModifierParserTest {
         val row = screen.bodyBlockExpression!!.statements.filterIsInstance<KtCallExpression>().single()
         val box = PsiExpressionUtils.findLambda(row)!!.bodyExpression!!.statements.filterIsInstance<KtCallExpression>().single()
 
-        assertEquals(LayoutWeight(weight.knownOrUnknown(), fill.knownOrUnknown()), ComposeModifierParser.parse(box).weight)
+        assertEquals(expectedWeight(weight, "Weight could not be read", fill), ComposeModifierParser.parse(box).weight)
     }
+
+    /**
+     * Builds the expected weight, using [weightReason] when the weight is unknown.
+     */
+    private fun expectedWeight(weight: Float?, weightReason: String?, fill: Boolean?): LayoutWeight =
+        LayoutWeight(weight.knownOrUnknown(weightReason), fill.knownOrUnknown("Weight fill flag could not be read"))
 
     /**
      * Checks that the modifier parser keeps width and height rules independent of weight.
@@ -943,6 +950,9 @@ class ComposeModifierParserTest {
         }
     }
 
+    /**
+     * Parses [sourceCode] and returns the first call in the body of its first function.
+     */
     private fun parseFirstCall(
         psi: PsiTestEnvironment,
         tempDir: Path,
@@ -1675,6 +1685,10 @@ class ComposeModifierParserTest {
         assertTrue(applied.constraints.hasSelfAlignment)
     }
 
+    /**
+     * Parses [sourceCode] and returns the first call in the first function together with the
+     * local `val` declarations of that function, keyed by name.
+     */
     private fun parseCallWithDeclarations(
         psi: PsiTestEnvironment,
         tempDir: Path,

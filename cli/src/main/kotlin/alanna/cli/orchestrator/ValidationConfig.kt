@@ -1,4 +1,4 @@
-package alanna.orchestrator
+package alanna.cli.orchestrator
 
 import alanna.diff.engine.ValidationContext
 import alanna.figma.target.FigmaTarget

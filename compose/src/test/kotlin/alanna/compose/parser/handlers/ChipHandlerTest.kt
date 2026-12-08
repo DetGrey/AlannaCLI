@@ -38,6 +38,10 @@ class ChipHandlerTest {
     private val handler = ChipHandler()
     private val dummyLocation = SourceLocation("Test.kt", 1, 1)
 
+    /**
+     * Creates a context whose block extractor turns `Text` calls into [TextNode]s and `Icon` calls
+     * into icon leaves. Other calls are ignored.
+     */
     private fun testContext(): TransformContext =
         TransformContext(
             filePath = Path.of("Test.kt"),

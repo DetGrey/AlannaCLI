@@ -11,6 +11,7 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
+import alanna.core.ir.withAlpha
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
@@ -21,7 +22,6 @@ import alanna.diff.rules.StyleTokenRule.Companion.BACKGROUND_GRADIENT_MISMATCH
 import alanna.diff.rules.StyleTokenRule.Companion.HARDCODED_TEXT_DP_WARNING
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * Rule 4: Styling, Color/Theme Tokens, Typography, CornerRadius, BorderStroke, and Static Text-Unit
@@ -66,6 +66,7 @@ class StyleTokenRule : LayoutValidationRule {
         validateCornerRadius(figma, compose, context, this)
         validateBorder(figma, compose, context, this)
         // TODO: Diff StyleProperties.elevationDp once Figma shadow effects are mapped to Compose elevation.
+        // TODO: Diff StyleProperties.clipsContent once Figma frame clipping is mapped into IR. Today only Compose sets it, from `Modifier.clipToBounds()`.
     }
 
     /**
@@ -82,7 +83,7 @@ class StyleTokenRule : LayoutValidationRule {
             return
         }
         if (figmaBg is BackgroundStyle.Gradient || composeBg is BackgroundStyle.Gradient) {
-            // TODO: Diff BackgroundStyle.Gradient once gradient extraction is active in Figma and Compose transformers.
+            // TODO: Report a gradient on one side against a solid fill on the other once it is clear how such a pair should be compared.
             return
         }
         if (figmaBg is BackgroundStyle.Solid && composeBg is BackgroundStyle.Solid) {
@@ -183,7 +184,7 @@ class StyleTokenRule : LayoutValidationRule {
             )
         }
 
-        // TODO: Diff TextNode.textAlign, TextNode.maxLines, TextNode.overflow, and TextNode.typographyRole once aligned across Figma and Compose transformers.
+        // TODO: Diff TextNode.maxLines, TextNode.overflow, and TextNode.typographyRole once aligned across Figma and Compose transformers.
     }
 
     /**
@@ -504,15 +505,7 @@ class StyleTokenRule : LayoutValidationRule {
         }
 
         val alpha = alphaOverride.knownValue() ?: return baseHexes
-        return baseHexes.map { applyAlphaOverride(it, alpha) }.distinct()
-    }
-
-    /**
-     * Replaces the `#AA` channel of an already-normalized `#AARRGGBB` hex string with [alpha].
-     */
-    private fun applyAlphaOverride(argbHex: String, alpha: Float): String {
-        val alphaByte = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
-        return String.format(Locale.ROOT, "#%02X%s", alphaByte, argbHex.substring(3))
+        return baseHexes.map { withAlpha(it, alpha) }.distinct()
     }
 
     /**
@@ -556,6 +549,9 @@ class StyleTokenRule : LayoutValidationRule {
             dp.takeIf { it.isFinite() && it > 0f }
         }
 
+    /**
+     * Formats a corner radius for a message: `circular`, one dp value, or all four corners.
+     */
     private fun formatCornerRadius(radius: CornerRadius): String {
         if (radius.isCircular) {
             return "circular"
@@ -575,6 +571,9 @@ class StyleTokenRule : LayoutValidationRule {
 
     private fun formatSp(value: Float): String = "${formatDecimal(value)}sp"
 
+    /**
+     * One corner of a shape with its message label and rule ID.
+     */
     private enum class CornerSlot(
         val label: String,
         val ruleId: String
@@ -584,6 +583,9 @@ class StyleTokenRule : LayoutValidationRule {
         BOTTOM_END("bottom-end", CORNER_RADIUS_BOTTOM_END_MISMATCH),
         BOTTOM_START("bottom-start", CORNER_RADIUS_BOTTOM_START_MISMATCH);
 
+        /**
+         * Returns the radius of this corner.
+         */
         fun select(radius: CornerRadius): IrValue<Float> = when (this) {
             TOP_START -> radius.topStartDp
             TOP_END -> radius.topEndDp

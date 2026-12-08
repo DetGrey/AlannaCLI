@@ -205,7 +205,7 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         val resolution = resolver.resolve(parsed)
 
         assertEquals("LoginScreen", resolution.target.name)
-        assertEquals(1, resolution.allCandidates.size)
+        assertEquals(1, resolution.intraFileComposables.size)
         assertTrue(resolution.intraFileComposables.containsKey("LoginScreen"))
         assertFalse(resolution.intraFileComposables.containsKey("LoginScreenPreview"))
     }
@@ -229,7 +229,7 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         val resolution = resolver.resolve(parsed)
 
         assertEquals("HomeScreen", resolution.target.name)
-        assertEquals(1, resolution.allCandidates.size)
+        assertEquals(1, resolution.intraFileComposables.size)
     }
 
     /**
@@ -258,7 +258,6 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         val resolution = resolver.resolve(parsed)
 
         assertEquals("SettingsScreen", resolution.target.name)
-        assertEquals(listOf("SettingsScreen"), resolution.allCandidates.map { it.name })
         assertEquals(setOf("SettingsScreen"), resolution.intraFileComposables.keys)
         assertFalse(resolution.intraFileComposables.containsKey("calculatePadding"))
     }
@@ -384,7 +383,6 @@ class TargetComposableResolverTest(private val parser: KotlinFileParser) {
         val resolution = resolver.resolve(parsed)
 
         assertEquals("ComplexScreen", resolution.target.name)
-        assertEquals(3, resolution.allCandidates.size)
 
         val intraMap = resolution.intraFileComposables
         assertEquals(3, intraMap.size)

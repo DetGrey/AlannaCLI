@@ -6,6 +6,7 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
@@ -83,6 +84,7 @@ class ButtonHandler : ComposableCallHandler {
                 sourceLocation = location,
                 style = style,
                 name = calleeName,
+                role = if (calleeName in TRANSPARENT_ICON_BUTTONS) ContainerRole.ICON_BUTTON else null,
                 constraints = defaultConstraintsForButton(calleeName, children)
             )
         )

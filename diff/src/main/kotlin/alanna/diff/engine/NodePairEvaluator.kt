@@ -3,7 +3,7 @@ package alanna.diff.engine
 import alanna.core.ir.LayoutNode
 
 /**
- * Functional extension hook invoked by [IRConformanceDiffVisitor] for every matched
+ * Functional extension hook invoked by [IrConformanceDiffVisitor] for every matched
  * `(figma, compose)` node pair during synchronous traversal.
  *
  * Allows rule engines (such as `CompositeRuleEngine`) to evaluate decoupled

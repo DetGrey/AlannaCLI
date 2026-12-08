@@ -248,10 +248,11 @@ class SpacingToleranceRule : LayoutValidationRule {
             }
             val actualPadding = composeKnownPadding.effectiveDp(edge)
             val projectedSpacing = context.sectionSpacing
-            val expectedGap = figma.id?.let { projectedSpacing?.designGapById?.get(it) }?.takeIf {
-                !isScrollInset && edge == PaddingEdge.TOP &&
-                    PaddingEdge.entries.all { it == edge || composeKnownPadding.effectiveDp(it).knownValue() == 0f }
-            }
+            // The section gap replaces the top padding only when the Compose container pads the top edge alone.
+            val usesSectionGap = !isScrollInset && edge == PaddingEdge.TOP &&
+                PaddingEdge.entries.all { it == edge || composeKnownPadding.effectiveDp(it).knownValue() == 0f }
+            val designGap = figma.id?.let { projectedSpacing?.designGapById?.get(it) }
+            val expectedGap = if (usesSectionGap) designGap else null
             val mismatch = if (expectedGap != null && projectedSpacing != null) {
                 val actualGap = actualPadding.knownValue()?.plus(projectedSpacing.composeListGapDp) ?: continue
                 findDpMismatch(IrValue.Known(expectedGap), IrValue.Known(actualGap), context)
@@ -363,6 +364,10 @@ class SpacingToleranceRule : LayoutValidationRule {
         is Spacing.Uniform, is Spacing.Token -> null
     }
 
+    /**
+     * Returns the source location to report for a gap: the spacer that adds to it, or the
+     * container itself.
+     */
     private fun resolveSpacingLocation(
         compose: ContainerNode,
         composeSpacing: Spacing,
@@ -381,6 +386,10 @@ class SpacingToleranceRule : LayoutValidationRule {
             ?: compose.sourceLocation
     }
 
+    /**
+     * Returns the source location to report for a padding edge: the first padding modifier
+     * on that edge, or the container itself.
+     */
     private fun resolvePaddingLocation(
         compose: ContainerNode,
         edge: PaddingEdge,
@@ -393,6 +402,9 @@ class SpacingToleranceRule : LayoutValidationRule {
         return compose.paddingLocations[edge]?.firstOrNull() ?: compose.sourceLocation
     }
 
+    /**
+     * Returns the rule ID for a padding or scroll inset difference on [edge].
+     */
     private fun paddingRuleId(edge: PaddingEdge, isScrollInset: Boolean): String {
         return if (isScrollInset) {
             when (edge) {

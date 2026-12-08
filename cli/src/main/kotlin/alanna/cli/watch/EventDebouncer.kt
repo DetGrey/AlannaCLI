@@ -1,4 +1,4 @@
-package alanna.watch
+package alanna.cli.watch
 
 import java.io.Closeable
 import java.util.concurrent.Executors
@@ -58,6 +58,10 @@ class EventDebouncer(
         }
     }
 
+    /**
+     * Runs the callback once the debounce window has passed. Changes that arrive while it runs
+     * schedule one more run afterwards.
+     */
     private fun executeTrigger() {
         synchronized(lock) {
             pendingTask = null
@@ -85,6 +89,10 @@ class EventDebouncer(
         }
     }
 
+    /**
+     * Stops the debouncer, cancels a pending callback and shuts down the scheduler when it owns it.
+     * Calling it more than once has no further effect.
+     */
     override fun close() {
         synchronized(lock) {
             if (closed) {

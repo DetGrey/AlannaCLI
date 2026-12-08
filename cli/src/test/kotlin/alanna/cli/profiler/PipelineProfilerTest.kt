@@ -1,4 +1,4 @@
-package alanna.profiler
+package alanna.cli.profiler
 
 import alanna.figma.api.FigmaIngestionMetrics
 import alanna.figma.api.FigmaIngestionSource

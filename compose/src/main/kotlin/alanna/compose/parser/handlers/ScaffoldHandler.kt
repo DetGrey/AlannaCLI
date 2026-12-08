@@ -3,6 +3,7 @@ package alanna.compose.parser.handlers
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -23,6 +24,10 @@ class ScaffoldHandler : ComposableCallHandler {
 
     override val supportedCallees: Set<String> = setOf("Scaffold")
 
+    /**
+     * Maps `Scaffold` to a vertical container that fills the screen, with its top bar, content,
+     * bottom bar and floating action button slots in that order.
+     */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
@@ -56,7 +61,8 @@ class ScaffoldHandler : ComposableCallHandler {
                     horizontal = IrValue.Known(SizingRule.FILL()),
                     vertical = IrValue.Known(SizingRule.FILL())
                 ),
-                name = calleeName
+                name = calleeName,
+                role = ContainerRole.SCAFFOLD
             )
         )
     }

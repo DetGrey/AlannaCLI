@@ -5,6 +5,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PaddingEdge
@@ -205,5 +206,15 @@ class ScaffoldHandlerTest {
 
         val contentNode = assertIs<TextNode>(scaffold.children[0])
         assertEquals("Only Content", contentNode.text)
+    }
+
+    /**
+     * Checks that a scaffold call gets the scaffold role.
+     */
+    @Test
+    fun `gives a scaffold the SCAFFOLD role`(psi: PsiTestEnvironment) {
+        val container = assertIs<ContainerNode>(psi.handleCall(ScaffoldHandler(), "Scaffold {}").single())
+
+        assertEquals(ContainerRole.SCAFFOLD, container.role)
     }
 }

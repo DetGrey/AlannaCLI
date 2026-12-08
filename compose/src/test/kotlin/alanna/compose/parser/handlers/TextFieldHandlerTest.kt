@@ -19,7 +19,6 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 /**
  * Unit tests for [TextFieldHandler], verifying placeholder/label extraction, leading/trailing icons,
@@ -27,6 +26,8 @@ import kotlin.test.assertTrue
  */
 @ExtendWith(PsiTestExtension::class)
 class TextFieldHandlerTest {
+
+    private val handler = TextFieldHandler()
 
     /**
      * Checks that the handler transforms text field variants into horizontal container.
@@ -148,31 +149,12 @@ class TextFieldHandlerTest {
      */
     @Test
     fun `OutlinedTextField keeps component shape and focus dependent border unknown`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "DefaultOutlinedScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.OutlinedTextField
-            import androidx.compose.material3.Text
-            import androidx.compose.runtime.Composable
-
-            @Composable
-            fun DefaultOutlinedScreen() {
-                OutlinedTextField(
-                    value = "",
-                    onValueChange = {},
-                    placeholder = { Text("Input") }
-                )
-            }
-            """
-        )
+        val root = psi.handleCall(handler, """OutlinedTextField(value = "", onValueChange = {}, placeholder = { Text("Input") })""").single()
 
         val field = assertIs<ContainerNode>(root)
-        assertTrue(field.style.cornerRadius is IrValue.Unknown)
-        assertTrue(field.style.border is IrValue.Unknown)
+        assertIs<IrValue.Unknown>(field.style.cornerRadius)
+        assertIs<IrValue.Unknown>(field.style.border)
     }
 }

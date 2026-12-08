@@ -4,6 +4,7 @@ import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
@@ -99,6 +100,7 @@ class AppBarHandler : ComposableCallHandler {
                 children = children,
                 sourceLocation = location,
                 name = calleeName,
+                role = ContainerRole.TOP_APP_BAR,
                 constraints = constraints
             )
         )

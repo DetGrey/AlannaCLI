@@ -145,6 +145,10 @@ class RepeatNodeMatcher(
         is IrValue.Unknown, IrValue.Absent -> Int.MAX_VALUE
     }
 
+    /**
+     * Returns true when each design node in [figmaGroup] has a compatible structure and
+     * navigation region to the template node at the same index.
+     */
     private fun isCompatibleGroup(
         figmaGroup: List<LayoutNode>,
         template: List<LayoutNode>,
@@ -162,6 +166,10 @@ class RepeatNodeMatcher(
         return true
     }
 
+    /**
+     * Returns true when the design node scores higher against the next Compose sibling than
+     * against the repeat template, so the repeat should stop before it.
+     */
     private fun matchesFollowingSiblingBetter(
         figmaNode: LayoutNode,
         templateHead: LayoutNode,

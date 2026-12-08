@@ -1,8 +1,19 @@
 package alanna.cli
 
+import alanna.cli.orchestrator.DumpIrRequest
+import alanna.cli.orchestrator.DumpIrResult
+import alanna.cli.orchestrator.DumpTarget
+import alanna.cli.orchestrator.PipelineFailure
+import alanna.cli.orchestrator.PipelineOrchestrator
+import alanna.cli.orchestrator.ValidateRequest
+import alanna.cli.orchestrator.ValidationResult
+import alanna.cli.profiler.PhaseTiming
+import alanna.cli.profiler.PipelinePhase
+import alanna.cli.profiler.PipelineProfile
 import alanna.cli.update.InstallChannel
 import alanna.cli.update.PendingUpdateCheck
 import alanna.cli.update.UpdateNotifier
+import alanna.cli.watch.WatchSessionConfig
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -13,17 +24,6 @@ import alanna.diff.engine.ValidationContext
 import alanna.diff.report.ReportFormat
 import alanna.diff.report.TerminalConsoleReporter
 import alanna.figma.target.FigmaTarget
-import alanna.orchestrator.DumpIrRequest
-import alanna.orchestrator.DumpIrResult
-import alanna.orchestrator.DumpTarget
-import alanna.orchestrator.PipelineFailure
-import alanna.orchestrator.PipelineOrchestrator
-import alanna.orchestrator.ValidateRequest
-import alanna.orchestrator.ValidationResult
-import alanna.profiler.PhaseTiming
-import alanna.profiler.PipelinePhase
-import alanna.profiler.PipelineProfile
-import alanna.watch.WatchSessionConfig
 import com.github.ajalt.clikt.core.PrintHelpMessage
 import com.github.ajalt.clikt.core.PrintMessage
 import com.github.ajalt.clikt.core.UsageError
@@ -77,16 +77,25 @@ class AlannaCommandTest {
         var recordedDumpIrRequest: DumpIrRequest? = null
         var isClosed = false
 
+        /**
+         * Records the request and returns the stubbed validation result.
+         */
         override fun validate(request: ValidateRequest): ValidationResult {
             recordedValidateRequest = request
             return validateStub
         }
 
+        /**
+         * Records the request and returns the stubbed IR dump result.
+         */
         override fun dumpIr(request: DumpIrRequest): DumpIrResult {
             recordedDumpIrRequest = request
             return dumpStub
         }
 
+        /**
+         * Marks the fake as closed so tests can check that the command closes the orchestrator.
+         */
         override fun close() {
             isClosed = true
         }
@@ -745,6 +754,9 @@ class AlannaCommandTest {
     }
 
     companion object {
+        /**
+         * Supplies the cases for `exits with status code 2 on fatal pipeline failures`.
+         */
         @JvmStatic
         fun pipelineErrorCases(): Stream<Arguments> = Stream.of(
             Arguments.of(
@@ -770,6 +782,9 @@ class AlannaCommandTest {
             )
         )
 
+        /**
+         * Supplies the cases for `maps validation diagnostics and fail-on-warning flag to compiler exit codes`.
+         */
         @JvmStatic
         fun validationExitCodeCases(): Stream<Arguments> {
             val warning = LayoutDiagnostic(
@@ -791,6 +806,9 @@ class AlannaCommandTest {
             )
         }
 
+        /**
+         * Supplies the cases for `rejects conflicting or unsupported flag combinations with exit code 2`.
+         */
         @JvmStatic
         fun invalidFlagCombinations(): Stream<Arguments> = Stream.of(
             Arguments.of(listOf("--format", "xml"), "Unsupported report format"),
@@ -801,6 +819,9 @@ class AlannaCommandTest {
             Arguments.of(listOf("--watch", "--fail-on-warning"), "Cannot combine --watch with --fail-on-warning")
         )
 
+        /**
+         * Supplies the cases for `dispatches --watch action with resolved WatchSessionConfig`.
+         */
         @JvmStatic
         fun watchCommandCases(): Stream<Arguments> = Stream.of(
             Arguments.of(emptyList<String>(), ReportFormat.TERMINAL, true, false),
@@ -808,6 +829,9 @@ class AlannaCommandTest {
             Arguments.of(listOf("--json"), ReportFormat.JSON, true, false)
         )
 
+        /**
+         * Supplies the cases for `controls terminal ANSI colors via NO_COLOR default and --no-color flag`.
+         */
         @JvmStatic
         fun terminalColorCases(): Stream<Arguments> = Stream.of(
             Arguments.of(true, emptyList<String>(), true),
@@ -815,6 +839,9 @@ class AlannaCommandTest {
             Arguments.of(false, emptyList<String>(), false)
         )
 
+        /**
+         * Supplies the cases for `formats validation diagnostics via JsonAgentReporter for --format json and --json`.
+         */
         @JvmStatic
         fun jsonReportCases(): Stream<Arguments> = Stream.of(
             Arguments.of(listOf("--format", "json"), false),
@@ -824,6 +851,9 @@ class AlannaCommandTest {
             Arguments.of(listOf("--json", "--format", "json"), false)
         )
 
+        /**
+         * Supplies the cases for `writes Pipeline Profile table to stderr while keeping stdout clean across modes`.
+         */
         @JvmStatic
         fun profileCommandCases(): Stream<Arguments> {
             val errorDiag = LayoutDiagnostic(
@@ -843,6 +873,9 @@ class AlannaCommandTest {
             )
         }
 
+        /**
+         * Supplies the cases for `parses dump-ir variants correctly`.
+         */
         @JvmStatic
         fun dumpIrArgumentCases(): Stream<Arguments> = Stream.of(
             Arguments.of(

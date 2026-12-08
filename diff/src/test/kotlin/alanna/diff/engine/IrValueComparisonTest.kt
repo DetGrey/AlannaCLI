@@ -82,6 +82,9 @@ class IrValueComparisonTest {
     }
 
     companion object {
+        /**
+         * Supplies the cases for `skips comparison whenever either IrValue side is Unknown`.
+         */
         @JvmStatic
         fun unknownSkipCases(): List<Arguments> = listOf(
             Arguments.of(
@@ -111,6 +114,9 @@ class IrValueComparisonTest {
             )
         )
 
+        /**
+         * Supplies the cases for `returns PresenceMismatch when one side is Known and the other is Absent`.
+         */
         @JvmStatic
         fun presenceMismatchCases(): List<Arguments> = listOf(
             Arguments.of(IrValue.Known(8f), IrValue.Absent),

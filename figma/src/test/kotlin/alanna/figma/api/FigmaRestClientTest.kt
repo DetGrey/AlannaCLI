@@ -113,7 +113,8 @@ class FigmaRestClientTest {
     @Test
     fun `should throw MissingTokenException when no token is provided or configured in environment`() {
         val mockEngine = MockEngine { respond(content = "", status = HttpStatusCode.OK) }
-        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = null)
+        // No FIGMA_TOKEN either, whatever is set on the machine running the tests.
+        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = null, environmentToken = { null })
 
         val ex = assertFailsWith<FigmaApiException.MissingTokenException> {
             runBlocking {

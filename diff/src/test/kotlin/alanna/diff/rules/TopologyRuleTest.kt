@@ -4,6 +4,7 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.DimensionValue
@@ -51,6 +52,9 @@ class TopologyRuleTest {
         isOptional = optional
     )
 
+    /**
+     * Builds a Figma container with the given direction, alignment, children and flow settings.
+     */
     private fun figmaContainer(
         direction: IrValue<LayoutDirection> = IrValue.Known(LayoutDirection.VERTICAL),
         alignment: Alignment = Alignment(),
@@ -67,19 +71,25 @@ class TopologyRuleTest {
         name = name
     )
 
+    /**
+     * Builds a Compose container with the given direction, alignment, children and flow settings,
+     * and a source location.
+     */
     private fun composeContainer(
         direction: IrValue<LayoutDirection> = IrValue.Known(LayoutDirection.VERTICAL),
         alignment: Alignment = Alignment(),
         children: List<LayoutNode> = emptyList(),
         flow: FlowLayout? = null,
         name: String = "Column",
-        line: Int = 20
+        line: Int = 20,
+        role: ContainerRole? = ContainerRole.LAYOUT
     ): ContainerNode = ContainerNode(
         direction = direction,
         alignment = alignment,
         children = children,
         flow = flow,
         name = name,
+        role = role,
         sourceLocation = SourceLocation("Screen.kt", line, 5)
     )
 

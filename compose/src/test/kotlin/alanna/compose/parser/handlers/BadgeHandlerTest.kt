@@ -27,6 +27,8 @@ import kotlin.test.assertTrue
 @ExtendWith(PsiTestExtension::class)
 class BadgeHandlerTest {
 
+    private val handler = BadgeHandler()
+
     /**
      * Checks that the handler transforms BadgedBox into STACK container with content and badge slot.
      */
@@ -88,23 +90,9 @@ class BadgeHandlerTest {
      */
     @Test
     fun `handles empty Badge without indicator content`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
+        psi: PsiTestEnvironment
     ) {
-        val root = psi.createAndTransform(
-            tempDir,
-            "EmptyBadgeScreen.kt",
-            """
-            package test
-            import androidx.compose.material3.Badge
-            import androidx.compose.runtime.Composable
-
-            @Composable
-            fun EmptyBadgeScreen() {
-                Badge()
-            }
-            """
-        )
+        val root = psi.handleCall(handler, "Badge()").single()
 
         val badge = assertIs<ContainerNode>(root)
         assertEquals("Badge", badge.name)

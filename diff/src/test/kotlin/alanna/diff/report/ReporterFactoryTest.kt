@@ -3,6 +3,10 @@ package alanna.diff.report
 import alanna.core.ir.SourceLocation
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -99,7 +103,8 @@ class ReporterFactoryTest {
         val compactOutput = compact.format(listOf(diagnostic))
         val prettyOutput = pretty.format(listOf(diagnostic))
         assertFalse(compactOutput.contains('\n'))
-        assertTrue(compactOutput.contains("\"file\":\"ui/Card.kt\""))
+        val firstDiagnostic = Json.parseToJsonElement(compactOutput).jsonObject["diagnostics"]?.jsonArray?.first()?.jsonObject
+        assertEquals("ui/Card.kt", firstDiagnostic?.get("file")?.jsonPrimitive?.content)
         assertTrue(prettyOutput.contains('\n'))
     }
 }

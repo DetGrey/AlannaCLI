@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ContainerNode` has a new optional `role` field (`ContainerRole`: `LAYOUT`, `LAZY_LIST`, `LAZY_GRID`, `SURFACE`, `ICON_BUTTON`, `TOP_APP_BAR`, `SCAFFOLD`). The Compose handlers set it, and the Figma side leaves it `null`. It defaults to `null`, so older IR still reads. `--dump-ir` shows it as `role=...` on container lines.
+
+### Changed
+
+- The diff engine reads `ContainerNode.role` instead of Compose function names such as `"Scaffold"`, `"Card"` or `"Row"` (ADR-05). Lazy grids keep their own role, so checks limited to lazy lists still skip them.
+- Split the largest source files without changing behaviour:
+  - `ComposeValueParser` → colour parsing moved to `ComposeColorParser` (`extractColor`, `resolveColorExpression`, `extractVisualColor` and the other colour functions).
+  - `ComposeModifierParser` → finding and unrolling the modifier chain moved to `ModifierExpressionFinder`.
+  - `ComposeIrTransformer` → theme token folding moved to `ThemeTokenFolding`, loop and lazy item counting to `RepeatNodeFactory`, argument and slot binding for inlined composables to `ComposableArgumentBinder`, and applying call-site modifiers to emitted nodes to `CallSiteModifierApplier`.
+  - `FigmaIrTransformer` → style and text mapping moved to `FigmaStyleMapper`, vector mapping to `FigmaVectorMapper`, and `collectDesignSectionHints` and `collectDesignBounds` to `FigmaDesignHintsCollector`.
+  - Tests that call a moved public function directly moved with it, to `ComposeColorParserTest` and `FigmaDesignHintsCollectorTest`. Internal helpers stay tested through `ComposeModifierParser.parse` and `ComposeIrTransformer.transform`.
+- `--dump-ir` shows why a Compose value is unknown, for example `color=unknown (Text color could not be read)`. Diagnostics are unchanged.
+- Renamed `IRConformanceDiffVisitor` to `IrConformanceDiffVisitor` and `DiffWrapperFolding` (file and tests) to `WrapperFolding`.
+- Moved the CLI packages `alanna.orchestrator`, `alanna.profiler` and `alanna.watch` to `alanna.cli.orchestrator`, `alanna.cli.profiler` and `alanna.cli.watch`.
+- Added the shared core-ir helper `withAlpha(argbHex, alpha)`. The Compose parser and `StyleTokenRule` use it instead of their own copies, so a `.copy(alpha = ...)` colour is rounded the same way in both modules.
+
+### Removed
+
+- `GradientOrientation.DIAGONAL` is removed from the IR. Neither the Compose nor the Figma pipeline produced it, because gradients that do not run exactly from top to bottom or from left to right are reported as unknown, so no stored IR can contain the value.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added
@@ -130,7 +152,7 @@ Feature-complete beta: comparison engine, validation rules, reporters and watch 
 - Rule 2 in `:diff` (`SpacingToleranceRule` in `alanna.diff.rules`): validates inter-child spacing via `Spacing.gapDp(index)` across `Uniform`, `Variable`, `Token`, and `WithSpacers` (skipping non-scrollable 0–1 child containers to prevent false positives), evaluates all four `PaddingEdge`s via `PaddingValues.effectiveDp(edge)` with edge-specific diagnostics (`PADDING_<EDGE>_MISMATCH`), reconciles `scrollContentInsets` (`SCROLL_INSET_<EDGE>_MISMATCH` or combined with `compose.padding` on scrollable lists when Figma omits `scrollContentInsets`), honors configurable `context.toleranceDp` (`FR-08`), and attaches precise `SpacerContribution`, `spacingLocations`, and `paddingLocations` references (`NFR-03`).
 - Rule 1 in `:diff` (`TopologyRule` in `alanna.diff.rules`): validates container direction (`TOPOLOGY_DIRECTION_MISMATCH`, skipping `IrValue.Unknown`), visible child count ranges accounting for `isOptional`, `ChoiceNode`, and `RepeatNode` (`CHILD_COUNT_MISMATCH`), primary and counter alignments (`ALIGNMENT_PRIMARY_MISMATCH`, `ALIGNMENT_COUNTER_MISMATCH`) with swapped-axis suppression, and `FlowLayout` presence plus `lineSpacing` tolerance (`FLOW_LAYOUT_MISMATCH`, `FLOW_LINE_SPACING_MISMATCH`).
 - Rule framework in `:diff` (`alanna.diff.rules`): decoupled `LayoutValidationRule` interface, Fail-Fast immutable `CompositeRuleEngine` implementing `NodePairEvaluator` for deterministic polymorphic rule orchestration, Fail-Fast `LayoutDiagnostic` invariants and `LayoutDiagnostic.withNodes(...)` traceability helper (NFR-03), and convenience `ConformanceDiffEngine(nodePairEvaluator)` constructor.
-- Dedicated `:diff` conformance engine core (`alanna.diff.engine`): Parr Pattern 13 `IRConformanceDiffVisitor`, `ConformanceDiffEngine`, 3-state `IrValueComparison` (silently skipping `IrValue.Unknown`, including Figma containers lacking Auto Layout), deterministic `ChoiceNode` multi-node/empty branch selection (`ChoiceBranchSelector`), `RepeatNode` template matching with repeat-scoped diagnostic deduplication and known-count checks (`RepeatNodeMatcher`), `ValidationContext`, `DiagnosticCollector`, `LayoutDiagnostic`, and pluggable `NodePairEvaluator` / `ChildAlignmentStrategy` extension seams.
+- Dedicated `:diff` conformance engine core (`alanna.diff.engine`): Parr Pattern 13 `IrConformanceDiffVisitor`, `ConformanceDiffEngine`, 3-state `IrValueComparison` (silently skipping `IrValue.Unknown`, including Figma containers lacking Auto Layout), deterministic `ChoiceNode` multi-node/empty branch selection (`ChoiceBranchSelector`), `RepeatNode` template matching with repeat-scoped diagnostic deduplication and known-count checks (`RepeatNodeMatcher`), `ValidationContext`, `DiagnosticCollector`, `LayoutDiagnostic`, and pluggable `NodePairEvaluator` / `ChildAlignmentStrategy` extension seams.
 - Compose IR code-smell signals and Icon tinting (`FR-07`, `FR-13`):
   - `ComposeModifierParser` now parses `Modifier.offset(...)` and `Modifier.absoluteOffset(...)` into `SizingConstraints.offset` (`LayoutOffset(x, y)`), distinguishing static dp/token offsets (including negative values and chained accumulation) from dynamic lambda overloads (`IrValue.Unknown("Dynamic lambda offset")`). `RedundantBoxFlatteningPass` preserves boxes with offsets, `SubpixelRoundingPass` rounds offset coordinates, and `AsciiTreePrinter` displays `offset=[x=..., y=...]`.
   - `ComposeTypographyParser` and `TextHandler` now record hardcoded `.dp` text sizes (`.dp`, `.dp.toSp()`, `.dp.value.sp`, and `with(LocalDensity.current) { ... }`) in optional `TextNode.hardcodedFontSizeDp` with an explicit `IrValue.Unknown` reason on `fontSizeSp`, enabling downstream rules to distinguish `FR-13` code-smells from other unknown expressions.

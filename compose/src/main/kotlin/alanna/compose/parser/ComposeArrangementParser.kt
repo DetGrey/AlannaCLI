@@ -109,7 +109,13 @@ object ComposeArrangementParser {
         }
 
         val (space, alignment) = extractSpacedByArguments(gapCall)
-        val gap = space?.let(KtPsiUtil::deparenthesize)?.takeIf { PsiExpressionUtils.extractCallExpression(it) == null }
+        val spaceExpression = space?.let(KtPsiUtil::deparenthesize)
+        // A gap computed by a call, e.g. `spacedBy(gap())`, cannot be read statically.
+        val gap = if (spaceExpression != null && PsiExpressionUtils.extractCallExpression(spaceExpression) == null) {
+            spaceExpression
+        } else {
+            null
+        }
         return FlowLayout(
             lineSpacing = extractSpacing(gap, declarations).knownOrUnknown("Flow line spacing could not be read"),
             lineArrangement = parseSpacedByAlignment(alignment, axis)
@@ -126,9 +132,13 @@ object ComposeArrangementParser {
         return call
     }
 
+    /**
+     * Maps an arrangement constant such as `Arrangement.Center` or `Arrangement.Bottom` to its
+     * position on [axis]. `Top` and `Bottom` only count on a vertical axis, `Start` and `End` on a horizontal one.
+     */
     private fun parseArrangementAlignment(expression: KtExpression, axis: LayoutDirection): IrValue<PrimaryAlignment> {
         val horizontal = axis == LayoutDirection.HORIZONTAL
-        val position = when (PsiExpressionUtils.readConstantName(expression, arrangementOwner)) {
+        val position = when (PsiExpressionUtils.resolveConstantName(expression, arrangementOwner)) {
             "Center" -> PrimaryAlignment.CENTER
             "SpaceBetween" -> PrimaryAlignment.SPACE_BETWEEN
             if (horizontal) "Start" else "Top" -> PrimaryAlignment.START

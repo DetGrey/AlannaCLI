@@ -1,7 +1,7 @@
 package alanna.diff.engine
 
-import alanna.core.ir.ContainerNode
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
@@ -343,6 +343,9 @@ internal object ScaffoldContentAlignment {
             !frame.isOverlay && frame.direction is IrValue.Unknown &&
             (frame.padding == IrValue.Absent || frame.padding.knownValue() == PaddingValues())
 
+    /**
+     * A matched pair whose Compose side is replaced by the projected Scaffold content.
+     */
     private data class ContentReplacement(
         val original: ChildAlignmentStep.MatchedPair,
         val projection: ContentProjection,
@@ -351,16 +354,25 @@ internal object ScaffoldContentAlignment {
         val replacedFooter: Boolean get() = unmatchedContent != null
     }
 
+    /**
+     * Scaffold content grouped for comparison, with the bottom bar pair when there is one.
+     */
     private data class ContentProjection(
         val content: ChildAlignmentStep.GroupedContent,
         val bottomBar: ChildAlignmentStep.MatchedPair?
     )
 
+    /**
+     * The design section paired with the Scaffold bottom bar.
+     */
     private data class BottomBarMatch(
         val section: ContainerNode,
         val pair: ChildAlignmentStep.MatchedPair
     )
 
+    /**
+     * A design section paired with a fixed Compose section, such as a top or bottom bar.
+     */
     private data class FixedSection(
         val figma: ContainerNode,
         val compose: ContainerNode,

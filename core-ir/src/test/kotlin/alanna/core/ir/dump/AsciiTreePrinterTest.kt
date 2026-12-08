@@ -4,6 +4,7 @@ import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.FlowLayout
@@ -22,7 +23,6 @@ import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextOverflow
 import alanna.core.ir.TextSourceKind
-import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,6 +43,22 @@ class AsciiTreePrinterTest {
 
         assertEquals(
             "CONTAINER [HORIZONTAL] constraints=[H:absent, V:absent] spacing=6dp flow=wrap lineSpacing=4dp lineArrangement=unknown maxLines=unknown",
+            node.toAsciiTree()
+        )
+    }
+
+    /**
+     * Checks that the ASCII printer shows a container's role before its layout metrics.
+     */
+    @Test
+    fun `shows the container role before the layout metrics`() {
+        val node = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            role = ContainerRole.SURFACE
+        )
+
+        assertEquals(
+            "CONTAINER [VERTICAL] constraints=[H:absent, V:absent] role=SURFACE",
             node.toAsciiTree()
         )
     }
@@ -124,8 +140,7 @@ class AsciiTreePrinterTest {
      * Checks that a root with no children has no branch connector.
      */
     @Test
-    @DisplayName("Single container root renders without tree branch glyphs")
-    fun singleContainerRootRendersWithoutBranches() {
+    fun `single container root renders without tree branch glyphs`() {
         val root = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             name = "RootColumn",
@@ -141,8 +156,7 @@ class AsciiTreePrinterTest {
      * Checks the connectors for siblings and the last child in a container.
      */
     @Test
-    @DisplayName("Container with children uses correct branch glyphs")
-    fun containerWithChildrenUsesCorrectBranchGlyphs() {
+    fun `container with children uses correct branch glyphs`() {
         val root = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             children = listOf(
@@ -166,8 +180,7 @@ class AsciiTreePrinterTest {
      * Checks that descendants are indented under their parent branches.
      */
     @Test
-    @DisplayName("Deeply nested hierarchy formats with correct indentation guides")
-    fun nestedHierarchyFormatsWithCorrectIndentation() {
+    fun `deeply nested hierarchy formats with correct indentation guides`() {
         val root = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             name = "Screen",
@@ -199,8 +212,7 @@ class AsciiTreePrinterTest {
      * Checks the ASCII output for nodes with layout, style, typography, and source metadata.
      */
     @Test
-    @DisplayName("Full metadata including spacing, padding, styles, and source location are formatted")
-    fun fullMetadataFormatted() {
+    fun `full metadata including spacing, padding, styles, and source location are formatted`() {
         val node = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             name = "Card",
@@ -251,8 +263,7 @@ class AsciiTreePrinterTest {
      * Checks that token names are shown for dimensions and padding.
      */
     @Test
-    @DisplayName("Token-based dimensions and symmetric padding are properly represented")
-    fun tokenDimensionsAndPaddingRepresented() {
+    fun `token-based dimensions and symmetric padding are properly represented`() {
         val node = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             padding = IrValue.Known(PaddingValues(topDp = 10f, startDp = 5f, endDp = 15f, bottomDp = 20f)),
@@ -268,8 +279,7 @@ class AsciiTreePrinterTest {
      * Checks that fractional dimensions and text sizes retain their decimal values.
      */
     @Test
-    @DisplayName("Non-zero decimal values retain their fractions in formatted output")
-    fun nonZeroDecimalsRetainFractions() {
+    fun `non-zero decimal values retain their fractions in formatted output`() {
         val node = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = IrValue.Known(Spacing.Uniform(16.5f)),
@@ -289,8 +299,7 @@ class AsciiTreePrinterTest {
      * Checks that verbose output includes default zero spacing and padding.
      */
     @Test
-    @DisplayName("Verbose mode includes default zero spacing and padding")
-    fun verboseModeIncludesZeroMetrics() {
+    fun `verbose mode includes default zero spacing and padding`() {
         val node = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             name = "DefaultBox"

@@ -14,22 +14,6 @@ class DiagnosticCollector {
 
     private val collected: MutableList<LayoutDiagnostic> = mutableListOf()
 
-    /** True when no diagnostics have been recorded. */
-    val isEmpty: Boolean
-        get() = collected.isEmpty()
-
-    /** Total number of recorded diagnostics. */
-    val size: Int
-        get() = collected.size
-
-    /** True when at least one [DiagnosticSeverity.ERROR] diagnostic has been recorded. */
-    val hasErrors: Boolean
-        get() = collected.any { it.severity == DiagnosticSeverity.ERROR }
-
-    /** True when at least one [DiagnosticSeverity.WARNING] diagnostic has been recorded. */
-    val hasWarnings: Boolean
-        get() = collected.any { it.severity == DiagnosticSeverity.WARNING }
-
     /**
      * Appends a single [diagnostic] in deterministic encounter order.
      *
@@ -130,6 +114,9 @@ class DiagnosticCollector {
         candidate.line > target.line ||
             (candidate.line == target.line && candidate.column > target.column)
 
+    /**
+     * A diagnostic waiting to be sorted by its source location.
+     */
     private data class PendingDiagnostic(
         val diagnostic: LayoutDiagnostic,
         val location: SourceLocation

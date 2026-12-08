@@ -58,8 +58,7 @@ class TargetComposableResolver {
 
             return TargetComposableResolution(
                 target = matchedTarget,
-                intraFileComposables = intraFileComposables,
-                allCandidates = candidates
+                intraFileComposables = intraFileComposables
             )
         }
 
@@ -70,16 +69,14 @@ class TargetComposableResolver {
         if (conventionTarget != null) {
             return TargetComposableResolution(
                 target = conventionTarget,
-                intraFileComposables = intraFileComposables,
-                allCandidates = candidates
+                intraFileComposables = intraFileComposables
             )
         }
 
         if (candidates.size == 1) {
             return TargetComposableResolution(
                 target = candidates.first(),
-                intraFileComposables = intraFileComposables,
-                allCandidates = candidates
+                intraFileComposables = intraFileComposables
             )
         }
 

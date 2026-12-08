@@ -113,6 +113,10 @@ class KotlinFileParser(
         return parsed
     }
 
+    /**
+     * Reads the file attributes and checks that [filePath] is a regular `.kt` file.
+     * Drops a cached entry when the file no longer exists.
+     */
     private fun validateAndReadAttributes(filePath: Path): BasicFileAttributes {
         val attributes = try {
             Files.readAttributes(filePath, BasicFileAttributes::class.java)
@@ -130,6 +134,9 @@ class KotlinFileParser(
         return attributes
     }
 
+    /**
+     * Collects the PSI error elements of [ktFile] as syntax errors, sorted by position.
+     */
     private fun collectSyntaxErrors(ktFile: KtFile, filePath: Path): List<KotlinSyntaxError> {
         val errorElements = PsiTreeUtil.collectElementsOfType(ktFile, PsiErrorElement::class.java)
         if (errorElements.isEmpty()) {
@@ -148,6 +155,10 @@ class KotlinFileParser(
             }
     }
 
+    /**
+     * Converts a character offset to a 1-based line and column. Without a document the
+     * location falls back to line 1, column 1.
+     */
     private fun resolveSourceLocation(document: Document?, offset: Int, file: String): SourceLocation {
         if (document == null) {
             return SourceLocation(file = file, line = 1, column = 1)

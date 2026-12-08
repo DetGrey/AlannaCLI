@@ -50,7 +50,7 @@ object ComposeAlignmentParser {
         val argument = PsiExpressionUtils.findArgument(call, "contentAlignment", positionalIndex = 1)
             ?: return Alignment()
         // In BottomEnd, Bottom places the child vertically and End places it horizontally.
-        val name = PsiExpressionUtils.readConstantName(argument.getArgumentExpression(), "androidx.compose.ui.Alignment")
+        val name = PsiExpressionUtils.resolveConstantName(argument.getArgumentExpression(), "androidx.compose.ui.Alignment")
         val axes = when (name) {
             "TopStart" -> PrimaryAlignment.START to CounterAlignment.START
             "TopCenter" -> PrimaryAlignment.START to CounterAlignment.CENTER
@@ -77,7 +77,7 @@ object ComposeAlignmentParser {
      * @return The matching alignment, or null when the expression cannot be read for this axis.
      */
     internal fun parseAxisAlignment(expression: KtExpression?, axis: LayoutDirection): CounterAlignment? {
-        val name = PsiExpressionUtils.readConstantName(expression, "androidx.compose.ui.Alignment")
+        val name = PsiExpressionUtils.resolveConstantName(expression, "androidx.compose.ui.Alignment")
         return when (axis) {
             LayoutDirection.HORIZONTAL -> when (name) {
                 "Start" -> CounterAlignment.START

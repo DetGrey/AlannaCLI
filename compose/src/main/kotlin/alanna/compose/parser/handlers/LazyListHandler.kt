@@ -7,6 +7,7 @@ import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -100,7 +101,8 @@ class LazyListHandler : ComposableCallHandler {
                 sourceLocation = location,
                 name = calleeName,
                 isScrollable = true,
-                isLazyContainer = true
+                isLazyContainer = true,
+                role = if (isGrid) ContainerRole.LAZY_GRID else ContainerRole.LAZY_LIST
             )
         )
     }
@@ -149,7 +151,7 @@ class LazyListHandler : ComposableCallHandler {
         return when (value?.text) {
             "true" -> IrValue.Known(PrimaryAlignment.END)
             "false" -> IrValue.Known(PrimaryAlignment.START)
-            else -> IrValue.Unknown()
+            else -> IrValue.Unknown("reverseLayout value could not be read")
         }
     }
 
