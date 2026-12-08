@@ -68,6 +68,38 @@ class ThemeFinderTest {
     }
 
     /**
+     * Verifies that a wildcard import of a theme package in a standard source root finds the theme files.
+     * The `*` must never become a directory name, which Windows paths reject.
+     */
+    @Test
+    fun `finds theme files via wildcard import in a standard source root`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val sourceRoot = tempDir.resolve("src").resolve("main").resolve("kotlin")
+        val themeDir = sourceRoot.resolve("com/example/ui/theme")
+        Files.createDirectories(themeDir)
+        Files.writeString(themeDir.resolve("Theme.kt"), "package com.example.ui.theme\nval Purple40 = 0")
+        val screenDir = sourceRoot.resolve("com/example/ui/screens")
+        Files.createDirectories(screenDir)
+        val screenFile = screenDir.resolve("HomeScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.ui.screens
+            import com.example.ui.theme.*
+            import androidx.compose.runtime.Composable
+            @Composable
+            fun HomeScreen() {}
+            """.trimIndent()
+        )
+
+        val discovered = ThemeFinder(psi.parser).findThemeFiles(psi.parser.parseFile(screenFile), tempDir)
+
+        assertTrue(discovered.any { it.name == "Theme.kt" })
+    }
+
+    /**
      * Verifies that theme files in standard theme directories are discovered across various directory nesting depths without explicit imports.
      */
     @ParameterizedTest(name = "finds theme from screen at depth: {0}")

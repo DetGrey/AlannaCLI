@@ -180,7 +180,9 @@ class ThemeFinder(
 
         // Iterate through all import statements in the target Composable file
         for (importDirective in targetFile.ktFile.importDirectives) {
-            val importPath = importDirective.importPath?.pathStr ?: continue
+            // Read the imported name without a wildcard: `import com.app.ui.theme.*` gives `com.app.ui.theme`.
+            // A `*` segment would otherwise become a directory name, which Windows paths reject.
+            val importPath = importDirective.importPath?.fqName?.asString() ?: continue
             if (ExternalComposableResolver.isIgnoredImportPrefix(importPath)) continue
 
             // Identify package path segments related to theme, colors, or spacing/dimension tokens

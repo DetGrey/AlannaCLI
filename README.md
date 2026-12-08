@@ -142,7 +142,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for where to start in each module. Run th
 
 ## Publishing a release
 
-1. Commit and push the release changes, including the version in `build.gradle.kts`. In Android Studio's Git Log, tag that commit with the corresponding version (for example, `v0.6.0`). Select that tag under **Tags** and choose **Push to origin**.
+1. Commit and push the release changes, including the version in `build.gradle.kts`. In Android Studio's Git Log, tag that commit with the corresponding version (for example, `v0.6.1`). Select that tag under **Tags** and choose **Push to origin**.
 2. The **Build Alanna release** workflow runs the standard tests, builds the ZIP, and runs its launcher against the offline example on macOS and Windows. When both checks pass, Actions publishes the ZIP and its SHA-256 checksum as a GitHub Release. A manual run of this workflow rehearses the build without publishing.
 3. Actions verifies the published assets and installs both candidate packages on their respective platforms. After both offline validation checks pass, Actions updates the Homebrew formula and Scoop manifest together in one commit on the default branch. The workflow token needs write access to that branch.
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-08
+
+### Fixed
+
+- On Windows, a Compose file with a wildcard import of a theme package, such as `import com.example.ui.theme.*`, no longer fails with `Failed to transform Compose AST to IR: Illegal char <*>`. Theme discovery reads the imported package without the `*`.
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
