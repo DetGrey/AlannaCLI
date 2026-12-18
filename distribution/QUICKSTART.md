@@ -36,7 +36,7 @@ Summary: 1 error, 0 warnings.
 - **Expected** is the value in Figma. **Found** is the value in your Compose code.
 - **`(Figma: Header [1:340])`** is the name and id of the matching Figma layer.
 - **ERROR** means the code differs from the design. **WARNING** points to code that may cause problems, such as a hardcoded `Modifier.offset` or a `.dp` text size.
-- Small differences of up to **1 dp** are ignored.
+- Differences below **1 dp** are ignored. A difference of exactly 1 dp is reported.
 
 ## Options
 
@@ -44,7 +44,7 @@ Summary: 1 error, 0 warnings.
 |---|---|
 | `--watch` | Re-check on every save |
 | `-c <Name>` | Pick the composable to check if the file has more than one screen-level composable |
-| `--tolerance <dp>` | Change the allowed difference (default `1.0`) |
+| `--tolerance <dp>` | Change the allowed difference (default `0.9`) |
 | `--json` | Machine-readable output, intended for AI agents |
 | `--no-color` | Plain text without colors |
 

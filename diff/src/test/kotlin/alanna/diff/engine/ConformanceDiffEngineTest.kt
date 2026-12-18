@@ -2154,6 +2154,28 @@ class ConformanceDiffEngineTest {
         )
     }
 
+    /**
+     * A design row that hugs its only child is as tall as that child, so the child does not fill a
+     * height set by something else. Its height and vertical padding are compared with the hugging
+     * Compose child, as for a design button that alone makes its row 40dp tall.
+     */
+    @Test
+    fun `compares the height of a centred child that alone sets its hugging row's height`() {
+        val (figma, compose) = centredAccessoryPair(
+            false, composeStartDp = 17f, designHeight = SizingRule.FIXED(56f), designRowHeight = SizingRule.HUG
+        )
+        val hints = LayoutMatchHints(
+            designBounds = mapOf("bar" to DesignBounds(0f, 0f, 200f, 56f), "accessory" to DesignBounds(0f, 0f, 80f, 56f))
+        )
+
+        val diagnostics = centredAccessoryEngine.diff(figma, compose, ValidationContext(matchHints = hints))
+
+        assertEquals(
+            listOf("PADDING_TOP_MISMATCH", "PADDING_BOTTOM_MISMATCH", "SIZING_VERTICAL_MISMATCH"),
+            diagnostics.map { it.ruleId }.filter { it in verticalPlacementRules }
+        )
+    }
+
     private val verticalPlacementRules = setOf("PADDING_TOP_MISMATCH", "PADDING_BOTTOM_MISMATCH", "SIZING_VERTICAL_MISMATCH")
 
     private val centredAccessoryEngine = ConformanceDiffEngine(
@@ -2167,7 +2189,8 @@ class ConformanceDiffEngineTest {
     private fun centredAccessoryPair(
         hasBackground: Boolean,
         composeStartDp: Float,
-        designHeight: SizingRule = SizingRule.FILL()
+        designHeight: SizingRule = SizingRule.FILL(),
+        designRowHeight: SizingRule = SizingRule.FIXED(56f)
     ): Pair<ContainerNode, ContainerNode> {
         val rowSize = SizingConstraints(
             horizontal = IrValue.Known(SizingRule.FIXED(200f)),
@@ -2175,6 +2198,7 @@ class ConformanceDiffEngineTest {
         )
         val centred = Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(CounterAlignment.CENTER))
         val designAccessory = ContainerNode(
+            id = "accessory",
             name = "Accessory",
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             alignment = centred,
@@ -2198,7 +2222,7 @@ class ConformanceDiffEngineTest {
             name = "Bar",
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             alignment = centred,
-            constraints = rowSize,
+            constraints = rowSize.copy(vertical = IrValue.Known(designRowHeight)),
             children = listOf(designAccessory)
         )
         val compose = ContainerNode(

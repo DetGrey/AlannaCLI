@@ -76,6 +76,29 @@ class AsciiTreePrinterTest {
         )
     }
 
+    /** The margin is shown after the padding, so inner and outer space can be told apart. */
+    @Test
+    fun `shows the margin after the padding`() {
+        val node = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = IrValue.Known(PaddingValues()),
+            margin = IrValue.Known(PaddingValues.symmetric(horizontalDp = 8f))
+        )
+
+        assertTrue(node.toAsciiTree().endsWith("margin=[H:8dp, V:0dp]"), node.toAsciiTree())
+    }
+
+    /** The height bounds from `heightIn` or a button's minimum height follow the axis rules. */
+    @Test
+    fun `shows height bounds after the axis rules`() {
+        val node = LeafNode(constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.HUG), minHeight = IrValue.Known(DimensionValue.Literal(40f))))
+
+        assertEquals(
+            "LEAF [GENERIC] constraints=[H:absent, V:HUG] heightBounds=[min=40dp, max=absent]",
+            node.toAsciiTree()
+        )
+    }
+
     /**
      * Checks that the ASCII printer renders text source kind and declared line settings with unknown typography.
      */

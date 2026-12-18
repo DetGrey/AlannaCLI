@@ -22,6 +22,7 @@ import alanna.diff.engine.compareKnown
 import alanna.diff.engine.formatDecimal
 import alanna.diff.engine.formatDp
 import alanna.diff.engine.isPlainLayout
+import alanna.diff.engine.isWithinDesignRounding
 import alanna.diff.rules.SizingConstraintRule.Companion.HARDCODED_OFFSET_WARNING
 import kotlin.math.abs
 
@@ -128,6 +129,12 @@ class SizingConstraintRule(
         if (isFixedParentSpace(axis, figmaRule, composeRule, context)) return
         if (isWrapWidthText(figma, compose, axis, figmaRule, composeRule, context)) return
         if (isRemainingRowSpace(figma, compose, axis, figmaRule, composeRule, context)) return
+        if (axis == SizingAxis.VERTICAL && figmaRule is SizingRule.FIXED &&
+            composeRule == SizingRule.HUG && hasHeightBounds(compose)
+        ) {
+            compareHeightBounds(figma, compose, figmaRule, context, diagnostics)
+            return
+        }
         when (figmaRule) {
             is SizingRule.FIXED if composeRule is SizingRule.FIXED ->
                 compareFixedMeasures(figma, compose, axis, figmaRule, composeRule, context, diagnostics)
@@ -152,6 +159,55 @@ class SizingConstraintRule(
                 )
             }
         }
+    }
+
+    private fun hasHeightBounds(compose: LayoutNode): Boolean =
+        compose.constraints.minHeight != IrValue.Absent || compose.constraints.maxHeight != IrValue.Absent
+
+    /**
+     * Compares a fixed design height with a Compose height that follows its content within bounds,
+     * e.g. `Modifier.heightIn(min = 48.dp)` or the 40dp minimum height of a `Button`.
+     * - A design height below the minimum or above the maximum is reported: a 40dp design button
+     *   against `heightIn(min = 48.dp)` gives `Expected FIXED(40dp), found HUG(min 48dp)`.
+     * - A design height inside the bounds is not reported, because the drawn height then depends on
+     *   the content.
+     * - When a bound cannot be read, the height is not compared.
+     *
+     * @param figma Design node.
+     * @param compose Compose node with at least one height bound.
+     * @param figmaRule Fixed design height.
+     * @param context Context holding the tolerance.
+     * @param diagnostics Output list for a finding.
+     */
+    private fun compareHeightBounds(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        figmaRule: SizingRule.FIXED,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        // A token that the theme pass could not resolve, e.g. `sizing.touchTarget`, has no dp value.
+        val minBound = compose.constraints.minHeight.resolveDp()
+        val maxBound = compose.constraints.maxHeight.resolveDp()
+        if (minBound is IrValue.Unknown || maxBound is IrValue.Unknown) return
+        val heightDp = figmaRule.measure.resolveDp().knownValue() ?: return
+        val minDp = minBound.knownValue()
+        val maxDp = maxBound.knownValue()
+        val belowMin = minDp != null && heightDp < minDp && !context.isWithinTolerance(heightDp, minDp)
+        val aboveMax = maxDp != null && heightDp > maxDp && !context.isWithinTolerance(heightDp, maxDp)
+        if (!belowMin && !aboveMax) return
+        val bounds = listOfNotNull(minDp?.let { "min ${formatDp(it)}" }, maxDp?.let { "max ${formatDp(it)}" })
+        val expected = formatSizingRule(figmaRule)
+        val actual = "HUG(${bounds.joinToString(", ")})"
+        diagnostics.add(
+            LayoutDiagnostic(
+                ruleId = SIZING_VERTICAL_MISMATCH,
+                severity = DiagnosticSeverity.ERROR,
+                message = "Expected vertical sizing $expected, found $actual.",
+                expected = expected,
+                actual = actual
+            ).withNodes(figma, compose)
+        )
     }
 
     /**
@@ -236,7 +292,7 @@ class SizingConstraintRule(
             axis == SizingAxis.HORIZONTAL -> context.composeMaxWidthDp ?: return false
             else -> return false
         }
-        return context.isWithinTolerance(spaceDp, fixedDp)
+        return isWithinDesignRounding(spaceDp, fixedDp)
     }
 
     /**
@@ -265,7 +321,7 @@ class SizingConstraintRule(
         if (figmaRule !is SizingRule.FIXED || composeRule != SizingRule.HUG) return false
         val fixedDp = figmaRule.measure.knownValue()?.valueDp?.knownValue() ?: return false
         val availableDp = context.composeMaxWidthDp ?: return false
-        if (!context.isWithinTolerance(availableDp, fixedDp)) return false
+        if (!isWithinDesignRounding(availableDp, fixedDp)) return false
         // In a left-to-right layout the start edge is the left edge.
         val designStarts = figma.textAlign.knownValue().let { it == null || it == TextAlign.START || it == TextAlign.LEFT }
         val composeStarts = compose.textAlign.knownValue().let { it == null || it == TextAlign.START || it == TextAlign.LEFT }
@@ -300,7 +356,7 @@ class SizingConstraintRule(
         val own = context.matchHints.findDesignBounds(figma) ?: return false
         // In a left-to-right layout the row ends at its right edge.
         val endGap = parent.right - own.right
-        return context.isWithinTolerance(endGap, 0f)
+        return isWithinDesignRounding(endGap, 0f)
     }
 
     /** Checks whether both containers use known horizontal or vertical flows that disagree. */
@@ -332,17 +388,17 @@ class SizingConstraintRule(
         // An icon unwrapped from its Figma frame carries the frame size, for example `Icon/info` 20x20
         // around a 17dp glyph. That box is the intended icon size, so the normal exact comparison is used.
         val glyphAxisDp = if (axis == SizingAxis.HORIZONTAL) designWidth else designHeight
-        if (hasIconBoxSize(figma, axis, glyphAxisDp, context)) return false
+        if (hasIconBoxSize(figma, axis, glyphAxisDp)) return false
         val composeDp = when (val composeAxis = axis.select(compose)) {
             IrValue.Absent -> DEFAULT_MATERIAL_ICON_BOX_DP
             else -> (composeAxis.knownValue() as? SizingRule.FIXED)?.measure?.resolveDp()?.knownValue() ?: return false
         }
 
         val figmaMax = maxOf(designWidth, designHeight)
-        val minBoxDp = (figmaMax - context.toleranceDp).coerceAtLeast(0f)
+        val minBoxDp = (figmaMax - ValidationContext.DESIGN_ROUNDING_DP).coerceAtLeast(0f)
         val maxBoxDp = maxOf(
-            figmaMax * VECTOR_ICON_BOX_MAX_RATIO + context.toleranceDp,
-            MIN_STANDARD_ICON_BOX_DP + context.toleranceDp
+            figmaMax * VECTOR_ICON_BOX_MAX_RATIO + ValidationContext.DESIGN_ROUNDING_DP,
+            MIN_STANDARD_ICON_BOX_DP + ValidationContext.DESIGN_ROUNDING_DP
         )
         if (composeDp in minBoxDp..maxBoxDp) {
             return true
@@ -362,18 +418,17 @@ class SizingConstraintRule(
      * @param figma Figma icon leaf being compared.
      * @param axis Axis to inspect.
      * @param glyphAxisDp Glyph bounds of the vector on [axis], from the design section hints.
-     * @param context Validation context providing the dp tolerance.
-     * @return `true` when the leaf has a known fixed size larger than the glyph bounds plus the tolerance.
+     * @return `true` when the leaf has a known fixed size larger than the glyph bounds plus
+     *   [ValidationContext.DESIGN_ROUNDING_DP].
      */
     private fun hasIconBoxSize(
         figma: LeafNode,
         axis: SizingAxis,
-        glyphAxisDp: Float,
-        context: ValidationContext
+        glyphAxisDp: Float
     ): Boolean {
         val fixed = axis.select(figma).knownValue() as? SizingRule.FIXED ?: return false
         val boxDp = fixed.measure.resolveDp().knownValue() ?: return false
-        return boxDp > glyphAxisDp + context.toleranceDp
+        return boxDp > glyphAxisDp + ValidationContext.DESIGN_ROUNDING_DP
     }
 
     /**
@@ -558,7 +613,7 @@ class SizingConstraintRule(
         val fixed = figmaRule as? SizingRule.FIXED ?: return false
         val fixedDp = fixed.measure.resolveDp().knownValue() ?: return false
         val viewportDp = axis.selectViewportDp(context) ?: return false
-        return context.isWithinTolerance(viewportDp, fixedDp)
+        return isWithinDesignRounding(viewportDp, fixedDp)
     }
 
     /**

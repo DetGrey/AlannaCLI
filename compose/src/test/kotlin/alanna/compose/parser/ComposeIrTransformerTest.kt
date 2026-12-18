@@ -1354,14 +1354,15 @@ class ComposeIrTransformerTest {
         // Main Column contains Box, inlined FamilyTogetherSinceRow, TextHeadingMedium, members.forEach ProfileDetails, Spacers, and SettingsItems
         assertTrue(mainColumn.children.size >= 5)
 
-        // Find image Box and verify directional padding tokens (top = LifeTogetherTokens.spacing.medium)
+        // Find image Box and verify the directional token (top = LifeTogetherTokens.spacing.medium). It comes
+        // before `.clip(...)` and `.background(...)`, so it is the box's margin.
         val centerBox = assertIs<ContainerNode>(mainColumn.children.first())
         val topEndBox = assertIs<ContainerNode>(centerBox.children.first())
         val imageBox = assertIs<ContainerNode>(topEndBox.children.first())
-        val imagePadding = assertIs<PaddingValues>(imageBox.padding.knownValue())
-        assertEquals(0f, imagePadding.topDp)
+        val imageMargin = assertIs<PaddingValues>(imageBox.margin.knownValue())
+        assertEquals(0f, imageMargin.topDp)
         val topPaddingToken = assertIs<DimensionValue.TokenRef>(
-            imagePadding.contributions.getValue(PaddingEdge.TOP).single().knownValue()
+            imageMargin.contributions.getValue(PaddingEdge.TOP).single().knownValue()
         )
         assertEquals("medium", topPaddingToken.name)
         assertEquals(16f, topPaddingToken.suggestedDp)
@@ -1695,6 +1696,39 @@ class ComposeIrTransformerTest {
         assertEquals(1, wrapper.children.size)
         val text = assertIs<TextNode>(wrapper.children[0])
         assertEquals("Padded Text", text.text)
+    }
+
+    /**
+     * A text has no margin of its own, so padding before its background becomes the margin of the
+     * padding wrapper, while the background stays on the text.
+     */
+    @Test
+    fun `puts padding before a text background on the wrapper's margin`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "MarginTextScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.unit.dp
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.padding
+
+            @Composable
+            fun MarginTextScreen() {
+                Text("Tag", modifier = Modifier.padding(8.dp).background(Color.White))
+            }
+            """
+        )
+
+        val wrapper = assertIs<ContainerNode>(root)
+        assertEquals(
+            IrValue.Known(PaddingValues.all(8f)) to IrValue.Known(PaddingValues()),
+            wrapper.margin to wrapper.padding
+        )
     }
 
     /**

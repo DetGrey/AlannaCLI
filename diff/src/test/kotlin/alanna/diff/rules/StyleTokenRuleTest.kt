@@ -18,6 +18,7 @@ import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.ValidationContext
+import alanna.diff.engine.formatDp
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -495,7 +496,8 @@ class StyleTokenRuleTest {
     @ParameterizedTest(name = "uniform corner radius figma={0}dp vs compose={1}dp expects mismatch={2}")
     @CsvSource(
         "12.0, 12.0, false",
-        "12.0, 13.0, false",
+        "12.0, 12.5, false",
+        "12.0, 13.0, true",
         "12.0, 16.0, true"
     )
     fun `validates uniform corner radius against toleranceDp`(
@@ -512,7 +514,7 @@ class StyleTokenRuleTest {
             val diagnostic = diagnostics.single()
             assertEquals(StyleTokenRule.CORNER_RADIUS_MISMATCH, diagnostic.ruleId)
             assertEquals("12dp", diagnostic.expected)
-            assertEquals("16dp", diagnostic.actual)
+            assertEquals(formatDp(composeDp), diagnostic.actual)
         } else {
             assertTrue(diagnostics.isEmpty())
         }
@@ -684,7 +686,7 @@ class StyleTokenRuleTest {
             style = StyleProperties(border = IrValue.Known(BorderStroke(1f, ColorValue.Literal("#FF79747E"))))
         )
         val composeMatching = composeContainer(
-            style = StyleProperties(border = IrValue.Known(BorderStroke(2f, token)))
+            style = StyleProperties(border = IrValue.Known(BorderStroke(1.5f, token)))
         )
         val figmaUnknown = figmaContainer(
             style = StyleProperties(border = IrValue.Known(BorderStroke(IrValue.Unknown("Dynamic"), IrValue.Absent)))

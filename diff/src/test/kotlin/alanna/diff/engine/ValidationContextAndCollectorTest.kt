@@ -20,14 +20,14 @@ import kotlin.test.assertTrue
 class ValidationContextAndCollectorTest {
 
     /**
-     * Verifies that ValidationContext defaults to 1.0 dp tolerance (FR-08) and empty pre-diff warnings.
+     * Verifies that ValidationContext defaults to 0.9 dp tolerance (FR-08) and empty pre-diff warnings.
      */
     @Test
-    fun `ValidationContext uses 1dp default tolerance and preserves pre-diff warnings`() {
+    fun `ValidationContext uses 0_9dp default tolerance and preserves pre-diff warnings`() {
         val warning = PreDiffWarning.RedundantBoxWrapper(SourceLocation("Screen.kt", 12, 5))
         val context = ValidationContext(preDiffWarnings = listOf(warning))
 
-        assertEquals(1.0f, context.toleranceDp)
+        assertEquals(0.9f, context.toleranceDp)
         assertEquals(listOf(warning), context.preDiffWarnings)
         assertEquals(IrValue.Absent, context.parentDirection)
         assertTrue(context.nodePath.isEmpty())
@@ -108,6 +108,26 @@ class ValidationContextAndCollectorTest {
         assertFalse(context.isWithinTolerance(Float.NaN, 16f))
         assertFalse(context.isWithinTolerance(16f, Float.POSITIVE_INFINITY))
         assertTrue(ValidationContext(toleranceDp = 0f).isWithinTolerance(0f, 0f))
+    }
+
+    /**
+     * With the default tolerance, a rounding difference below 1 dp matches and a difference of
+     * exactly 1 dp does not, e.g. a `0.dp` divider against a 1dp design line.
+     */
+    @ParameterizedTest(name = "expected {0}dp, found {1}dp -> within={2}")
+    @CsvSource("48, 47.99, true", "20.5, 20, true", "16, 16.9, true", "1, 0, false", "16, 17, false")
+    fun `default tolerance accepts rounding below 1dp but not 1dp`(expected: Float, actual: Float, within: Boolean) {
+        assertEquals(within, ValidationContext().isWithinTolerance(expected, actual))
+    }
+
+    /**
+     * Reading the design allows the 1dp that Figma's odd-pixel split causes, e.g. 2dp above and 3dp
+     * below a centred text, but not more. The allowance is fixed and does not follow `--tolerance`.
+     */
+    @ParameterizedTest(name = "{0}dp and {1}dp -> {2}")
+    @CsvSource("2, 3, true", "3, 3.5, true", "2, 4, false")
+    fun `reads the design within a fixed 1dp rounding`(first: Float, second: Float, within: Boolean) {
+        assertEquals(within, isWithinDesignRounding(first, second))
     }
 
     /**

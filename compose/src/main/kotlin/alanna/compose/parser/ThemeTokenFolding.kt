@@ -43,6 +43,7 @@ internal object ThemeTokenFolding {
                 spacing = foldSpacing(node.spacing, themeTokens),
                 padding = foldPadding(node.padding, themeTokens),
                 scrollContentInsets = foldPadding(node.scrollContentInsets, themeTokens),
+                margin = foldPadding(node.margin, themeTokens),
                 flow = node.flow?.let { foldFlow(it, themeTokens) },
                 children = node.children.map { foldThemeTokens(it, themeTokens, matchHints) }
             )
@@ -72,7 +73,7 @@ internal object ThemeTokenFolding {
     }
 
     /**
-     * Resolves dimension tokens embedded in fixed sizing rules and coordinate offsets.
+     * Resolves dimension tokens embedded in fixed sizing rules, coordinate offsets and height bounds.
      */
     private fun foldConstraints(constraints: SizingConstraints, themeTokens: ThemeTokensMap): SizingConstraints {
         if (themeTokens.dimensions.isEmpty()) return constraints
@@ -84,7 +85,13 @@ internal object ThemeTokenFolding {
                 y = pos.y.map { foldDimension(it, themeTokens) }
             )
         }
-        return constraints.copy(horizontal = horizontal, vertical = vertical, offset = offset)
+        return constraints.copy(
+            horizontal = horizontal,
+            vertical = vertical,
+            offset = offset,
+            minHeight = constraints.minHeight.map { foldDimension(it, themeTokens) },
+            maxHeight = constraints.maxHeight.map { foldDimension(it, themeTokens) }
+        )
     }
 
     private fun foldSizingRule(rule: SizingRule, themeTokens: ThemeTokensMap): SizingRule = when (rule) {

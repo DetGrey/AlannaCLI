@@ -23,7 +23,8 @@ import kotlin.math.abs
  * passes (e.g. redundant Box wrappers and suggested dimension tokens), and hierarchical parent
  * context needed by child-level rules.
  *
- * @property toleranceDp Maximum allowed dp delta for spacing, padding, sizing, and corner radius checks (default 1.0 dp).
+ * @property toleranceDp Maximum allowed dp delta for reported spacing, padding, sizing, and corner radius checks
+ *   (default 0.9 dp). It does not change how the design is read, see [DESIGN_ROUNDING_DP].
  * @property preDiffWarnings Non-fatal warnings collected during pre-diff IR normalization passes.
  * @property parentDirection Layout direction of the enclosing parent container, or [IrValue.Absent] at the tree root.
  * @property nodePath Ordered ancestor path labels from the tree root to the current node for diagnostic context.
@@ -39,6 +40,8 @@ import kotlin.math.abs
  *   so the design child's position can be compared with Compose padding.
  * @property parentDesignBounds Measured bounds of the enclosing design layer minus its padding, when the design
  *   file has them, e.g. to see that a 44dp tall child fills a 44dp tall row.
+ * @property parentDesignHeightOwnerId ID of the one design child that alone sets the height of the enclosing
+ *   hugging row, e.g. a 40dp button in a row that is 40dp only because of that button.
  * @property parentComposeTextPlacement Horizontal placement of the text when the enclosing Compose container is a
  *   box holding only that text, e.g. CENTER for `Box(contentAlignment = Alignment.Center) { Text(...) }`.
  * @property sectionBounds Bounds of the design node when it is a section built from loose layers, which has
@@ -72,6 +75,7 @@ data class ValidationContext(
     val parentFigmaPrimaryAlignment: IrValue<PrimaryAlignment> = IrValue.Absent,
     val freePositionParent: FreePositionParent? = null,
     val parentDesignBounds: DesignBounds? = null,
+    val parentDesignHeightOwnerId: String? = null,
     val parentComposeTextPlacement: TextAlign? = null,
     val sectionBounds: DesignBounds? = null,
     val loopItemSurface: DesignBounds? = null,
@@ -127,6 +131,7 @@ data class ValidationContext(
             parentFigmaPrimaryAlignment = parentFigmaPrimaryAlignment,
             freePositionParent = null,
             parentDesignBounds = null,
+            parentDesignHeightOwnerId = null,
             sectionBounds = null,
             parentComposeTextPlacement = null,
             loopItemSurface = null,
@@ -233,9 +238,32 @@ data class ValidationContext(
     }
 
     companion object {
-        /** Standard numerical tolerance of ±1.0 dp specified by FR-08. */
-        const val DEFAULT_TOLERANCE_DP: Float = 1.0f
+        /**
+         * Standard tolerance for reported comparisons (FR-08): differences below 1 dp match, and a
+         * difference of 1 dp is reported, e.g. a `0.dp` divider against a 1dp design line. Design
+         * values are rounded to whole dp, so the tolerance only matters for values such as `12.5.dp`.
+         * `--tolerance` replaces it.
+         */
+        const val DEFAULT_TOLERANCE_DP: Float = 0.9f
+
+        /**
+         * Allowance used when Alanna reads the layout from the design's own geometry, e.g. whether a
+         * text is centred or a child fills its row. It decides how the design is read, not what is
+         * reported, so `--tolerance` does not change it. Figma rounds an odd pixel to one side, so a
+         * centred text can sit 2dp from the top and 3dp from the bottom.
+         */
+        const val DESIGN_ROUNDING_DP: Float = 1f
     }
+}
+
+/**
+ * Returns `true` when two measurements read from the design are equal within
+ * [ValidationContext.DESIGN_ROUNDING_DP], and `false` if either is non-finite. Use
+ * [ValidationContext.isWithinTolerance] to decide whether a difference is reported.
+ */
+internal fun isWithinDesignRounding(firstDp: Float, secondDp: Float): Boolean {
+    if (!firstDp.isFinite() || !secondDp.isFinite()) return false
+    return abs(firstDp - secondDp) <= ValidationContext.DESIGN_ROUNDING_DP
 }
 
 /**

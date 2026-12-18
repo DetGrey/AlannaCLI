@@ -414,11 +414,7 @@ object FigmaIrTransformer {
         val padding = when {
             node.layoutMode == null || node.layoutMode == FigmaLayoutMode.NONE || direction is IrValue.Unknown -> IrValue.Absent
             direction == IrValue.Known(LayoutDirection.STACK) -> IrValue.Unknown("Figma layout mode is unsupported")
-            else -> IrValue.Known(PaddingValues()
-                .withContribution(PaddingEdge.TOP, mapPaddingDimension(node.paddingTop))
-                .withContribution(PaddingEdge.START, mapPaddingDimension(node.paddingLeft))
-                .withContribution(PaddingEdge.BOTTOM, mapPaddingDimension(node.paddingBottom))
-                .withContribution(PaddingEdge.END, mapPaddingDimension(node.paddingRight)))
+            else -> IrValue.Known(autoLayoutPadding(node))
         }
 
         val alignment = FigmaConstraintNormalizer.normalizeAlignment(
@@ -537,6 +533,59 @@ object FigmaIrTransformer {
         spacing == null -> IrValue.Unknown("Figma item spacing is missing")
         !spacing.isFinite() -> IrValue.Unknown("Figma item spacing is non-finite ($spacing)")
         else -> IrValue.Known(Spacing.Uniform(spacing))
+    }
+
+    /**
+     * Builds the space inside an Auto Layout frame before its children start: the frame's own padding
+     * on each edge, plus the stroke width when the stroke takes space in the layout.
+     *
+     * Each edge gets the padding and the stroke as two terms, so a missing padding stays unknown and
+     * is not hidden by a known stroke. Two literals are summed, e.g. 8dp + 1dp gives 9dp.
+     *
+     * @param node Auto Layout frame or instance.
+     * @return Padding of [node] in IR form.
+     */
+    private fun autoLayoutPadding(node: FigmaAutoLayoutNode): PaddingValues {
+        val strokes = layoutStrokeWidths(node)
+        return PaddingEdge.entries.fold(PaddingValues()) { padding, edge ->
+            padding
+                .withContribution(edge, mapPaddingDimension(ownPadding(node, edge)))
+                .withContribution(edge, strokes[edge]?.let(::mapPaddingDimension) ?: IrValue.Absent)
+        }
+    }
+
+    /** Returns the frame's own padding on [edge]. Alanna compares left-to-right layouts, so START is left. */
+    private fun ownPadding(node: FigmaAutoLayoutNode, edge: PaddingEdge): Float? = when (edge) {
+        PaddingEdge.TOP -> node.paddingTop
+        PaddingEdge.START -> node.paddingLeft
+        PaddingEdge.BOTTOM -> node.paddingBottom
+        PaddingEdge.END -> node.paddingRight
+    }
+
+    /**
+     * Returns the stroke width on each edge when `strokesIncludedInLayout` is on and the frame has a
+     * visible stroke. The stroke then takes space inside the frame before the padding starts. In
+     * Compose, `Modifier.border` takes no space, so the same layout needs the stroke width as extra
+     * padding: a chip with 8dp start padding and a 1dp stroke matches `padding(start = 9.dp)`.
+     *
+     * `individualStrokeWeights` is used when Figma gives it, also without a `strokeWeight`.
+     *
+     * @param node Auto Layout frame or instance.
+     * @return Stroke width per edge, or an empty map when the stroke takes no space.
+     */
+    private fun layoutStrokeWidths(node: FigmaAutoLayoutNode): Map<PaddingEdge, Float> {
+        if (!node.strokesIncludedInLayout || node.strokes?.any { it.visible } != true) return emptyMap()
+        val sides = node.individualStrokeWeights
+        if (sides != null) {
+            return mapOf(
+                PaddingEdge.TOP to sides.top,
+                PaddingEdge.START to sides.left,
+                PaddingEdge.BOTTOM to sides.bottom,
+                PaddingEdge.END to sides.right
+            )
+        }
+        val all = node.strokeWeight ?: return emptyMap()
+        return PaddingEdge.entries.associateWith { all }
     }
 
     private fun mapPaddingDimension(value: Float?): IrValue<DimensionValue> = when {

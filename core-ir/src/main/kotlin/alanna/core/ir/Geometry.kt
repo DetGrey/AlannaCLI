@@ -66,6 +66,9 @@ enum class LayoutDirection {
  * @property offset Hardcoded coordinate offset applied via `Modifier.offset` or `Modifier.absoluteOffset` (FR-07).
  * @property hasSelfAlignment True when an explicit child self-placement modifier (e.g. `Modifier.align(...)`) is present.
  * @property minimumInteractiveSizeDp Minimum touch size set by `Modifier.minimumInteractiveComponentSize()`, e.g. 48 dp.
+ * @property minHeight Lower bound of a height that follows the content, e.g. `48.dp` from `Modifier.heightIn(min = 48.dp)`
+ *   or the 40dp minimum height of a Material `Button`. Only the drawn height counts, not the touch target.
+ * @property maxHeight Upper bound of a height that follows the content, e.g. `56.dp` from `Modifier.heightIn(max = 56.dp)`.
  */
 @Serializable
 data class SizingConstraints(
@@ -75,7 +78,9 @@ data class SizingConstraints(
     val aspectRatio: IrValue<Float> = IrValue.Absent,
     val offset: IrValue<LayoutOffset> = IrValue.Absent,
     val hasSelfAlignment: Boolean = false,
-    val minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent
+    val minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent,
+    val minHeight: IrValue<DimensionValue> = IrValue.Absent,
+    val maxHeight: IrValue<DimensionValue> = IrValue.Absent
 )
 
 /**

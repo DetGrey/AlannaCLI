@@ -505,10 +505,10 @@ private fun textInWidthSlot(box: ContainerNode, text: TextNode, padding: Padding
  *
  * @param design Design container paired with [compose].
  * @param compose Compose container paired with [design].
- * @param toleranceDp Allowed difference between the two insets.
+ * @param roundingDp Allowed difference between the two insets, normally [ValidationContext.DESIGN_ROUNDING_DP].
  * @return [design] with the moved insets, or [design] unchanged.
  */
-internal fun moveEdgeChildInsetToParent(design: ContainerNode, compose: ContainerNode, toleranceDp: Float): ContainerNode {
+internal fun moveEdgeChildInsetToParent(design: ContainerNode, compose: ContainerNode, roundingDp: Float): ContainerNode {
     val direction = design.direction.knownValue() ?: return design
     if (direction != compose.direction.knownValue() || design.children.isEmpty()) return design
     val (leading, trailing) = when (direction) {
@@ -519,8 +519,8 @@ internal fun moveEdgeChildInsetToParent(design: ContainerNode, compose: Containe
     val composeChildren = filterVisualComposeNodes(compose.children)
     if (composeChildren.isEmpty()) return design
     var result = design
-    result = moveInset(result, 0, leading, compose, composeChildren.first(), toleranceDp)
-    result = moveInset(result, result.children.lastIndex, trailing, compose, composeChildren.last(), toleranceDp)
+    result = moveInset(result, 0, leading, compose, composeChildren.first(), roundingDp)
+    result = moveInset(result, result.children.lastIndex, trailing, compose, composeChildren.last(), roundingDp)
     return result
 }
 
@@ -534,7 +534,7 @@ private fun moveInset(
     edge: PaddingEdge,
     compose: ContainerNode,
     composeChild: LayoutNode,
-    toleranceDp: Float
+    roundingDp: Float
 ): ContainerNode {
     val child = design.children[index] as? ContainerNode ?: return design
     if (child.style.background != IrValue.Absent || child.style.border != IrValue.Absent) return design
@@ -547,7 +547,7 @@ private fun moveInset(
     }
     if (parentPadding.plainDp(edge) != 0f) return design
     val composeInset = compose.padding.knownValue()?.effectiveDp(edge)?.knownValue() ?: return design
-    if (kotlin.math.abs(composeInset - inset) > toleranceDp) return design
+    if (kotlin.math.abs(composeInset - inset) > roundingDp) return design
     // The Compose edge child must not hold the inset as well, e.g. `Row(Modifier.padding(end = 16.dp))`.
     val composeChildInset = when (composeChild) {
         is ContainerNode -> when (val value = composeChild.padding) {

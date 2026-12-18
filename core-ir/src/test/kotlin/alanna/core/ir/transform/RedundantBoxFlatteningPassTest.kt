@@ -320,6 +320,14 @@ class RedundantBoxFlatteningPassTest {
             val child = TextNode(text = "Child", fontSizeSp = IrValue.Known(14f))
             return listOf(
                 Arguments.of(
+                    "Margin",
+                    ContainerNode(
+                        direction = IrValue.Known(LayoutDirection.STACK),
+                        margin = IrValue.Known(PaddingValues.all(8f)),
+                        children = listOf(child)
+                    )
+                ),
+                Arguments.of(
                     "Background color",
                     ContainerNode(
                         direction = IrValue.Known(LayoutDirection.STACK),

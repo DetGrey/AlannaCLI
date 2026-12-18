@@ -531,6 +531,75 @@ class ComposeModifierParserTest {
     }
 
     /**
+     * `heightIn` keeps the height following the content and stores the bounds it gives.
+     */
+    @ParameterizedTest(name = "Modifier.{0} -> min={1}, max={2}")
+    @CsvSource(
+        "'heightIn(min = 48.dp)', 48, ",
+        "'heightIn(max = 56.dp)', , 56",
+        "'heightIn(40.dp, 56.dp)', 40, 56"
+    )
+    fun `reads heightIn as a hugging height with bounds`(modifier: String, min: Float?, max: Float?, psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier)"))
+
+        assertEquals(
+            Triple(SizingRule.HUG, min, max),
+            Triple(
+                values.verticalSizing?.knownValue(),
+                values.minHeight.knownValue()?.valueDp?.knownValue(),
+                values.maxHeight.knownValue()?.valueDp?.knownValue()
+            )
+        )
+    }
+
+    /** A bound that cannot be read stays unknown, so the height is not compared. */
+    @Test
+    fun `keeps an unreadable heightIn bound unknown`(psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.heightIn(min = minHeight()))"))
+
+        assertIs<IrValue.Unknown>(values.minHeight)
+    }
+
+    /** A theme token bound, e.g. `sizing.touchTarget`, is kept as a token so the theme pass can resolve it. */
+    @Test
+    fun `keeps a heightIn theme token for the theme pass`(psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.heightIn(min = sizing.touchTarget))"))
+
+        assertEquals("touchTarget", assertIs<DimensionValue.TokenRef>(values.minHeight.knownValue()).name)
+    }
+
+    /** An exact height before `heightIn` wins, as in Compose. */
+    @Test
+    fun `keeps an earlier exact height over heightIn`(psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.height(40.dp).heightIn(min = 48.dp))"))
+
+        assertEquals(SizingRule.FIXED(40f) to IrValue.Absent, values.verticalSizing?.knownValue() to values.minHeight)
+    }
+
+    /**
+     * Padding before the first background, border or clip lies outside the painted area and becomes
+     * the margin. Padding after it, or in a chain without paint, stays inner padding.
+     */
+    @ParameterizedTest(name = "Modifier.{0} -> padding={1}, margin={2}")
+    @CsvSource(
+        "'padding(8.dp).border(1.dp, Color.Gray)', 0, 8",
+        "'border(1.dp, Color.Gray).padding(8.dp)', 8, 0",
+        "'padding(4.dp).background(Color.White).padding(8.dp)', 8, 4",
+        "'padding(8.dp).clip(RoundedCornerShape(4.dp))', 0, 8",
+        "'padding(8.dp)', 8, 0"
+    )
+    fun `splits padding around the first paint into padding and margin`(
+        modifier: String,
+        paddingDp: Float,
+        marginDp: Float,
+        psi: PsiTestEnvironment
+    ) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier)"))
+
+        assertEquals(paddingDp to marginDp, values.padding.startDp to values.margin.startDp)
+    }
+
+    /**
      * Checks that the modifier parser extracts HUG sizing constraints from wrapContent modifiers.
      */
     @ParameterizedTest(name = "extracts HUG constraint from Modifier.{0}")

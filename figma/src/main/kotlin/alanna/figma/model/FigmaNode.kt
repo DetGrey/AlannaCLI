@@ -56,6 +56,8 @@ sealed interface FigmaAutoLayoutNode : FigmaSizedNode, FigmaStyledNode {
     val paddingRight: Float?
     val paddingTop: Float?
     val paddingBottom: Float?
+    // `true` when the frame's strokes take space inside it, in addition to its padding.
+    val strokesIncludedInLayout: Boolean
     val primaryAxisAlignItems: FigmaPrimaryAxisAlign?
     val counterAxisAlignItems: FigmaCounterAxisAlign?
     val layoutWrap: FigmaLayoutWrap?
@@ -91,6 +93,7 @@ data class FigmaFrameNode(
     override val paddingRight: Float? = 0f,
     override val paddingTop: Float? = 0f,
     override val paddingBottom: Float? = 0f,
+    override val strokesIncludedInLayout: Boolean = false,
     override val primaryAxisAlignItems: FigmaPrimaryAxisAlign? = null,
     override val counterAxisAlignItems: FigmaCounterAxisAlign? = null,
     override val layoutWrap: FigmaLayoutWrap? = null,
@@ -191,6 +194,7 @@ data class FigmaInstanceNode(
     override val paddingRight: Float? = 0f,
     override val paddingTop: Float? = 0f,
     override val paddingBottom: Float? = 0f,
+    override val strokesIncludedInLayout: Boolean = false,
     override val primaryAxisAlignItems: FigmaPrimaryAxisAlign? = null,
     override val counterAxisAlignItems: FigmaCounterAxisAlign? = null,
     override val layoutWrap: FigmaLayoutWrap? = null,

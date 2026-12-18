@@ -104,6 +104,10 @@ class ButtonHandler : ComposableCallHandler {
      * default so the visible content keeps deciding the size. A size modifier on the call, for
      * example `Modifier.size(40.dp)`, still replaces this default.
      *
+     * Text buttons such as `Button(onClick) { Text("Save") }` follow their content, but are at least
+     * 40dp tall (`ButtonDefaults.MinHeight`), so their height gets a 40dp lower bound. The 48dp touch
+     * target around them is stored as well, but only the drawn height is compared.
+     *
      * @param calleeName Name of the button composable.
      * @param children Nodes read from the button's content slot.
      * @return Fixed constraints for a single-icon button with a known default size, or empty constraints otherwise.
@@ -111,7 +115,14 @@ class ButtonHandler : ComposableCallHandler {
     private fun defaultConstraintsForButton(calleeName: String, children: List<LayoutNode>): SizingConstraints {
         val singleIcon = (children.singleOrNull() as? LeafNode)?.kind == LeafKind.ICON
         val sizeDp = SINGLE_ICON_BUTTON_SIZES_DP[calleeName]
-        return if (singleIcon && sizeDp != null) fixedSquare(sizeDp) else SizingConstraints()
+        return when {
+            singleIcon && sizeDp != null -> fixedSquare(sizeDp)
+            calleeName in TEXT_BUTTONS -> SizingConstraints(
+                minHeight = IrValue.Known(DimensionValue.Literal(BUTTON_MIN_HEIGHT_DP)),
+                minimumInteractiveSizeDp = BUTTON_TOUCH_TARGET
+            )
+            else -> SizingConstraints()
+        }
     }
 
     /**
@@ -272,6 +283,16 @@ class ButtonHandler : ComposableCallHandler {
         }
 
     private companion object {
+        /** Buttons that centre a label in a 40dp minimum height, such as `Button(onClick) { Text("Save") }`. */
+        val TEXT_BUTTONS: Set<String> = setOf("Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton", "TextButton")
+
+        /** Minimum drawn height of a Material 3 text button (`ButtonDefaults.MinHeight`). */
+        const val BUTTON_MIN_HEIGHT_DP = 40f
+
+        /** Touch target a Material button reserves around its drawn container. It is not compared. */
+        val BUTTON_TOUCH_TARGET: IrValue<Float> =
+            IrValue.Unknown("Material buttons reserve a touch target from LocalMinimumInteractiveComponentSize (48dp by default)")
+
         /** Icon buttons drawn as a visible 40dp container, such as `FilledIconButton(onClick) { Icon(...) }`. */
         val SURFACE_ICON_BUTTONS: Set<String> = setOf(
             "FilledIconButton",

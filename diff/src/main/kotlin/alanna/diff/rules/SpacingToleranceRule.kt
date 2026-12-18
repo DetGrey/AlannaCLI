@@ -17,13 +17,14 @@ import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
 import alanna.diff.engine.formatDp
+import alanna.diff.engine.isWithinDesignRounding
 import java.util.Locale
 
 /**
  * Rule 2: Spacing, Padding, and Scroll Content Insets Tolerance Evaluator (FR-08, NFR-03, NFR-07).
  *
  * Validates matched `(figma, compose)` [ContainerNode] pairs using the configurable dp tolerance
- * from [ValidationContext.toleranceDp] (default ±1.0 dp):
+ * from [ValidationContext.toleranceDp] (default 0.9 dp):
  * 1. **Child spacing:** Compares container gaps via [Spacing.gapDp] across `Uniform`, `Variable`,
  *    `Token`, and `WithSpacers`, skipping non-scrollable 0–1 child containers when both sides use
  *    uniform/token spacing and attributing mismatches to `SpacerContribution` or `spacingLocations`.
@@ -288,7 +289,7 @@ class SpacingToleranceRule : LayoutValidationRule {
         if (!contentHints.isUndecoratedFrame) return false
         val outerWidth = context.matchHints.findDesignSection(figma)?.widthDp ?: return false
         val innerWidth = contentHints.widthDp ?: return false
-        return context.isWithinTolerance(outerWidth, innerWidth)
+        return isWithinDesignRounding(outerWidth, innerWidth)
     }
     private fun combineComposePaddingWithScrollInsets(
         composePadding: IrValue<PaddingValues>,

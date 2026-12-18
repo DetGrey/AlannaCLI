@@ -69,7 +69,7 @@ alanna app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --jso
 |-----------------------------------|-----------------------------------------------------------------------------------|
 | `--watch`                         | Re-check when the screen or a file it uses is saved                               |
 | `-c, --composable <name>`         | Choose the composable when a file has several screen-level composables            |
-| `--tolerance <dp>`                | Allowed difference for spacing, padding, sizing and corner radius (default `1.0`) |
+| `--tolerance <dp>`                | Allowed difference for spacing, padding, sizing and corner radius (default `0.9`) |
 | `--json`, `--format json`         | Compact JSON output for tools and AI agents                                       |
 | `--fail-on-warning`               | Exit with `1` when there are warnings                                             |
 | `--dump-ir[=all\|compose\|figma]` | Print the intermediate representation instead of comparing                        |

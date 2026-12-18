@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Containers in the IR have a `margin` field. Padding before the first `background`, `border` or `clip`, as in `Modifier.padding(8.dp).border(...)`, lies outside the painted area and goes into `margin`; padding after it stays in `padding`. Only `padding` is compared. `--dump-ir` shows the margin as `margin=[...]`. Before, both kinds of padding were summed and compared as inner padding.
+- `SizingConstraints` in the IR have optional `minHeight` and `maxHeight` fields. `Modifier.heightIn(min = 48.dp, max = 56.dp)` is read as a height that follows the content within these bounds, and theme tokens such as `sizing.touchTarget` are resolved. Material text buttons (`Button`, `ElevatedButton`, `FilledTonalButton`, `OutlinedButton`, `TextButton`) get a 40dp minimum height. `--dump-ir` shows the bounds as `heightBounds=[...]`.
+
+### Changed
+
+- The default tolerance is 0.9dp instead of 1.0dp. Differences below 1dp from rounding, e.g. `47.99` against `48.dp`, still match, while a difference of exactly 1dp is reported, e.g. a `0.dp` divider against a 1dp design line. When Alanna reads the layout from the design's own geometry, such as whether a text is centred or a child fills its row, it allows a fixed 1dp, because Figma rounds an odd pixel to one side. `--tolerance` changes only the reported comparisons, not this reading. Before, a higher `--tolerance` also loosened it.
+
 ### Fixed
 
 - Default values of Material 3 components follow Material 3 1.4.0, so a component that leaves them at their defaults no longer gets findings against a design that uses them. The values and their sources are listed in `docs/material3-defaults.md`.
@@ -27,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `FloatingActionButton` (and its small, large and extended variants) pairs with a design layer named `FAB`, `Floating action button` or `FAB / …`, or with a frame of the same fixed size that holds one icon. Before, a FAB placed absolutely in the design was reported as missing.
 - `ModalBottomSheet` is read as a layer above the screen. It pairs only with an absolutely placed design layer and is skipped when it is shown under a condition, so its content is no longer compared with the screen's content.
 - When exactly one design container and one Compose container are left over between the same two paired neighbours, they are compared, unless their directions differ or Compose always shows texts the design does not have. The Compose container must build its children in a loop or have a child count close to the design's. Before, a `LazyColumn` and the design's `Content` frame could both be reported as missing and extra.
+- A Figma frame whose strokes are included in the layout (`strokesIncludedInLayout`) adds the stroke width to its padding, because the stroke takes space in the design but `Modifier.border` takes none in Compose. A chip with 8dp padding and a 1dp inside stroke is compared as 9dp.
+- A fixed design height is compared with a height that follows the content within bounds. `Expected vertical sizing FIXED(40dp), found HUG(min 48dp)` is reported for a 40dp design button against `Modifier.heightIn(min = 48.dp)`. A design height inside the bounds is not reported, because the drawn height then depends on the content. A 40dp design button against a `Button` without a height is no longer reported as `found HUG`.
+- A design child that alone gives its hugging row its height is compared with its own height and vertical padding. Before, a 40dp design button in a row that is 40dp only because of the button was read as filling the row, and its height was replaced with the Compose value before the comparison.
 
 ## [0.6.1] - 2026-12-08
 

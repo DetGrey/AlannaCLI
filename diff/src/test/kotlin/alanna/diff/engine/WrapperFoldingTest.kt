@@ -398,7 +398,7 @@ class WrapperFoldingTest {
         val design = if (leading) linear(direction, null, edgeChild, label) else linear(direction, null, label, edgeChild)
         val compose = linear(direction, insetOn(edge, 16f), label, label)
 
-        val moved = moveEdgeChildInsetToParent(design, compose, toleranceDp = 0.5f)
+        val moved = moveEdgeChildInsetToParent(design, compose, roundingDp = 0.5f)
 
         val movedChild = edgeChild.copy(padding = IrValue.Known(PaddingValues()))
         val expectedChildren = if (leading) listOf(movedChild, label) else listOf(label, movedChild)
@@ -422,6 +422,6 @@ class WrapperFoldingTest {
         val composeInset = if (case == "other inset") 24f else 16f
         val compose = linear(LayoutDirection.HORIZONTAL, insetOn("END", composeInset), label, composeEdge)
 
-        assertSame(design, moveEdgeChildInsetToParent(design, compose, toleranceDp = 0.5f))
+        assertSame(design, moveEdgeChildInsetToParent(design, compose, roundingDp = 0.5f))
     }
 }

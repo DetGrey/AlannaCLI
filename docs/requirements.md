@@ -13,7 +13,7 @@ These are the requirements and architecture decisions from the bachelor thesis f
 | FR-05 | Figma target selection | Accept a Figma browser URL, `--node-id` and `--file` arguments, or a local `figma.config.json` without modifying source code. | Must Have |
 | FR-06 | Shared layout representation | Convert both the Figma Auto Layout tree and the Compose syntax tree into a shared, source-independent intermediate representation (IR). | Must Have |
 | FR-07 | Sizing and constraints | Compare Figma `FILL`, `HUG`, and `FIXED` sizing with the corresponding Compose modifiers and warn about hard-coded offsets. | Must Have |
-| FR-08 | Spacing and padding tolerance | Compare padding and item spacing with a configurable tolerance of ±1 dp by default to account for subpixel rounding. | Must Have |
+| FR-08 | Spacing and padding tolerance | Compare padding and item spacing with a configurable tolerance of 0.9 dp by default, so subpixel rounding below 1 dp matches and a difference of 1 dp is reported. | Must Have |
 | FR-09 | Raw style validation | Compare Compose background colors, text colors, and font sizes with the raw values on Figma nodes. | Must Have |
 | FR-10 | Terminal diagnostics | Report the expected Figma value and the actual Compose value in compiler-style diagnostics with source locations that can be opened from the Android Studio terminal. | Must Have |
 | FR-11 | Machine-readable diagnostics | Provide a `--json` flag that emits structured diagnostics for coding agents to parse and use when correcting layout differences. | Must Have |
@@ -37,7 +37,7 @@ These are the requirements and architecture decisions from the bachelor thesis f
 | NFR-04 | Developer context | Let developers trigger and inspect validation from their primary development window through the Android Studio terminal or through agent automation. |
 | NFR-05 | Build isolation | Run as an external tool with no Gradle configuration changes, no added APK bytes, and no delay to existing CI/CD builds. |
 | NFR-06 | Deterministic output | Produce identical comparison output across 100 consecutive runs with the same Compose source and Figma node input. |
-| NFR-07 | False-positive control | Use configurable tolerances (±1 dp by default) and achieve at least 95% precision on standardized Auto Layout designs. |
+| NFR-07 | False-positive control | Use configurable tolerances (0.9 dp by default) and achieve at least 95% precision on standardized Auto Layout designs. |
 
 NFR-01 and NFR-02 measure Alanna's own work in a running process, for example in `--watch` mode or after a warm-up run in the same JVM. Starting a new JVM, with class loading and JIT warm-up, is not covered. A run in a new process is reported separately as a start-up cost (local total and wall time), without an NFR budget.
 

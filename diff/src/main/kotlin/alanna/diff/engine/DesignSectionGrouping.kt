@@ -80,20 +80,20 @@ internal object DesignSectionGrouping {
      * @param figma Children of a design frame without Auto Layout.
      * @param compose Compose siblings after choices and plain wrappers have been opened.
      * @param hints Design hints holding the original layer bounds and Compose navigation regions.
-     * @param toleranceDp Overlap allowed between consecutive layers of a vertical section.
+     * @param roundingDp Overlap allowed between consecutive layers of a vertical section.
      * @return The sections found, in Compose order. Each design layer belongs to at most one section.
      */
     fun group(
         figma: List<LayoutNode>,
         compose: List<LayoutNode>,
         hints: LayoutMatchHints,
-        toleranceDp: Float = DEFAULT_TOLERANCE_DP
+        roundingDp: Float = ValidationContext.DESIGN_ROUNDING_DP
     ): List<DesignSection> {
         if (figma.size < 2 || compose.isEmpty()) return emptyList()
         // Navigation bars are paired on their own.
         val layers = figma.filter { NavigationRegion.fromLabel(it.name) == null }
             .map { layer -> Placed(layer, hints.findDesignBounds(layer) ?: return emptyList()) }
-        return groupPlaced(layers, compose, hints, toleranceDp, depth = 0).map { found ->
+        return groupPlaced(layers, compose, hints, roundingDp, depth = 0).map { found ->
             DesignSection(
                 found.section.node as ContainerNode,
                 found.members,
@@ -110,7 +110,7 @@ internal object DesignSectionGrouping {
      * @param layers Positioned layers, in any order.
      * @param compose Compose siblings to find sections for.
      * @param hints Design hints and Compose navigation regions.
-     * @param toleranceDp Overlap allowed between consecutive layers of a vertical section.
+     * @param roundingDp Overlap allowed between consecutive layers of a vertical section.
      * @param depth Current nesting level, limited by [MAX_DEPTH].
      * @return The sections found, in Compose order.
      */
@@ -118,7 +118,7 @@ internal object DesignSectionGrouping {
         layers: List<Placed>,
         compose: List<LayoutNode>,
         hints: LayoutMatchHints,
-        toleranceDp: Float,
+        roundingDp: Float,
         depth: Int
     ): List<FoundSection> {
         if (layers.size < 2) return emptyList()
@@ -144,13 +144,13 @@ internal object DesignSectionGrouping {
             val run = findRun(container, anchors, layerTexts, anchorOwners, composeIndex, claimed) ?: continue
             val members = run.layers.map { candidates[it] }
             run.layers.forEach { claimed[it] = true }
-            val section = buildSection(container, members, hints, toleranceDp, depth)
+            val section = buildSection(container, members, hints, roundingDp, depth)
             sections += FoundSection(section, members.map { it.node }, composeIndex, run.startsAtFirstChild)
         }
         if (sections.isEmpty()) {
-            findRemainingRun(candidates, compose, composeAnchors, anchorOwners, layerTexts, hints, toleranceDp)?.let { (composeIndex, run) ->
+            findRemainingRun(candidates, compose, composeAnchors, anchorOwners, layerTexts, hints, roundingDp)?.let { (composeIndex, run) ->
                 val members = run.map { candidates[it] }
-                val section = buildSection(compose[composeIndex] as ContainerNode, members, hints, toleranceDp, depth)
+                val section = buildSection(compose[composeIndex] as ContainerNode, members, hints, roundingDp, depth)
                 sections += FoundSection(section, members.map { it.node }, composeIndex, startsAtFirstChild = true)
             }
         }
@@ -176,7 +176,7 @@ internal object DesignSectionGrouping {
      * @param anchorOwners The Compose sibling that owns each text, or [AMBIGUOUS].
      * @param layerTexts Texts of each layer.
      * @param hints Compose navigation regions, which are paired on their own.
-     * @param toleranceDp Overlap allowed between the run and the skipped layers.
+     * @param roundingDp Overlap allowed between the run and the skipped layers.
      * @return The container's index and its run, or `null` when the case is not clear.
      */
     private fun findRemainingRun(
@@ -186,7 +186,7 @@ internal object DesignSectionGrouping {
         anchorOwners: Map<String, Int>,
         layerTexts: List<List<String>>,
         hints: LayoutMatchHints,
-        toleranceDp: Float
+        roundingDp: Float
     ): Pair<Int, IntRange>? {
         val placed = compose.indices.filter { index ->
             val node = compose[index]
@@ -206,8 +206,8 @@ internal object DesignSectionGrouping {
         // The layers taken by the siblings must sit above or below the run, as in a column.
         val runTop = run.minOf { layers[it].bounds.top }
         val runBottom = run.maxOf { layers[it].bounds.bottom }
-        if ((0 until before).any { layers[it].bounds.bottom > runTop + toleranceDp }) return null
-        if ((run.last + 1 until layers.size).any { layers[it].bounds.top < runBottom - toleranceDp }) return null
+        if ((0 until before).any { layers[it].bounds.bottom > runTop + roundingDp }) return null
+        if ((run.last + 1 until layers.size).any { layers[it].bounds.top < runBottom - roundingDp }) return null
         if (run.any { index -> layerTexts[index].any { text -> anchorOwners[text]?.let { it != composeIndex } == true } }) return null
         val ownTexts = composeAnchors[composeIndex].filter { anchorOwners[it] == composeIndex }.distinct()
         val foundTexts = ownTexts.filter { text -> run.any { text in layerTexts[it] } }
@@ -315,14 +315,14 @@ internal object DesignSectionGrouping {
         container: ContainerNode,
         members: List<Placed>,
         hints: LayoutMatchHints,
-        toleranceDp: Float,
+        roundingDp: Float,
         depth: Int
     ): Placed {
         val visual = filterVisualComposeNodes(container.children)
         var children = members
         var nested = emptyList<FoundSection>()
         if (depth < MAX_DEPTH) {
-            nested = groupPlaced(members, visual, hints, toleranceDp, depth + 1)
+            nested = groupPlaced(members, visual, hints, roundingDp, depth + 1)
             if (nested.isNotEmpty()) {
                 val nestedMembers = IdentityHashMap<LayoutNode, Unit>()
                 nested.forEach { found -> found.members.forEach { nestedMembers[it] = Unit } }
@@ -331,7 +331,7 @@ internal object DesignSectionGrouping {
             }
         }
         val bounds = children.map { it.bounds }
-        val stacked = bounds.zipWithNext().all { (above, below) -> below.top >= above.bottom - toleranceDp }
+        val stacked = bounds.zipWithNext().all { (above, below) -> below.top >= above.bottom - roundingDp }
         val direction: IrValue<LayoutDirection> =
             if (stacked) IrValue.Known(LayoutDirection.VERTICAL) else IrValue.Unknown("The section's layers overlap")
         val gaps = bounds.zipWithNext().map { (above, below) -> (below.top - above.bottom).coerceAtLeast(0f) }.toMutableList()
@@ -460,6 +460,5 @@ internal object DesignSectionGrouping {
     private val WHITESPACE = Regex("\\s+")
     private const val AMBIGUOUS = -1
     private const val MIN_ANCHORS = 2
-    private const val DEFAULT_TOLERANCE_DP = 1f
     private const val MAX_DEPTH = 2
 }

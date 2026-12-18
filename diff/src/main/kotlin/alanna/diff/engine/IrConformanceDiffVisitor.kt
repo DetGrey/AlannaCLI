@@ -405,7 +405,7 @@ class IrConformanceDiffVisitor(
             // `Row(Modifier.padding(end = 16.dp)) { ...; Row { ... } }` against a design row whose last
             // child holds the 16dp end inset: the inset is moved onto the design row before pairing.
             val contentFigma = moveEdgeChildInsetToParent(
-                stripDesignShadowLayers(groupedPrices, context.matchHints), effectiveCompose, context.toleranceDp
+                stripDesignShadowLayers(groupedPrices, context.matchHints), effectiveCompose, ValidationContext.DESIGN_ROUNDING_DP
             )
             return PreparedContainerPair(effectiveCompose, contentFigma, groupedFigma.missingLabel)
         }
@@ -443,7 +443,7 @@ class IrConformanceDiffVisitor(
                     )
                 freeParent == null -> design
                 else -> FreePositionPlacement.withPositionInset(
-                    design, compose, effectiveCompose, freeParent, context.matchHints, context.toleranceDp,
+                    design, compose, effectiveCompose, freeParent, context.matchHints, ValidationContext.DESIGN_ROUNDING_DP,
                     sectionBounds
                 )
             }
@@ -481,7 +481,7 @@ class IrConformanceDiffVisitor(
             ) return false
             val top = padding.effectiveDp(PaddingEdge.TOP).knownValue() ?: return false
             val bottom = padding.effectiveDp(PaddingEdge.BOTTOM).knownValue() ?: return false
-            return top >= 0f && bottom >= 0f && context.isWithinTolerance(top, bottom)
+            return top >= 0f && bottom >= 0f && isWithinDesignRounding(top, bottom)
         }
 
         /** Removes the symmetric space supplied by the surrounding row's center alignment. */
@@ -524,12 +524,33 @@ class IrConformanceDiffVisitor(
             val composeVertical = compose.constraints.vertical
             if (composeVertical != IrValue.Absent && composeVertical.knownValue() != SizingRule.HUG) return false
             val figmaPadding = figma.padding.knownValue() ?: return false
-            if (!hasEqualVerticalPadding(figmaPadding, context)) return false
+            if (!hasEqualVerticalPadding(figmaPadding)) return false
             val composePadding = when (val padding = compose.padding) {
                 IrValue.Absent -> PaddingValues()
                 else -> padding.knownValue() ?: return false
             }
-            return hasEqualVerticalPadding(composePadding, context)
+            return hasEqualVerticalPadding(composePadding)
+        }
+
+        /**
+         * Returns the ID of the one child that alone sets the height of a hugging design row. A row
+         * that hugs a 40dp button and a 20dp text is 40dp tall because of the button, so the button
+         * does not fill a height that something else gave the row.
+         *
+         * @param parentFigma Design parent of the pair being scheduled.
+         * @param context Context holding the design bounds.
+         * @return The child's ID, or `null` when the row's height is fixed, filled or set by several children.
+         */
+        private fun designHeightOwnerId(parentFigma: ContainerNode, context: ValidationContext): String? {
+            if (parentFigma.direction.knownValue() != LayoutDirection.HORIZONTAL) return null
+            if (parentFigma.constraints.vertical.knownValue() != SizingRule.HUG) return null
+            val inner = innerDesignBounds(parentFigma, context.matchHints) ?: return null
+            val rowHeight = inner.bottom - inner.top
+            val tallest = parentFigma.children.filter { child ->
+                val bounds = context.matchHints.findDesignBounds(child) ?: return@filter false
+                isWithinDesignRounding(bounds.bottom - bounds.top, rowHeight)
+            }
+            return tallest.singleOrNull()?.id
         }
 
         /**
@@ -575,28 +596,31 @@ class IrConformanceDiffVisitor(
         /**
          * Returns `true` when the design child takes the full height of its row: it is set to FILL, or it
          * has a fixed height that equals the row's measured height, e.g. a 44dp tall child in a 44dp row.
+         * A fixed child that alone gives a hugging row its height does not count: a 40dp button in a row
+         * that is 40dp only because of the button keeps its own height, so it is still compared.
          *
          * @param figma Design child.
-         * @param context Context holding the parent's measured bounds and the tolerance.
+         * @param context Context holding the parent's measured bounds and the row's height owner.
          */
         private fun fillsParentHeight(figma: ContainerNode, context: ValidationContext): Boolean {
             val vertical = figma.constraints.vertical.knownValue()
             if (vertical is SizingRule.FILL) return true
             val fixedDp = (vertical as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+            if (figma.id != null && figma.id == context.parentDesignHeightOwnerId) return false
             val parent = context.parentDesignBounds ?: return false
-            return context.isWithinTolerance(fixedDp, parent.bottom - parent.top)
+            return isWithinDesignRounding(fixedDp, parent.bottom - parent.top)
         }
 
         /**
-         * Returns `true` when the top and bottom padding are both readable and equal within tolerance.
+         * Returns `true` when the top and bottom padding are both readable and equal within
+         * [ValidationContext.DESIGN_ROUNDING_DP], e.g. 2dp above and 3dp below a centred text.
          *
          * @param padding Padding to check.
-         * @param context Context that holds the tolerance.
          */
-        private fun hasEqualVerticalPadding(padding: PaddingValues, context: ValidationContext): Boolean {
+        private fun hasEqualVerticalPadding(padding: PaddingValues): Boolean {
             val top = padding.effectiveDp(PaddingEdge.TOP).knownValue() ?: return false
             val bottom = padding.effectiveDp(PaddingEdge.BOTTOM).knownValue() ?: return false
-            return context.isWithinTolerance(top, bottom)
+            return isWithinDesignRounding(top, bottom)
         }
 
         /**
@@ -772,7 +796,10 @@ class IrConformanceDiffVisitor(
             val childContext = (if (parentCompose is ContainerNode) {
                 parentContext.withComposeWidthForChildren(parentCompose)
             } else parentContext.copy(composeMaxWidthDp = null, parentIsVerticalLazyList = false))
-                .copy(parentDesignBounds = innerDesignBounds(parentFigma, context.matchHints))
+                .copy(
+                    parentDesignBounds = innerDesignBounds(parentFigma, context.matchHints),
+                    parentDesignHeightOwnerId = designHeightOwnerId(parentFigma, context)
+                )
             val slotContext = childContext.copy(
                 parentComposeCentersTextVertically = parentCompose is ContainerNode &&
                     parentCompose.direction.knownValue() == LayoutDirection.HORIZONTAL &&

@@ -115,12 +115,16 @@ internal object CallSiteModifierApplier {
         }
 
         // Case 1: Two-Layer Hierarchy for Buttons and Chips with internal padding and outer Modifier.padding
-        if (first is ContainerNode && first.name in TWO_LAYER_COMPONENTS && first.padding.knownValue()?.isZero != true && modifierValues.hasPadding) {
+        if (first is ContainerNode && first.name in TWO_LAYER_COMPONENTS
+            && first.padding.knownValue()?.isZero != true &&
+            (modifierValues.hasPadding || modifierValues.hasMargin)
+        ) {
             return listOf(wrapWithModifierPadding(first, modifierValues, callLocation)) + rest
         }
 
         // Case 2: Option 1A - Synthetic Container Wrapping for LeafNode and TextNode with Modifier.padding
-        if ((first is LeafNode || first is TextNode) && modifierValues.hasPadding) {
+        // A text or leaf has no padding or margin of its own, e.g. `Text(Modifier.padding(8.dp).background(...))`.
+        if ((first is LeafNode || first is TextNode) && (modifierValues.hasPadding || modifierValues.hasMargin)) {
             return listOf(wrapWithModifierPadding(first, modifierValues, callLocation)) + rest
         }
 
@@ -129,6 +133,7 @@ internal object CallSiteModifierApplier {
 
     /**
      * Creates a stack for modifier padding and keeps layout weight on the wrapper seen by the parent.
+     * Padding before the first background, border or clip becomes the stack's margin.
      */
     private fun wrapWithModifierPadding(
         child: LayoutNode,
@@ -138,11 +143,12 @@ internal object CallSiteModifierApplier {
         // The parent lays out the padding wrapper, so it carries the weight and self-alignment for the child.
         val weight = modifiers.weight?.let { IrValue.Known(it) } ?: child.constraints.weight
         val selfAligned = modifiers.hasSelfAlignment || child.constraints.hasSelfAlignment
-        val innerNode = modifiers.copy(padding = PaddingValues(), hasSelfAlignment = false)
+        val innerNode = modifiers.copy(padding = PaddingValues(), margin = PaddingValues(), hasSelfAlignment = false)
             .applyTo(child, keepWeight = false)
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
             padding = IrValue.Known(modifiers.padding),
+            margin = if (modifiers.hasMargin) IrValue.Known(modifiers.margin) else IrValue.Absent,
             children = listOf(innerNode),
             sourceLocation = location,
             constraints = SizingConstraints(weight = weight, hasSelfAlignment = selfAligned),

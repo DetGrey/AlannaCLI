@@ -65,6 +65,7 @@ fun LayoutNode.roundSubpixels(
             spacing = spacing.map { it.roundSubpixels(step) },
             padding = padding.map { it.roundSubpixels(step) },
             scrollContentInsets = scrollContentInsets.map { it.roundSubpixels(step) },
+            margin = margin.map { it.roundSubpixels(step) },
             flow = flow?.copy(lineSpacing = flow.lineSpacing.map { it.roundSubpixels(step) }),
             constraints = constraints.roundSubpixels(step),
             style = style.roundSubpixels(step),
@@ -118,7 +119,9 @@ private fun PaddingValues.roundSubpixels(stepDp: Float): PaddingValues = copy(
 private fun SizingConstraints.roundSubpixels(stepDp: Float): SizingConstraints = copy(
     horizontal = horizontal.map { it.roundSubpixels(stepDp) },
     vertical = vertical.map { it.roundSubpixels(stepDp) },
-    offset = offset.map { it.roundSubpixels(stepDp) }
+    offset = offset.map { it.roundSubpixels(stepDp) },
+    minHeight = minHeight.map { it.roundSubpixels(stepDp) },
+    maxHeight = maxHeight.map { it.roundSubpixels(stepDp) }
 )
 
 private fun LayoutOffset.roundSubpixels(stepDp: Float): LayoutOffset = copy(

@@ -38,6 +38,7 @@ import alanna.figma.model.FigmaNodeSerializer
 import alanna.figma.model.FigmaPaint
 import alanna.figma.model.FigmaPaintType
 import alanna.figma.model.FigmaPrimaryAxisAlign
+import alanna.figma.model.FigmaStrokeWeights
 import alanna.figma.model.FigmaTextAlignHorizontal
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaTextStyle
@@ -142,6 +143,65 @@ class FigmaIrTransformerTest {
                 IrValue.Unknown("Figma fill is not a readable solid color")
             )
         )
+    }
+
+    /** Builds a chip-like frame with 8/6/12/6dp padding and a visible 1dp stroke. */
+    private fun strokedChip(
+        strokesIncludedInLayout: Boolean,
+        strokes: List<FigmaPaint> = listOf(FigmaPaint(type = FigmaPaintType.SOLID, color = FigmaColor(a = 1f))),
+        individualStrokeWeights: FigmaStrokeWeights? = null
+    ) = FigmaFrameNode(
+        id = "3:94",
+        name = "Chip",
+        layoutMode = FigmaLayoutMode.HORIZONTAL,
+        paddingLeft = 8f, paddingTop = 6f, paddingRight = 12f, paddingBottom = 6f,
+        strokes = strokes,
+        strokeWeight = 1f,
+        individualStrokeWeights = individualStrokeWeights,
+        strokesIncludedInLayout = strokesIncludedInLayout
+    )
+
+    /**
+     * A stroke that takes space in the layout adds its width to each side's padding, since
+     * `Modifier.border` in Compose takes no space.
+     */
+    @Test
+    fun `adds the stroke width to the padding when strokes are included in layout`() {
+        val chip = assertIs<ContainerNode>(FigmaIrTransformer.transform(strokedChip(strokesIncludedInLayout = true)))
+
+        assertEquals(PaddingValues(topDp = 7f, startDp = 9f, bottomDp = 7f, endDp = 13f), chip.padding.knownValue())
+    }
+
+    /** Per-side stroke widths are added to their own sides. */
+    @Test
+    fun `adds per-side stroke widths to their own sides`() {
+        val sides = FigmaStrokeWeights(top = 0f, right = 2f, bottom = 1f, left = 0f)
+        val chip = assertIs<ContainerNode>(
+            FigmaIrTransformer.transform(strokedChip(strokesIncludedInLayout = true, individualStrokeWeights = sides))
+        )
+
+        assertEquals(PaddingValues(topDp = 6f, startDp = 8f, bottomDp = 7f, endDp = 14f), chip.padding.knownValue())
+    }
+
+    /** Per-side widths are used also when Figma gives no `strokeWeight` for the frame. */
+    @Test
+    fun `adds per-side stroke widths without a stroke weight`() {
+        val sides = FigmaStrokeWeights(top = 1f, right = 1f, bottom = 1f, left = 1f)
+        val chip = strokedChip(strokesIncludedInLayout = true, individualStrokeWeights = sides).copy(strokeWeight = null)
+
+        val padding = assertIs<ContainerNode>(FigmaIrTransformer.transform(chip)).padding.knownValue()
+
+        assertEquals(PaddingValues(topDp = 7f, startDp = 9f, bottomDp = 7f, endDp = 13f), padding)
+    }
+
+    /** The padding stays as designed when the stroke is outside the layout or not visible. */
+    @ParameterizedTest(name = "included={0}, visible stroke={1}")
+    @CsvSource("false, true", "true, false")
+    fun `keeps the padding when the stroke takes no space`(included: Boolean, visibleStroke: Boolean) {
+        val strokes = if (visibleStroke) listOf(FigmaPaint(type = FigmaPaintType.SOLID, color = FigmaColor(a = 1f))) else emptyList()
+        val chip = assertIs<ContainerNode>(FigmaIrTransformer.transform(strokedChip(included, strokes)))
+
+        assertEquals(PaddingValues(topDp = 6f, startDp = 8f, bottomDp = 6f, endDp = 12f), chip.padding.knownValue())
     }
 
     /**

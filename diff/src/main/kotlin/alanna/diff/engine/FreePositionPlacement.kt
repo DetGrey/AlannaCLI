@@ -82,7 +82,8 @@ internal object FreePositionPlacement {
      * @param effectiveCompose Compose container after folding, used for its sizing.
      * @param parent Parent information from [parentFor].
      * @param hints Design hints holding the original layer bounds.
-     * @param toleranceDp Tolerance used when deciding whether a sibling ends above the child.
+     * @param roundingDp Allowance used when deciding whether a sibling ends above the child, normally
+     *   [ValidationContext.DESIGN_ROUNDING_DP].
      * @param sectionBounds Bounds of [design] when it is a section of loose layers. Its edges are the
      *   edges of its outer layers, so it has no padding of its own.
      * @return The design container used for the pair's rules, or [design] when its position is not known.
@@ -93,7 +94,7 @@ internal object FreePositionPlacement {
         effectiveCompose: ContainerNode,
         parent: FreePositionParent,
         hints: LayoutMatchHints,
-        toleranceDp: Float,
+        roundingDp: Float,
         sectionBounds: DesignBounds? = null
     ): ContainerNode {
         val bounds = sectionBounds ?: hints.findDesignBounds(design) ?: return design
@@ -122,7 +123,7 @@ internal object FreePositionPlacement {
         val end = if (fillsWidth) {
             edgeInset(parent.designParentBounds.right - bounds.right, ownPadding, columnPadding, PaddingEdge.END)
         } else null
-        val top = topInset(bounds, ownPadding, compose, parent, toleranceDp)
+        val top = topInset(bounds, ownPadding, compose, parent, roundingDp)
 
         var padding = PaddingValues(
             topDp = top ?: 0f,
@@ -258,14 +259,14 @@ internal object FreePositionPlacement {
         ownPadding: PaddingValues,
         compose: LayoutNode,
         parent: FreePositionParent,
-        toleranceDp: Float
+        roundingDp: Float
     ): Float? {
         // A layer that covers the child's top edge, e.g. a translucent bar over a picture, places it
         // by overlap, which Compose padding does not describe.
-        if (parent.designSiblingBounds.any { it.top < bounds.top - toleranceDp && it.bottom > bounds.top + toleranceDp }) return null
+        if (parent.designSiblingBounds.any { it.top < bounds.top - roundingDp && it.bottom > bounds.top + roundingDp }) return null
         // The nearest sibling that ends above this child, e.g. an image above a content frame.
         val above = parent.designSiblingBounds
-            .filter { it != bounds && it.bottom <= bounds.top + toleranceDp }
+            .filter { it != bounds && it.bottom <= bounds.top + roundingDp }
             .maxOfOrNull { it.bottom }
         val distance = bounds.top - (above ?: parent.designParentBounds.top)
         val composeSpace = composeSpaceBefore(compose, parent.composeParent) ?: return null

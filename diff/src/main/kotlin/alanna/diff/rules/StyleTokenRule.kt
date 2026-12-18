@@ -331,7 +331,7 @@ class StyleTokenRule : LayoutValidationRule {
         }
 
         if (figmaRadius.isCircular != composeRadius.isCircular) {
-            validateCircularVsNumericCornerRadius(figmaRadius, composeRadius, figma, compose, context, diagnostics)
+            validateCircularVsNumericCornerRadius(figmaRadius, composeRadius, figma, compose, diagnostics)
             return
         }
 
@@ -366,13 +366,13 @@ class StyleTokenRule : LayoutValidationRule {
     /**
      * Evaluates pill/circle equivalence when one side is circular (`isCircular = true`) and the other
      * specifies explicit numeric corner radii (for example Figma's numeric 24dp or 999dp pill corners).
+     * A radius within [ValidationContext.DESIGN_ROUNDING_DP] of half the shortest side counts as a pill.
      */
     private fun validateCircularVsNumericCornerRadius(
         figmaRadius: CornerRadius,
         composeRadius: CornerRadius,
         figma: LayoutNode,
         compose: LayoutNode,
-        context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
         val numeric = if (figmaRadius.isCircular) composeRadius else figmaRadius
@@ -385,7 +385,7 @@ class StyleTokenRule : LayoutValidationRule {
             val radiusDp = (numeric.topStartDp as IrValue.Known).value
             val minSideDp = resolveMinFixedDimensionDp(figma, compose)
             val requiredRadiusDp = if (minSideDp != null) minSideDp / 2f else FALLBACK_PILL_RADIUS_DP
-            if (radiusDp + context.toleranceDp >= requiredRadiusDp) {
+            if (radiusDp + ValidationContext.DESIGN_ROUNDING_DP >= requiredRadiusDp) {
                 return
             }
         }

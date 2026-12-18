@@ -141,7 +141,7 @@ class AlannaCommand(
 
     val toleranceOption by option(
         "--tolerance",
-        help = "Maximum allowed dp delta for spacing, padding, sizing, and corner radius checks (default 1.0)"
+        help = "Maximum allowed dp delta for spacing, padding, sizing, and corner radius checks (default 0.9)"
     )
 
     val formatOption by option(

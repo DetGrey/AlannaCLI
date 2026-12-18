@@ -23,6 +23,7 @@ import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
 import alanna.diff.engine.filterVisualComposeNodes
 import alanna.diff.engine.formatDp
+import alanna.diff.engine.isWithinDesignRounding
 import alanna.diff.rules.TopologyRule.Companion.CHILD_COUNT_MISMATCH
 import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
 
@@ -185,7 +186,7 @@ class TopologyRule : LayoutValidationRule {
         val counter = compareKnown(figma.alignment.counter, compose.alignment.counter)
         if (counter != null &&
             counter.figma != counter.compose &&
-            !isCounterAlignmentNoOp(figma, compose, context) &&
+            !isCounterAlignmentNoOp(figma, compose) &&
             !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figmaDir)?.not(), context)
         ) {
             diagnostics.add(
@@ -238,7 +239,7 @@ class TopologyRule : LayoutValidationRule {
             (parentBounds.bottom - parentBounds.top - padding.topDp - padding.bottomDp) to
                 (childBounds.bottom - childBounds.top)
         }
-        return context.isWithinTolerance(space, childSize)
+        return isWithinDesignRounding(space, childSize)
     }
 
     /**
@@ -305,12 +306,11 @@ class TopologyRule : LayoutValidationRule {
     /**
      * Returns `true` when counter alignment has no visual effect because both containers hug their
      * counter axis and either only one child exists or all visible Compose children share the same
-     * fixed counter-axis size within [ValidationContext.toleranceDp].
+     * fixed counter-axis size within [ValidationContext.DESIGN_ROUNDING_DP].
      */
     private fun isCounterAlignmentNoOp(
         figma: ContainerNode,
-        compose: ContainerNode,
-        context: ValidationContext
+        compose: ContainerNode
     ): Boolean {
         if (!isHugOnCounterAxis(figma, allowAbsent = false) || !isHugOnCounterAxis(compose, allowAbsent = true)) {
             return false
@@ -333,7 +333,7 @@ class TopologyRule : LayoutValidationRule {
             fixed.measure.knownValue()?.valueDp?.knownValue() ?: return false
         }
         val first = fixedSizes.first()
-        return fixedSizes.all { context.isWithinTolerance(first, it) }
+        return fixedSizes.all { isWithinDesignRounding(first, it) }
     }
 
     /**
@@ -389,7 +389,7 @@ class TopologyRule : LayoutValidationRule {
         if (figmaCounter != null &&
             composePrimary != null &&
             figmaCounter.toPrimary() != composePrimary &&
-            !isCounterAlignmentNoOp(figma, compose, context) &&
+            !isCounterAlignmentNoOp(figma, compose) &&
             !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figma.direction.knownValue())?.not(), context)
         ) {
             diagnostics.add(

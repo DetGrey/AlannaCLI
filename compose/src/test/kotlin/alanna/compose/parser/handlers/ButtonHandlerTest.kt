@@ -431,6 +431,23 @@ class ButtonHandlerTest {
         )
     }
 
+    /** Text buttons follow their label but are at least 40dp tall (`ButtonDefaults.MinHeight`). */
+    @ParameterizedTest(name = "gives {0} a 40dp minimum height")
+    @ValueSource(strings = ["Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton", "TextButton"])
+    fun `gives text buttons a 40dp minimum height`(calleeName: String, psi: PsiTestEnvironment) {
+        val button = handleButton(psi, "$calleeName(onClick = {}) { Text(\"Save\") }")
+
+        assertEquals(40f, button.constraints.minHeight.knownValue()?.valueDp?.knownValue())
+    }
+
+    /** A `heightIn` bound on the call replaces the button's own minimum height. */
+    @Test
+    fun `replaces the button minimum height with heightIn from the call`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val button = transformButtonScreen(psi, tempDir, "Button(onClick = {}, modifier = Modifier.heightIn(min = 56.dp)) { Text(\"Save\") }")
+
+        assertEquals(56f, button.constraints.minHeight.knownValue()?.valueDp?.knownValue())
+    }
+
     /**
      * Checks that an icon button with custom content, such as a sized `Box`, gets no default size,
      * so the visible content keeps deciding the size during matching.

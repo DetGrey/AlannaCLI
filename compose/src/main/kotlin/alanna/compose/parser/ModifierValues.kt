@@ -5,6 +5,7 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutOffset
@@ -16,6 +17,7 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
 import alanna.core.ir.map
 
 /**
@@ -36,10 +38,17 @@ data class ModifierValues(
     val unreadableChain: IrValue.Unknown? = null,
     val hasHorizontalScroll: Boolean = false,
     val minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent,
-    val clipsContent: Boolean = false
+    val clipsContent: Boolean = false,
+    val minHeight: IrValue<DimensionValue> = IrValue.Absent,
+    val maxHeight: IrValue<DimensionValue> = IrValue.Absent,
+    val margin: PaddingValues = PaddingValues()
 ) {
     val hasPadding: Boolean
         get() = !padding.isZero
+
+    /** `true` when padding comes before the first background, border or clip, e.g. `padding(8.dp).border(...)`. */
+    val hasMargin: Boolean
+        get() = !margin.isZero
 
     /**
      * `true` when at least one padding edge has concrete padding (a non-zero literal or resolved/token
@@ -53,11 +62,12 @@ data class ModifierValues(
             padding.contributions.values.flatten().any { it is IrValue.Known }
 
     val isEmpty: Boolean
-        get() = padding.isZero &&
+        get() = padding.isZero && margin.isZero &&
             horizontalSizing == null && verticalSizing == null &&
             background == null && cornerRadius == null && border == null &&
             elevationDp == null && weight == null && aspectRatio == null &&
-            offset == null && !hasSelfAlignment && !hasHorizontalScroll && minimumInteractiveSizeDp == IrValue.Absent && !clipsContent
+            offset == null && !hasSelfAlignment && !hasHorizontalScroll && minimumInteractiveSizeDp == IrValue.Absent && !clipsContent &&
+            minHeight == IrValue.Absent && maxHeight == IrValue.Absent
 
     /**
      * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
@@ -74,7 +84,10 @@ data class ModifierValues(
             offset = offset ?: node.constraints.offset,
             hasSelfAlignment = hasSelfAlignment || node.constraints.hasSelfAlignment,
             minimumInteractiveSizeDp = if (minimumInteractiveSizeDp == IrValue.Absent) node.constraints.minimumInteractiveSizeDp
-                else minimumInteractiveSizeDp
+                else minimumInteractiveSizeDp,
+            // `Modifier.heightIn(min = 56.dp)` on a `Button` replaces the button's own 40dp minimum.
+            minHeight = if (minHeight == IrValue.Absent) node.constraints.minHeight else minHeight,
+            maxHeight = if (maxHeight == IrValue.Absent) node.constraints.maxHeight else maxHeight
         )
         val mergedStyle = node.style.copy(
             background = when {
@@ -103,6 +116,9 @@ data class ModifierValues(
                 }
                 node.copy(
                     padding = mergedPadding,
+                    margin = if (margin.isZero) node.margin else IrValue.Known(
+                        (node.margin.knownValue() ?: PaddingValues()) + margin
+                    ),
                     isScrollable = node.isScrollable || hasHorizontalScroll,
                     constraints = mergedConstraints,
                     style = mergedStyle

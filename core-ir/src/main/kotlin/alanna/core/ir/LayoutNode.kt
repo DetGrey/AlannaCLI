@@ -37,6 +37,11 @@ data class SourceLocation(
  * rather than a regular scrollable `Column` or `Row` whose fixed spacers represent spacing/padding.
  * @property role What the container is for, set by the source adapter. `null` when the adapter knows no
  * role, which is always the case for design layers. The diff engine reads this field instead of source names.
+ * @property margin Space outside the container's painted area, e.g. the `8.dp` in
+ * `Modifier.padding(8.dp).border(...)`, where the padding comes before the first background, border or clip.
+ * [padding] holds only the space inside that area. The margin is never negative and, unlike CSS margins,
+ * never collapses with a neighbour's margin. Design layers have no margin, and the diff engine does not
+ * compare it yet.
  */
 @Serializable
 @SerialName("container")
@@ -59,7 +64,8 @@ data class ContainerNode(
     val scrollContentInsets: IrValue<PaddingValues> = IrValue.Absent,
     val isScrollable: Boolean = false,
     val isLazyContainer: Boolean = false,
-    val role: ContainerRole? = null
+    val role: ContainerRole? = null,
+    val margin: IrValue<PaddingValues> = IrValue.Absent
 ) : LayoutNode
 
 /**

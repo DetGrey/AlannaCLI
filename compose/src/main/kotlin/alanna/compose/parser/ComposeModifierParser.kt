@@ -36,6 +36,12 @@ import org.jetbrains.kotlin.psi.KtPsiUtil
 object ComposeModifierParser {
 
     /**
+     * Modifiers that start the painted area of an element. Padding before the first of them, as in
+     * `Modifier.padding(8.dp).border(...)`, lies outside that area and is read as margin.
+     */
+    private val PAINT_MODIFIERS: Set<String> = setOf("background", "border", "clip")
+
+    /**
      * Parses the modifier chain from the given composable [call], if present.
      */
     fun parse(call: KtCallExpression): ModifierValues {
@@ -88,6 +94,10 @@ object ComposeModifierParser {
             applyPlacementCall(state, name, call, localDeclarations, themeTokens)
         }
         deriveAspectRatioSizes(state)
+        // `Modifier.padding(8.dp).border(...)`: the padding before the first paint lies outside the
+        // painted area. Without a paint, as in `Modifier.padding(8.dp)`, all padding stays inside.
+        val (innerPadding, margin) = if (state.hasPaint) state.padding to state.leadingPadding
+            else state.leadingPadding + state.padding to PaddingValues()
 
         val unreadable = if (hasUnreadableModifier(modifierExpr, localDeclarations, mutableSetOf(), context)) {
             IrValue.Unknown("Modifier chain could not be fully read")
@@ -95,8 +105,9 @@ object ComposeModifierParser {
         return ModifierValues(
             // Only a visible padding call can justify adding a synthetic padding wrapper.
             padding = if (unreadable != null && state.hasPaddingCall) {
-                state.padding + unknownPadding("Modifier padding is incomplete")
-            } else state.padding,
+                innerPadding + unknownPadding("Modifier padding is incomplete")
+            } else innerPadding,
+            margin = margin,
             horizontalSizing = unreadable ?: state.horizontalSizing,
             verticalSizing = unreadable ?: state.verticalSizing,
             background = state.background,
@@ -110,6 +121,8 @@ object ComposeModifierParser {
             hasHorizontalScroll = state.hasHorizontalScroll,
             minimumInteractiveSizeDp = state.minimumInteractiveSizeDp,
             clipsContent = state.clipsContent,
+            minHeight = state.minHeight,
+            maxHeight = state.maxHeight,
             unreadableChain = unreadable
         )
     }
@@ -120,7 +133,10 @@ object ComposeModifierParser {
      */
     private class ModifierAccumulator {
         var hasPaddingCall = false
+        // Padding read before the first background, border or clip, and padding read after it.
+        var leadingPadding = PaddingValues()
         var padding = PaddingValues()
+        var hasPaint = false
         var horizontalSizing: IrValue<SizingRule>? = null
         var verticalSizing: IrValue<SizingRule>? = null
         var weight: LayoutWeight? = null
@@ -133,6 +149,8 @@ object ComposeModifierParser {
         var hasSelfAlignment = false
         var clipsContent = false
         var minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent
+        var minHeight: IrValue<DimensionValue> = IrValue.Absent
+        var maxHeight: IrValue<DimensionValue> = IrValue.Absent
         var hasHorizontalScroll = false
         var matchHeightConstraintsFirst = false
     }
@@ -162,10 +180,7 @@ object ComposeModifierParser {
                 val height = parseSingleDimension(call, "height", localDeclarations)
                 if (height != null) state.verticalSizing = IrValue.Known(height)
             }
-            "heightIn" -> {
-                // `heightIn(min = 48.dp)` only bounds the height, so an earlier exact height wins.
-                if (state.verticalSizing == null) state.verticalSizing = IrValue.Unknown("Height depends on heightIn bounds")
-            }
+            "heightIn" -> applyHeightBounds(state, call, localDeclarations)
             "fillMaxWidth" -> state.horizontalSizing = IrValue.Known(SizingRule.FILL(fraction = parseFraction(call)))
             "fillMaxHeight" -> state.verticalSizing = IrValue.Known(SizingRule.FILL(fraction = parseFraction(call)))
             "fillMaxSize" -> {
@@ -223,6 +238,7 @@ object ComposeModifierParser {
         localDeclarations: Map<String, KtExpression>,
         themeTokens: ThemeTokensMap
     ): Boolean {
+        if (name in PAINT_MODIFIERS) state.hasPaint = true
         when (name) {
             "background" -> {
                 val (background, shapeRadius) = parseBackground(call, themeTokens, localDeclarations)
@@ -260,7 +276,8 @@ object ComposeModifierParser {
         when (name) {
             "padding" -> {
                 state.hasPaddingCall = true
-                state.padding += parsePadding(call, localDeclarations, themeTokens.dimensions)
+                val padding = parsePadding(call, localDeclarations, themeTokens.dimensions)
+                if (state.hasPaint) state.padding += padding else state.leadingPadding += padding
             }
             "offset", "absoluteOffset" -> state.offset = mergeOffset(state.offset, parseOffset(call, localDeclarations))
             "align" -> state.hasSelfAlignment = true
@@ -419,6 +436,44 @@ object ComposeModifierParser {
         }
 
         return Pair(null, null)
+    }
+
+    /**
+     * Reads `Modifier.heightIn(min = 48.dp, max = 56.dp)`. The height still follows the content, so it
+     * is stored as `HUG` with the bounds the call gives. An earlier exact height wins, as in Compose:
+     * `Modifier.height(40.dp).heightIn(min = 48.dp)` stays 40dp. A bound that cannot be read, such as
+     * `heightIn(min = minHeight())`, is stored as unknown so the height is not compared.
+     *
+     * @param state Values collected so far from the chain.
+     * @param call The `heightIn` call.
+     * @param localDeclarations Local values the bounds may refer to.
+     */
+    private fun applyHeightBounds(
+        state: ModifierAccumulator,
+        call: KtCallExpression,
+        localDeclarations: Map<String, KtExpression>
+    ) {
+        if (state.verticalSizing != null) return
+        val min = PsiExpressionUtils.findArgumentExpression(call, "min", positionalIndex = 0)
+        val max = PsiExpressionUtils.findArgumentExpression(call, "max", positionalIndex = 1)
+        if (min == null && max == null) return
+        state.verticalSizing = IrValue.Known(SizingRule.HUG)
+        if (min != null) state.minHeight = parseHeightBound(min, localDeclarations)
+        if (max != null) state.maxHeight = parseHeightBound(max, localDeclarations)
+    }
+
+    /**
+     * Reads one `heightIn` bound, e.g. `48.dp` or a theme token such as `sizing.touchTarget`, which the
+     * theme pass resolves later. A negative literal or an expression that cannot be read gives an
+     * unknown value.
+     */
+    private fun parseHeightBound(expr: KtExpression, localDeclarations: Map<String, KtExpression>): IrValue<DimensionValue> {
+        val dimension = ComposeValueParser.extractDimension(expr, localDeclarations)
+        return if (dimension != null && (dimension !is DimensionValue.Literal || dimension.dp >= 0f)) {
+            IrValue.Known(dimension)
+        } else {
+            IrValue.Unknown("heightIn bound could not be read")
+        }
     }
 
     /**

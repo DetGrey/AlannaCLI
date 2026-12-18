@@ -46,7 +46,7 @@ class SizingConstraintRuleTest {
 
     /** Compares conditional fixed dimensions using the same tolerance as a single known dimension. */
     @ParameterizedTest
-    @CsvSource("25,", "28,", "30, 'FIXED(24dp or 28dp)'")
+    @CsvSource("24.5,", "28,", "25, 'FIXED(24dp or 28dp)'", "30, 'FIXED(24dp or 28dp)'")
     fun `reports conditional height only when all candidates differ`(expected: Float, actual: String?) {
         val figma = figmaLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(expected))))
         val alternatives = SizingRule.FIXED(IrValue.Unknown(), setOf(28f, 24f))
@@ -55,6 +55,53 @@ class SizingConstraintRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
         assertEquals(actual?.let(::listOf).orEmpty(), diagnostics.map { it.actual })
+    }
+
+    /**
+     * A fixed design height is reported only when it lies outside the Compose height bounds, e.g.
+     * a 40dp design button against `Modifier.heightIn(min = 48.dp)`.
+     */
+    @ParameterizedTest(name = "design {0}dp vs min={1}, max={2} -> {3}")
+    @CsvSource(
+        "40, 48, , 'HUG(min 48dp)'",
+        "40, 40, , ",
+        "40.5, 40, , ",
+        "52, 48, , ",
+        "64, , 56, 'HUG(max 56dp)'",
+        "60, 40, 56, 'HUG(min 40dp, max 56dp)'"
+    )
+    fun `reports a fixed design height outside the height bounds`(
+        designDp: Float,
+        minDp: Float?,
+        maxDp: Float?,
+        actual: String?
+    ) {
+        val figma = figmaLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(designDp))))
+        val compose = composeLeaf(
+            SizingConstraints(
+                vertical = IrValue.Known(SizingRule.HUG),
+                minHeight = minDp?.let { IrValue.Known(DimensionValue.Literal(it)) } ?: IrValue.Absent,
+                maxHeight = maxDp?.let { IrValue.Known(DimensionValue.Literal(it)) } ?: IrValue.Absent
+            )
+        )
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(actual?.let(::listOf).orEmpty(), diagnostics.map { it.actual })
+    }
+
+    /**
+     * An unreadable bound, such as `heightIn(min = minHeight())`, or a theme token without a value
+     * skips the height comparison.
+     */
+    @ParameterizedTest(name = "unresolved token={0}")
+    @ValueSource(booleans = [false, true])
+    fun `skips the height when a bound is unknown`(isToken: Boolean) {
+        val bound: IrValue<DimensionValue> = if (isToken) IrValue.Known(DimensionValue.TokenRef("touchTarget")) else IrValue.Unknown()
+        val figma = figmaLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(40f))))
+        val compose = composeLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.HUG), minHeight = bound))
+
+        assertEquals(emptyList(), rule.evaluate(figma, compose, defaultContext))
     }
 
     private fun figmaLeaf(
