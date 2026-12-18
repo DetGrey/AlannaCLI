@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Default values of Material 3 components follow Material 3 1.4.0, so a component that leaves them at their defaults no longer gets findings against a design that uses them. The values and their sources are listed in `docs/material3-defaults.md`.
+  - `OutlinedCard`, `OutlinedButton` and unselected chips have a 1dp `outlineVariant` border instead of `outline`.
+  - A selected `FilterChip` or `InputChip` has no border. When `selected` is a variable, the border is not compared.
+  - The top and bottom padding of chips is not compared, because the content is centred in a 32dp minimum height.
+  - `FloatingActionButton`, `SmallFloatingActionButton` and `LargeFloatingActionButton` have corner radii of 16dp, 12dp and 28dp instead of a circle, and a size of 56dp, 40dp and 96dp when the content is a single icon. Their padding is not compared.
+  - `ExtendedFloatingActionButton` has a 16dp corner radius and 20dp horizontal padding (16dp start and 20dp end in the text and icon overload). Its top and bottom padding is not compared.
+  - `FilledIconButton`, `FilledTonalIconButton`, `OutlinedIconButton` and their toggle variants are 40dp instead of 48dp when the content is a single icon, and their padding is not compared.
+  - The border colour of `OutlinedIconButton` and an unchecked `OutlinedIconToggleButton` is not compared, because it comes from `LocalContentColor`. A checked `OutlinedIconToggleButton` has no border.
+
 ## [0.6.1] - 2026-12-08
 
 ### Fixed

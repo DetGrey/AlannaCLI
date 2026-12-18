@@ -4,6 +4,7 @@ import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
+import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
@@ -12,7 +13,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
-import alanna.core.ir.PaddingValues
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
@@ -30,7 +31,7 @@ import kotlin.test.assertNotNull
 
 /**
  * Unit tests for [ChipHandler], verifying label extraction, leading/trailing icons,
- * 8dp corner radius, and outline border across Material 3 chips.
+ * 8dp corner radius, and the default border across Material 3 chips.
  */
 @ExtendWith(PsiTestExtension::class)
 class ChipHandlerTest {
@@ -131,32 +132,67 @@ class ChipHandlerTest {
     }
 
     /**
-     * Checks that the handler applies default 8dp corner radius and 1dp outline border.
+     * Checks that the handler applies the default 8dp corner radius.
      */
     @Test
-    fun `applies default 8dp corner radius and 1dp outline border`(psi: PsiTestEnvironment) {
+    fun `applies default 8dp corner radius`(psi: PsiTestEnvironment) {
         val chip = handleChip(psi, "AssistChip(onClick = {}, label = { Text(\"Assist\") })")
 
         assertEquals(CornerRadius.all(8f), chip.style.cornerRadius.knownValue())
-        assertNotNull(chip.style.border.knownValue())
-        assertEquals(1f, chip.style.border.knownValue()?.widthDp?.knownValue())
-        assertEquals(ColorValue.TokenRef("outline"), chip.style.border.knownValue()?.color?.knownValue())
     }
 
     /**
-     * Checks that the handler applies default padding according to leading icon presence.
+     * Checks that unselected chips get the Material 3 1.4.0 default border of 1dp `outlineVariant`.
      */
-    @ParameterizedTest(name = "applies default padding when hasLeadingIcon={0}")
-    @CsvSource(
-        "false, 16.0, 8.0, 16.0, 8.0",
-        "true, 8.0, 8.0, 16.0, 8.0"
+    @ParameterizedTest(name = "applies default 1dp outlineVariant border to {0}")
+    @ValueSource(
+        strings = [
+            "AssistChip(onClick = {}, label = { Text(\"Chip\") })",
+            "SuggestionChip(onClick = {}, label = { Text(\"Chip\") })",
+            "FilterChip(selected = false, onClick = {}, label = { Text(\"Chip\") })",
+            "InputChip(selected = false, onClick = {}, label = { Text(\"Chip\") })"
+        ]
     )
-    fun `applies default padding according to leading icon presence`(
+    fun `applies default 1dp outlineVariant border to unselected chips`(code: String, psi: PsiTestEnvironment) {
+        val chip = handleChip(psi, code)
+
+        assertEquals(IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outlineVariant"))), chip.style.border)
+    }
+
+    /**
+     * Checks that a selected `FilterChip` or `InputChip` has no default border.
+     */
+    @ParameterizedTest(name = "omits default border on selected {0}")
+    @ValueSource(strings = ["FilterChip", "InputChip"])
+    fun `omits default border on selected chips`(calleeName: String, psi: PsiTestEnvironment) {
+        val chip = handleChip(psi, "$calleeName(selected = true, onClick = {}, label = { Text(\"Chip\") })")
+
+        assertEquals(IrValue.Absent, chip.style.border)
+    }
+
+    /**
+     * Checks that the default border is unknown when the selected state is a variable.
+     */
+    @ParameterizedTest(name = "marks default border unknown when {0} selected state is a variable")
+    @ValueSource(strings = ["FilterChip", "InputChip"])
+    fun `marks default border unknown when selected state is a variable`(calleeName: String, psi: PsiTestEnvironment) {
+        val chip = handleChip(psi, "$calleeName(selected = isSelected, onClick = {}, label = { Text(\"Chip\") })")
+
+        assertIs<IrValue.Unknown>(chip.style.border)
+    }
+
+    /**
+     * Checks that the handler applies the default horizontal padding according to leading icon presence.
+     */
+    @ParameterizedTest(name = "applies default horizontal padding when hasLeadingIcon={0}")
+    @CsvSource(
+        "false, 16.0, 16.0",
+        "true, 8.0, 16.0"
+    )
+    fun `applies default horizontal padding according to leading icon presence`(
         hasLeadingIcon: Boolean,
         expectedStart: Float,
-        expectedTop: Float,
         expectedEnd: Float,
-        expectedBottom: Float,
         psi: PsiTestEnvironment
     ) {
         val callCode = if (hasLeadingIcon) {
@@ -164,11 +200,25 @@ class ChipHandlerTest {
         } else {
             "AssistChip(onClick = {}, label = { Text(\"No Icon\") })"
         }
-        val chip = handleChip(psi, callCode)
+        val padding = assertNotNull(handleChip(psi, callCode).padding.knownValue())
 
         assertEquals(
-            PaddingValues(startDp = expectedStart, topDp = expectedTop, endDp = expectedEnd, bottomDp = expectedBottom),
-            chip.padding.knownValue()
+            listOf(IrValue.Known(expectedStart), IrValue.Known(expectedEnd)),
+            listOf(padding.effectiveDp(PaddingEdge.START), padding.effectiveDp(PaddingEdge.END))
+        )
+    }
+
+    /**
+     * Checks that the default top and bottom padding is unknown, because Material 3 centres the
+     * chip content in a 32dp minimum height.
+     */
+    @Test
+    fun `marks default vertical padding unknown`(psi: PsiTestEnvironment) {
+        val padding = assertNotNull(handleChip(psi, "AssistChip(onClick = {}, label = { Text(\"Chip\") })").padding.knownValue())
+
+        assertEquals(
+            listOf(true, true),
+            listOf(padding.effectiveDp(PaddingEdge.TOP), padding.effectiveDp(PaddingEdge.BOTTOM)).map { it is IrValue.Unknown }
         )
     }
 }

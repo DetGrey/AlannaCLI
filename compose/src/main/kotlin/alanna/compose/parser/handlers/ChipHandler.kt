@@ -8,9 +8,11 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
@@ -22,7 +24,8 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * `AssistChip`, `FilterChip`, `InputChip`, and `SuggestionChip`.
  *
  * Maps chips into canonical [ContainerNode] instances with [LayoutDirection.HORIZONTAL] and centered alignment,
- * extracting leading/trailing icons, label typography, default 8dp corner radius, and outline border.
+ * extracting leading/trailing icons, label typography, default 8dp corner radius, and the default
+ * border from Material 3 1.4.0 (1dp `outlineVariant`, none while selected).
  */
 class ChipHandler : ComposableCallHandler {
 
@@ -44,7 +47,7 @@ class ChipHandler : ComposableCallHandler {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
-        val style = extractStyleProperties(call, context)
+        val style = extractStyleProperties(call, calleeName, context)
         val children = extractChipChildren(call, context)
         val hasLeadingIcon = PsiExpressionUtils.findArgumentExpression(call, "leadingIcon") != null
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations)
@@ -66,13 +69,22 @@ class ChipHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Returns the content padding a chip uses when the call has no `contentPadding` argument.
+     * The start inset is 16dp, or 8dp before a leading icon, and the end inset is 16dp. The top
+     * and bottom insets are unknown: Material 3 1.4.0 centres the content in a 32dp minimum height,
+     * so a 20sp label ends up with 6dp above and below (see `docs/material3-defaults.md`).
+     *
+     * @param hasLeadingIcon Whether the call has a `leadingIcon` argument.
+     * @return Default [PaddingValues] for the chip.
+     */
     private fun defaultPaddingForChip(hasLeadingIcon: Boolean): PaddingValues =
         PaddingValues(
             startDp = if (hasLeadingIcon) 8f else 16f,
-            topDp = 8f,
-            endDp = 16f,
-            bottomDp = 8f
+            endDp = 16f
         )
+            .withContribution(PaddingEdge.TOP, MIN_HEIGHT_VERTICAL_INSET_UNKNOWN)
+            .withContribution(PaddingEdge.BOTTOM, MIN_HEIGHT_VERTICAL_INSET_UNKNOWN)
 
     /**
      * Collects the chip's leading icon, label, and trailing icon in their visual order.
@@ -98,7 +110,7 @@ class ChipHandler : ComposableCallHandler {
     /**
      * Reads the chip's shape, border, and background and supplies the component defaults the parser models.
      */
-    private fun extractStyleProperties(call: KtCallExpression, context: TransformContext): StyleProperties {
+    private fun extractStyleProperties(call: KtCallExpression, calleeName: String, context: TransformContext): StyleProperties {
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
             themeTokens = context.themeTokens,
@@ -107,7 +119,7 @@ class ChipHandler : ComposableCallHandler {
 
         val border = HandlerExtractionUtils.extractBorder(
             call = call,
-            defaultBorder = IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outline")))
+            defaultBorder = defaultBorderForChip(call, calleeName)
         )
 
         val background = HandlerExtractionUtils.extractContainerColor(
@@ -120,5 +132,33 @@ class ChipHandler : ComposableCallHandler {
             cornerRadius = cornerRadius,
             border = border
         )
+    }
+
+    /**
+     * Returns the border a chip draws when the call has no `border` argument, following
+     * Material 3 1.4.0 (see `docs/material3-defaults.md`). An unselected chip has a 1dp
+     * `outlineVariant` border. A selected `FilterChip` or `InputChip` has a 0dp transparent border,
+     * so `FilterChip(selected = true, ...)` has none. When `selected` is a variable, such as
+     * `selected = isSelected`, the border is unknown.
+     *
+     * @param call The chip call, read for the `selected` argument.
+     * @param calleeName Name of the chip composable.
+     * @return The default border, [IrValue.Absent] for a selected chip, or unknown for a variable state.
+     */
+    private fun defaultBorderForChip(call: KtCallExpression, calleeName: String): IrValue<BorderStroke> {
+        val unselected = IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outlineVariant")))
+        if (calleeName !in SELECTABLE_CHIPS) return unselected
+        return when (PsiExpressionUtils.findArgumentExpression(call, "selected")?.text) {
+            "true" -> IrValue.Absent
+            "false" -> unselected
+            else -> IrValue.Unknown("Border depends on the selected state")
+        }
+    }
+
+    private companion object {
+        /** Chips whose border depends on the `selected` argument. */
+        val SELECTABLE_CHIPS: Set<String> = setOf("FilterChip", "InputChip")
+        val MIN_HEIGHT_VERTICAL_INSET_UNKNOWN: IrValue<DimensionValue> =
+            IrValue.Unknown("Material chip centres its content in a 32dp minimum height")
     }
 }

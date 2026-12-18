@@ -5,6 +5,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -119,21 +120,139 @@ class ButtonHandlerTest {
     }
 
     /**
-     * Checks that Outlined button variants supply default 1dp outline border.
+     * Checks that `OutlinedButton` supplies the Material 3 1.4.0 default border of 1dp `outlineVariant`.
      */
-    @ParameterizedTest(name = "transforms {0} with default 1dp outline border")
-    @ValueSource(strings = ["OutlinedButton", "OutlinedIconButton", "OutlinedIconToggleButton"])
-    fun `transforms OutlinedButton with default 1dp outline border`(
+    @Test
+    fun `transforms OutlinedButton with default 1dp outlineVariant border`(psi: PsiTestEnvironment) {
+        val button = handleButton(psi, "OutlinedButton(onClick = {}) { Text(\"Cancel\") }")
+
+        assertEquals(
+            IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outlineVariant"))),
+            button.style.border
+        )
+    }
+
+    /**
+     * Checks that outlined icon buttons get a 1dp border whose colour is unknown, because Material 3
+     * draws it in the inherited `LocalContentColor`.
+     */
+    @ParameterizedTest(name = "gives {0} a 1dp border with unknown colour")
+    @CsvSource(
+        "OutlinedIconButton, onClick = {}",
+        "OutlinedIconToggleButton, 'checked = false, onCheckedChange = {}'"
+    )
+    fun `gives outlined icon buttons a 1dp border with unknown colour`(
         calleeName: String,
+        args: String,
         psi: PsiTestEnvironment
     ) {
-        val args = if (calleeName.contains("ToggleButton")) "checked = true, onCheckedChange = {}" else "onClick = {}"
-        val button = handleButton(psi, "$calleeName($args) { Text(\"Cancel\") }")
+        val border = assertNotNull(handleButton(psi, "$calleeName($args) { Text(\"Icon\") }").style.border.knownValue())
 
-        val border = button.style.border.knownValue()
-        assertNotNull(border)
-        assertEquals(1f, border.widthDp.knownValue())
-        assertEquals(ColorValue.TokenRef("outline"), border.color.knownValue())
+        assertEquals(IrValue.Known(1f), border.widthDp)
+        assertIs<IrValue.Unknown>(border.color)
+    }
+
+    /**
+     * Checks that a checked `OutlinedIconToggleButton` has no default border.
+     */
+    @Test
+    fun `omits border on checked OutlinedIconToggleButton`(psi: PsiTestEnvironment) {
+        val button = handleButton(psi, "OutlinedIconToggleButton(checked = true, onCheckedChange = {}) { Text(\"Icon\") }")
+
+        assertEquals(IrValue.Absent, button.style.border)
+    }
+
+    /**
+     * Checks that the default border of an `OutlinedIconToggleButton` is unknown when `checked` is a variable.
+     */
+    @Test
+    fun `marks border unknown when OutlinedIconToggleButton checked state is a variable`(psi: PsiTestEnvironment) {
+        val button = handleButton(psi, "OutlinedIconToggleButton(checked = isChecked, onCheckedChange = {}) { Text(\"Icon\") }")
+
+        assertIs<IrValue.Unknown>(button.style.border)
+    }
+
+    /**
+     * Checks the default corner radius of the FAB variants in Material 3 1.4.0.
+     */
+    @ParameterizedTest(name = "gives {0} a default corner radius of {1}dp")
+    @CsvSource(
+        "FloatingActionButton, 16.0",
+        "SmallFloatingActionButton, 12.0",
+        "LargeFloatingActionButton, 28.0",
+        "ExtendedFloatingActionButton, 16.0"
+    )
+    fun `gives FAB variants their default corner radius`(calleeName: String, expectedDp: Float, psi: PsiTestEnvironment) {
+        val button = handleButton(psi, "$calleeName(onClick = {}) { Text(\"Add\") }")
+
+        assertEquals(CornerRadius.all(expectedDp), button.style.cornerRadius.knownValue())
+    }
+
+    /**
+     * Checks that buttons which centre their content in a fixed or minimum size, such as FABs and
+     * icon buttons with a visible container, have an unknown inset on every edge.
+     */
+    @ParameterizedTest(name = "marks default padding unknown on every edge for {0}")
+    @CsvSource(
+        "FloatingActionButton, onClick = {}",
+        "SmallFloatingActionButton, onClick = {}",
+        "LargeFloatingActionButton, onClick = {}",
+        "FilledIconButton, onClick = {}",
+        "FilledTonalIconButton, onClick = {}",
+        "OutlinedIconButton, onClick = {}",
+        "FilledIconToggleButton, 'checked = false, onCheckedChange = {}'",
+        "FilledTonalIconToggleButton, 'checked = false, onCheckedChange = {}'",
+        "OutlinedIconToggleButton, 'checked = false, onCheckedChange = {}'"
+    )
+    fun `marks default padding unknown on every edge for centred buttons`(
+        calleeName: String,
+        args: String,
+        psi: PsiTestEnvironment
+    ) {
+        val padding = assertNotNull(handleButton(psi, "$calleeName($args) { Text(\"Icon\") }").padding.knownValue())
+
+        assertEquals(
+            List(PaddingEdge.entries.size) { true },
+            PaddingEdge.entries.map { padding.effectiveDp(it) is IrValue.Unknown }
+        )
+    }
+
+    /**
+     * Checks the horizontal default padding of `ExtendedFloatingActionButton` for its two overloads
+     * and the `expanded` argument.
+     */
+    @ParameterizedTest(name = "gives ExtendedFloatingActionButton({0}) {1}dp start and {2}dp end padding")
+    @CsvSource(
+        "'onClick = {}', 20.0, 20.0",
+        "'text = { Text(\"Add\") }, icon = { Text(\"+\") }, onClick = {}', 16.0, 20.0",
+        "'text = { Text(\"Add\") }, icon = { Text(\"+\") }, onClick = {}, expanded = false', 0.0, 0.0"
+    )
+    fun `applies default horizontal padding for ExtendedFloatingActionButton`(
+        args: String,
+        expectedStartDp: Float,
+        expectedEndDp: Float,
+        psi: PsiTestEnvironment
+    ) {
+        val padding = assertNotNull(handleButton(psi, "ExtendedFloatingActionButton($args) { Text(\"Add\") }").padding.knownValue())
+
+        assertEquals(
+            listOf(IrValue.Known(expectedStartDp), IrValue.Known(expectedEndDp)),
+            listOf(padding.effectiveDp(PaddingEdge.START), padding.effectiveDp(PaddingEdge.END))
+        )
+    }
+
+    /**
+     * Checks that the start inset of the text and icon `ExtendedFloatingActionButton` is unknown
+     * when `expanded` is a variable.
+     */
+    @Test
+    fun `marks ExtendedFloatingActionButton start padding unknown when expanded is a variable`(psi: PsiTestEnvironment) {
+        val button = handleButton(
+            psi,
+            "ExtendedFloatingActionButton(text = { Text(\"Add\") }, icon = { Text(\"+\") }, onClick = {}, expanded = isExpanded)"
+        )
+
+        assertIs<IrValue.Unknown>(assertNotNull(button.padding.knownValue()).effectiveDp(PaddingEdge.START))
     }
 
     /**
@@ -218,10 +337,11 @@ class ButtonHandlerTest {
 
     /**
      * Checks that the default vertical padding of text button variants is unknown, because Material
-     * centres the label in a 40dp minimum height instead of applying the 8dp content padding as is.
+     * centres the label in a minimum height (40dp, or 56dp for `ExtendedFloatingActionButton`)
+     * instead of applying a content padding as is.
      */
     @ParameterizedTest(name = "marks default vertical padding unknown for {0}")
-    @ValueSource(strings = ["Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton", "TextButton"])
+    @ValueSource(strings = ["Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton", "TextButton", "ExtendedFloatingActionButton"])
     fun `marks default vertical padding unknown for button variants`(calleeName: String, psi: PsiTestEnvironment) {
         val button = handleButton(psi, "$calleeName(onClick = {}) { Text(\"Standard\") }")
         val padding = assertNotNull(button.padding.knownValue())
@@ -275,21 +395,37 @@ class ButtonHandlerTest {
     }
 
     /**
-     * Checks that a standard icon button with a single `Icon` reserves the 48dp x 48dp touch target.
+     * Checks the default size of a button with a single `Icon` in Material 3 1.4.0: the 48dp touch
+     * target of a transparent icon button, the 40dp container of an icon button with a visible
+     * container, and the minimum size of the FAB variants.
      */
-    @ParameterizedTest(name = "reserves 48dp touch target for {0} with a single Icon")
-    @ValueSource(strings = ["IconButton", "FilledIconButton", "FilledTonalIconButton", "OutlinedIconButton"])
-    fun `reserves 48dp touch target for icon buttons with a single Icon`(
+    @ParameterizedTest(name = "gives {0} with a single Icon a {2}dp default size")
+    @CsvSource(
+        "IconButton, onClick = {}, 48.0",
+        "IconToggleButton, 'checked = false, onCheckedChange = {}', 48.0",
+        "FilledIconButton, onClick = {}, 40.0",
+        "FilledTonalIconButton, onClick = {}, 40.0",
+        "OutlinedIconButton, onClick = {}, 40.0",
+        "FilledIconToggleButton, 'checked = false, onCheckedChange = {}', 40.0",
+        "FilledTonalIconToggleButton, 'checked = false, onCheckedChange = {}', 40.0",
+        "OutlinedIconToggleButton, 'checked = false, onCheckedChange = {}', 40.0",
+        "FloatingActionButton, onClick = {}, 56.0",
+        "SmallFloatingActionButton, onClick = {}, 40.0",
+        "LargeFloatingActionButton, onClick = {}, 96.0"
+    )
+    fun `gives single-icon buttons their default size`(
         calleeName: String,
+        args: String,
+        expectedDp: Float,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
-        val button = transformButtonScreen(psi, tempDir, "$calleeName(onClick = {}) { Icon(painter = icon, contentDescription = null) }")
+        val button = transformButtonScreen(psi, tempDir, "$calleeName($args) { Icon(painter = icon, contentDescription = null) }")
 
         assertEquals(
             SizingConstraints(
-                horizontal = IrValue.Known(SizingRule.FIXED(48f)),
-                vertical = IrValue.Known(SizingRule.FIXED(48f))
+                horizontal = IrValue.Known(SizingRule.FIXED(expectedDp)),
+                vertical = IrValue.Known(SizingRule.FIXED(expectedDp))
             ),
             button.constraints
         )

@@ -67,8 +67,9 @@ class StyledContainerHandler : ComposableCallHandler {
             defaultRadius = defaultCornerRadiusForContainer(calleeName)
         )
 
+        // Material 3 1.4.0 `CardDefaults.outlinedCardBorder()`: 1dp `outlineVariant` (see docs/material3-defaults.md).
         val defaultBorder = if (calleeName == "OutlinedCard") {
-            IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outline")))
+            IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outlineVariant")))
         } else {
             IrValue.Absent
         }

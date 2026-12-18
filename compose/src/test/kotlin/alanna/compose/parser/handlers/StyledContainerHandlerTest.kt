@@ -57,7 +57,7 @@ class StyledContainerHandlerTest {
     }
 
     /**
-     * Checks that the handler transforms OutlinedCard with default 1dp BorderStroke.
+     * Checks that the handler transforms OutlinedCard with the Material 3 1.4.0 default border of 1dp `outlineVariant`.
      */
     @Test
     fun `transforms OutlinedCard with default 1dp BorderStroke`(
@@ -69,7 +69,7 @@ class StyledContainerHandlerTest {
         assertEquals("OutlinedCard", card.name)
         assertNotNull(card.style.border.knownValue())
         assertEquals(1f, card.style.border.knownValue()?.widthDp?.knownValue())
-        assertEquals(ColorValue.TokenRef("outline"), card.style.border.knownValue()?.color?.knownValue())
+        assertEquals(ColorValue.TokenRef("outlineVariant"), card.style.border.knownValue()?.color?.knownValue())
     }
 
     /**

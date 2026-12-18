@@ -119,6 +119,8 @@ The screen matches the design, so Alanna reports no differences. Change a paddin
 
 Composables used by the screen are followed into other files in the same project.
 
+When a Material 3 component leaves a value at its default, such as the border of an `OutlinedCard`, Alanna uses the default from Material 3 1.4.0. A project on another Material 3 version can get findings for these defaults. [Material 3 default values](docs/material3-defaults.md) lists the values and links to where they are defined.
+
 Alanna compares explicit text alignment and checks the axes, colours and stops of supported full-span linear gradients. Texts are paired by their text, size and position, so text that comes from data is compared too. The wording itself is not compared.
 
 When a condition's value is written in the code, for example `Status(shown = !hidden)` after `Summary(hidden = false)`, Alanna compares the branch that is shown. Other conditions and lists keep all their alternatives. App code is never run.
