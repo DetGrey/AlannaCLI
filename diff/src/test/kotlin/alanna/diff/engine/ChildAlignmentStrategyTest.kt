@@ -1155,4 +1155,133 @@ class ChildAlignmentStrategyTest {
 
         assertEquals(hasRepeat, ChildAlignmentStep.MatchedPair(figmaProgress, composeRow) in steps)
     }
+
+    /** Builds a vertical container named [name] holding one text per entry in [texts]. */
+    private fun textColumn(name: String, vararg texts: String, isOverlay: Boolean = false, isOptional: Boolean = false) =
+        ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = name,
+            isOverlay = isOverlay,
+            isOptional = isOptional,
+            children = texts.map { TextNode(it, IrValue.Known(14f)) }
+        )
+
+    /**
+     * A Compose `ModalBottomSheet` with no design overlay does not take the place of a flow sibling.
+     * It is skipped when shown under a condition and reported as extra otherwise.
+     */
+    @ParameterizedTest(name = "optional sheet {0}")
+    @ValueSource(booleans = [true, false])
+    fun `keeps a Compose sheet without a design overlay out of the flow pairing`(isOptional: Boolean) {
+        val page = textColumn("Week page", "Monday")
+        val sheet = textColumn("ModalBottomSheet", "Edit", isOverlay = true, isOptional = isOptional)
+
+        val steps = strategy.align(listOf(page), listOf(sheet, page))
+
+        val unpaired = if (isOptional) ChildAlignmentStep.SkippedOptionalCompose(sheet) else ChildAlignmentStep.UnmatchedCompose(sheet)
+        assertEquals(listOf(ChildAlignmentStep.MatchedPair(page, page), unpaired), steps)
+    }
+
+    /** A sheet does not pair with a flow sibling, even one that holds the same texts. */
+    @Test
+    fun `does not pair a Compose sheet with a design flow sibling`() {
+        val actions = textColumn("Actions", "Edit", "Delete")
+        val sheet = textColumn("ModalBottomSheet", "Edit", "Delete", isOverlay = true, isOptional = true)
+
+        val steps = strategy.align(listOf(actions), listOf(sheet))
+
+        assertEquals(listOf(ChildAlignmentStep.UnmatchedFigma(actions), ChildAlignmentStep.SkippedOptionalCompose(sheet)), steps)
+    }
+
+    /** A sheet pairs with the design overlay that shows the same content. */
+    @Test
+    fun `pairs a Compose sheet with a design overlay`() {
+        val page = textColumn("Week page", "Monday")
+        val designSheet = textColumn("Action sheet", "Edit", "Delete", isOverlay = true)
+        val sheet = textColumn("ModalBottomSheet", "Edit", "Delete", isOverlay = true, isOptional = true)
+
+        val steps = strategy.align(listOf(page, designSheet), listOf(page, sheet))
+
+        assertEquals(listOf(ChildAlignmentStep.MatchedPair(designSheet, sheet), ChildAlignmentStep.MatchedPair(page, page)), steps)
+    }
+
+    private val topBar = textColumn("Top app bar", "Shopping list")
+    private val bottomBar = textColumn("Bottom bar", "Add to list")
+
+    /** Design `Content` frame with five category sections. */
+    private fun designContent(direction: LayoutDirection = LayoutDirection.VERTICAL) = ContainerNode(
+        direction = IrValue.Known(direction),
+        name = "Content",
+        children = List(5) { textColumn("Category", "Fruits") }
+    )
+
+    /**
+     * Compose `LazyColumn { Header(); when (state) { Loading -> {}; Content -> items(list) { ... } } }`,
+     * with [alwaysShown] as an extra literal text outside the `when`.
+     */
+    private fun composeList(alwaysShown: String? = null, branchText: String? = null): ContainerNode {
+        val item = ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), name = "Column",
+            children = listOf(TextNode("category.name", IrValue.Known(14f), textSourceKind = TextSourceKind.EXPRESSION)))
+        val loaded = listOfNotNull<LayoutNode>(
+            RepeatNode(listOf(item), count = IrValue.Unknown("runtime list")),
+            branchText?.let { TextNode(it, IrValue.Known(14f)) }
+        )
+        return ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "LazyColumn",
+            role = ContainerRole.LAZY_LIST,
+            children = listOfNotNull(
+                ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), name = "Column",
+                    children = listOfNotNull(alwaysShown?.let { TextNode(it, IrValue.Known(14f)) })),
+                ChoiceNode(listOf(ChoiceBranch(emptyList()), ChoiceBranch(loaded)))
+            )
+        )
+    }
+
+    /**
+     * The only design and Compose containers left between two paired bars are compared,
+     * also when Compose's only literal text sits in a `when` branch, e.g. `Text("1 item")`.
+     */
+    @ParameterizedTest(name = "text in a branch: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `pairs the lone leftover containers between paired neighbours`(hasBranchText: Boolean) {
+        val content = designContent()
+        val list = composeList(branchText = if (hasBranchText) "1 item" else null)
+
+        val steps = strategy.align(listOf(topBar, content, bottomBar), listOf(topBar, list, bottomBar))
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.MatchedPair(topBar, topBar),
+                ChildAlignmentStep.MatchedPair(content, list),
+                ChildAlignmentStep.MatchedPair(bottomBar, bottomBar)
+            ),
+            steps
+        )
+    }
+
+    /** Two design containers left over against one Compose container do not show which one is meant. */
+    @Test
+    fun `does not pair leftovers when the gap holds two design containers`() {
+        val content = designContent()
+        val list = composeList()
+        val summary = designContent().copy(name = "Summary")
+
+        val steps = strategy.align(listOf(topBar, content, summary, bottomBar), listOf(topBar, list, bottomBar))
+
+        assertFalse(ChildAlignmentStep.MatchedPair(content, list) in steps)
+        assertFalse(ChildAlignmentStep.MatchedPair(summary, list) in steps)
+    }
+
+    /** Leftovers stay apart when their directions differ or Compose always shows other texts. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["direction", "always-shown text"])
+    fun `does not pair leftover containers that conflict`(case: String) {
+        val content = if (case == "direction") designContent(LayoutDirection.HORIZONTAL) else designContent()
+        val list = if (case == "direction") composeList() else composeList(alwaysShown = "Weekly totals")
+
+        val steps = strategy.align(listOf(topBar, content, bottomBar), listOf(topBar, list, bottomBar))
+
+        assertFalse(ChildAlignmentStep.MatchedPair(content, list) in steps)
+    }
 }

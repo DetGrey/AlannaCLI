@@ -9,6 +9,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LeafKind
+import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
@@ -265,7 +266,79 @@ class SystemUiPruningPassTest {
 
         assertEquals(screen, screen.pruneSystemUiNodes())
     }
+    private fun fixedHeight(dp: Float) = SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(dp)))
+
+    /** A 24 dp band at the bottom of the screen holding only a 4 dp handle, as in Android gesture navigation. */
+    private fun gestureBar(barHeight: Float = 24f, handle: LayoutNode = LeafNode(constraints = fixedHeight(4f))) =
+        ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Navigation bar",
+            constraints = fixedHeight(barHeight),
+            children = listOf(handle)
+        )
+
+    private fun screenEndingWith(vararg bottom: LayoutNode) = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.VERTICAL),
+        name = "Screen",
+        children = listOf(TextNode("Body", IrValue.Known(14f))) + bottom
+    )
+
+    /**
+     * Verifies that an Android gesture bar at the bottom of the screen is pruned, also when an
+     * overlay such as a FAB follows it in the layer list.
+     */
+    @ParameterizedTest(name = "prunes gesture bar, overlay after it: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `prunes a gesture bar at the bottom of the screen`(overlayAfter: Boolean) {
+        val fab = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), name = "FAB", isOverlay = true)
+        val screen = if (overlayAfter) screenEndingWith(gestureBar(), fab) else screenEndingWith(gestureBar())
+
+        val pruned = assertIs<ContainerNode>(screen.pruneSystemUiNodes())
+
+        assertEquals(screen.children.filterNot { it.name == "Navigation bar" }, pruned.children)
+    }
+
+    /**
+     * Verifies that bars that are not a gesture bar stay: a bottom navigation with icons, a bar that
+     * is too tall, a tall shape instead of a handle, and a gesture-like bar that is not the last child.
+     */
+    @ParameterizedTest(name = "keeps bottom band: {0}")
+    @MethodSource("keptBottomBands")
+    fun `keeps a bottom band that is not a gesture bar`(case: String, screen: ContainerNode) {
+        assertEquals(screen, screen.pruneSystemUiNodes())
+    }
+
+    /** Verifies that design bounds keep a gesture-like band that does not end at the screen bottom. */
+    @ParameterizedTest(name = "band ending at {0} dp on an 800 dp screen is pruned: {1}")
+    @CsvSource("800, true", "700, false")
+    fun `uses design bounds for the screen bottom`(barBottom: Float, expectPruned: Boolean) {
+        val bar = gestureBar().copy(id = "bar")
+        val screen = screenEndingWith(bar).copy(id = "screen")
+        val hints = LayoutMatchHints(
+            designSections = mapOf(
+                "screen" to DesignSectionHints(DesignVerticalBounds(0f, 800f), false),
+                "bar" to DesignSectionHints(DesignVerticalBounds(barBottom - 24f, barBottom), false, heightDp = 24f)
+            )
+        )
+
+        val pruned = assertIs<ContainerNode>(screen.pruneSystemUiNodes(matchHints = hints))
+
+        assertEquals(if (expectPruned) 1 else 2, pruned.children.size)
+    }
+
     companion object {
+        @JvmStatic
+        fun keptBottomBands(): List<Arguments> {
+            val test = SystemUiPruningPassTest()
+            val bottomNavigation = test.gestureBar(barHeight = 24f, handle = LeafNode(kind = LeafKind.ICON, constraints = test.fixedHeight(4f)))
+            return listOf(
+                Arguments.of("icon instead of handle", test.screenEndingWith(bottomNavigation)),
+                Arguments.of("band taller than 24 dp", test.screenEndingWith(test.gestureBar(barHeight = 48f))),
+                Arguments.of("shape taller than a handle", test.screenEndingWith(test.gestureBar(handle = LeafNode(constraints = test.fixedHeight(20f))))),
+                Arguments.of("not the last flow child", test.screenEndingWith(test.gestureBar(), TextNode("Footer", IrValue.Known(12f))))
+            )
+        }
+
         /** Top-bar variants that must not be treated as an OS status bar. */
         @JvmStatic
         fun keptTopBars(): List<Arguments> = listOf(

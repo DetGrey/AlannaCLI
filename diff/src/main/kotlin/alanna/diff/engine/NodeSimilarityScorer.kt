@@ -9,6 +9,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.knownValue
@@ -134,7 +135,7 @@ object NodeSimilarityScorer {
      * shared texts, or a compatible direction.
      */
     private fun compareContainers(figma: ContainerNode, compose: ContainerNode): SiblingMatchEvidence {
-        if (hasMatchingLabel(figma.name, compose.name)) {
+        if (hasMatchingLabel(figma.name, compose.name) || isFloatingActionButtonPair(figma, compose)) {
             return SiblingMatchEvidence.NAME_MATCH
         }
         val sharedTexts = countSharedKnownTexts(figma, compose)
@@ -319,6 +320,7 @@ object NodeSimilarityScorer {
      */
     internal fun hasContainerMatchEvidence(figma: ContainerNode, compose: ContainerNode): Boolean {
         if (hasMatchingLabel(figma.name, compose.name)) return true
+        if (isFloatingActionButtonPair(figma, compose)) return true
         if (countSharedKnownTexts(figma, compose) > 0) return true
         return figma.children.any { fChild ->
             !fChild.name.isNullOrBlank() && compose.children.any { cChild ->
@@ -800,7 +802,7 @@ object NodeSimilarityScorer {
             is IrValueComparison.PresenceMismatch -> Unit
         }
 
-        if (hasMatchingLabel(figma.name, compose.name)) {
+        if (hasMatchingLabel(figma.name, compose.name) || isFloatingActionButtonPair(figma, compose)) {
             score += SCORE_SAME_NAME
         }
 
@@ -965,6 +967,50 @@ object NodeSimilarityScorer {
         val composeKey = normalizeLabel(composeLabel)
         return figmaKey.isNotEmpty() && figmaKey.equals(composeKey, ignoreCase = true)
     }
+
+    /**
+     * Returns `true` when [compose] is a Material floating action button and [figma] is its design
+     * layer. Either the layer name says so, e.g. `FAB`, `Floating action button` or
+     * `FAB / Add`, or the layer has the button's shape: one icon inside a frame of the same fixed
+     * size as the button, e.g. a 60x60dp frame holding a plus icon against `FloatingActionButton(Modifier.size(60.dp))`.
+     *
+     * @param figma Candidate design container.
+     * @param compose Candidate Compose container.
+     */
+    internal fun isFloatingActionButtonPair(figma: ContainerNode, compose: ContainerNode): Boolean {
+        if (compose.name !in FLOATING_ACTION_BUTTONS) return false
+        if (isFloatingActionButtonLabel(figma.name)) return true
+        if (!reachesSingleIconLeaf(figma)) return false
+        return hasSameFixedSize(figma.constraints.horizontal, compose.constraints.horizontal) &&
+            hasSameFixedSize(figma.constraints.vertical, compose.constraints.vertical)
+    }
+
+    /** Reads `FAB`, `Floating action button` and names starting with `FAB /` or `FAB -`. */
+    private fun isFloatingActionButtonLabel(name: String?): Boolean {
+        val label = name?.trim()?.lowercase(Locale.ROOT) ?: return false
+        return label == "fab" || normalizeLabel(label) == "floatingactionbutton" || FAB_NAME_PREFIX.containsMatchIn(label)
+    }
+
+    /** Compares two fixed sizes within [FAB_SIZE_TOLERANCE_DP]; any other sizing is no evidence. */
+    private fun hasSameFixedSize(figma: IrValue<SizingRule>, compose: IrValue<SizingRule>): Boolean {
+        val designDp = (figma.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+        val composeDp = (compose.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+        return abs(designDp - composeDp) <= FAB_SIZE_TOLERANCE_DP
+    }
+
+    /** Material 3 floating action buttons, as named in the Compose IR. */
+    private val FLOATING_ACTION_BUTTONS = setOf(
+        "FloatingActionButton",
+        "SmallFloatingActionButton",
+        "LargeFloatingActionButton",
+        "ExtendedFloatingActionButton"
+    )
+
+    /** Names such as `FAB / Add` or `FAB - primary`. */
+    private val FAB_NAME_PREFIX = Regex("^fab\\s*[/\\-\u2013]")
+
+    /** Same as the default comparison tolerance, so a 1dp rounding in the design still counts. */
+    private const val FAB_SIZE_TOLERANCE_DP: Float = 1f
 
     /** Returns `true` when [name] holds at least one letter or digit, e.g. `Icon` but not `􀁣`. */
     private fun isLabel(name: String?): Boolean = name != null && name.any { it.isLetterOrDigit() }

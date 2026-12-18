@@ -108,7 +108,7 @@ class DiskFigmaCacheTest {
     }
 
     /**
-     * Verifies that put leaves no temporary files behind next to the cache entry (AL-006).
+     * Verifies that put leaves no temporary files behind next to the cache entry.
      */
     @Test
     fun `put leaves only the cache file in the directory`() {
@@ -121,7 +121,7 @@ class DiskFigmaCacheTest {
 
     /**
      * Verifies that a failed write is skipped without an exception, so the run can continue
-     * with the JSON it already fetched (AL-006).
+     * with the JSON it already fetched.
      */
     @Test
     fun `put ignores a write that cannot be completed`() {

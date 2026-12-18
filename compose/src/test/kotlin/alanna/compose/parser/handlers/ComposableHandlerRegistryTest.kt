@@ -35,7 +35,7 @@ class ComposableHandlerRegistryTest {
             "TextField", "OutlinedTextField",
             "Scaffold",
             "TopAppBar", "CenterAlignedTopAppBar", "MediumTopAppBar", "LargeTopAppBar", "BottomAppBar", "NavigationBar",
-            "AlertDialog", "DropdownMenu", "ExposedDropdownMenu",
+            "AlertDialog", "ModalBottomSheet", "DropdownMenu", "ExposedDropdownMenu",
             "FlowRow", "FlowColumn",
             "Checkbox", "TriStateCheckbox", "RadioButton", "Switch",
             "AssistChip", "FilterChip", "InputChip", "SuggestionChip",
@@ -55,7 +55,7 @@ class ComposableHandlerRegistryTest {
     fun `get returns null for unregistered composable callee`() {
         val registry = ComposableHandlerRegistry()
         assertNull(registry.get("UnknownCustomComponent"))
-        assertNull(registry.get("ModalBottomSheet"))
+        assertNull(registry.get("PullToRefreshBox"))
     }
 
     /**

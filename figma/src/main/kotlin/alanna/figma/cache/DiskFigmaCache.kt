@@ -14,7 +14,7 @@ import java.nio.file.StandardCopyOption
  * preserving raw JSON byte-for-byte integrity without custom envelopes.
  *
  * Writes are atomic: [put] writes a temporary file in the same directory and moves it into place,
- * so a parallel run never reads half-written JSON (AL-006). Caching is best effort: when a write
+ * so a parallel run never reads half-written JSON. Caching is best effort: when a write
  * fails, e.g. because Windows has locked the file, the run continues with the data it already has.
  *
  * @property cacheDir The directory where cache files are stored.

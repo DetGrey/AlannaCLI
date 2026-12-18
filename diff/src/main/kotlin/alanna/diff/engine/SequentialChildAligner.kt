@@ -11,8 +11,10 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
+import alanna.core.ir.TextSourceKind
 import alanna.core.ir.knownValue
 import alanna.diff.engine.NodeSimilarityScorer.SiblingMatchEvidence
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -33,6 +35,10 @@ internal class SequentialChildAligner(
      * out `isOverlay` (`ABSOLUTE`) Figma children for semantic pairing before running strict
      * sequential alignment on all remaining `AUTO` flow siblings.
      *
+     * Compose overlays, such as a `ModalBottomSheet`, never take part in the in-order pairing.
+     * They pair only with a Figma overlay; without one they are skipped when optional,
+     * e.g. `if (showSheet) ModalBottomSheet { ... }`, and reported as extra otherwise.
+     *
      * @param figmaChildren Ordered visible children from a Figma [ContainerNode].
      * @param visualCompose Compose children with non-visual residual `Spacer` leaves already removed.
      * @return Deterministic list of alignment steps.
@@ -47,8 +53,18 @@ internal class SequentialChildAligner(
         if (figma.any { it.isOverlay }) {
             return alignHybridWithOverlays(figma, visualCompose, matchHints, isTopAppBarParent)
         }
-        return alignSequentialOnly(figma, visualCompose, matchHints, isTopAppBarParent)
+        if (visualCompose.none { it.isOverlay }) {
+            return alignSequentialOnly(figma, visualCompose, matchHints, isTopAppBarParent)
+        }
+        val (composeOverlays, composeFlow) = visualCompose.partition { it.isOverlay }
+        return alignSequentialOnly(figma, composeFlow, matchHints, isTopAppBarParent) +
+            composeOverlays.map(::unpairedComposeOverlay)
     }
+
+    /** Skips an optional Compose overlay that has no design partner, or reports a required one as extra. */
+    private fun unpairedComposeOverlay(compose: LayoutNode): ChildAlignmentStep =
+        if (compose.isOptional) ChildAlignmentStep.SkippedOptionalCompose(compose)
+        else ChildAlignmentStep.UnmatchedCompose(compose)
 
     /**
      * Pairs Figma `isOverlay` (`ABSOLUTE`) children against the highest-scoring matching Compose
@@ -90,7 +106,7 @@ internal class SequentialChildAligner(
             .filterNot { figma[it].isOverlay }
             .map { figma[it] }
         val flowCompose = expandedCompose.indices
-            .filterNot { overlayMatchedCompose[it] }
+            .filterNot { overlayMatchedCompose[it] || expandedCompose[it].isOverlay }
             .map { expandedCompose[it] }
         val flowSteps = alignSequentialOnly(flowFigma, flowCompose, matchHints, isTopAppBarParent)
 
@@ -100,6 +116,10 @@ internal class SequentialChildAligner(
             }
             addAll(flowSteps)
             addAll(unmatchedOverlayWrapperSiblings)
+            for (composeIndex in expandedCompose.indices) {
+                val compose = expandedCompose[composeIndex]
+                if (compose.isOverlay && !overlayMatchedCompose[composeIndex]) add(unpairedComposeOverlay(compose))
+            }
             for (figmaIndex in figma.indices) {
                 if (figma[figmaIndex].isOverlay && !overlayMatchedFigma[figmaIndex]) {
                     add(ChildAlignmentStep.UnmatchedFigma(figma[figmaIndex]))
@@ -251,7 +271,8 @@ internal class SequentialChildAligner(
         val candidates = mutableListOf<OverlayPairCandidate>()
         for (composeIndex in compose.indices) {
             val composeNode = compose[composeIndex]
-            val bestNonOverlayScore = figma.maxOfOrNull { other ->
+            // A Compose overlay cannot pair with a flow sibling, so no flow sibling competes for it.
+            val bestNonOverlayScore = if (composeNode.isOverlay) 0 else figma.maxOfOrNull { other ->
                 if (other.isOverlay) 0 else scoreOverlayCandidate(other, composeNode, matchHints, isTopAppBarParent)
             } ?: 0
             for (figmaIndex in figma.indices) {
@@ -382,7 +403,104 @@ internal class SequentialChildAligner(
         for (index in figmaIndex until figma.size) {
             steps.add(ChildAlignmentStep.UnmatchedFigma(figma[index]))
         }
-        return steps
+        return pairLoneGapContainers(steps)
+    }
+
+    /**
+     * Pairs the only design container and the only Compose container left between the same two
+     * paired neighbours, or between a paired neighbour and the start or end of the list.
+     *
+     * Example: a design `[Top app bar, Content, Bottom bar]` against Compose
+     * `[TopAppBar, LazyColumn, Row]`. The bars pair, but `Content` and `LazyColumn` were both left
+     * over because their child counts differ. They hold the same place, so they are compared.
+     *
+     * The pair is kept apart when both directions are known and differ, or when both sides show
+     * known texts and share none. Optional Compose children skipped in the gap do not count.
+     *
+     * @param steps Steps from in-order alignment.
+     * @return [steps] with each such leftover pair replaced by one [ChildAlignmentStep.MatchedPair].
+     */
+    private fun pairLoneGapContainers(steps: List<ChildAlignmentStep>): List<ChildAlignmentStep> {
+        if (steps.none(::isAnchorStep)) return steps
+        val result = steps.toMutableList()
+        var start = 0
+        while (start < result.size) {
+            var end = start
+            while (end < result.size && !isAnchorStep(result[end])) end++
+            val gap = start until end
+            val figmaAt = gap.filter { result[it] is ChildAlignmentStep.UnmatchedFigma }
+            val composeAt = gap.filter { result[it] is ChildAlignmentStep.UnmatchedCompose }
+            if (figmaAt.size == 1 && composeAt.size == 1) {
+                val figma = (result[figmaAt.single()] as ChildAlignmentStep.UnmatchedFigma).figma
+                val compose = (result[composeAt.single()] as ChildAlignmentStep.UnmatchedCompose).compose
+                if (canPairGapContainers(figma, compose)) {
+                    result[figmaAt.single()] = ChildAlignmentStep.MatchedPair(figma, compose)
+                    result.removeAt(composeAt.single())
+                    end--
+                }
+            }
+            start = end + 1
+        }
+        return result
+    }
+
+    /** Returns `true` for a step that pairs design and Compose nodes, which bounds a gap. */
+    private fun isAnchorStep(step: ChildAlignmentStep): Boolean = when (step) {
+        is ChildAlignmentStep.UnmatchedFigma,
+        is ChildAlignmentStep.UnmatchedCompose,
+        is ChildAlignmentStep.SkippedOptionalCompose -> false
+        else -> true
+    }
+
+    /**
+     * Returns `true` when two leftover containers in the same gap have no direction or text
+     * conflict, e.g. a vertical `Content` frame and a vertical `LazyColumn` whose texts are all
+     * runtime values. The child counts must also fit: within [MAX_GENERIC_CONTAINER_CHILD_DELTA],
+     * or open because Compose builds the children in a loop, directly or inside an `if` or `when`
+     * branch, e.g. `LazyColumn { when (state) { is Loaded -> items(list) { ... } } }`.
+     */
+    private fun canPairGapContainers(figma: LayoutNode, compose: LayoutNode): Boolean {
+        if (figma !is ContainerNode || compose !is ContainerNode) return false
+        val figmaDirection = figma.direction.knownValue()
+        val composeDirection = compose.direction.knownValue()
+        if (figmaDirection != null && composeDirection != null && figmaDirection != composeDirection) return false
+        if (!hasOpenChildCount(compose) &&
+            abs(figma.children.size - compose.children.size) > MAX_GENERIC_CONTAINER_CHILD_DELTA
+        ) return false
+        // Only texts Compose always shows can conflict. A text in an `if`/`when` branch, such as
+        // `if (count == 1) Text("1 item") else Text("$count items")`, is shown in some states only.
+        val figmaTexts = scorer.collectSubtreeSignals(listOf(figma)).texts
+        val composeTexts = collectAlwaysShownTexts(compose)
+        return figmaTexts.isEmpty() || composeTexts.isEmpty() || composeTexts.any { it in figmaTexts }
+    }
+
+    /**
+     * Collects the literal texts in [root] that are shown in every state: texts inside `if`/`when`
+     * branches and runtime texts such as `Text(item.name)` are left out. The texts are trimmed and
+     * lower-cased like [NodeSimilarityScorer.collectSubtreeSignals] does.
+     */
+    private fun collectAlwaysShownTexts(root: ContainerNode): Set<String> {
+        val texts = LinkedHashSet<String>()
+        val pending = ArrayDeque<Pair<LayoutNode, Int>>()
+        pending.addLast(root to 0)
+        while (pending.isNotEmpty() && texts.size < MAX_GAP_TEXTS) {
+            val (node, depth) = pending.removeFirst()
+            when (node) {
+                is TextNode -> if (node.text.isNotBlank() &&
+                    node.textSourceKind != TextSourceKind.EXPRESSION &&
+                    node.textSourceKind != TextSourceKind.RESOURCE_REFERENCE
+                ) texts.add(node.text.trim().lowercase(Locale.ROOT))
+                is ContainerNode -> if (depth < MAX_GAP_TEXT_DEPTH) node.children.forEach { pending.addLast(it to depth + 1) }
+                is RepeatNode -> if (depth < MAX_GAP_TEXT_DEPTH) node.nodes.forEach { pending.addLast(it to depth + 1) }
+                is ChoiceNode, is LeafNode -> Unit
+            }
+        }
+        return texts
+    }
+
+    /** Returns `true` when [compose] has a loop as a child, or as a child of one of its `if`/`when` branches. */
+    private fun hasOpenChildCount(compose: ContainerNode): Boolean = compose.children.any { child ->
+        child is RepeatNode || (child is ChoiceNode && child.branches.any { branch -> branch.nodes.any { it is RepeatNode } })
     }
 
     /**
@@ -715,6 +833,9 @@ internal class SequentialChildAligner(
 
     private companion object {
         private const val MAX_GENERIC_CONTAINER_CHILD_DELTA: Int = 2
+        /** Depth and count limits for the always-shown texts read in a gap container. */
+        private const val MAX_GAP_TEXT_DEPTH: Int = 8
+        private const val MAX_GAP_TEXTS: Int = 32
         private const val MAX_DIRECTION_MATCH_CHILDREN: Int = 4
         private const val MAX_OVERLAY_CHOICE_EXPANSIONS: Int = 32
 

@@ -313,6 +313,39 @@ class WrapperFoldingTest {
     }
 
     /**
+     * A plain `Box(contentAlignment = ...) { Text("Save") }` inside a button is compared as the text,
+     * also with an optional loading indicator stacked on top of it.
+     */
+    @ParameterizedTest(name = "counter {0}, optional layer {1}")
+    @CsvSource("START, false", "CENTER, false", "CENTER, true", "END, true")
+    fun `compares a text inside a plain box as the text`(counter: CounterAlignment, withOptionalLayer: Boolean) {
+        val plain = textBox(padding = PaddingValues(), counter = counter)
+        val spinner = LeafNode(kind = LeafKind.GENERIC, isOptional = true)
+        val box = if (withOptionalLayer) plain.copy(children = plain.children + spinner) else plain
+
+        assertSame(message, foldSingleChildComposeContainer(box, designMessage))
+    }
+
+    /**
+     * Optional siblings are only skipped in a `Box`: in a `Column` they would move the text, and a
+     * second required layer is not skipped either.
+     */
+    @ParameterizedTest(name = "keeps {0}")
+    @ValueSource(strings = ["column with optional sibling", "box with required second layer"])
+    fun `keeps a box whose other layers change the text`(case: String) {
+        val plain = textBox(padding = PaddingValues())
+        val box = when (case) {
+            "column with optional sibling" -> plain.copy(
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
+                children = plain.children + LeafNode(kind = LeafKind.GENERIC, isOptional = true)
+            )
+            else -> plain.copy(children = plain.children + LeafNode(kind = LeafKind.GENERIC))
+        }
+
+        assertSame(box, foldSingleChildComposeContainer(box, designMessage))
+    }
+
+    /**
      * `Box(Modifier.weight(1f), contentAlignment = ...) { Text("Title", maxLines = 1) }` is compared
      * as a filling text with the slot's horizontal placement as its alignment.
      */

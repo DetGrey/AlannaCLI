@@ -20,6 +20,11 @@ import kotlin.math.abs
  * (e.g. `Status Bar`, `StatusBar / iPhone 13`, `Home Indicator`) from the top levels
  * of a layout tree (NFR-07).
  *
+ * An unnamed Android gesture bar at the bottom of the screen is also removed: a short band that
+ * only holds the small rounded handle, e.g. a 24 dp `Navigation bar` frame with a 108x4 dp handle.
+ * It is recognized by its shape, because `Navigation bar` is also a common name for an app's own
+ * bottom navigation.
+ *
  * Only nodes at depth `1..maxDepth` below the root are eligible for pruning; the root node
  * itself (`depth == 0`) and deeply nested domain components beyond `maxDepth` are always kept.
  *
@@ -32,7 +37,8 @@ fun LayoutNode.pruneSystemUiNodes(
     matchHints: LayoutMatchHints = LayoutMatchHints()
 ): LayoutNode {
     val screenTop = matchHints.findDesignSection(this)?.verticalBounds?.top
-    return pruneSystemUiAtDepth(0, maxDepth.coerceAtLeast(0), matchHints, screenTop)
+    val pruned = pruneSystemUiAtDepth(0, maxDepth.coerceAtLeast(0), matchHints, screenTop)
+    return if (maxDepth >= 1 && pruned is ContainerNode) pruned.withoutGestureBar(matchHints) else pruned
 }
 
 private const val DEFAULT_SYSTEM_UI_PRUNE_DEPTH: Int = 2
@@ -98,6 +104,50 @@ private fun pruneOverlayNodes(
 }
 
 private const val MAX_STATUS_BAR_HEIGHT_DP: Float = 44f
+/** Tallest Android gesture bar, the band around the handle; three-button navigation is not covered. */
+private const val MAX_GESTURE_BAR_HEIGHT_DP: Float = 24f
+/** Tallest handle inside a gesture bar; Android draws it 4 dp high. */
+private const val MAX_GESTURE_HANDLE_HEIGHT_DP: Float = 8f
+
+/**
+ * Removes the screen's last flow child when it is an Android gesture bar.
+ *
+ * With design bounds, the band must end at the bottom of the screen. Without them, it must be the
+ * last child that is not an overlay. A bar that holds text or icons, such as an app's bottom
+ * navigation, is never removed.
+ *
+ * @param hints Original design bounds, looked up by layer ID.
+ * @return This screen without the gesture bar, or unchanged.
+ */
+private fun ContainerNode.withoutGestureBar(hints: LayoutMatchHints): ContainerNode {
+    val index = children.indexOfLast { !it.isOverlay }
+    if (index < 0) return this
+    val candidate = children[index]
+    if (!isGestureBar(candidate, hints)) return this
+    val screenBottom = hints.findDesignSection(this)?.verticalBounds?.bottom
+    val barBottom = hints.findDesignSection(candidate)?.verticalBounds?.bottom
+    if (screenBottom != null && barBottom != null && abs(screenBottom - barBottom) > 1f) return this
+    return copy(children = children.filterIndexed { i, _ -> i != index })
+}
+
+/**
+ * Checks for a short band whose only content is one small shape, e.g. the 108x4 dp rounded handle
+ * of Android's gesture navigation inside a 24 dp frame.
+ */
+private fun isGestureBar(node: LayoutNode, hints: LayoutMatchHints): Boolean {
+    if (node !is ContainerNode || node.isOverlay) return false
+    val heightDp = heightOf(node, hints) ?: return false
+    if (heightDp <= 0f || heightDp > MAX_GESTURE_BAR_HEIGHT_DP) return false
+    val handle = node.children.singleOrNull() as? LeafNode ?: return false
+    if (handle.kind != LeafKind.GENERIC) return false
+    val handleHeight = heightOf(handle, hints) ?: return false
+    return handleHeight > 0f && handleHeight <= MAX_GESTURE_HANDLE_HEIGHT_DP
+}
+
+/** Reads a height from the original design bounds or from a fixed vertical size. */
+private fun heightOf(node: LayoutNode, hints: LayoutMatchHints): Float? =
+    hints.findDesignSection(node)?.heightDp
+        ?: (node.constraints.vertical.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue()
 /** Largest height of a status band that sits above a top bar's own row, e.g. a 54 dp inset area. */
 private const val MAX_INSET_BAND_HEIGHT_DP: Float = 64f
 

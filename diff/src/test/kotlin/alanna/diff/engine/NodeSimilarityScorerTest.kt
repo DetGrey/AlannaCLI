@@ -5,12 +5,16 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -97,5 +101,62 @@ class NodeSimilarityScorerTest {
         val score = NodeSimilarityScorer.scoreRepeatTemplateGroup(listOf(design), listOf(template))
 
         assertTrue(score >= NodeSimilarityScorer.MIN_REPEAT_CONTAINER_ITEM_SCORE)
+    }
+
+    private fun fixed(dp: Float) = SizingConstraints(
+        horizontal = IrValue.Known(SizingRule.FIXED(dp)),
+        vertical = IrValue.Known(SizingRule.FIXED(dp))
+    )
+
+    /** Design FAB: a frame holding an icon frame that holds the vector, as Figma exports it. */
+    private fun designFab(name: String?, sizeDp: Float = 56f) = ContainerNode(
+        IrValue.Known(LayoutDirection.HORIZONTAL),
+        name = name,
+        constraints = fixed(sizeDp),
+        children = listOf(
+            ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), name = "icon/plus", constraints = fixed(24f),
+                children = listOf(LeafNode(kind = LeafKind.ICON, name = "vector")))
+        )
+    )
+
+    /** Compose FAB: `FloatingActionButton(Modifier.size(56.dp)) { Icon(...) }`. */
+    private fun composeFab(name: String = "FloatingActionButton", sizeDp: Float = 56f) = ContainerNode(
+        IrValue.Known(LayoutDirection.STACK),
+        name = name,
+        constraints = fixed(sizeDp),
+        children = listOf(LeafNode(kind = LeafKind.ICON, name = "Icon"))
+    )
+
+    /** The design layer name alone marks the frame as a floating action button. */
+    @ParameterizedTest(name = "design name \"{0}\"")
+    @ValueSource(strings = ["FAB", "fab", "Floating action button", "FAB / Add", "FAB - primary"])
+    fun `pairs a floating action button with a design layer named as one`(name: String) {
+        assertTrue(NodeSimilarityScorer.hasContainerMatchEvidence(designFab(name, sizeDp = 70f), composeFab()))
+    }
+
+    /** One icon in a frame of the button's size also counts, for each Material 3 FAB variant. */
+    @ParameterizedTest(name = "{0} at {1}dp")
+    @CsvSource(
+        "FloatingActionButton, 56",
+        "SmallFloatingActionButton, 40",
+        "LargeFloatingActionButton, 96",
+        "ExtendedFloatingActionButton, 56"
+    )
+    fun `pairs a floating action button with an icon frame of its size`(name: String, sizeDp: Float) {
+        assertTrue(NodeSimilarityScorer.isFloatingActionButtonPair(designFab("Add", sizeDp), composeFab(name, sizeDp)))
+    }
+
+    /** Neither the name nor the shape fits, or the Compose node is not a FAB. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["other size", "name with fab inside", "not a FAB in Compose", "two children"])
+    fun `does not pair a floating action button without name or shape evidence`(case: String) {
+        val (design, compose) = when (case) {
+            "other size" -> designFab("Add", sizeDp = 48f) to composeFab()
+            "name with fab inside" -> designFab("Prefab card", sizeDp = 48f) to composeFab()
+            "not a FAB in Compose" -> designFab("FAB") to composeFab(name = "IconButton")
+            else -> designFab("Add").let { it.copy(children = it.children + LeafNode(kind = LeafKind.ICON)) } to composeFab()
+        }
+
+        assertFalse(NodeSimilarityScorer.isFloatingActionButtonPair(design, compose))
     }
 }

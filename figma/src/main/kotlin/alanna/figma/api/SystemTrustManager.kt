@@ -10,7 +10,7 @@ import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedTrustManager
 
 /**
- * Trust manager that accepts a certificate chain when at least one of its delegates trusts it (AL-001).
+ * Trust manager that accepts a certificate chain when at least one of its delegates trusts it.
  *
  * Alanna combines Java's own certificate store (`cacerts`) with the operating system's store.
  * Antivirus and proxy software that scans HTTPS replaces Figma's certificate with one signed by its

@@ -206,7 +206,7 @@ internal fun normalizeFigmaIconBoxContainer(
  * Walks up to [MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH] single-child hops inside [container] and
  * returns `true` when the innermost child is a [LeafNode] with [LeafKind.ICON].
  */
-private fun reachesSingleIconLeaf(container: ContainerNode): Boolean {
+internal fun reachesSingleIconLeaf(container: ContainerNode): Boolean {
     var current: LayoutNode = container
     var depth = 0
     while (depth < MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH && current is ContainerNode && current.children.size == 1) {
@@ -417,13 +417,17 @@ internal fun foldSingleChildComposeContainer(
 }
 
 /**
- * Returns the text inside a Compose box, so it can be compared with a design text, in two cases:
+ * Returns the text inside a Compose box, so it can be compared with a design text, in three cases:
  * - The box only adds side insets: `Box(Modifier.padding(horizontal = 37.dp)) { Text("Message") }`
  *   draws the same text as the design layer; the insets only narrow the width the text can wrap in.
  * - The box is a slot that takes the free width and places one text in it:
  *   `Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text("Title", maxLines = 1) }`
  *   draws the text where a filling text with `TextAlign.Center` draws it. The text then takes the
  *   slot's width and weight, and the slot's horizontal placement as its alignment.
+ * - The box is a plain `Box` with no size, padding or style of its own, e.g.
+ *   `Box(contentAlignment = Alignment.Center) { Text("Save") }` inside a button. It takes the
+ *   text's size, so its alignment does not move the text. Optional layers on top of the text, such
+ *   as `if (loading) CircularProgressIndicator()`, are skipped, because a `Box` stacks them.
  *
  * The box is kept when it paints, clips, has a height of its own or adds top or bottom padding,
  * because then it changes where or how the text is drawn. A box with no insets and no size of its
@@ -434,7 +438,12 @@ internal fun foldSingleChildComposeContainer(
  */
 private fun unwrapPaddedComposeText(compose: ContainerNode): TextNode? {
     if (compose.style != StyleProperties() || compose.isOverlay || compose.isScrollable) return null
-    val text = filterVisualComposeNodes(compose.children).singleOrNull() as? TextNode ?: return null
+    val isStack = compose.direction.knownValue() == LayoutDirection.STACK
+    val visual = filterVisualComposeNodes(compose.children)
+    // Optional layers only sit on top of the text in a `Box`; in a `Row` or `Column` they move it.
+    val required = if (isStack) visual.filterNot { it.isOptional } else visual
+    val text = required.singleOrNull() as? TextNode ?: return null
+    if (!isStack && visual.size != 1) return null
     val padding = when (val value = compose.padding) {
         IrValue.Absent -> PaddingValues()
         else -> value.knownValue() ?: return null
@@ -444,8 +453,9 @@ private fun unwrapPaddedComposeText(compose: ContainerNode): TextNode? {
     val bottom = padding.effectiveDp(PaddingEdge.BOTTOM).knownValue()
     if (top != 0f || bottom != 0f) return null
     val box = compose.constraints
+    // A plain `Box` takes the text's size, whatever its `contentAlignment`.
     // A plain `Column { Text("A") }` with no insets is left to the other folds.
-    if (box == SizingConstraints()) return if (padding.isZero) null else text
+    if (box == SizingConstraints()) return if (padding.isZero && !isStack) null else text
     return textInWidthSlot(compose, text, padding)
 }
 

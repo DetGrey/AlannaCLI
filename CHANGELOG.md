@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An expired Figma token is reported as expired, with steps to create a new one, instead of as missing read access to the file. A response with `Invalid token` is reported as an invalid token.
 - A failed connection to Figma no longer ends in `null`. The message names the cause, or the exception type when there is no message, and suggests a local Figma JSON file.
 - The disk cache writes each entry to a temporary file and moves it into place, so parallel runs never read half-written JSON. A cache entry that cannot be written, for example because Windows has locked the file, no longer stops the run.
+- A system gesture bar at the bottom of a Figma screen (a band up to 24dp high holding one handle up to 8dp high) is removed like the status bar, so it is no longer reported as a missing node.
+- In a row with `SpaceBetween`, the last design frame is kept when it matches the Compose element in the same place, e.g. a 48dp `Next week` frame around an icon against `IconButton { Icon() }`. Before, the frame was opened and its icon frame was compared with the button.
+- A text inside a plain `Box` with no size, padding or style of its own is compared as the text, also with `contentAlignment` and with an optional layer such as `if (loading) CircularProgressIndicator()`. Before, a button label in such a box gave `NODE_TYPE_MISMATCH`.
+- A `FloatingActionButton` (and its small, large and extended variants) pairs with a design layer named `FAB`, `Floating action button` or `FAB / …`, or with a frame of the same fixed size that holds one icon. Before, a FAB placed absolutely in the design was reported as missing.
+- `ModalBottomSheet` is read as a layer above the screen. It pairs only with an absolutely placed design layer and is skipped when it is shown under a condition, so its content is no longer compared with the screen's content.
+- When exactly one design container and one Compose container are left over between the same two paired neighbours, they are compared, unless their directions differ or Compose always shows texts the design does not have. The Compose container must build its children in a loop or have a child count close to the design's. Before, a `LazyColumn` and the design's `Content` frame could both be reported as missing and extra.
 
 ## [0.6.1] - 2026-12-08
 

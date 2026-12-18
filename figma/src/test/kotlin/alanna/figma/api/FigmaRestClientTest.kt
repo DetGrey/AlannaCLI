@@ -163,7 +163,7 @@ class FigmaRestClientTest {
     }
 
     /**
-     * Verifies that 401 and 403 responses are told apart by the `err` text in Figma's body (AL-002).
+     * Verifies that 401 and 403 responses are told apart by the `err` text in Figma's body.
      */
     @ParameterizedTest(name = "HTTP {0} with body {1} should throw {2}")
     @MethodSource("authorizationErrorCases")
@@ -191,7 +191,7 @@ class FigmaRestClientTest {
     }
 
     /**
-     * Verifies that a connection error never ends in "null" and names the cause (AL-017).
+     * Verifies that a connection error never ends in "null" and names the cause.
      */
     @ParameterizedTest(name = "{0} is described as ''{1}''")
     @MethodSource("connectionErrorCases")
@@ -209,7 +209,7 @@ class FigmaRestClientTest {
     }
 
     /**
-     * Verifies that a certificate path (PKIX) error points to antivirus or proxy software (AL-001).
+     * Verifies that a certificate path (PKIX) error points to antivirus or proxy software.
      */
     @Test
     fun `should explain certificate path errors`() {

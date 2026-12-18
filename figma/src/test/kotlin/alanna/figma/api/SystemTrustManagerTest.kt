@@ -19,7 +19,7 @@ import kotlin.test.assertNull
  * Unit tests for [SystemTrustManager], using two self-signed certificates made with the JDK's `keytool`.
  *
  * Certificate A stands for Java's default store and certificate B for the operating system's store,
- * e.g. the root certificate an HTTPS-scanning antivirus installs in Windows (AL-001).
+ * e.g. the root certificate an HTTPS-scanning antivirus installs in Windows.
  */
 class SystemTrustManagerTest {
 

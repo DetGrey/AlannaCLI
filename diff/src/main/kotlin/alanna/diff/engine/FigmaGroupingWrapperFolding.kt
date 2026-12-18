@@ -322,6 +322,10 @@ internal fun separateTrailingGroup(
 /**
  * Handles a 1-child undecorated trailing wrapper (with optional leading margin) inside a
  * `SPACE_BETWEEN` parent by exposing its inner node when Compose's trailing slot is compatible.
+ *
+ * The wrapper stays when the Compose slot has the same two layers as the wrapper. Example: a
+ * design `Next week` frame (48dp, holding a 24dp icon frame) and a Compose
+ * `IconButton { Icon() }` pair as button and frame, not as button and icon frame.
  */
 private fun unwrapTrailingSingle(
     figma: ContainerNode,
@@ -342,7 +346,24 @@ private fun unwrapTrailingSingle(
     }
     val singleDesign = unwrapUnstyledFigmaLeafWrapper(design.children.single(), targetCompose, matchHints)
     if (!NodeSimilarityScorer.isStructurallyCompatible(singleDesign, targetCompose)) return figma
+    if (wrapsLikeComposeSlot(design, targetCompose, matchHints)) return figma
     return figma.copy(children = figma.children.dropLast(1) + singleDesign)
+}
+
+/**
+ * Returns `true` when the design wrapper and the Compose slot have the same two layers: the slot
+ * is a container with one visual child that fits the wrapper's child. Then the wrapper itself is
+ * the slot's partner, e.g. a `Next week` frame holding an icon frame against `IconButton { Icon() }`.
+ *
+ * @param design Undecorated 1-child trailing design wrapper.
+ * @param compose Compose node in the trailing slot.
+ * @param matchHints Design section hints for unwrapping the wrapper's child.
+ */
+private fun wrapsLikeComposeSlot(design: ContainerNode, compose: LayoutNode, matchHints: LayoutMatchHints): Boolean {
+    if (compose !is ContainerNode) return false
+    val composeChild = filterVisualComposeNodes(compose.children).singleOrNull() ?: return false
+    val designChild = unwrapUnstyledFigmaLeafWrapper(design.children.single(), composeChild, matchHints)
+    return NodeSimilarityScorer.isStructurallyCompatible(designChild, composeChild)
 }
 
 /**

@@ -12,6 +12,8 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.diff.rules.SpacingToleranceRule
@@ -252,6 +254,54 @@ class FigmaGroupingWrapperFoldingTest {
 
         assertEquals(listOf<LayoutNode>(figma.children[0], status, badge), separated.children)
         assertEquals(IrValue.Known(Spacing.Variable(listOf(null, 6f))), separated.spacing)
+    }
+
+    private fun fixed(dp: Float) = SizingConstraints(
+        horizontal = IrValue.Known(SizingRule.FIXED(dp)),
+        vertical = IrValue.Known(SizingRule.FIXED(dp))
+    )
+
+    private fun spaceBetweenRow(vararg children: LayoutNode) = row(*children)
+        .copy(spacing = IrValue.Absent, alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)))
+
+    /**
+     * Keeps the last design frame when it is the partner of the Compose slot, e.g. a 48dp
+     * `Next week` frame around a 24dp icon frame against `IconButton { Icon() }`.
+     */
+    @Test
+    fun `keeps a trailing icon button frame that matches the Compose button`() {
+        fun designButton(id: String) = ContainerNode(
+            IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = id,
+            constraints = fixed(48f),
+            children = listOf(
+                ContainerNode(IrValue.Unknown("Figma container lacks Auto Layout direction"), constraints = fixed(24f),
+                    children = listOf(LeafNode(kind = LeafKind.ICON)))
+            )
+        )
+        fun composeButton() = ContainerNode(
+            IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "IconButton",
+            constraints = fixed(48f),
+            children = listOf(LeafNode(kind = LeafKind.ICON, constraints = fixed(24f)))
+        )
+        val figma = spaceBetweenRow(designButton("previous"), text("Week 51"), designButton("next"))
+        val compose = spaceBetweenRow(composeButton(), text("Week 51"), composeButton())
+        val hints = LayoutMatchHints(mapOf("next" to DesignSectionHints(null, isUndecoratedFrame = true)))
+
+        assertSame(figma, separateTrailingGroup(figma, compose, hints))
+    }
+
+    /** Still opens a trailing margin frame around a text when Compose has the text directly. */
+    @Test
+    fun `opens a trailing frame around a text`() {
+        val price = text("12 kr")
+        val wrapper = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), id = "price", children = listOf(price))
+        val figma = spaceBetweenRow(text("Total"), wrapper)
+        val compose = spaceBetweenRow(text("Total"), text("12 kr"))
+        val hints = LayoutMatchHints(mapOf("price" to DesignSectionHints(null, isUndecoratedFrame = true)))
+
+        assertEquals(listOf<LayoutNode>(figma.children[0], price), separateTrailingGroup(figma, compose, hints).children)
     }
 
     /** Separates a flat 3+-child trailing group into lead + tail container for RepeatNode tails. */
