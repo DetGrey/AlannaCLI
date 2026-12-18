@@ -14,9 +14,13 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import java.net.ConnectException
 import java.net.http.HttpTimeoutException
+import java.security.cert.CertPathBuilderException
+import javax.net.ssl.SSLHandshakeException
 import kotlin.reflect.KClass
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -159,6 +163,86 @@ class FigmaRestClientTest {
     }
 
     /**
+     * Verifies that 401 and 403 responses are told apart by the `err` text in Figma's body (AL-002).
+     */
+    @ParameterizedTest(name = "HTTP {0} with body {1} should throw {2}")
+    @MethodSource("authorizationErrorCases")
+    fun `should map authorization errors by Figma err text`(
+        statusCode: Int,
+        body: String,
+        expectedExceptionClass: KClass<out FigmaApiException>
+    ) {
+        val mockEngine = MockEngine { respond(content = body, status = HttpStatusCode.fromValue(statusCode)) }
+        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "test-token")
+
+        assertFailsWith(expectedExceptionClass) {
+            runBlocking { client.fetchNodeJson("testFileKey", "1:65") }
+        }
+    }
+
+    /**
+     * Verifies that the expired-token message tells the user to create a new token and update FIGMA_TOKEN.
+     */
+    @Test
+    fun `expired token message explains how to replace the token`() {
+        val message = checkNotNull(FigmaApiException.TokenExpiredException("key", "1:65").message)
+
+        assertTrue(message.contains("Personal access tokens") && message.contains("FIGMA_TOKEN"), message)
+    }
+
+    /**
+     * Verifies that a connection error never ends in "null" and names the cause (AL-017).
+     */
+    @ParameterizedTest(name = "{0} is described as ''{1}''")
+    @MethodSource("connectionErrorCases")
+    fun `should describe connection errors without null`(error: Throwable, expectedDescription: String) {
+        val mockEngine = MockEngine { throw error }
+        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "valid-token")
+
+        val ex = assertFailsWith<FigmaApiException.FigmaNetworkException> {
+            runBlocking { client.fetchNodeJson("blockedFile", "1:65") }
+        }
+
+        val message = checkNotNull(ex.message)
+        assertTrue(message.contains("blockedFile': $expectedDescription."), message)
+        assertFalse(message.contains("null"), message)
+    }
+
+    /**
+     * Verifies that a certificate path (PKIX) error points to antivirus or proxy software (AL-001).
+     */
+    @Test
+    fun `should explain certificate path errors`() {
+        val pkix = SSLHandshakeException("PKIX path building failed").apply {
+            initCause(CertPathBuilderException("unable to find valid certification path to requested target"))
+        }
+        val mockEngine = MockEngine { throw pkix }
+        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "valid-token")
+
+        val ex = assertFailsWith<FigmaApiException.FigmaNetworkException> {
+            runBlocking { client.fetchNodeJson("scannedFile", "1:65") }
+        }
+
+        assertTrue(checkNotNull(ex.message).contains("ALANNA_OPTS"), ex.message)
+    }
+
+    /**
+     * Verifies that a plain connection error suggests a local JSON file instead of certificate settings.
+     */
+    @Test
+    fun `should suggest a local file for other connection errors`() {
+        val mockEngine = MockEngine { throw ConnectException("Connection refused") }
+        val client = FigmaRestClient(HttpClient(mockEngine), defaultToken = "valid-token")
+
+        val ex = assertFailsWith<FigmaApiException.FigmaNetworkException> {
+            runBlocking { client.fetchNodeJson("offlineFile", "1:65") }
+        }
+
+        val message = checkNotNull(ex.message)
+        assertTrue(message.contains("local Figma JSON file") && !message.contains("ALANNA_OPTS"), message)
+    }
+
+    /**
      * Verifies that HTTP 429 Too Many Requests responses parse the Retry-After header and throw [FigmaApiException.RateLimitExceededException].
      */
     @Test
@@ -231,6 +315,24 @@ class FigmaRestClientTest {
             Arguments.of(HttpStatusCode.Forbidden, FigmaApiException.ForbiddenException::class, "HTTP 403"),
             Arguments.of(HttpStatusCode.NotFound, FigmaApiException.NotFoundException::class, "HTTP 404"),
             Arguments.of(HttpStatusCode.InternalServerError, FigmaApiException.FigmaNetworkException::class, "500")
+        )
+
+        @JvmStatic
+        fun authorizationErrorCases(): List<Arguments> = listOf(
+            Arguments.of(403, """{"status":403,"err":"Token expired"}""", FigmaApiException.TokenExpiredException::class),
+            Arguments.of(401, """{"status":401,"err":"Token expired"}""", FigmaApiException.TokenExpiredException::class),
+            Arguments.of(403, """{"status":403,"err":"Invalid token"}""", FigmaApiException.UnauthorizedException::class),
+            Arguments.of(401, """{"status":401,"err":"Unauthorized"}""", FigmaApiException.UnauthorizedException::class),
+            Arguments.of(403, """{"status":403,"err":"Forbidden"}""", FigmaApiException.ForbiddenException::class),
+            Arguments.of(403, "not json", FigmaApiException.ForbiddenException::class),
+            Arguments.of(403, "", FigmaApiException.ForbiddenException::class)
+        )
+
+        @JvmStatic
+        fun connectionErrorCases(): List<Arguments> = listOf(
+            Arguments.of(ConnectException(), "ConnectException"),
+            Arguments.of(ConnectException("Connection refused"), "Connection refused"),
+            Arguments.of(RuntimeException(null, ConnectException("Network is unreachable")), "Network is unreachable")
         )
 
         @JvmStatic

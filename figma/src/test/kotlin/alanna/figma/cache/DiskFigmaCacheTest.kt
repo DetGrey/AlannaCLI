@@ -106,4 +106,30 @@ class DiskFigmaCacheTest {
         cache.put(fileKey, nodeId, """{"version":2}""")
         assertEquals("""{"version":2}""", cache.get(fileKey, nodeId)?.json)
     }
+
+    /**
+     * Verifies that put leaves no temporary files behind next to the cache entry (AL-006).
+     */
+    @Test
+    fun `put leaves only the cache file in the directory`() {
+        cache.put("atomicKey", "4:1", """{"version":1}""")
+        cache.put("atomicKey", "4:1", """{"version":2}""")
+
+        val files = Files.list(tempDir).use { stream -> stream.map { it.fileName.toString() }.toList() }
+        assertEquals(listOf("atomicKey_4_1.json"), files)
+    }
+
+    /**
+     * Verifies that a failed write is skipped without an exception, so the run can continue
+     * with the JSON it already fetched (AL-006).
+     */
+    @Test
+    fun `put ignores a write that cannot be completed`() {
+        // A directory where the cache file should be makes the final move fail.
+        Files.createDirectories(tempDir.resolve("blockedKey_5_1.json").resolve("child"))
+
+        cache.put("blockedKey", "5:1", """{"version":1}""")
+
+        assertNull(cache.get("blockedKey", "5:1"))
+    }
 }

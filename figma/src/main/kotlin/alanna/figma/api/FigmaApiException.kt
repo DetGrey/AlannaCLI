@@ -28,6 +28,18 @@ sealed class FigmaApiException(
     ) : FigmaApiException(message)
 
     /**
+     * Thrown on HTTP 401 or 403 when Figma reports that the token has expired
+     * (response body `{"status":403,"err":"Token expired"}`).
+     *
+     * Kept apart from [ForbiddenException], because the fix is a new token and not access to the file.
+     */
+    class TokenExpiredException(
+        val fileKey: String,
+        val nodeId: String,
+        message: String = "Figma API token has expired (file '$fileKey', node '$nodeId'). Create a new personal access token in Figma (Settings > Security > Personal access tokens) and update 'FIGMA_TOKEN'."
+    ) : FigmaApiException(message)
+
+    /**
      * Thrown on HTTP 403 Forbidden when the token does not have permission to access the team or file.
      */
     class ForbiddenException(

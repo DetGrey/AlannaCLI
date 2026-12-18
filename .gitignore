@@ -21,3 +21,6 @@ Thumbs.db
 # Figma docs + json examples
 figma_docs
 figma_json_examples
+
+# Local regression runs against private test projects
+regression/

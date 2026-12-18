@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `ExtendedFloatingActionButton` has a 16dp corner radius and 20dp horizontal padding (16dp start and 20dp end in the text and icon overload). Its top and bottom padding is not compared.
   - `FilledIconButton`, `FilledTonalIconButton`, `OutlinedIconButton` and their toggle variants are 40dp instead of 48dp when the content is a single icon, and their padding is not compared.
   - The border colour of `OutlinedIconButton` and an unchecked `OutlinedIconToggleButton` is not compared, because it comes from `LocalContentColor`. A checked `OutlinedIconToggleButton` has no border.
+- Fetching from Figma works behind antivirus and proxy software that scans HTTPS. Alanna trusts a server certificate when either Java's certificate store or the operating system's store (Windows certificate store, macOS Keychain) trusts it. Before, only Java's store was used, and the run failed with `PKIX path building failed`. If the error still occurs, the message explains the cause and the `ALANNA_OPTS` workaround.
+- An expired Figma token is reported as expired, with steps to create a new one, instead of as missing read access to the file. A response with `Invalid token` is reported as an invalid token.
+- A failed connection to Figma no longer ends in `null`. The message names the cause, or the exception type when there is no message, and suggests a local Figma JSON file.
+- The disk cache writes each entry to a temporary file and moves it into place, so parallel runs never read half-written JSON. A cache entry that cannot be written, for example because Windows has locked the file, no longer stops the run.
 
 ## [0.6.1] - 2026-12-08
 

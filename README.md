@@ -90,6 +90,12 @@ Run `alanna --help` for all options.
 
 Responses from the Figma API are cached on disk so repeated runs work offline: `$XDG_CACHE_HOME/alanna/` if set, otherwise `~/.cache/alanna/` on macOS and Linux, and `%LOCALAPPDATA%\alanna\cache\` on Windows. Use `--no-cache` to keep everything in memory.
 
+### Figma connection errors
+
+- **Expired or invalid token:** Alanna says which one it is. Create a new personal access token in Figma under Settings > Security > Personal access tokens and update `FIGMA_TOKEN`.
+- **Antivirus or proxy that scans HTTPS:** Alanna trusts both Java's certificates and the operating system's (Windows certificate store, macOS Keychain), so this normally works without setup. If a run still fails with `PKIX path building failed`, point Java at the system store, for example on Windows: `[Environment]::SetEnvironmentVariable('ALANNA_OPTS', '-Djavax.net.ssl.trustStoreType=Windows-ROOT', 'User')`.
+- **No network,** for example in an agent sandbox: export the frame from Figma as JSON and pass the file instead of the URL.
+
 ### Update notices
 
 Interactive Homebrew and Scoop installs can show an upgrade notice in the terminal once every 24 hours. The check uses the published package manifest and runs alongside validation. Watch mode starts one check per session. JSON, CI, and `--no-cache` runs skip the check.
