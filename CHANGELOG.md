@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-19
+
 ### Added
 
 - Containers in the IR have a `margin` field. Padding before the first `background`, `border` or `clip`, as in `Modifier.padding(8.dp).border(...)`, lies outside the painted area and goes into `margin`; padding after it stays in `padding`. Only `padding` is compared. `--dump-ir` shows the margin as `margin=[...]`. Before, both kinds of padding were summed and compared as inner padding.

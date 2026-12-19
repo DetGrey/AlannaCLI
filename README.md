@@ -8,7 +8,7 @@ app/src/main/java/com/example/ProfileScreen.kt:42:9: [ERROR: PADDING_TOP_MISMATC
 Summary: 1 error, 0 warnings.
 ```
 
-> **Status:** beta (`0.6.x`). The CLI options, JSON output and exit codes may still change before `1.0.0`. See [CHANGELOG.md](CHANGELOG.md).
+> **Status:** beta (`0.7.x`). The CLI options, JSON output and exit codes may still change before `1.0.0`. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
