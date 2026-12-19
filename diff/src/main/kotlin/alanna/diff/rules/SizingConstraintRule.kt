@@ -144,7 +144,9 @@ class SizingConstraintRule(
                 return
             }
 
-            is SizingRule.HUG if composeRule is SizingRule.HUG -> return
+            is SizingRule.HUG if composeRule is SizingRule.HUG -> {
+                if (axis == SizingAxis.VERTICAL) compareTouchTargetHeight(figma, compose, context, diagnostics)
+            }
             else -> {
                 val expected = formatSizingRule(figmaRule)
                 val actual = formatSizingRule(composeRule)
@@ -169,9 +171,10 @@ class SizingConstraintRule(
      * e.g. `Modifier.heightIn(min = 48.dp)` or the 40dp minimum height of a `Button`.
      * - A design height below the minimum or above the maximum is reported: a 40dp design button
      *   against `heightIn(min = 48.dp)` gives `Expected FIXED(40dp), found HUG(min 48dp)`.
-     * - A design height inside the bounds is not reported, because the drawn height then depends on
-     *   the content.
-     * - When a bound cannot be read, the height is not compared.
+     * - A design height inside the bounds is compared with the height computed from the content, e.g.
+     *   a `Button` with 8dp vertical padding and a 20sp line height is 40dp tall, so a 44dp design button
+     *   gives `Expected FIXED(44dp), found HUG(40dp)`. This needs every design text to be on one line.
+     * - When a bound or the content height cannot be read, the height is not compared.
      *
      * A height that is not compared is recorded in [context].
      *
@@ -202,6 +205,15 @@ class SizingConstraintRule(
         val belowMin = minDp != null && heightDp < minDp && !context.isWithinTolerance(heightDp, minDp)
         val aboveMax = maxDp != null && heightDp > maxDp && !context.isWithinTolerance(heightDp, maxDp)
         if (!belowMin && !aboveMax) {
+            // Inside the bounds the content sets the height, e.g. 8 + 20 + 8 = 36dp, raised to 40dp.
+            val contentDp = ContentHeight.drawnHeightDp(compose)
+                ?.takeIf { ContentHeight.isSingleLineDesign(figma, context.matchHints) }
+            if (contentDp != null) {
+                if (!context.isWithinTolerance(heightDp, contentDp)) {
+                    addVerticalMismatch(figma, compose, formatSizingRule(figmaRule), "HUG(${formatDp(contentDp)})", diagnostics)
+                }
+                return
+            }
             context.noteNotCompared(
                 "vertical sizing",
                 "The Compose height follows its content within the height bounds, so the drawn height is not known",
@@ -211,8 +223,54 @@ class SizingConstraintRule(
             return
         }
         val bounds = listOfNotNull(minDp?.let { "min ${formatDp(it)}" }, maxDp?.let { "max ${formatDp(it)}" })
-        val expected = formatSizingRule(figmaRule)
-        val actual = "HUG(${bounds.joinToString(", ")})"
+        addVerticalMismatch(figma, compose, formatSizingRule(figmaRule), "HUG(${bounds.joinToString(", ")})", diagnostics)
+    }
+
+    /**
+     * Compares the height of a design layer and a Compose container that both follow their content,
+     * when a child's touch target makes the Compose container taller than its drawn content. A row
+     * holding a `TextButton` drawn 40dp tall takes up 48dp, so it is reported against a 40dp design row:
+     * `Expected vertical sizing HUG(40dp), found HUG(48dp)`. The button itself is still compared on its
+     * drawn height. Containers without such a child are not compared on height.
+     *
+     * A height that cannot be computed is recorded in [context] as not compared.
+     *
+     * @param figma Design node that hugs its height.
+     * @param compose Compose node that hugs its height.
+     * @param context Context holding the design bounds, the tolerance and the record of values not compared.
+     * @param diagnostics Output list for a finding.
+     */
+    private fun compareTouchTargetHeight(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        if (compose !is ContainerNode || !ContentHeight.hasTallerTouchTarget(compose)) return
+        val bounds = context.matchHints.findDesignBounds(figma)
+        val contentDp = ContentHeight.drawnHeightDp(compose)
+            ?.takeIf { ContentHeight.isSingleLineDesign(figma, context.matchHints) }
+        if (bounds == null || contentDp == null) {
+            context.noteNotCompared(
+                "vertical sizing",
+                "A child's touch target adds height, but the height of the content could not be computed",
+                figma,
+                compose
+            )
+            return
+        }
+        val designDp = bounds.bottom - bounds.top
+        if (context.isWithinTolerance(designDp, contentDp)) return
+        addVerticalMismatch(figma, compose, "HUG(${formatDp(designDp)})", "HUG(${formatDp(contentDp)})", diagnostics)
+    }
+
+    private fun addVerticalMismatch(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        expected: String,
+        actual: String,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
         diagnostics.add(
             LayoutDiagnostic(
                 ruleId = SIZING_VERTICAL_MISMATCH,

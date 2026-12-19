@@ -10,6 +10,7 @@ import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
@@ -423,5 +424,35 @@ class WrapperFoldingTest {
         val compose = linear(LayoutDirection.HORIZONTAL, insetOn("END", composeInset), label, composeEdge)
 
         assertSame(design, moveEdgeChildInsetToParent(design, compose, roundingDp = 0.5f))
+    }
+
+    /**
+     * Folding `Card { Row(Modifier.heightIn(min = 84.dp)) }` keeps the row's minimum height and touch
+     * target on the folded container, because the card itself sets no height.
+     */
+    @Test
+    fun `keeps the inner height bounds when folding a surface into its row`() {
+        val bounds = SizingConstraints(
+            minHeight = IrValue.Known(DimensionValue.Literal(84f)),
+            minimumInteractiveSizeDp = IrValue.Known(48f)
+        )
+        val row = ContainerNode(
+            name = "Row",
+            role = ContainerRole.LAYOUT,
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            constraints = bounds,
+            children = listOf(label)
+        )
+        val card = ContainerNode(
+            name = "Card",
+            role = ContainerRole.SURFACE,
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())),
+            children = listOf(row)
+        )
+
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(card))
+
+        assertEquals(bounds.copy(horizontal = IrValue.Known(SizingRule.FILL())), folded.constraints)
     }
 }

@@ -106,7 +106,8 @@ class ButtonHandler : ComposableCallHandler {
      *
      * Text buttons such as `Button(onClick) { Text("Save") }` follow their content, but are at least
      * 40dp tall (`ButtonDefaults.MinHeight`), so their height gets a 40dp lower bound. The 48dp touch
-     * target around them is stored as well, but only the drawn height is compared.
+     * target around them is stored as well. The button itself is compared on its drawn height, while
+     * the touch target counts towards the height of its parent.
      *
      * @param calleeName Name of the button composable.
      * @param children Nodes read from the button's content slot.
@@ -198,15 +199,18 @@ class ButtonHandler : ComposableCallHandler {
 
     /**
      * Builds button padding with a known horizontal inset and an unknown vertical inset caused by the
-     * 40dp minimum height of Material text buttons.
+     * 40dp minimum height of Material text buttons. The base keeps the 8dp top and bottom padding of
+     * `ButtonDefaults.ContentPadding`, which sets the button's height when its content is taller than
+     * 24dp. The unknown contribution keeps that 8dp out of padding comparisons, because a smaller
+     * label is centred in the 40dp minimum height instead.
      *
      * @param horizontalDp Default start and end inset in dp.
-     * @return Padding with known start/end and unknown top/bottom contributions.
+     * @return Padding with known start/end, an 8dp top/bottom base and unknown top/bottom contributions.
      */
     private fun minHeightCenteredPadding(horizontalDp: Float): PaddingValues =
-        PaddingValues.symmetric(horizontalDp = horizontalDp)
-            .withContribution(PaddingEdge.TOP, MIN_HEIGHT_VERTICAL_INSET_UNKNOWN)
-            .withContribution(PaddingEdge.BOTTOM, MIN_HEIGHT_VERTICAL_INSET_UNKNOWN)
+        PaddingValues.symmetric(horizontalDp = horizontalDp, verticalDp = BUTTON_VERTICAL_PADDING_DP)
+            .withContribution(PaddingEdge.TOP, PaddingValues.CENTERED_IN_MIN_HEIGHT)
+            .withContribution(PaddingEdge.BOTTOM, PaddingValues.CENTERED_IN_MIN_HEIGHT)
 
     /**
      * Reads the button's shape, border, and background and supplies the component defaults the parser models.
@@ -289,9 +293,15 @@ class ButtonHandler : ComposableCallHandler {
         /** Minimum drawn height of a Material 3 text button (`ButtonDefaults.MinHeight`). */
         const val BUTTON_MIN_HEIGHT_DP = 40f
 
-        /** Touch target a Material button reserves around its drawn container. It is not compared. */
-        val BUTTON_TOUCH_TARGET: IrValue<Float> =
-            IrValue.Unknown("Material buttons reserve a touch target from LocalMinimumInteractiveComponentSize (48dp by default)")
+        /** Top and bottom padding of `ButtonDefaults.ContentPadding` and `TextButtonContentPadding`. */
+        const val BUTTON_VERTICAL_PADDING_DP = 8f
+
+        /**
+         * Touch target a Material button reserves around its drawn container, 48dp by default
+         * (`LocalMinimumInteractiveComponentSize`). The button is compared on its drawn height; the
+         * touch target only adds to the height of the row or column around it.
+         */
+        val BUTTON_TOUCH_TARGET: IrValue<Float> = IrValue.Known(48f)
 
         /** Icon buttons drawn as a visible 40dp container, such as `FilledIconButton(onClick) { Icon(...) }`. */
         val SURFACE_ICON_BUTTONS: Set<String> = setOf(
@@ -312,8 +322,6 @@ class ButtonHandler : ComposableCallHandler {
                     "SmallFloatingActionButton" to 40f,
                     "LargeFloatingActionButton" to 96f
                 )
-        val MIN_HEIGHT_VERTICAL_INSET_UNKNOWN: IrValue<DimensionValue> =
-            IrValue.Unknown("Material Button centres its label in a 40dp minimum height")
         const val CENTERED_CONTENT_REASON = "Material centres the content in the button's fixed or minimum size"
         val OUTLINED_ICON_BUTTON_BORDER = BorderStroke(
             widthDp = IrValue.Known(1f),

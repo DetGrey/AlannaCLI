@@ -300,4 +300,17 @@ class ValueObjectsTest {
             Arguments.of(ColorValue.serializer(), ColorValue.TokenRef("secondary"), "token")
         )
     }
+
+    /**
+     * `layoutDp` skips the unknown inset of a label centred in a button's minimum height, so the 8dp
+     * base counts towards the layout. Any other unknown term keeps the edge unknown.
+     */
+    @ParameterizedTest(name = "centred in min height={0} -> {1}")
+    @CsvSource("true, 8", "false, ")
+    fun `PaddingValues layoutDp skips only the centred-in-min-height inset`(centred: Boolean, expectedDp: Float?) {
+        val unknown = if (centred) PaddingValues.CENTERED_IN_MIN_HEIGHT else IrValue.Unknown("Padding value could not be read")
+        val padding = PaddingValues.symmetric(verticalDp = 8f).withContribution(PaddingEdge.TOP, unknown)
+
+        assertEquals(expectedDp, padding.layoutDp(PaddingEdge.TOP).knownValue())
+    }
 }
