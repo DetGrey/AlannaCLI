@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractBackgroundPaint
@@ -47,34 +48,27 @@ class SnackbarHandler : ComposableCallHandler {
         val content = HandlerExtractionUtils.extractChildren(call, context).map(HandlerExtractionUtils::fillFreeWidth)
         val action = HandlerExtractionUtils.extractSlot(call, "action", context)
         val dismiss = HandlerExtractionUtils.extractSlot(call, "dismissAction", context)
-        val endPadding = if (PsiExpressionUtils.findArgument(call, "dismissAction") != null) 0f else END_PADDING_DP
-        val shape = HandlerExtractionUtils.extractShape(call, context.themeTokens, defaultRadius = CornerRadius.all(CORNER_RADIUS_DP))
+        val endPadding = if (PsiExpressionUtils.findArgument(call, "dismissAction") != null) 0f else Material3Defaults.Snackbar.END_PADDING_DP
+        val shape = HandlerExtractionUtils.extractShape(call, context.themeTokens, defaultRadius = CornerRadius.all(Material3Defaults.Snackbar.CORNER_RADIUS_DP))
         val background = PsiExpressionUtils.findArgumentExpression(call, "containerColor")
             ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
-            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef("inverseSurface")))
+            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(Material3Defaults.Snackbar.CONTAINER_COLOR)))
         return listOf(
             ContainerNode(
                 direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                 spacing = IrValue.Unknown("Snackbar spaces its text and buttons with paddings inside the component"),
-                padding = IrValue.Known(PaddingValues(startDp = START_PADDING_DP, endDp = endPadding)),
+                padding = IrValue.Known(PaddingValues(startDp = Material3Defaults.Snackbar.START_PADDING_DP, endDp = endPadding)),
                 alignment = Alignment(counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = content + action + dismiss,
                 constraints = SizingConstraints(
                     horizontal = IrValue.Known(SizingRule.FILL()),
                     vertical = IrValue.Known(SizingRule.HUG),
-                    minHeight = IrValue.Known(DimensionValue.Literal(MIN_HEIGHT_DP))
+                    minHeight = IrValue.Known(DimensionValue.Literal(Material3Defaults.Snackbar.MIN_HEIGHT_DP))
                 ),
                 style = StyleProperties(background = background, cornerRadius = shape),
                 sourceLocation = location,
                 name = "Snackbar"
             )
         )
-    }
-
-    private companion object {
-        const val START_PADDING_DP: Float = 16f
-        const val END_PADDING_DP: Float = 8f
-        const val MIN_HEIGHT_DP: Float = 48f
-        const val CORNER_RADIUS_DP: Float = 4f
     }
 }

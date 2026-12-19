@@ -282,20 +282,21 @@ class SizingConstraintRuleTest {
     }
 
     /**
-     * Verifies that an Icon without explicit Modifier.size (using Material's 24dp intrinsic box)
-     * passes for a 15dp Figma vector glyph and flags a tiny 6.67dp glyph.
+     * Verifies that a 24dp Compose icon box passes for a 15dp Figma vector glyph and flags a tiny
+     * 6.67dp glyph.
      */
-    @ParameterizedTest(name = "unsized Icon vs ({0}x{1}) vector -> {2} mismatches")
+    @ParameterizedTest(name = "24dp Compose icon vs ({0}x{1}) vector -> {2} mismatches")
     @CsvSource("15.0, 15.0, 0", "6.67, 3.33, 1")
-    fun `validates unsized Material Icon against default 24dp box`(
+    fun `validates 24dp icon box against a vector glyph`(
         designWidth: Float,
         designHeight: Float,
         findings: Int
     ) {
+        val composeSize: IrValue<SizingRule> = IrValue.Known(SizingRule.FIXED(ICON_BOX_DP))
         val icon = LeafNode(
             kind = LeafKind.ICON,
             sourceLocation = SourceLocation("AddButton.kt", 47, 13),
-            constraints = SizingConstraints()
+            constraints = SizingConstraints(horizontal = composeSize, vertical = composeSize)
         )
         val design = icon.copy(
             id = "vector-unsized",
@@ -1461,3 +1462,5 @@ class SizingConstraintRuleTest {
         assertEquals(listOf(expectedLine), diagnostics.map { it.sourceLocation?.line })
     }
 }
+
+private const val ICON_BOX_DP: Float = 24f

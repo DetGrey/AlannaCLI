@@ -35,8 +35,8 @@ sealed interface PreDiffWarning {
     ) : PreDiffWarning
 
     /**
-     * Emitted when an unresolved dimension token carries a Material 3 grid approximation
-     * (`suggestedDp`) because its actual value could not be statically resolved.
+     * Emitted when a dimension token could not be read from the project's theme, but its name
+     * suggests a usual value (`suggestedDp`), e.g. 16dp for `medium`. The value is not compared.
      *
      * @property tokenName Simple or qualified name of the unresolved spacing/dimension token.
      * @property suggestedDp Approximate fallback value in dp inferred from standard token naming.

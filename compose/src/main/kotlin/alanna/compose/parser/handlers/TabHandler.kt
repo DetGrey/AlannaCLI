@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -59,14 +60,14 @@ class TabHandler : ComposableCallHandler {
         val children = if (usesSlots) icon + text else HandlerExtractionUtils.extractChildren(call, context)
         // The 16dp sits around the text. The column centres its children, so on the tab it has the same effect.
         val padding = if (usesSlots && text.isNotEmpty()) {
-            PaddingValues(startDp = TEXT_SIDE_PADDING_DP, endDp = TEXT_SIDE_PADDING_DP)
+            PaddingValues(startDp = Material3Defaults.Tab.TEXT_SIDE_PADDING_DP, endDp = Material3Defaults.Tab.TEXT_SIDE_PADDING_DP)
         } else {
             PaddingValues()
         }
         val minHeight: IrValue<DimensionValue> = when {
             !usesSlots -> IrValue.Absent
-            icon.isNotEmpty() && text.isNotEmpty() -> IrValue.Known(DimensionValue.Literal(ICON_AND_TEXT_MIN_HEIGHT_DP))
-            else -> IrValue.Known(DimensionValue.Literal(SINGLE_SLOT_MIN_HEIGHT_DP))
+            icon.isNotEmpty() && text.isNotEmpty() -> IrValue.Known(DimensionValue.Literal(Material3Defaults.Tab.ICON_AND_TEXT_MIN_HEIGHT_DP))
+            else -> IrValue.Known(DimensionValue.Literal(Material3Defaults.Tab.SINGLE_SLOT_MIN_HEIGHT_DP))
         }
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
@@ -106,11 +107,5 @@ class TabHandler : ComposableCallHandler {
             sourceLocation = location,
             name = "SecondaryTabRow"
         )
-    }
-
-    private companion object {
-        const val TEXT_SIDE_PADDING_DP: Float = 16f
-        const val SINGLE_SLOT_MIN_HEIGHT_DP: Float = 48f
-        const val ICON_AND_TEXT_MIN_HEIGHT_DP: Float = 72f
     }
 }

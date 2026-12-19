@@ -1,6 +1,7 @@
 package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeValueParser
+import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractBackgroundPaint
@@ -69,7 +70,7 @@ class StyledContainerHandler : ComposableCallHandler {
 
         // Material 3 1.4.0 `CardDefaults.outlinedCardBorder()`: 1dp `outlineVariant` (see docs/material3-defaults.md).
         val defaultBorder = if (calleeName == "OutlinedCard") {
-            IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outlineVariant")))
+            IrValue.Known(BorderStroke(Material3Defaults.Outline.WIDTH_DP, ColorValue.TokenRef(Material3Defaults.Outline.COLOR)))
         } else {
             IrValue.Absent
         }
@@ -131,7 +132,7 @@ class StyledContainerHandler : ComposableCallHandler {
 
     private fun defaultCornerRadiusForContainer(calleeName: String): CornerRadius {
         return when (calleeName) {
-            "Card", "ElevatedCard", "OutlinedCard" -> CornerRadius.all(12f) // Material 3 card default
+            "Card", "ElevatedCard", "OutlinedCard" -> CornerRadius.all(Material3Defaults.Card.CORNER_RADIUS_DP)
             "Surface" -> CornerRadius.all(0f)
             else -> CornerRadius.all(0f)
         }

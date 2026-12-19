@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -172,7 +173,7 @@ class AppBarHandler : ComposableCallHandler {
         val FULL_WIDTH_DEFAULT_CONSTRAINTS = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
         val SMALL_TOP_APP_BAR_CONSTRAINTS = SizingConstraints(
             horizontal = IrValue.Known(SizingRule.FILL()),
-            vertical = IrValue.Known(SizingRule.FIXED(64f))
+            vertical = IrValue.Known(SizingRule.FIXED(Material3Defaults.TopAppBar.HEIGHT_DP))
         )
         // Material 3 distributes top bar horizontal edge insets across bar padding, IconButton touch targets, and title inset.
         val MATERIAL_HORIZONTAL_INSET_UNKNOWN: IrValue<DimensionValue> =

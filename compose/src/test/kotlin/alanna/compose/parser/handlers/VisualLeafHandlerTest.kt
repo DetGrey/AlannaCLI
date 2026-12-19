@@ -61,24 +61,52 @@ class VisualLeafHandlerTest {
     }
 
     /**
-     * Verifies that selection controls transform into LeafKind.ICON without declared sizing axes or icon tint.
+     * Verifies that each selection control gets its Material 3 size without a size modifier.
      */
-    @ParameterizedTest(name = "{0} has no declared sizing axes")
+    @ParameterizedTest(name = "{0} is {1}dp x {2}dp")
     @CsvSource(
-        "Checkbox", "TriStateCheckbox", "RadioButton", "Switch"
+        "'Checkbox(checked, {})', 24, 24",
+        "'TriStateCheckbox(state, {})', 24, 24",
+        "'RadioButton(selected, {})', 24, 24",
+        "'Switch(checked, {})', 52, 32"
     )
-    fun `transforms selection controls into LeafNode without a declared sizing rule`(
-        calleeName: String,
+    fun `gives selection controls their Material 3 size`(
+        callCode: String,
+        widthDp: Float,
+        heightDp: Float,
         psi: PsiTestEnvironment
     ) {
-        val nodes = psi.handleCall(handler, "$calleeName()", errorTheme)
-        val leaf = assertIs<LeafNode>(nodes.single())
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, callCode, errorTheme).single())
 
-        assertEquals(LeafKind.ICON, leaf.kind)
-        assertEquals(calleeName, leaf.name)
-        assertEquals(IrValue.Absent, leaf.constraints.horizontal)
-        assertEquals(IrValue.Absent, leaf.constraints.vertical)
-        assertEquals(IrValue.Absent, leaf.tint)
+        assertEquals(IrValue.Known(SizingRule.FIXED(widthDp)), leaf.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(heightDp)), leaf.constraints.vertical)
+    }
+
+    /**
+     * Verifies that a selection control gets a 48dp touch target only when its click handler is not
+     * `null`, and an unknown one when the handler cannot be followed.
+     */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(
+        "'Checkbox(checked, onCheckedChange = { on = it })', known",
+        "'RadioButton(selected, ::select)', known",
+        "'Switch(checked, onCheckedChange = null)', absent",
+        "'TriStateCheckbox(state, onClick = handler)', unknown",
+        "'Checkbox()', unknown"
+    )
+    fun `gives clickable selection controls a touch target`(
+        callCode: String,
+        expected: String,
+        psi: PsiTestEnvironment
+    ) {
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, callCode, errorTheme).single())
+
+        val touchTarget = leaf.constraints.minimumInteractiveSizeDp
+        when (expected) {
+            "known" -> assertEquals(IrValue.Known(48f), touchTarget)
+            "absent" -> assertEquals(IrValue.Absent, touchTarget)
+            else -> assertIs<IrValue.Unknown>(touchTarget)
+        }
     }
 
     /**

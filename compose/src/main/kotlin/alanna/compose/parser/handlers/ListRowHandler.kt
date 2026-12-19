@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -83,27 +84,33 @@ class ListRowHandler : ComposableCallHandler {
         val isThreeLine = overline.isNotEmpty() && supporting.isNotEmpty()
         val isOneLine = overline.isEmpty() && supporting.isEmpty()
         val verticalPadding: IrValue<DimensionValue> = when {
-            isThreeLine -> IrValue.Known(DimensionValue.Literal(LIST_ITEM_THREE_LINE_VERTICAL_DP))
-            isOneLine -> IrValue.Known(DimensionValue.Literal(LIST_ITEM_VERTICAL_DP))
-            else -> IrValue.Unknown("ListItem uses 12dp instead of 8dp when the supporting text wraps")
+            isThreeLine -> IrValue.Known(DimensionValue.Literal(Material3Defaults.ListItem.THREE_LINE_VERTICAL_PADDING_DP))
+            isOneLine -> IrValue.Known(DimensionValue.Literal(Material3Defaults.ListItem.VERTICAL_PADDING_DP))
+            else -> IrValue.Unknown(
+                "ListItem uses ${Material3Defaults.ListItem.THREE_LINE_VERTICAL_PADDING_DP.toInt()}dp instead of " +
+                    "${Material3Defaults.ListItem.VERTICAL_PADDING_DP.toInt()}dp when the supporting text wraps"
+            )
         }
         val minHeight: IrValue<DimensionValue> = when {
-            isThreeLine -> IrValue.Known(DimensionValue.Literal(LIST_ITEM_THREE_LINE_MIN_HEIGHT_DP))
-            isOneLine -> IrValue.Known(DimensionValue.Literal(LIST_ITEM_ONE_LINE_MIN_HEIGHT_DP))
-            else -> IrValue.Unknown("ListItem is 88dp instead of 72dp tall when the supporting text wraps")
+            isThreeLine -> IrValue.Known(DimensionValue.Literal(Material3Defaults.ListItem.THREE_LINE_MIN_HEIGHT_DP))
+            isOneLine -> IrValue.Known(DimensionValue.Literal(Material3Defaults.ListItem.ONE_LINE_MIN_HEIGHT_DP))
+            else -> IrValue.Unknown(
+                "ListItem is ${Material3Defaults.ListItem.THREE_LINE_MIN_HEIGHT_DP.toInt()}dp instead of " +
+                    "${Material3Defaults.ListItem.TWO_LINE_MIN_HEIGHT_DP.toInt()}dp tall when the supporting text wraps"
+            )
         }
-        val padding = PaddingValues(startDp = LIST_ITEM_SIDE_DP, endDp = LIST_ITEM_SIDE_DP)
+        val padding = PaddingValues(startDp = Material3Defaults.ListItem.SIDE_PADDING_DP, endDp = Material3Defaults.ListItem.SIDE_PADDING_DP)
             .withContribution(PaddingEdge.TOP, verticalPadding)
             .withContribution(PaddingEdge.BOTTOM, verticalPadding)
         val background = if (PsiExpressionUtils.findArgument(call, "colors") == null) {
-            IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef("surface")))
+            IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(Material3Defaults.ListItem.CONTAINER_COLOR)))
         } else {
             HandlerExtractionUtils.extractContainerColor(call, "ListItem color could not be read")
         }
 
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            spacing = IrValue.Known(Spacing.Uniform(LIST_ITEM_SLOT_GAP_DP)),
+            spacing = IrValue.Known(Spacing.Uniform(Material3Defaults.ListItem.SLOT_GAP_DP)),
             padding = IrValue.Known(padding),
             alignment = Alignment(counter = IrValue.Known(if (isThreeLine) CounterAlignment.START else CounterAlignment.CENTER)),
             children = leading + texts + trailing,
@@ -130,40 +137,26 @@ class ListRowHandler : ComposableCallHandler {
         val trailing = HandlerExtractionUtils.extractSlot(call, "trailingIcon", context, positionalIndex = 4)
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations, positionalIndex = 7)
         val padding = if (contentPadding == IrValue.Absent) {
-            IrValue.Known(PaddingValues(startDp = MENU_ITEM_SIDE_DP, endDp = MENU_ITEM_SIDE_DP))
+            IrValue.Known(PaddingValues(startDp = Material3Defaults.MenuItem.SIDE_PADDING_DP, endDp = Material3Defaults.MenuItem.SIDE_PADDING_DP))
         } else {
             contentPadding
         }
 
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            spacing = IrValue.Known(Spacing.Uniform(MENU_ITEM_SLOT_GAP_DP)),
+            spacing = IrValue.Known(Spacing.Uniform(Material3Defaults.MenuItem.SLOT_GAP_DP)),
             padding = padding,
             alignment = Alignment(counter = IrValue.Known(CounterAlignment.CENTER)),
             children = leading + text + trailing,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.HUG),
                 vertical = IrValue.Known(SizingRule.HUG),
-                minHeight = IrValue.Known(DimensionValue.Literal(MENU_ITEM_MIN_HEIGHT_DP)),
-                minWidth = IrValue.Known(DimensionValue.Literal(MENU_ITEM_MIN_WIDTH_DP)),
-                maxWidth = IrValue.Known(DimensionValue.Literal(MENU_ITEM_MAX_WIDTH_DP))
+                minHeight = IrValue.Known(DimensionValue.Literal(Material3Defaults.MenuItem.MIN_HEIGHT_DP)),
+                minWidth = IrValue.Known(DimensionValue.Literal(Material3Defaults.MenuItem.MIN_WIDTH_DP)),
+                maxWidth = IrValue.Known(DimensionValue.Literal(Material3Defaults.MenuItem.MAX_WIDTH_DP))
             ),
             sourceLocation = location,
             name = "DropdownMenuItem"
         )
-    }
-
-    private companion object {
-        const val LIST_ITEM_SIDE_DP: Float = 16f
-        const val LIST_ITEM_SLOT_GAP_DP: Float = 16f
-        const val LIST_ITEM_VERTICAL_DP: Float = 8f
-        const val LIST_ITEM_THREE_LINE_VERTICAL_DP: Float = 12f
-        const val LIST_ITEM_ONE_LINE_MIN_HEIGHT_DP: Float = 56f
-        const val LIST_ITEM_THREE_LINE_MIN_HEIGHT_DP: Float = 88f
-        const val MENU_ITEM_SIDE_DP: Float = 12f
-        const val MENU_ITEM_SLOT_GAP_DP: Float = 12f
-        const val MENU_ITEM_MIN_HEIGHT_DP: Float = 48f
-        const val MENU_ITEM_MIN_WIDTH_DP: Float = 112f
-        const val MENU_ITEM_MAX_WIDTH_DP: Float = 280f
     }
 }

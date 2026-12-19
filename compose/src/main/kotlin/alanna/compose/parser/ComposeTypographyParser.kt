@@ -178,24 +178,11 @@ private fun isMaterial3Typography(call: KtCallExpression): Boolean {
     return call.containingKtFile.importDirectives.any { it.importedFqName?.asString() == fqName && it.aliasName == null }
 }
 
-/** Resolves the nominal weights and line heights of the standard Material 3 typography roles. */
-private fun material3Defaults(role: String?): ComposeTextStyle? = when (role) {
-    "displayLarge" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 64f)
-    "displayMedium" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 52f)
-    "displaySmall" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 44f)
-    "headlineLarge" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 40f)
-    "headlineMedium" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 36f)
-    "headlineSmall" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 32f)
-    "titleLarge" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 28f)
-    "titleMedium" -> ComposeTextStyle(fontWeight = 500, lineHeightSp = 24f)
-    "titleSmall", "labelLarge" -> ComposeTextStyle(fontWeight = 500, lineHeightSp = 20f)
-    "bodyLarge" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 24f)
-    "bodyMedium" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 20f)
-    "bodySmall" -> ComposeTextStyle(fontWeight = 400, lineHeightSp = 16f)
-    "labelMedium" -> ComposeTextStyle(fontWeight = 500, lineHeightSp = 16f)
-    "labelSmall" -> ComposeTextStyle(fontWeight = 500, lineHeightSp = 16f)
-    else -> null
-}
+/**
+ * Resolves the nominal weight and line height of a standard Material 3 typography role, e.g.
+ * `bodyLarge`, from [Material3Defaults.Typography]. Returns `null` for other names.
+ */
+private fun material3Defaults(role: String?): ComposeTextStyle? = role?.let(Material3Defaults.Typography.STYLES::get)
 
 /** Reads named text styles and preserves complete alternatives for conditional style arguments. */
 internal fun resolveTextStyle(expression: KtExpression?, context: TransformContext): ComposeTextStyle? {

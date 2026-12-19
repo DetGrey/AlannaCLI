@@ -41,7 +41,8 @@ object PreDiffDiagnosticMapper {
             LayoutDiagnostic(
                 ruleId = SUGGESTED_DIMENSION_TOKEN_WARNING,
                 severity = DiagnosticSeverity.WARNING,
-                message = "Dimension token '${warning.tokenName}' could not be statically resolved and used a suggested fallback of $formattedDp.",
+                message = "Dimension token '${warning.tokenName}' could not be read from the theme, so it was not compared. " +
+                    "Its name usually means $formattedDp.",
                 actual = warning.tokenName,
                 sourceLocation = warning.sourceLocation
             )

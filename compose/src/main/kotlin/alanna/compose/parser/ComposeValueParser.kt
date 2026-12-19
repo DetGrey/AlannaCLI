@@ -66,8 +66,10 @@ object ComposeValueParser {
     }
 
     /**
-     * Standard Material 3 8-dp grid spacing token values used as layout approximation suggestions
-     * when design token references cannot be resolved statically at compile time (FR-10, FR-11).
+     * Usual dp values for common spacing token names in an app's own theme, e.g. `AppSpacing.medium`
+     * is usually 16dp. These are a naming convention on the 8dp grid, not Material 3 values: Material 3
+     * has no spacing tokens. A value is only looked up when the token cannot be read from the project's
+     * theme, and it is only shown as a suggestion in a warning, never compared (FR-10, FR-11).
      */
     private val STANDARD_SPACING_TOKENS: Map<String, Float> = mapOf(
         "none" to 0f,
@@ -87,11 +89,11 @@ object ComposeValueParser {
      * when theme shape definitions are not explicitly parsed (FR-15, Rule 3).
      */
     private val STANDARD_SHAPE_TOKENS: Map<String, CornerRadius> = mapOf(
-        "extraSmall" to CornerRadius.all(4f),
-        "small" to CornerRadius.all(8f),
-        "medium" to CornerRadius.all(12f),
-        "large" to CornerRadius.all(16f),
-        "extraLarge" to CornerRadius.all(28f),
+        "extraSmall" to CornerRadius.all(Material3Defaults.Shapes.EXTRA_SMALL_DP),
+        "small" to CornerRadius.all(Material3Defaults.Shapes.SMALL_DP),
+        "medium" to CornerRadius.all(Material3Defaults.Shapes.MEDIUM_DP),
+        "large" to CornerRadius.all(Material3Defaults.Shapes.LARGE_DP),
+        "extraLarge" to CornerRadius.all(Material3Defaults.Shapes.EXTRA_LARGE_DP),
         "full" to CornerRadius.Circular
     )
 

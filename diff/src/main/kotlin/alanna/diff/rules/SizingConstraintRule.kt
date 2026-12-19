@@ -548,10 +548,9 @@ class SizingConstraintRule(
         // around a 17dp glyph. That box is the intended icon size, so the normal exact comparison is used.
         val glyphAxisDp = if (axis == SizingAxis.HORIZONTAL) designWidth else designHeight
         if (hasIconBoxSize(figma, axis, glyphAxisDp)) return false
-        val composeDp = when (val composeAxis = axis.select(compose)) {
-            IrValue.Absent -> DEFAULT_MATERIAL_ICON_BOX_DP
-            else -> (composeAxis.knownValue() as? SizingRule.FIXED)?.measure?.resolveDp()?.knownValue() ?: return false
-        }
+        // The Compose parser gives `Icon` and the selection controls their Material size, so a leaf
+        // without a fixed size has no size to compare.
+        val composeDp = (axis.select(compose).knownValue() as? SizingRule.FIXED)?.measure?.resolveDp()?.knownValue() ?: return false
 
         val figmaMax = maxOf(designWidth, designHeight)
         val minBoxDp = (figmaMax - ValidationContext.DESIGN_ROUNDING_DP).coerceAtLeast(0f)
@@ -1146,7 +1145,6 @@ class SizingConstraintRule(
         private const val WEIGHT_TOLERANCE: Float = 0.01f
         private const val VECTOR_ICON_BOX_MAX_RATIO: Float = 1.6f
         private const val MIN_STANDARD_ICON_BOX_DP: Float = 16f
-        private const val DEFAULT_MATERIAL_ICON_BOX_DP: Float = 24f
         private const val LARGE_SIMULATED_SPACE_BETWEEN_DP: Float = 24f
     }
 }

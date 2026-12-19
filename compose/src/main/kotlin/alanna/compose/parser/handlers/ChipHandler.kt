@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -80,8 +81,8 @@ class ChipHandler : ComposableCallHandler {
      */
     private fun defaultPaddingForChip(hasLeadingIcon: Boolean): PaddingValues =
         PaddingValues(
-            startDp = if (hasLeadingIcon) 8f else 16f,
-            endDp = 16f
+            startDp = if (hasLeadingIcon) Material3Defaults.Chip.LEADING_ICON_START_PADDING_DP else Material3Defaults.Chip.HORIZONTAL_PADDING_DP,
+            endDp = Material3Defaults.Chip.HORIZONTAL_PADDING_DP
         )
             .withContribution(PaddingEdge.TOP, MIN_HEIGHT_VERTICAL_INSET_UNKNOWN)
             .withContribution(PaddingEdge.BOTTOM, MIN_HEIGHT_VERTICAL_INSET_UNKNOWN)
@@ -114,7 +115,7 @@ class ChipHandler : ComposableCallHandler {
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
             themeTokens = context.themeTokens,
-            defaultRadius = CornerRadius.all(8f)
+            defaultRadius = CornerRadius.all(Material3Defaults.Chip.CORNER_RADIUS_DP)
         )
 
         val border = HandlerExtractionUtils.extractBorder(
@@ -146,7 +147,7 @@ class ChipHandler : ComposableCallHandler {
      * @return The default border, [IrValue.Absent] for a selected chip, or unknown for a variable state.
      */
     private fun defaultBorderForChip(call: KtCallExpression, calleeName: String): IrValue<BorderStroke> {
-        val unselected = IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outlineVariant")))
+        val unselected = IrValue.Known(BorderStroke(Material3Defaults.Outline.WIDTH_DP, ColorValue.TokenRef(Material3Defaults.Outline.COLOR)))
         if (calleeName !in SELECTABLE_CHIPS) return unselected
         return when (PsiExpressionUtils.findArgumentExpression(call, "selected")?.text) {
             "true" -> IrValue.Absent
@@ -159,6 +160,6 @@ class ChipHandler : ComposableCallHandler {
         /** Chips whose border depends on the `selected` argument. */
         val SELECTABLE_CHIPS: Set<String> = setOf("FilterChip", "InputChip")
         val MIN_HEIGHT_VERTICAL_INSET_UNKNOWN: IrValue<DimensionValue> =
-            IrValue.Unknown("Material chip centres its content in a 32dp minimum height")
+            IrValue.Unknown("Material chip centres its content in a ${Material3Defaults.Chip.MIN_HEIGHT_DP.toInt()}dp minimum height")
     }
 }

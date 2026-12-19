@@ -1,6 +1,7 @@
 package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeValueParser
+import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractSemanticColor
@@ -14,7 +15,9 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtCallableReferenceExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtPsiUtil
 
@@ -44,7 +47,8 @@ class VisualLeafHandler : ComposableCallHandler {
     /**
      * Reads a visual leaf. Material `HorizontalDivider` defaults to full-width horizontal sizing (`FILL`)
      * and its line thickness unless overridden by an explicit modifier. `Icon` calls default to
-     * 24dp x 24dp and also extract their foreground `tint` color.
+     * 24dp x 24dp and also extract their foreground `tint` color. Selection controls get their
+     * Material 3 size, e.g. 52dp x 32dp for `Switch`, and a 48dp touch target when they are clickable.
      *
      * @param call Kotlin PSI call expression for the leaf composable.
      * @param location 1-based source location of the call.
@@ -80,6 +84,7 @@ class VisualLeafHandler : ComposableCallHandler {
             "VerticalDivider" -> SizingConstraints(horizontal = extractDividerThickness(call, context))
             // Material `Icon` draws at 24dp x 24dp unless a size modifier on the call replaces it.
             "Icon" -> DEFAULT_ICON_CONSTRAINTS
+            in SELECTION_CONTROL_SIZES_DP -> selectionControlConstraints(call, calleeName, context)
             else -> SizingConstraints()
         }
 
@@ -114,6 +119,53 @@ class VisualLeafHandler : ComposableCallHandler {
     }
 
     /**
+     * Gives a selection control its Material 3 size and, when it is clickable, its touch target.
+     * `Checkbox(checked, onCheckedChange = { ... })` is 24dp x 24dp inside a 48dp touch target, while
+     * `Checkbox(checked, onCheckedChange = null)` is only 24dp, because Material reserves the touch
+     * target only for a control with a handler.
+     *
+     * @param call Selection control call expression.
+     * @param calleeName `Checkbox`, `TriStateCheckbox`, `RadioButton` or `Switch`.
+     * @param context Active transformation context carrying effective declarations.
+     * @return Fixed width and height, with the touch target when the handler is not `null`.
+     */
+    private fun selectionControlConstraints(
+        call: KtCallExpression,
+        calleeName: String,
+        context: TransformContext
+    ): SizingConstraints {
+        val (widthDp, heightDp) = SELECTION_CONTROL_SIZES_DP.getValue(calleeName)
+        return SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FIXED(widthDp)),
+            vertical = IrValue.Known(SizingRule.FIXED(heightDp)),
+            minimumInteractiveSizeDp = selectionControlTouchTarget(call, calleeName, context)
+        )
+    }
+
+    /**
+     * Reads whether the click handler of a selection control is `null`. The handler is the second
+     * argument: `onCheckedChange` for `Checkbox` and `Switch`, `onClick` for `TriStateCheckbox` and
+     * `RadioButton`. A lambda or function reference gives the touch target, `null` gives none, and a
+     * value that cannot be followed to either gives [IrValue.Unknown].
+     */
+    private fun selectionControlTouchTarget(
+        call: KtCallExpression,
+        calleeName: String,
+        context: TransformContext
+    ): IrValue<Float> {
+        val parameter = if (calleeName == "Checkbox" || calleeName == "Switch") "onCheckedChange" else "onClick"
+        val arg = PsiExpressionUtils.findArgumentExpression(call, parameter, positionalIndex = 1)
+            ?: return IrValue.Unknown("$calleeName click handler could not be read")
+        val handler = resolveLocalValue(arg, context)
+        return when {
+            handler.text == "null" -> IrValue.Absent
+            handler is KtLambdaExpression || handler is KtCallableReferenceExpression ->
+                IrValue.Known(Material3Defaults.MIN_INTERACTIVE_SIZE_DP)
+            else -> IrValue.Unknown("$calleeName click handler may be null")
+        }
+    }
+
+    /**
      * Extracts the foreground `tint` argument from a Compose `Icon(...)` call.
      *
      * - Omitted `tint` or `LocalContentColor.current` -> [IrValue.Unknown] (inherited at runtime).
@@ -123,7 +175,7 @@ class VisualLeafHandler : ComposableCallHandler {
     private fun extractIconTint(call: KtCallExpression, context: TransformContext): IrValue<ColorValue> {
         val arg = PsiExpressionUtils.findArgumentExpression(call, "tint", positionalIndex = 3)
             ?: return IrValue.Unknown("Icon tint is inherited from LocalContentColor")
-        val expr = resolveLocalColor(arg, context)
+        val expr = resolveLocalValue(arg, context)
 
         return when (expr.text) {
             in UNSPECIFIED_COLORS -> IrValue.Absent
@@ -136,11 +188,11 @@ class VisualLeafHandler : ComposableCallHandler {
     /**
      * Follows one local immutable `val` or bound parameter initializer if [expr] is a simple variable reference.
      *
-     * @param expr Raw color argument expression passed to `Icon`.
+     * @param expr Raw argument expression, e.g. the `tint` of `Icon` or the handler of `Checkbox`.
      * @param context Active transformation context carrying effective declarations.
      * @return Resolved initializer expression, or [expr] when no binding exists.
      */
-    private fun resolveLocalColor(expr: KtExpression, context: TransformContext): KtExpression {
+    private fun resolveLocalValue(expr: KtExpression, context: TransformContext): KtExpression {
         if (expr !is KtNameReferenceExpression) return expr
         val resolved = context.effectiveDeclarations[expr.getReferencedName()]
             ?: PsiExpressionUtils.resolveLocalValInitializer(expr)
@@ -150,13 +202,21 @@ class VisualLeafHandler : ComposableCallHandler {
 
     private companion object {
         // Material 3 `DividerDefaults.Thickness`.
-        const val DEFAULT_DIVIDER_THICKNESS_DP: Float = 1f
+        const val DEFAULT_DIVIDER_THICKNESS_DP: Float = Material3Defaults.Divider.THICKNESS_DP
 
         // Material 3 icons are 24dp, for example `Icon(painterResource(R.drawable.ic_info), null)` without
         // `Modifier.size(...)`. Vector drawables in the Material icon set use the same size.
         val DEFAULT_ICON_CONSTRAINTS = SizingConstraints(
-            horizontal = IrValue.Known(SizingRule.FIXED(24f)),
-            vertical = IrValue.Known(SizingRule.FIXED(24f))
+            horizontal = IrValue.Known(SizingRule.FIXED(Material3Defaults.Icon.SIZE_DP)),
+            vertical = IrValue.Known(SizingRule.FIXED(Material3Defaults.Icon.SIZE_DP))
+        )
+
+        // Drawn width and height of each selection control without a size modifier.
+        val SELECTION_CONTROL_SIZES_DP: Map<String, Pair<Float, Float>> = mapOf(
+            "Checkbox" to (Material3Defaults.Checkbox.SIZE_DP to Material3Defaults.Checkbox.SIZE_DP),
+            "TriStateCheckbox" to (Material3Defaults.Checkbox.SIZE_DP to Material3Defaults.Checkbox.SIZE_DP),
+            "RadioButton" to (Material3Defaults.RadioButton.SIZE_DP to Material3Defaults.RadioButton.SIZE_DP),
+            "Switch" to (Material3Defaults.Switch.WIDTH_DP to Material3Defaults.Switch.HEIGHT_DP)
         )
         val UNSPECIFIED_COLORS = setOf(
             "Color.Unspecified",
