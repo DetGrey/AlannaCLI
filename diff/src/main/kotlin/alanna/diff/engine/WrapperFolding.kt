@@ -384,6 +384,7 @@ internal fun foldSingleChildFigmaContainer(
  *    over the slot's weight and horizontal placement.
  * 4. A box that only adds side insets around one text, when [figma] is a text, e.g.
  *    `Box(Modifier.padding(horizontal = 16.dp)) { Text("Label") }` gives the text.
+ * 5. A section that can be expanded, drawn collapsed in the design (see [foldCollapsedSection]).
  *
  * Bails out whenever [figma] itself explicitly declares a two-layer structure with a non-neutral
  * inner container so 2-layer Figma vs 2-layer Compose components continue to match 1:1.
@@ -409,6 +410,8 @@ internal fun foldSingleChildComposeContainer(
             return compose
         }
     }
+
+    foldCollapsedSection(compose, figma)?.let { return it }
 
     var current: ContainerNode = compose
     var depth = 0
@@ -443,6 +446,60 @@ internal fun foldSingleChildComposeContainer(
         depth++
     }
     return current
+}
+
+/**
+ * Folds a section that can be expanded into its always-shown body when the design draws it
+ * collapsed. For example:
+ *
+ * ```kotlin
+ * Column(Modifier.background(...).padding(horizontal = 16.dp)) {
+ *     Row { Text("Pantry staples not added ($count)"); Icon(...) }
+ *     if (expanded) FlowRow { ... }
+ * }
+ * ```
+ *
+ * against a design row with the label and an expand icon. The column keeps its own style, padding
+ * and size, and takes the row's direction, alignment, spacing and children, like a `Card` folded into
+ * its `Row`.
+ *
+ * This applies when [compose] is a layout container with exactly one child that is always shown,
+ * a container, and every other child can be empty (an `if` without `else`, or a branch without
+ * content). The design must draw only that child: below its frames with a single frame child, such
+ * as `Pantry staples > Expandable section header`, it has as many children as the shown child, and
+ * it fits the folded section at least as well as the whole section. A design of the
+ * expanded state, or a row with `if (showDivider) Divider()` where the design draws the divider,
+ * keeps the section whole.
+ *
+ * @param compose Compose container paired with [figma].
+ * @param figma Design node, or `null` when there is none.
+ * @return The folded section, or `null` when the pattern does not apply.
+ */
+private fun foldCollapsedSection(compose: ContainerNode, figma: LayoutNode?): ContainerNode? {
+    if (figma !is ContainerNode || compose.role != ContainerRole.LAYOUT) return null
+    if (compose.isOverlay || compose.isScrollable) return null
+    val children = filterVisualComposeNodes(compose.children)
+    if (children.size < 2) return null
+    val shown = children.filterNot { it.isOptional || (it is ChoiceNode && it.hasEmptyAlternative) }
+    val body = shown.singleOrNull() as? ContainerNode ?: return null
+    if (body.isOverlay) return null
+    val folded = compose.copy(
+        direction = body.direction,
+        spacing = body.spacing,
+        spacingLocations = body.spacingLocations,
+        alignment = body.alignment,
+        padding = combineComposePadding(compose.padding, body.padding),
+        paddingLocations = mergePaddingLocations(compose.paddingLocations, body.paddingLocations),
+        children = body.children,
+        flow = body.flow,
+        constraints = mergeComposeSurfaceConstraints(compose.constraints, body.constraints)
+    )
+    // Look past design frames that only wrap one frame, e.g. a section around its header row.
+    var shownDesign: ContainerNode = figma
+    while (true) shownDesign = shownDesign.children.singleOrNull() as? ContainerNode ?: break
+    if (shownDesign.children.size != filterVisualComposeNodes(body.children).size) return null
+    val foldedScore = NodeSimilarityScorer.scoreNodePair(shownDesign, folded)
+    return folded.takeIf { foldedScore >= NodeSimilarityScorer.scoreNodePair(shownDesign, compose) }
 }
 
 /**

@@ -1,5 +1,6 @@
 package alanna.diff.engine
 
+import alanna.core.ir.TextSourceKind
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
@@ -197,5 +198,36 @@ class RepeatNodeMatcherTest {
         assertEquals(2, result.consumedFigmaCount)
         assertEquals("Item 1", assertIs<TextNode>(result.matchedGroups[0].single()).text)
         assertEquals("Item 2", assertIs<TextNode>(result.matchedGroups[1].single()).text)
+    }
+
+    /**
+     * An optional section after a loop, e.g. `if (staples.isNotEmpty()) PantrySection()`, takes the
+     * last design node when its template text explains the design label and the loop item does not.
+     */
+    @ParameterizedTest(name = "template beginning recorded: {0}, consumed {1}")
+    @CsvSource("true, 2", "false, 3")
+    fun `leaves the last design node to an optional section whose text explains it`(
+        hasTemplatePrefix: Boolean,
+        expectedConsumed: Int
+    ) {
+        val pantryText = TextNode("\"Pantry staples not added (\$count)\"", IrValue.Known(14f), textSourceKind = TextSourceKind.EXPRESSION)
+        val category = card("Item").copy(
+            children = listOf(TextNode("category.title", IrValue.Known(14f), textSourceKind = TextSourceKind.EXPRESSION))
+        )
+        val pantry = card("Item").copy(children = listOf(pantryText), isOptional = true)
+        val hints = ComposeMatchHintsBuilder().apply {
+            if (hasTemplatePrefix) recordTextPrefix(pantryText.text, "Pantry staples not added (")
+        }.build()
+
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(category), count = IrValue.Unknown()),
+            remainingFigma = listOf(card("Fruits"), card("Meat"), card("Pantry staples not added (4)")),
+            requiredTrailingSlots = 0,
+            nextRequiredSibling = null,
+            matchHints = LayoutMatchHints(compose = hints),
+            nextOptionalSibling = pantry
+        )
+
+        assertEquals(expectedConsumed, result.consumedFigmaCount)
     }
 }

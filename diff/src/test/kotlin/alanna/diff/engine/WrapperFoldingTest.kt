@@ -455,4 +455,49 @@ class WrapperFoldingTest {
 
         assertEquals(bounds.copy(horizontal = IrValue.Known(SizingRule.FILL())), folded.constraints)
     }
+
+    private val expandHeader = ContainerNode(
+        IrValue.Known(LayoutDirection.HORIZONTAL),
+        name = "Row",
+        role = ContainerRole.LAYOUT,
+        children = listOf(TextNode("Pantry staples", IrValue.Known(14f)), LeafNode(LeafKind.ICON))
+    )
+
+    private fun expandableSection(optionalChild: LayoutNode) = ContainerNode(
+        IrValue.Known(LayoutDirection.VERTICAL),
+        name = "Column",
+        role = ContainerRole.LAYOUT,
+        children = listOf(expandHeader, optionalChild)
+    )
+
+    private val collapsedDesign = ContainerNode(
+        IrValue.Known(LayoutDirection.HORIZONTAL),
+        name = "Pantry staples",
+        children = listOf(TextNode("Pantry staples", IrValue.Known(14f)), LeafNode(LeafKind.ICON))
+    )
+
+    /**
+     * A section with `if (expanded) FlowRow { ... }` is compared as its header row when the design
+     * draws it collapsed, also when the design wraps the row in a section frame.
+     */
+    @ParameterizedTest(name = "design wrapped in a section frame: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `folds an expandable section into its header for a collapsed design`(isWrapped: Boolean) {
+        val chips = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), isOptional = true, children = listOf(TextNode("Salt", IrValue.Known(14f))))
+        val design = if (isWrapped) collapsedDesign.copy(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(collapsedDesign)) else collapsedDesign
+
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(expandableSection(chips), design))
+
+        assertEquals(expandHeader.children, folded.children)
+    }
+
+    /** A row with `if (showDivider) Divider()` stays whole when the design also draws the divider. */
+    @Test
+    fun `keeps a section whole when the design draws its optional child`() {
+        val divider = LeafNode(LeafKind.DIVIDER, isOptional = true)
+        val section = expandableSection(divider)
+        val design = collapsedDesign.copy(children = collapsedDesign.children + LeafNode(LeafKind.DIVIDER))
+
+        assertSame(section, foldSingleChildComposeContainer(section, design))
+    }
 }

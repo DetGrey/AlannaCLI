@@ -3,13 +3,16 @@ package alanna.diff.engine
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.knownValue
@@ -521,6 +524,13 @@ internal class SequentialChildAligner(
             steps.add(unmatchedComposeStep(compose.removeFirst()))
             return 0
         }
+        // A plain `Column { Header(); Pager() }` can group what the design lays out as two siblings.
+        val spreadChildren = childrenSpreadOverSiblings(figma, figmaIndex, composeNode, compose.nextOrNull(), matchHints, isTopAppBarParent)
+        if (spreadChildren != null) {
+            compose.removeFirst()
+            compose.prepend(spreadChildren)
+            return 0
+        }
 
         val nextFigma = figma.getOrNull(figmaIndex + 1)
         val nextCompose = compose.nextOrNull()
@@ -573,6 +583,132 @@ internal class SequentialChildAligner(
             isTopAppBarParent = isTopAppBarParent
         )
         return 1
+    }
+
+    /**
+     * Returns the children of [composeNode] when they should be aligned one by one with the design
+     * siblings starting at [figmaIndex], instead of the container being paired with one design node.
+     * For example, `Column { Row(); LazyColumn() }` against design siblings `Week header` and
+     * `Week page`: the row pairs with the header and the list with the page.
+     *
+     * This holds when all of the following are true:
+     * - [composeNode] is a layout container without styling, such as a plain `Column`, `Row` or `Box`.
+     * - It has at least two visible children, each a plain node, and enough design siblings remain.
+     * - Each child can be paired with the design sibling at its position without a conflict.
+     * - The children's scores add up to more than the container's score against the first sibling.
+     * - [nextCompose] does not fit one of those later design siblings better than the child does.
+     *
+     * The container's padding moves to the children it insets (see [withParentPadding]). Its
+     * spacing is not compared.
+     *
+     * @param figma Design siblings.
+     * @param figmaIndex Index of the design sibling the container would pair with.
+     * @param composeNode Compose node at the head of the queue.
+     * @param nextCompose Compose sibling after [composeNode], if any.
+     * @param matchHints Hints used to fold wrappers.
+     * @param isTopAppBarParent Whether the parent is a top app bar.
+     * @return The children to align in place of [composeNode], or `null` to keep the container whole.
+     */
+    private fun childrenSpreadOverSiblings(
+        figma: List<LayoutNode>,
+        figmaIndex: Int,
+        composeNode: LayoutNode,
+        nextCompose: LayoutNode?,
+        matchHints: LayoutMatchHints,
+        isTopAppBarParent: Boolean
+    ): List<LayoutNode>? {
+        if (composeNode !is ContainerNode || composeNode.role != ContainerRole.LAYOUT) return null
+        if (composeNode.style != StyleProperties() || composeNode.isOverlay || composeNode.isScrollable) return null
+        val children = filterVisualComposeNodes(composeNode.children)
+        if (children.size < 2 || figmaIndex + children.size > figma.size) return null
+        if (children.any { it is ChoiceNode || it is RepeatNode || it.isOptional }) return null
+        val hasPadding = composeNode.padding != IrValue.Absent && composeNode.padding != IrValue.Known(PaddingValues())
+        if (hasPadding && children.any { it !is ContainerNode }) return null
+
+        var childrenScore = 0
+        for ((offset, child) in children.withIndex()) {
+            val (design, compose) = preparePair(figma[figmaIndex + offset], child, matchHints, isTopAppBarParent)
+            val evidence = comparePreparedSiblings(design, compose, matchHints)
+            if (evidence == SiblingMatchEvidence.INCOMPATIBLE_TYPES) return null
+            if (design is ContainerNode && compose is ContainerNode &&
+                isUnmatchedContainerConflict(design, compose, evidence)
+            ) {
+                return null
+            }
+            val childScore = scorer.scoreNodePair(design, compose)
+            childrenScore += childScore
+            // The next Compose sibling may be the real partner of a later design sibling.
+            if (offset > 0 && nextCompose != null) {
+                val (nextDesign, next) = preparePair(figma[figmaIndex + offset], nextCompose, matchHints, isTopAppBarParent)
+                if (comparePreparedSiblings(nextDesign, next, matchHints).isCompatibleWithoutConflict &&
+                    scorer.scoreNodePair(nextDesign, next) >= childScore
+                ) {
+                    return null
+                }
+            }
+        }
+        val (design, whole) = preparePair(figma[figmaIndex], composeNode, matchHints, isTopAppBarParent)
+        if (childrenScore <= scorer.scoreNodePair(design, whole)) return null
+        if (!hasPadding) return children
+        return children.mapIndexed { index, child ->
+            withParentPadding(child as ContainerNode, composeNode, isFirst = index == 0, isLast = index == children.lastIndex)
+        }
+    }
+
+    /**
+     * Adds the padding of an opened [parent] to the edges of [child] that it insets. In a `Column`,
+     * the start and end padding inset every child, the top padding only the first and the bottom
+     * padding only the last; a `Row` swaps the axes, and a `Box` insets every child on every edge.
+     * For example, `Column(Modifier.padding(horizontal = 8.dp)) { Row(); Pager() }` gives both
+     * children 8dp more at the start and end. Unknown parent padding makes the child's padding unknown.
+     *
+     * @param child Child of [parent] that will be aligned on its own.
+     * @param parent Opened container.
+     * @param isFirst Whether [child] is the first visible child.
+     * @param isLast Whether [child] is the last visible child.
+     * @return [child] with the inherited padding added.
+     */
+    private fun withParentPadding(child: ContainerNode, parent: ContainerNode, isFirst: Boolean, isLast: Boolean): ContainerNode {
+        val padding = parent.padding as? IrValue.Known
+            ?: return child.copy(padding = parent.padding as? IrValue.Unknown ?: IrValue.Unknown("Parent padding is unknown"))
+        val direction = parent.direction.knownValue()
+        val insetEdges = PaddingEdge.entries.filter { edge ->
+            val isHorizontalEdge = edge == PaddingEdge.START || edge == PaddingEdge.END
+            val isLeadingEdge = edge == PaddingEdge.START || edge == PaddingEdge.TOP
+            // An edge on the layout axis only insets the first or last child.
+            val isOnLayoutAxis = when (direction) {
+                LayoutDirection.VERTICAL -> !isHorizontalEdge
+                LayoutDirection.HORIZONTAL -> isHorizontalEdge
+                else -> false
+            }
+            !isOnLayoutAxis || (isLeadingEdge && isFirst) || (!isLeadingEdge && isLast)
+        }
+        val inherited = insetEdges.fold(PaddingValues()) { total, edge ->
+            val withLiteral = total.withContribution(edge, IrValue.Known(DimensionValue.Literal(padding.value.baseLiteralDp(edge))))
+            padding.value.contributions[edge].orEmpty().fold(withLiteral) { acc, term -> acc.withContribution(edge, term) }
+        }
+        val combined = when (val own = child.padding) {
+            is IrValue.Known -> IrValue.Known(own.value + inherited)
+            IrValue.Absent -> IrValue.Known(inherited)
+            is IrValue.Unknown -> own
+        }
+        return child.copy(padding = combined)
+    }
+
+    /** Folds single-child wrappers on both sides, as [compareCandidates] does, and returns the pair. */
+    private fun preparePair(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        matchHints: LayoutMatchHints,
+        isTopAppBarParent: Boolean
+    ): Pair<LayoutNode, LayoutNode> {
+        val effectiveCompose = foldSingleChildComposeContainer(
+            compose = compose,
+            figma = figma,
+            matchHints = matchHints,
+            isTopAppBarSlot = isTopAppBarParent
+        )
+        return unwrapOrFoldFigmaWrapper(figma, effectiveCompose, matchHints) to effectiveCompose
     }
 
     /**

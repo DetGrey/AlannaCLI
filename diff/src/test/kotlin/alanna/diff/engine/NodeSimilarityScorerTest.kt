@@ -1,5 +1,6 @@
 package alanna.diff.engine
 
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -158,5 +159,30 @@ class NodeSimilarityScorerTest {
         }
 
         assertFalse(NodeSimilarityScorer.isFloatingActionButtonPair(design, compose))
+    }
+
+    /**
+     * Text evidence counts a shared literal text and a design label that starts with the fixed
+     * beginning of a Compose template, e.g. "Total (4)" against `"Total ($count)"`.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "literal text, Total, LITERAL, '', 1",
+        "template beginning, Total (\$count), EXPRESSION, Total (, 1",
+        "unrelated text, Other, LITERAL, '', 0"
+    )
+    fun `counts the design labels a Compose text explains`(
+        case: String,
+        composeText: String,
+        sourceKind: TextSourceKind,
+        prefix: String,
+        expected: Int
+    ) {
+        val text = TextNode(composeText, IrValue.Known(14f), textSourceKind = sourceKind)
+        val hints = ComposeMatchHintsBuilder().apply { if (prefix.isNotEmpty()) recordTextPrefix(composeText, prefix) }.build()
+        val design = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(TextNode(if (sourceKind == TextSourceKind.LITERAL) "Total" else "Total (4)", IrValue.Known(14f))))
+        val compose = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text))
+
+        assertEquals(expected, NodeSimilarityScorer.countTextEvidence(design, compose, hints))
     }
 }

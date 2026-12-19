@@ -538,10 +538,11 @@ class ChildAlignmentStrategyTest {
     }
 
     /**
-     * Verifies that Auto Layout frames (Known direction) do not unwrap Compose wrapper containers.
+     * Verifies that Auto Layout frames (Known direction) do not use the free-layout unwrapping of
+     * Compose wrapper containers. Opening a plain container in order is tested separately.
      */
     @Test
-    fun `keeps strict sibling matching without unwrapping wrappers on Auto Layout frames`() {
+    fun `does not flag unwrapped Compose wrappers on Auto Layout frames`() {
         val header = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             name = "Header",
@@ -565,13 +566,6 @@ class ChildAlignmentStrategyTest {
         )
 
         assertFalse(result.unwrappedComposeWrappers)
-        assertEquals(
-            listOf(
-                ChildAlignmentStep.MatchedPair(header, wrapper),
-                ChildAlignmentStep.UnmatchedFigma(footer)
-            ),
-            result.steps
-        )
     }
 
     /**
@@ -1321,5 +1315,75 @@ class ChildAlignmentStrategyTest {
         val steps = strategy.align(listOf(topBar, content, bottomBar), listOf(topBar, list, bottomBar))
 
         assertFalse(ChildAlignmentStep.MatchedPair(content, list) in steps)
+    }
+
+    private val weekHeader = ContainerNode(
+        IrValue.Known(LayoutDirection.HORIZONTAL),
+        name = "Week header",
+        children = listOf(TextNode("Week view", IrValue.Known(14f)), LeafNode(LeafKind.ICON))
+    )
+    private val weekPage = ContainerNode(
+        IrValue.Known(LayoutDirection.VERTICAL),
+        name = "Week page",
+        children = listOf(TextNode("Mon 14", IrValue.Known(14f)), TextNode("Tue 15", IrValue.Known(14f)))
+    )
+    private val composeHeader = weekHeader.copy(name = "Row", role = ContainerRole.LAYOUT)
+    private val composePage = weekPage.copy(name = "Column", role = ContainerRole.LAYOUT)
+
+    private fun plainColumn(
+        padding: IrValue<PaddingValues> = IrValue.Known(PaddingValues()),
+        style: StyleProperties = StyleProperties()
+    ) = ContainerNode(
+        IrValue.Known(LayoutDirection.VERTICAL),
+        padding = padding,
+        style = style,
+        name = "Column",
+        role = ContainerRole.LAYOUT,
+        children = listOf(composeHeader, composePage)
+    )
+
+    /** A plain `Column { Row(); Column() }` is opened when its children fit two design siblings in order. */
+    @Test
+    fun `opens a plain container whose children fit consecutive design siblings`() {
+        val steps = strategy.align(listOf(weekHeader, weekPage), listOf(plainColumn()))
+
+        assertEquals(
+            listOf(ChildAlignmentStep.MatchedPair(weekHeader, composeHeader), ChildAlignmentStep.MatchedPair(weekPage, composePage)),
+            steps
+        )
+    }
+
+    /** A container that paints, or a design with one sibling, keeps the Compose container whole. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["painted container", "one design sibling"])
+    fun `keeps a container whole when it paints or the design has one sibling`(case: String) {
+        val paint = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFFFF"))))
+        val column = if (case == "painted container") plainColumn(style = paint) else plainColumn()
+        val design = if (case == "painted container") listOf(weekHeader, weekPage) else listOf(weekHeader)
+
+        val steps = strategy.align(design, listOf(column))
+
+        assertEquals(ChildAlignmentStep.MatchedPair(weekHeader, column), steps.first())
+    }
+
+    /**
+     * The padding of an opened `Column` insets each child on the start and end edges, the first child
+     * at the top and the last child at the bottom.
+     */
+    @ParameterizedTest(name = "child {0}")
+    @CsvSource("0, 4, 8, 0, 8", "1, 0, 8, 6, 8")
+    fun `moves the opened container padding onto the children it insets`(
+        childIndex: Int,
+        expectedTop: Float,
+        expectedStart: Float,
+        expectedBottom: Float,
+        expectedEnd: Float
+    ) {
+        val padding = IrValue.Known(PaddingValues(topDp = 4f, startDp = 8f, bottomDp = 6f, endDp = 8f))
+
+        val steps = strategy.align(listOf(weekHeader, weekPage), listOf(plainColumn(padding = padding)))
+
+        val compose = assertIs<ContainerNode>(assertIs<ChildAlignmentStep.MatchedPair>(steps[childIndex]).compose)
+        assertEquals(IrValue.Known(PaddingValues(expectedTop, expectedStart, expectedBottom, expectedEnd)), compose.padding)
     }
 }

@@ -107,6 +107,14 @@ class RepeatNodeMatcher(
             ) {
                 break
             }
+            // An optional section right after the loop, e.g. `if (staples.isNotEmpty()) item { Staples() }`,
+            // reserves no design slot. It can still own the last design node the loop could take.
+            if (nextRequiredSibling == null && nextOptionalSibling != null &&
+                isLastCompatibleGroup(remainingFigma, cursor + templateSize, template, matchHints) &&
+                fitsOptionalSiblingBetter(candidateGroup.first(), template.first(), nextOptionalSibling, matchHints)
+            ) {
+                break
+            }
 
             val normalizedGroup = candidateGroup.mapIndexed { index, figmaNode ->
                 val effectiveTemplate = foldSingleChildComposeContainer(template[index], figmaNode, matchHints)
@@ -140,6 +148,64 @@ class RepeatNodeMatcher(
         val templateDirection = template.direction.knownValue() ?: return false
         return direction != templateDirection && direction == heading.direction.knownValue()
     }
+    /**
+     * Returns `true` when the group the loop is about to take is the last one it can take, because
+     * the design nodes after it cannot form another loop item: too few are left, or they do not fit
+     * [template].
+     *
+     * Example: a loop of category sections against the design `[Fruits, Meat, Pantry staples]`.
+     * When the loop is about to take `Pantry staples`, no design node is left after it, so this
+     * returns `true`.
+     *
+     * @param remainingFigma Design nodes the loop can still take.
+     * @param nextStart Index in [remainingFigma] right after the group the loop is about to take.
+     * @param template Compose nodes of one loop item.
+     * @param matchHints Hints used to compare design and Compose nodes.
+     * @return `true` when no further loop item can start at [nextStart].
+     */
+    private fun isLastCompatibleGroup(
+        remainingFigma: List<LayoutNode>,
+        nextStart: Int,
+        template: List<LayoutNode>,
+        matchHints: LayoutMatchHints
+    ): Boolean {
+        if (nextStart + template.size > remainingFigma.size) return true
+        return !isCompatibleGroup(remainingFigma.subList(nextStart, nextStart + template.size), template, matchHints)
+    }
+
+    /**
+     * Returns `true` when the optional sibling after the loop fits [figmaNode] better than the loop
+     * template does: a higher score, or an equal score with more design labels explained by its
+     * texts. For example, a design `Pantry staples` section scores the same against a category
+     * template and a pantry section, but only the pantry section's `"Pantry staples not added ($count)"`
+     * explains its label.
+     *
+     * @param figmaNode Design node the loop would take next.
+     * @param templateHead First node of the loop template.
+     * @param optionalSibling Optional Compose sibling declared right after the loop.
+     * @param matchHints Hints used to fold wrappers and read template beginnings.
+     * @return `true` when [optionalSibling] should own [figmaNode].
+     */
+    private fun fitsOptionalSiblingBetter(
+        figmaNode: LayoutNode,
+        templateHead: LayoutNode,
+        optionalSibling: LayoutNode,
+        matchHints: LayoutMatchHints
+    ): Boolean {
+        val sibling = foldSingleChildComposeContainer(optionalSibling, figmaNode, matchHints)
+        val siblingFigma = unwrapOrFoldFigmaWrapper(figmaNode, sibling, matchHints)
+        val siblingScore = scorer.scoreNodePair(siblingFigma, sibling)
+        if (siblingScore <= 0) return false
+        val template = foldSingleChildComposeContainer(templateHead, figmaNode, matchHints)
+        val templateFigma = unwrapOrFoldFigmaWrapper(figmaNode, template, matchHints)
+        val templateScore = scorer.scoreNodePair(templateFigma, template)
+        if (siblingScore != templateScore) return siblingScore > templateScore
+        if (siblingFigma !is ContainerNode || sibling !is ContainerNode) return false
+        if (templateFigma !is ContainerNode || template !is ContainerNode) return false
+        return scorer.countTextEvidence(siblingFigma, sibling, matchHints.compose) >
+            scorer.countTextEvidence(templateFigma, template, matchHints.compose)
+    }
+
     private fun resolveMaxIterations(count: IrValue<Int>): Int = when (count) {
         is IrValue.Known -> count.value.coerceAtLeast(0)
         is IrValue.Unknown, IrValue.Absent -> Int.MAX_VALUE

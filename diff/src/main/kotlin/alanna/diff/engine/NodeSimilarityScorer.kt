@@ -269,6 +269,23 @@ object NodeSimilarityScorer {
     }
 
     /**
+     * Counts the design labels in [design] that a text in [compose] explains: an equal literal text,
+     * or a design label that starts with the fixed beginning of a Compose template, e.g.
+     * "Pantry staples not added (4)" against `"Pantry staples not added ($count)"`.
+     *
+     * @param design Design container.
+     * @param compose Compose container.
+     * @param hints Compose hints holding the fixed beginnings of templates.
+     * @return The number of shared literal texts plus the number of template beginnings found in a design label.
+     */
+    internal fun countTextEvidence(design: ContainerNode, compose: ContainerNode, hints: ComposeMatchHints): Int {
+        val labels = collectKnownTexts(design, maxDepth = MAX_TEMPLATE_LABEL_DEPTH)
+        if (labels.isEmpty()) return 0
+        val prefixes = collectTemplatePrefixes(compose, hints)
+        return countSharedKnownTexts(design, compose) + prefixes.count { prefix -> labels.any { it.startsWith(prefix) } }
+    }
+
+    /**
      * Looks for two distinct design labels explained by two distinct literal beginnings of Compose templates.
      * Used only when a grouped screen section has no unique exact text match.
      */
