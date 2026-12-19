@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Figma frame, component, instance or rectangle without `cornerRadius` has square corners, because Figma leaves the field out when the radius is 0. When the layer has a visible fill or stroke, its corner radius is compared as 0dp, so `RoundedCornerShape(8.dp)` against a square card is reported. Before, the radius was unknown and not compared. A layer without fill or stroke, such as the frame around an icon button, has no visible corners, so its radius is not compared. Groups, vectors and ellipses without a radius have none. Square corners do not count as decoration, so a square frame is still treated as a plain layout frame.
+- A Figma Auto Layout frame without `primaryAxisAlignItems` or `counterAxisAlignItems` is aligned to the start, because Figma leaves out the default `MIN`. Its alignment is compared. Before, it was unknown and not compared.
+- An alignment is not reported when it cannot move any child in the design:
+  - on the main axis, when a child fills that axis, e.g. a title with `layoutGrow: 1` in a top bar;
+  - on the cross axis, when every child fills it, e.g. two 40dp buttons in a 40dp row. Before, this only applied to a single child.
+- An icon frame whose padding is folded into a fixed size, e.g. a 20dp icon with 2dp padding against `Box(Modifier.size(24.dp))`, is centred on each axis where its padding is equal on both sides. Before, the frame kept its start alignment, so a centred `Box` was reported.
 - Default values of Material 3 components follow Material 3 1.4.0, so a component that leaves them at their defaults no longer gets findings against a design that uses them. The values and their sources are listed in `docs/material3-defaults.md`.
   - `OutlinedCard`, `OutlinedButton` and unselected chips have a 1dp `outlineVariant` border instead of `outline`.
   - A selected `FilterChip` or `InputChip` has no border. When `selected` is a variable, the border is not compared.

@@ -19,6 +19,7 @@ import alanna.figma.model.FigmaNode
 import alanna.figma.model.FigmaPrimaryAxisAlign
 import alanna.figma.model.FigmaTextNode
 import alanna.figma.model.FigmaVectorNode
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
@@ -73,11 +74,13 @@ class FigmaConstraintNormalizerTest {
     }
 
     /**
-     * Checks that `normalizeAlignment` maps Figma primary and counter axis alignment tokens.
+     * Checks that `normalizeAlignment` maps Figma primary and counter axis alignment tokens, and reads a
+     * missing axis on an Auto Layout frame as Figma's default `MIN`.
      */
     @ParameterizedTest(name = "primary={0}, counter={1} -> {2}/{3}")
     @CsvSource(
-        "NULL, NULL, NULL, NULL",
+        "NULL, NULL, START, START",
+        "NULL, CENTER, START, CENTER",
         "MIN, CENTER, START, CENTER",
         "CENTER, MAX, CENTER, END",
         "MAX, MIN, END, START",
@@ -299,6 +302,17 @@ class FigmaConstraintNormalizerTest {
                 FigmaLayoutMode.VERTICAL,
                 SizingConstraints(horizontal = IrValue.Unknown("Figma sizing rule could not be established"), vertical = IrValue.Unknown("Figma sizing rule could not be established"))
             )
+        )
+    }
+
+    /**
+     * Checks that a node without Auto Layout and without alignment fields has no alignment.
+     */
+    @Test
+    fun `normalizeAlignment leaves missing axes absent without Auto Layout`() {
+        assertEquals(
+            Alignment(IrValue.Absent, IrValue.Absent),
+            FigmaConstraintNormalizer.normalizeAlignment(null, null, hasLayout = false)
         )
     }
 }

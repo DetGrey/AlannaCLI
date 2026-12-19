@@ -529,15 +529,18 @@ class SizingConstraintRule(
 
     /**
      * Returns `true` when [node] carries no visual surface decoration (using `DesignSectionHints`
-     * for Figma frames when available, and otherwise checking for absent background, border, and
-     * known corner radius).
+     * for Figma frames when available, and otherwise checking for absent background and border and
+     * no rounded corners). Square corners, e.g. a Figma frame without `cornerRadius`, are no decoration.
      */
     private fun isUndecoratedNode(node: LayoutNode, matchHints: LayoutMatchHints): Boolean {
         val hint = matchHints.findDesignSection(node)
         if (hint != null) return hint.isUndecoratedFrame
+        // An unknown or absent radius counts as square, like a known radius of 0.
+        val radius = node.style.cornerRadius.knownValue()
+        val hasRoundedCorners = radius != null && !radius.isZero
         return node.style.background == IrValue.Absent &&
             node.style.border == IrValue.Absent &&
-            node.style.cornerRadius !is IrValue.Known
+            !hasRoundedCorners
     }
 
     /**

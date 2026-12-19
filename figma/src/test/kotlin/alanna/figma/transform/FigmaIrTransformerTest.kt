@@ -1501,4 +1501,57 @@ class FigmaIrTransformerTest {
         val edges = border.knownValue()?.edges?.map { it.name }?.sorted()?.joinToString(" ") ?: "all"
         assertEquals(expected, edges)
     }
+
+    /**
+     * Checks that a missing corner radius on a filled layer is 0 on layers with a radius of their own
+     * and absent on others, because Figma leaves `cornerRadius` out when the corners are square.
+     */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(
+        "FRAME, 0", "COMPONENT, 0", "COMPONENT_SET, 0", "INSTANCE, 0", "RECTANGLE, 0",
+        "GROUP, absent", "VECTOR, absent", "ELLIPSE, absent", "BOOLEAN_OPERATION, absent"
+    )
+    fun `reads a missing corner radius as 0 or absent by layer type`(type: String, expected: String) {
+        val label = FigmaTextNode(id = "1:2", name = "Label", characters = "Label")
+        val fill = listOf(FigmaPaint(type = FigmaPaintType.SOLID, color = FigmaColor(r = 1f, a = 1f)))
+        val node: FigmaNode = when (type) {
+            "INSTANCE" -> FigmaInstanceNode(
+                id = "1:1", name = type, layoutMode = FigmaLayoutMode.VERTICAL, fills = fill, children = listOf(label)
+            )
+            "RECTANGLE", "VECTOR", "ELLIPSE" -> FigmaVectorNode(id = "1:1", name = type, type = type, fills = fill)
+            else -> FigmaFrameNode(
+                id = "1:1", name = type, type = type, layoutMode = FigmaLayoutMode.VERTICAL, fills = fill, children = listOf(label)
+            )
+        }
+
+        val radius = FigmaIrTransformer.toPreliminaryIr(node, requireAutoLayout = false).style.cornerRadius
+
+        assertEquals(if (expected == "0") IrValue.Known(CornerRadius.all(0f)) else IrValue.Absent, radius)
+    }
+
+    /**
+     * Checks that a frame without a radius is square only when it paints a fill or a stroke. Without
+     * paint the corners cannot be seen, e.g. the frame around an icon button, so the radius is absent.
+     */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource("fill, 0", "stroke, 0", "hidden fill, absent", "none, absent")
+    fun `reads a missing frame corner radius as 0 only when the frame is painted`(paint: String, expected: String) {
+        val solid = FigmaPaint(type = FigmaPaintType.SOLID, color = FigmaColor(r = 1f, a = 1f))
+        val frame = FigmaFrameNode(
+            id = "1:1",
+            name = "Back",
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
+            fills = when (paint) {
+                "fill" -> listOf(solid)
+                "hidden fill" -> listOf(solid.copy(visible = false))
+                else -> emptyList()
+            },
+            strokes = if (paint == "stroke") listOf(solid) else emptyList(),
+            children = listOf(FigmaTextNode(id = "1:2", name = "Label", characters = "Label"))
+        )
+
+        val radius = FigmaIrTransformer.toPreliminaryIr(frame, requireAutoLayout = false).style.cornerRadius
+
+        assertEquals(if (expected == "0") IrValue.Known(CornerRadius.all(0f)) else IrValue.Absent, radius)
+    }
 }

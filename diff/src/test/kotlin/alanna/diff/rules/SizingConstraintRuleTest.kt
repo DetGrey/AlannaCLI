@@ -1,5 +1,6 @@
 package alanna.diff.rules
 
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
@@ -1157,15 +1158,16 @@ class SizingConstraintRuleTest {
     }
 
     /**
-     * Verifies that Figma containers whose cornerRadius/elevationDp are Unknown (without DesignSectionHints)
-     * still qualify as undecorated for implicit horizontal FILL matching.
+     * Verifies that Figma containers with square or unknown corners and unknown elevation (without
+     * DesignSectionHints) still qualify as undecorated for implicit horizontal FILL matching.
      */
-    @Test
-    fun `treats Figma node with Unknown cornerRadius and elevation as undecorated for implicit FILL`() {
+    @ParameterizedTest(name = "square corners={0}")
+    @ValueSource(booleans = [true, false])
+    fun `treats Figma node with square or unknown corners and unknown elevation as undecorated for implicit FILL`(square: Boolean) {
         val figma = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             style = StyleProperties(
-                cornerRadius = IrValue.Unknown("Figma corner radius is missing"),
+                cornerRadius = if (square) IrValue.Known(CornerRadius.all(0f)) else IrValue.Unknown("Figma corner radius is non-finite (NaN)"),
                 elevationDp = IrValue.Unknown("Figma effects do not specify Compose elevation")
             ),
             constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))

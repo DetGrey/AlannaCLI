@@ -716,4 +716,32 @@ class StyleTokenRuleTest {
             context.notCompared.values().filter { it.property == "text color" }.map { it.reason }
         )
     }
+
+    /**
+     * Verifies that a rounded Compose shape against a square Figma frame is reported.
+     */
+    @Test
+    fun `reports a rounded Compose shape against square Figma corners`() {
+        val figma = figmaContainer(style = StyleProperties(cornerRadius = IrValue.Known(CornerRadius.all(0f))))
+        val compose = composeContainer(style = StyleProperties(cornerRadius = IrValue.Known(CornerRadius.all(8f))))
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(listOf("Expected corner radius 0dp, found 8dp."), diagnostics.map { it.message })
+    }
+
+    /**
+     * Verifies that square Figma corners against a Compose node without a shape give no finding and
+     * are not recorded as not compared.
+     */
+    @Test
+    fun `accepts square Figma corners against a Compose node without a shape`() {
+        val context = ValidationContext()
+        val figma = figmaContainer(style = StyleProperties(cornerRadius = IrValue.Known(CornerRadius.all(0f))))
+
+        val diagnostics = rule.evaluate(figma, composeContainer(), context)
+
+        assertTrue(diagnostics.isEmpty())
+        assertTrue(context.notCompared.values().none { it.property == "corner radius" })
+    }
 }

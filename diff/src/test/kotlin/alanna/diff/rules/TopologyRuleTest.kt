@@ -942,4 +942,65 @@ class TopologyRuleTest {
 
         assertEquals(listOf(expectedRule).filter { it.isNotBlank() }, actualRules)
     }
+
+    /**
+     * Every child of a design row fills its height, so the vertical alignment cannot move them. Two
+     * 40dp buttons in a 40dp row skip the check; a 20dp child leaves free space and keeps it.
+     */
+    @ParameterizedTest(name = "second child {0}dp tall -> {1}")
+    @CsvSource("40, ''", "20, ALIGNMENT_COUNTER_MISMATCH")
+    fun `skips counter alignment when every design child fills the counter axis`(secondHeight: Float, expectedRule: String) {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(CounterAlignment.START)),
+            children = listOf(text("New").copy(id = "first"), text("Edit").copy(id = "second"))
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(CounterAlignment.CENTER)),
+            children = listOf(text("New"), text("Edit"))
+        )
+        val context = ValidationContext(
+            matchHints = LayoutMatchHints(
+                designBounds = mapOf(
+                    "1:42" to DesignBounds(0f, 0f, 290f, 40f),
+                    "first" to DesignBounds(0f, 0f, 139f, 40f),
+                    "second" to DesignBounds(147f, 0f, 290f, secondHeight)
+                )
+            )
+        )
+
+        val actualRules = rule.evaluate(figma, compose, context).map { it.ruleId }
+
+        assertEquals(listOf(expectedRule).filter { it.isNotBlank() }, actualRules)
+    }
+
+    /**
+     * A design child that fills the primary axis, like a title with `layoutGrow: 1` in a top bar, takes
+     * all free space, so `SPACE_BETWEEN` and `START` place the children the same. A hugging title keeps
+     * the check.
+     */
+    @ParameterizedTest(name = "title fills={0} -> {1}")
+    @CsvSource("true, ''", "false, ALIGNMENT_PRIMARY_MISMATCH")
+    fun `skips primary alignment when a design child fills the primary axis`(fills: Boolean, expectedRule: String) {
+        val title = text("Title").copy(
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(if (fills) SizingRule.FILL() else SizingRule.HUG)
+            )
+        )
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.START)),
+            children = listOf(text("Back"), title, text("More"))
+        ).copy(constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)),
+            children = listOf(text("Back"), text("Title"), text("More"))
+        ).copy(constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
+
+        val actualRules = rule.evaluate(figma, compose, defaultContext).map { it.ruleId }
+
+        assertEquals(listOf(expectedRule).filter { it.isNotBlank() }, actualRules)
+    }
 }

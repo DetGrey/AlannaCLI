@@ -44,8 +44,9 @@ object FigmaConstraintNormalizer {
 
     /**
      * Maps Figma Auto Layout axis alignment tokens to canonical [Alignment].
-     * Unknown axis values stay independent; missing values on a non-Auto Layout node
-     * are marked absent when neither axis is supplied.
+     * Figma leaves an axis out when it uses the default `MIN`, so a missing axis on an Auto Layout
+     * frame is read as start. Unknown axis values stay independent; missing values on a
+     * non-Auto Layout node are marked absent when neither axis is supplied.
      *
      * @param primaryAxisAlignItems Figma main-axis alignment token, or `null` if omitted.
      * @param counterAxisAlignItems Figma cross-axis alignment token, or `null` if omitted.
@@ -61,14 +62,17 @@ object FigmaConstraintNormalizer {
         if (!hasLayout && primaryAxisAlignItems == null && counterAxisAlignItems == null) {
             return Alignment(IrValue.Absent, IrValue.Absent)
         }
-        val primary = when (primaryAxisAlignItems) {
+        // A missing axis on an Auto Layout frame is Figma's default, MIN.
+        val primaryToken = primaryAxisAlignItems ?: FigmaPrimaryAxisAlign.MIN.takeIf { hasLayout }
+        val counterToken = counterAxisAlignItems ?: FigmaCounterAxisAlign.MIN.takeIf { hasLayout }
+        val primary = when (primaryToken) {
             FigmaPrimaryAxisAlign.MIN -> PrimaryAlignment.START
             FigmaPrimaryAxisAlign.CENTER -> PrimaryAlignment.CENTER
             FigmaPrimaryAxisAlign.MAX -> PrimaryAlignment.END
             FigmaPrimaryAxisAlign.SPACE_BETWEEN -> PrimaryAlignment.SPACE_BETWEEN
             FigmaPrimaryAxisAlign.UNKNOWN, null -> null
         }
-        val counter = when (counterAxisAlignItems) {
+        val counter = when (counterToken) {
             FigmaCounterAxisAlign.MIN -> CounterAlignment.START
             FigmaCounterAxisAlign.CENTER -> CounterAlignment.CENTER
             FigmaCounterAxisAlign.MAX -> CounterAlignment.END

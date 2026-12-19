@@ -39,6 +39,9 @@ internal object FigmaStyleMapper {
 
     private const val CLIP_OVERFLOW_TOLERANCE_PX = 1.0f
 
+    /** Layer types with a corner radius of their own, which Figma leaves out when it is 0. */
+    private val SQUARE_BY_DEFAULT_TYPES = setOf("FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE", "RECTANGLE")
+
     // A new line or a Unicode line separator in a text layer, e.g. "Line one\nLine two".
     private val LINE_BREAKS = listOf('\n', '\u2028')
 
@@ -219,6 +222,11 @@ internal object FigmaStyleMapper {
 
     /**
      * Reads the fill, border, and corner radii for a Figma node.
+     *
+     * Figma leaves `cornerRadius` out when the corners are square. A frame or rectangle without it
+     * therefore has a radius of 0, but only when it paints a fill or a stroke: without paint the
+     * corners cannot be seen, e.g. an icon button frame, so the radius is absent. Other layers, such
+     * as groups, vectors and ellipses, have no radius of their own, so a missing value is absent there.
      */
     internal fun extractStyle(node: FigmaStyledNode): StyleProperties {
         val background = mapBackground(node.fills)
@@ -230,7 +238,8 @@ internal object FigmaStyleMapper {
             IrValue.Known(CornerRadius(radii[0], radii[1], radii[2], radii[3]))
         } else {
             when {
-                radius == null -> IrValue.Unknown("Figma corner radius is missing")
+                radius == null && node.type in SQUARE_BY_DEFAULT_TYPES && hasVisiblePaint(node) -> IrValue.Known(CornerRadius.all(0f))
+                radius == null -> IrValue.Absent
                 !radius.isFinite() -> IrValue.Unknown("Figma corner radius is non-finite ($radius)")
                 radius < 0f -> IrValue.Unknown("Figma corner radius is negative ($radius)")
                 else -> IrValue.Known(CornerRadius.all(radius))
@@ -277,6 +286,10 @@ internal object FigmaStyleMapper {
         }
         return edges.takeUnless { it.size == PaddingEdge.entries.size }
     }
+
+    // A layer paints something when it has a visible fill (colour, gradient or image) or stroke.
+    private fun hasVisiblePaint(node: FigmaStyledNode): Boolean =
+        node.fills.orEmpty().any { it.visible } || node.strokes.orEmpty().any { it.visible }
 
     /**
      * Maps a layer's fills to a background. A single linear gradient that runs exactly from top to

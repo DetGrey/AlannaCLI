@@ -1,5 +1,6 @@
 package alanna.diff.engine
 
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
@@ -26,6 +27,7 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -920,7 +922,7 @@ class ChildAlignmentStrategyTest {
             id = "1:379",
             name = "Container",
             style = StyleProperties(
-                cornerRadius = IrValue.Unknown("Figma corner radius is missing"),
+                cornerRadius = IrValue.Known(CornerRadius.all(0f)),
                 elevationDp = IrValue.Unknown("Figma effects do not specify Compose elevation")
             ),
             children = listOf(innerIcon)
@@ -1057,6 +1059,42 @@ class ChildAlignmentStrategyTest {
 
         val kept = unwrapUnstyledFigmaLeafWrapper(largePaddingWrapper, composeIcon, hints)
         assertEquals(largePaddingWrapper, kept)
+    }
+
+    /**
+     * Once an icon frame's padding is folded into a fixed size, equal padding on both sides of an axis
+     * becomes `CENTER` on that axis, so the icon stays where the padding put it. Uneven padding keeps
+     * the frame's own alignment.
+     */
+    @ParameterizedTest(name = "start {0}dp, end {1}dp -> primary {2}")
+    @CsvSource("2, 2, CENTER", "3, 3, CENTER", "0, 4, kept")
+    fun `centres a folded icon frame on each axis with equal padding`(startDp: Float, endDp: Float, expectedPrimary: String) {
+        val figmaIconFrame = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "icon:box",
+            padding = IrValue.Known(PaddingValues(topDp = 2f, startDp = startDp, bottomDp = 2f, endDp = endDp)),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG), vertical = IrValue.Known(SizingRule.HUG)),
+            children = listOf(LeafNode(LeafKind.ICON, name = "Buy"))
+        )
+        val composeIconBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(24f)),
+                vertical = IrValue.Known(SizingRule.FIXED(24f))
+            ),
+            children = listOf(LeafNode(LeafKind.IMAGE, name = "Image"))
+        )
+        val hints = LayoutMatchHints(
+            designSections = mapOf("icon:box" to DesignSectionHints(null, isUndecoratedFrame = true, widthDp = 24f, heightDp = 24f))
+        )
+
+        val normalized = normalizeFigmaIconBoxContainer(figmaIconFrame, composeIconBox, hints)
+
+        val expected = if (expectedPrimary == "kept") figmaIconFrame.alignment.primary else IrValue.Known(PrimaryAlignment.valueOf(expectedPrimary))
+        assertEquals(
+            Alignment(primary = expected, counter = IrValue.Known(CounterAlignment.CENTER)),
+            normalized.alignment
+        )
     }
 
     /**

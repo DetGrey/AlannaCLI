@@ -1,5 +1,6 @@
 package alanna.diff.engine
 
+import alanna.core.ir.Alignment
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
@@ -195,10 +196,38 @@ internal fun normalizeFigmaIconBoxContainer(
 
     return figma.copy(
         padding = IrValue.Known(PaddingValues()),
+        alignment = alignmentFromIconPadding(figma),
         constraints = figma.constraints.copy(
             horizontal = IrValue.Known(SizingRule.FIXED(hint.widthDp!!)),
             vertical = IrValue.Known(SizingRule.FIXED(hint.heightDp!!))
         )
+    )
+}
+
+/**
+ * Returns the alignment that places the icon where [figma]'s padding put it, once that padding is
+ * folded into a fixed size. Equal padding on both sides of an axis centres the icon on that axis,
+ * e.g. 2dp on every side of a 20dp icon in a 24dp frame. Any other axis keeps its alignment.
+ *
+ * @param figma Icon frame before its padding is removed.
+ * @return [figma]'s alignment with `CENTER` on each axis that has equal padding on both sides.
+ */
+private fun alignmentFromIconPadding(figma: ContainerNode): Alignment {
+    val padding = figma.padding.knownValue() ?: PaddingValues()
+    fun isCentred(first: PaddingEdge, second: PaddingEdge): Boolean {
+        val firstDp = padding.effectiveDp(first).knownValue() ?: return false
+        val secondDp = padding.effectiveDp(second).knownValue() ?: return false
+        return isWithinDesignRounding(firstDp, secondDp)
+    }
+    val horizontalCentred = isCentred(PaddingEdge.START, PaddingEdge.END)
+    val verticalCentred = isCentred(PaddingEdge.TOP, PaddingEdge.BOTTOM)
+    // In a row the primary axis is horizontal; in a column or a stack it is vertical.
+    val primaryIsHorizontal = figma.direction.knownValue() == LayoutDirection.HORIZONTAL
+    val primaryCentred = if (primaryIsHorizontal) horizontalCentred else verticalCentred
+    val counterCentred = if (primaryIsHorizontal) verticalCentred else horizontalCentred
+    return Alignment(
+        primary = if (primaryCentred) IrValue.Known(PrimaryAlignment.CENTER) else figma.alignment.primary,
+        counter = if (counterCentred) IrValue.Known(CounterAlignment.CENTER) else figma.alignment.counter
     )
 }
 

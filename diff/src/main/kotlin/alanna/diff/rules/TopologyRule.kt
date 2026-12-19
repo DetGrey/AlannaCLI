@@ -222,9 +222,12 @@ class TopologyRule : LayoutValidationRule {
     }
 
     /**
-     * Returns `true` when the design's only child fills the container on one physical axis, so the
-     * alignment on that axis cannot move it. For example, a 44dp tall cell whose one child is also
+     * Returns `true` when the design's children fill the container on one physical axis, so the
+     * alignment on that axis cannot move them. For example, a 44dp tall cell whose one child is also
      * 44dp tall draws that child at the same place with `CENTER` and with `START`.
+     * On the primary axis of a row or column the children sit side by side, so this only holds for
+     * a single child. On the counter axis, and in a stack, every child must fill the space, e.g. two
+     * 40dp buttons in a 40dp tall row.
      * The check uses the measured design bounds and the container's padding on that axis.
      *
      * @param figma Design container.
@@ -234,25 +237,36 @@ class TopologyRule : LayoutValidationRule {
      */
     private fun hasNoFreeSpace(figma: ContainerNode, horizontal: Boolean?, context: ValidationContext): Boolean {
         if (horizontal == null) return false
-        val child = figma.children.singleOrNull() ?: return false
+        val direction = figma.direction.knownValue()
+        val isPrimaryAxis = (direction == LayoutDirection.HORIZONTAL && horizontal) ||
+            (direction == LayoutDirection.VERTICAL && !horizontal)
+        val children = if (isPrimaryAxis) {
+            listOfNotNull(figma.children.singleOrNull())
+        } else {
+            figma.children.filterNot { it.isOverlay }
+        }
+        if (children.isEmpty()) return false
         val parentBounds = context.matchHints.findDesignBounds(figma) ?: return false
-        val childBounds = context.matchHints.findDesignBounds(child) ?: return false
         val padding = when (val value = figma.padding) {
             IrValue.Absent -> PaddingValues()
             else -> value.knownValue()?.takeIf { it.contributions.isEmpty() } ?: return false
         }
-        val (space, childSize) = if (horizontal) {
-            (parentBounds.right - parentBounds.left - padding.startDp - padding.endDp) to
-                (childBounds.right - childBounds.left)
+        val space = if (horizontal) {
+            parentBounds.right - parentBounds.left - padding.startDp - padding.endDp
         } else {
-            (parentBounds.bottom - parentBounds.top - padding.topDp - padding.bottomDp) to
-                (childBounds.bottom - childBounds.top)
+            parentBounds.bottom - parentBounds.top - padding.topDp - padding.bottomDp
         }
-        return isWithinDesignRounding(space, childSize)
+        return children.all { child ->
+            val childBounds = context.matchHints.findDesignBounds(child) ?: return false
+            val childSize = if (horizontal) childBounds.right - childBounds.left else childBounds.bottom - childBounds.top
+            isWithinDesignRounding(space, childSize)
+        }
     }
 
     /**
      * Returns `true` when [figmaPrimary] and [composePrimary] produce equivalent visual placement:
+     * - A design child fills the primary axis, e.g. a title with `FILL` in a top bar, so there is no
+     *   free space for the alignment to distribute.
      * - Both containers hug their content on the primary axis (zero free space to distribute).
      * - Figma uses `SPACE_BETWEEN` with `composePrimary == START` on a single-child container.
      * - Figma uses `SPACE_BETWEEN` with `composePrimary == START` on a multi-child linear Compose
@@ -264,6 +278,9 @@ class TopologyRule : LayoutValidationRule {
         figmaPrimary: PrimaryAlignment,
         composePrimary: PrimaryAlignment
     ): Boolean {
+        if (hasChildFillingPrimaryAxis(figma)) {
+            return true
+        }
         if (isHugOnPrimaryAxis(figma, allowAbsent = false) && isHugOnPrimaryAxis(compose, allowAbsent = true)) {
             return true
         }
@@ -274,6 +291,23 @@ class TopologyRule : LayoutValidationRule {
             return true
         }
         return hasWeightedPushChild(compose)
+    }
+
+    /**
+     * Returns `true` when an in-flow child of the design [container] fills its primary axis, e.g.
+     * `layoutGrow: 1` in a Figma row. That child takes all free space, so the alignment cannot move
+     * any child. Overlays placed absolutely do not take part in the layout and are skipped.
+     */
+    private fun hasChildFillingPrimaryAxis(container: ContainerNode): Boolean {
+        val horizontal = when (container.direction.knownValue()) {
+            LayoutDirection.HORIZONTAL -> true
+            LayoutDirection.VERTICAL -> false
+            else -> return false
+        }
+        return container.children.any { child ->
+            val rule = if (horizontal) child.constraints.horizontal else child.constraints.vertical
+            !child.isOverlay && rule.knownValue() is SizingRule.FILL
+        }
     }
 
     /**
