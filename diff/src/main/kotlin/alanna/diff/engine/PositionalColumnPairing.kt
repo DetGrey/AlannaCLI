@@ -44,6 +44,9 @@ internal class PositionalColumnPairing(private val scorer: NodeSimilarityScorer)
      * @param anchors Index in [run] to index in [figma] for children already paired on evidence.
      * @param isFree Whether a design sibling is still free.
      * @param hints Hints holding the design bounds.
+     * @param textsAndLeavesOnly Whether only texts and leaves are paired. The walk away from an anchor
+     *   then stops at the first container or loop without a partner, because it may cover several
+     *   design layers, so the place of the children after it is not known.
      * @return Index in [run] to index in [figma] for the new pairs. Empty when there is no anchor, or
      *   when the anchors are not in the same order as their layers.
      */
@@ -52,7 +55,8 @@ internal class PositionalColumnPairing(private val scorer: NodeSimilarityScorer)
         figma: List<LayoutNode>,
         anchors: Map<Int, Int>,
         isFree: (Int) -> Boolean,
-        hints: LayoutMatchHints
+        hints: LayoutMatchHints,
+        textsAndLeavesOnly: Boolean = false
     ): Map<Int, Int> {
         if (anchors.isEmpty()) return emptyMap()
         val order = layersTopToBottom(figma, anchors.values.toSet(), isFree, hints)
@@ -67,7 +71,7 @@ internal class PositionalColumnPairing(private val scorer: NodeSimilarityScorer)
 
         val result = LinkedHashMap<Int, Int>()
         val pairInRange = { children: IntProgression, places: IntProgression ->
-            assign(children, places.map(order::get), run, figma, result)
+            assign(children, places.map(order::get), run, figma, hints, textsAndLeavesOnly, result)
         }
         // Children above the first anchor take the layers just above its layer, nearest first.
         val (firstRun, firstSlot) = slots.first()
@@ -93,13 +97,25 @@ internal class PositionalColumnPairing(private val scorer: NodeSimilarityScorer)
         layers: List<Int>,
         run: List<LayoutNode>,
         figma: List<LayoutNode>,
+        hints: LayoutMatchHints,
+        textsAndLeavesOnly: Boolean,
         result: MutableMap<Int, Int>
     ) {
         var next = 0
         for (child in children) {
             val node = run[child]
             if (node.isOptional) continue
-            val found = (next until layers.size).firstOrNull { fitsLayer(figma[layers[it]], node) } ?: continue
+            val found = (next until layers.size).firstOrNull { index ->
+                val design = figma[layers[index]]
+                // `Box(Modifier.padding(horizontal = 30.dp)) { Text(...) }` stands at the place of a design text.
+                val effective = foldSingleChildComposeContainer(node, design, hints)
+                val mayPair = !textsAndLeavesOnly || effective is TextNode || effective is LeafNode
+                mayPair && fitsLayer(design, effective)
+            }
+            if (found == null) {
+                if (textsAndLeavesOnly && node !is TextNode && node !is LeafNode) return
+                continue
+            }
             result[child] = layers[found]
             next = found + 1
         }

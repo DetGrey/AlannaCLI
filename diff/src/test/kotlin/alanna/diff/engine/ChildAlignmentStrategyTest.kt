@@ -1520,4 +1520,62 @@ class ChildAlignmentStrategyTest {
         val loopPartner = result.steps.filterIsInstance<ChildAlignmentStep.MatchedPair>().single { it.compose is RepeatNode }.figma
         assertEquals(products.children, assertIs<ContainerNode>(loopPartner).children)
     }
+
+    /** In a tab bar of custom icons, a `Row` of two icon boxes and the design layer "Icons" share no name or text. */
+    @Test
+    fun `pairs a row without names or texts with the layer built alike`() {
+        val icons = ContainerNode(freeLayout, id = "icons", name = "Icons", children = listOf(LeafNode(LeafKind.ICON), LeafNode(LeafKind.ICON)))
+        val glow = ContainerNode(freeLayout, id = "glow", name = "Group 28", children = List(3) { LeafNode(LeafKind.GENERIC) })
+        val tabs = ContainerNode(
+            IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            children = listOf(LeafNode(LeafKind.IMAGE), LeafNode(LeafKind.IMAGE))
+        )
+
+        val result = SequentialChildAlignmentStrategy().alignWithMetadata(listOf(glow, icons), listOf(tabs), freeLayout)
+
+        assertEquals(listOf(ChildAlignmentStep.MatchedPair(icons, tabs), ChildAlignmentStep.UnmatchedFigma(glow)), result.steps)
+    }
+
+    /** Text read from data above a known heading, e.g. `Column { Text(uiState.title); Text("Select date") }`. */
+    private val dataText = TextNode("uiState.title", IrValue.Unknown("Not read"), name = "Text", textSourceKind = TextSourceKind.EXPRESSION)
+    private val heading = TextNode("Select date", IrValue.Known(17f))
+    private val designTitle = TextNode("Doctor Strange", IrValue.Known(15f), id = "title")
+    private val placedTexts = LayoutMatchHints(
+        designBounds = mapOf("title" to DesignBounds(0f, 100f, 375f, 120f), "heading" to DesignBounds(0f, 200f, 375f, 220f))
+    )
+
+    /** Only a vertical parent draws its children from top to bottom. */
+    @ParameterizedTest(name = "parent {0} -> title paired {1}")
+    @CsvSource("VERTICAL, true", "STACK, false")
+    fun `pairs a text read from data by its place in a paired column`(direction: LayoutDirection, expectPaired: Boolean) {
+        val result = SequentialChildAlignmentStrategy().alignWithMetadata(
+            figmaChildren = listOf(heading.copy(id = "heading"), designTitle),
+            composeChildren = listOf(dataText, heading),
+            figmaDirection = freeLayout,
+            matchHints = placedTexts,
+            composeDirection = IrValue.Known(direction)
+        )
+
+        assertEquals(expectPaired, ChildAlignmentStep.MatchedPair(designTitle, dataText) in result.steps)
+    }
+
+    /**
+     * A container between the text and the paired heading may cover several design layers, so the
+     * place of the text above it is not known.
+     */
+    @Test
+    fun `stops pairing by place at a container in a paired column`() {
+        val section = ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Box", children = List(2) { LeafNode(LeafKind.IMAGE) })
+
+        val result = SequentialChildAlignmentStrategy().alignWithMetadata(
+            figmaChildren = listOf(heading.copy(id = "heading"), designTitle),
+            composeChildren = listOf(dataText, section, heading),
+            figmaDirection = freeLayout,
+            matchHints = placedTexts,
+            composeDirection = IrValue.Known(LayoutDirection.VERTICAL)
+        )
+
+        assertTrue(ChildAlignmentStep.UnmatchedFigma(designTitle) in result.steps)
+    }
 }

@@ -626,17 +626,29 @@ object NodeSimilarityScorer {
 
     /**
      * Returns the minimum qualifying item score required for a [RepeatNode] template.
+     *
+     * @param template Single-iteration template nodes from [RepeatNode.nodes].
+     * @param figmaGroup Design nodes the template is compared with, when known. An empty painted box
+     *   against a design ellipse then needs the score of a leaf, see [asShapeLeafFor].
      */
-    internal fun minimumRepeatTemplateScore(template: List<LayoutNode>): Int =
-        if (template.any { it is ContainerNode }) MIN_REPEAT_CONTAINER_ITEM_SCORE
-        else MIN_REPEAT_LEAF_OR_TEXT_ITEM_SCORE
+    internal fun minimumRepeatTemplateScore(
+        template: List<LayoutNode>,
+        figmaGroup: List<LayoutNode> = emptyList()
+    ): Int {
+        val holdsContainer = template.withIndex().any { (index, node) ->
+            val design = figmaGroup.getOrNull(index)
+            (if (design == null) node else asShapeLeafFor(design, node)) is ContainerNode
+        }
+        return if (holdsContainer) MIN_REPEAT_CONTAINER_ITEM_SCORE else MIN_REPEAT_LEAF_OR_TEXT_ITEM_SCORE
+    }
 
     /**
      * Scores a single candidate Figma item against a single Compose template node.
      */
     private fun scoreRepeatTemplateItem(figma: LayoutNode, templateNode: LayoutNode): Int {
         if (!isStructurallyCompatible(figma, templateNode)) return 0
-        return when (templateNode) {
+        // `repeat(3) { Box(Modifier.size(6.dp).background(color, CircleShape)) }` draws design ellipses.
+        return when (val templateNode = asShapeLeafFor(figma, templateNode)) {
             is ContainerNode -> if (figma is ContainerNode) scoreContainerRepeatItem(figma, templateNode) else 0
             is TextNode -> if (figma is TextNode) scoreTexts(figma, templateNode) else 0
             is LeafNode -> if (figma is LeafNode) scoreLeaves(figma, templateNode) else 0

@@ -8,6 +8,7 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import org.junit.jupiter.api.Test
@@ -102,6 +103,21 @@ class NodeSimilarityScorerTest {
         val score = NodeSimilarityScorer.scoreRepeatTemplateGroup(listOf(design), listOf(template))
 
         assertTrue(score >= NodeSimilarityScorer.MIN_REPEAT_CONTAINER_ITEM_SCORE)
+    }
+
+    /** `repeat(3) { Box(Modifier.size(6.dp).background(color, CircleShape)) }` draws ellipses; an unpainted box draws nothing. */
+    @ParameterizedTest(name = "painted {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a painted box in a loop qualifies against a design ellipse`(isPainted: Boolean) {
+        val group = listOf(LeafNode(kind = LeafKind.GENERIC, name = "Ellipse 213"))
+        val background = if (isPainted) IrValue.Unknown("Background paint could not be read") else IrValue.Absent
+        val template = listOf(
+            ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Box", style = StyleProperties(background = background))
+        )
+
+        val score = NodeSimilarityScorer.scoreRepeatTemplateGroup(group, template)
+
+        assertEquals(isPainted, score >= NodeSimilarityScorer.minimumRepeatTemplateScore(template, group))
     }
 
     private fun fixed(dp: Float) = SizingConstraints(

@@ -337,7 +337,8 @@ class IrConformanceDiffVisitor(
                 // A custom bar such as `AppTopBar { Row { Box(weight) ... } }` needs slot folding while
                 // its children are paired, not only after, or a changed label breaks the slot pairing.
                 isTopAppBarParent = isBarContainer(compose, context.matchHints) ||
-                    isBarContainer(effectiveCompose, context.matchHints)
+                    isBarContainer(effectiveCompose, context.matchHints),
+                composeDirection = effectiveCompose.direction
             )
             val siblingMargins = SiblingMarginAlignment.align(effectiveCompose, alignment.steps, context)
             val steps = siblingMargins?.steps ?: if (effectiveCompose.role == ContainerRole.SCAFFOLD)
