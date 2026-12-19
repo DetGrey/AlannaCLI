@@ -500,4 +500,33 @@ class WrapperFoldingTest {
 
         assertSame(section, foldSingleChildComposeContainer(section, design))
     }
+
+    /**
+     * `Card { Box { Image(Modifier.fillMaxSize()); Column(Modifier.padding(16.dp)) { ... } } }` is
+     * compared as the card with the column's layout. An image that does not fill the box is content,
+     * and the card stays as written.
+     */
+    @ParameterizedTest(name = "image fills the box: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `folds a surface past its background image`(imageFills: Boolean) {
+        val imageSize = if (imageFills) SizingRule.FILL() else SizingRule.FIXED(40f)
+        val image = LeafNode(LeafKind.IMAGE, constraints = SizingConstraints(IrValue.Known(imageSize), IrValue.Known(imageSize)))
+        val body = ContainerNode(
+            IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column", role = ContainerRole.LAYOUT,
+            padding = IrValue.Known(PaddingValues(topDp = 16f, bottomDp = 16f, startDp = 16f, endDp = 16f)),
+            children = listOf(TextNode("Lunch", IrValue.Known(14f)), TextNode("Pasta", IrValue.Known(12f)))
+        )
+        val layers = ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Box", role = ContainerRole.LAYOUT, children = listOf(image, body))
+        val card = ContainerNode(
+            IrValue.Known(LayoutDirection.STACK),
+            name = "Card", role = ContainerRole.SURFACE,
+            style = StyleProperties(background = shellPaint),
+            children = listOf(layers)
+        )
+
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(card, designRow))
+
+        assertEquals(if (imageFills) body.children else listOf(image, body), folded.children)
+    }
 }

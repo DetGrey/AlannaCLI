@@ -1,5 +1,6 @@
 package alanna.diff.engine
 
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignBounds
@@ -10,6 +11,8 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingRule
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.knownValue
 
 /**
@@ -222,6 +225,52 @@ internal val ContainerNode.isPlainStack: Boolean
  */
 internal fun filterVisualComposeNodes(composeChildren: List<LayoutNode>): List<LayoutNode> =
     composeChildren.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
+
+/**
+ * Returns the single content child of a stacking [container] whose other children are background
+ * layers drawn behind it, e.g. the `Column` in
+ * `Box { Image(Modifier.fillMaxSize()); Column(Modifier.padding(16.dp)) { ... } }`.
+ * The background layers must come first, because a `Box` draws its children in order.
+ *
+ * @param container Compose container to look into.
+ * @return The content child, or `null` when [container] does not stack its children or has no
+ *   background layer followed by exactly one other child.
+ */
+internal fun contentAboveBackdrop(container: ContainerNode): LayoutNode? {
+    if (container.direction.knownValue() != LayoutDirection.STACK) return null
+    val visual = filterVisualComposeNodes(container.children)
+    val firstContent = visual.indexOfFirst { !isBackdropLayer(it) }
+    if (firstContent <= 0) return null
+    return visual.drop(firstContent).singleOrNull()
+}
+
+/**
+ * Returns `true` for a background layer: an image, `Canvas` or other drawn leaf that fills its parent
+ * on both axes, such as `Image(Modifier.fillMaxSize())` or `Canvas(Modifier.matchParentSize())`.
+ * A condition that only shows such a layer, like `if (bitmap != null) Image(...)`, also counts.
+ */
+internal fun isBackdropLayer(node: LayoutNode): Boolean = when (node) {
+    is LeafNode -> node.kind in BACKDROP_LEAF_KINDS && fillsParent(node)
+    is ChoiceNode -> node.branches.any { it.nodes.isNotEmpty() } &&
+        node.branches.all { branch -> branch.nodes.isEmpty() || branch.nodes.singleOrNull()?.let(::isBackdropLayer) == true }
+    else -> false
+}
+
+private fun fillsParent(node: LayoutNode): Boolean =
+    isFullFill(node.constraints.horizontal.knownValue()) && isFullFill(node.constraints.vertical.knownValue())
+
+private fun isFullFill(rule: SizingRule?): Boolean =
+    rule is SizingRule.FILL && (rule.fraction is IrValue.Absent || rule.fraction.knownValue() == 1f)
+
+/**
+ * `true` when this style draws nothing of its own. Clipping alone counts as nothing drawn, e.g. the
+ * `Modifier.clipToBounds()` of a screen viewport, because it only cuts off what the children draw.
+ */
+internal val StyleProperties.drawsNothing: Boolean
+    get() = copy(clipsContent = false) == StyleProperties()
+
+/** Leaf kinds that can draw a background layer. */
+private val BACKDROP_LEAF_KINDS: Set<LeafKind> = setOf(LeafKind.IMAGE, LeafKind.GENERIC)
 
 /**
  * Builds [ChildAlignmentStep.SkippedOptionalCompose] for optional nodes or [ChildAlignmentStep.UnmatchedCompose] otherwise.

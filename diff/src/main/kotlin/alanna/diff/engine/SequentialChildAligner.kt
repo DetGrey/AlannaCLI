@@ -12,11 +12,11 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
-import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.knownValue
 import alanna.diff.engine.NodeSimilarityScorer.SiblingMatchEvidence
+import alanna.diff.engine.SequentialChildAligner.Companion.MAX_GENERIC_CONTAINER_CHILD_DELTA
 import java.util.Locale
 import kotlin.math.abs
 
@@ -618,7 +618,7 @@ internal class SequentialChildAligner(
         isTopAppBarParent: Boolean
     ): List<LayoutNode>? {
         if (composeNode !is ContainerNode || composeNode.role != ContainerRole.LAYOUT) return null
-        if (composeNode.style != StyleProperties() || composeNode.isOverlay || composeNode.isScrollable) return null
+        if (!composeNode.style.drawsNothing || composeNode.isOverlay || composeNode.isScrollable) return null
         val children = filterVisualComposeNodes(composeNode.children)
         if (children.size < 2 || figmaIndex + children.size > figma.size) return null
         if (children.any { it is ChoiceNode || it is RepeatNode || it.isOptional }) return null

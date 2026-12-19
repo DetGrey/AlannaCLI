@@ -347,7 +347,11 @@ class IrConformanceDiffVisitor(
                 it is ChildAlignmentStep.UnmatchedFigma && it.figma === prepared.missingLabel
             }
             // Folded wrappers and a reported missing label change the child count, so it is not compared again.
-            val evaluationContext = if (alignment.unwrappedComposeWrappers || reportsMissingLabel ||
+            // Nor is it compared when an unread modifier may draw some of the design's pictures.
+            val drawnByModifier = steps.any {
+                it is ChildAlignmentStep.UnmatchedFigma && mayBeDrawnByUnreadModifier(it.figma, effectiveCompose)
+            }
+            val evaluationContext = if (alignment.unwrappedComposeWrappers || reportsMissingLabel || drawnByModifier ||
                 hasNestedBottomBar(contentFigma, steps, alignment, context.matchHints.compose)
             ) {
                 context.copy(skipChildCountCheck = true)
@@ -827,7 +831,11 @@ class IrConformanceDiffVisitor(
                         collector.add(buildTypeMismatch(step.figma, step.compose))
                     }
                     is ChildAlignmentStep.UnmatchedFigma -> pending.addLast {
-                        collector.add(buildMissingNode(step.figma, parentCompose))
+                        if (mayBeDrawnByUnreadModifier(step.figma, parentCompose)) {
+                            context.noteNotCompared(LAYER_PROPERTY, UNREAD_MODIFIER_REASON, step.figma, parentCompose)
+                        } else {
+                            collector.add(buildMissingNode(step.figma, parentCompose))
+                        }
                     }
                     is ChildAlignmentStep.UnmatchedCompose -> pending.addLast {
                         collector.add(buildExtraNode(parentFigma, step.compose))
@@ -935,6 +943,15 @@ class IrConformanceDiffVisitor(
         ).withNodes(figma, compose)
     }
 
+    /**
+     * Returns `true` when [figma] is a picture that a modifier Alanna could not read may draw on
+     * [parentCompose], e.g. the bike image of a design card against
+     * `Box(Modifier.artworkLayer(R.drawable.bike, ...)) { Text("30% Off") }`.
+     */
+    private fun mayBeDrawnByUnreadModifier(figma: LayoutNode, parentCompose: LayoutNode): Boolean =
+        parentCompose is ContainerNode && parentCompose.hasUnreadModifier &&
+            figma is LeafNode && figma.kind in MODIFIER_DRAWN_KINDS
+
     private fun buildMissingNode(figma: LayoutNode, parentCompose: LayoutNode): LayoutDiagnostic {
         val expected = describeNode(figma)
         return LayoutDiagnostic(
@@ -980,6 +997,16 @@ class IrConformanceDiffVisitor(
 
         /** Finding recorded when a Figma child has no matching Compose child. */
         const val RULE_MISSING_NODE_ERROR: String = "MISSING_NODE_ERROR"
+
+        /** Property name of a design layer that was not compared. */
+        private const val LAYER_PROPERTY = "layer"
+
+        /** Why a design picture under an unread modifier was not compared. */
+        private const val UNREAD_MODIFIER_REASON =
+            "The Compose modifier chain could not be fully read and may draw this picture"
+
+        /** Design leaf kinds a modifier can draw, e.g. with `drawBehind { drawImage(...) }`. */
+        private val MODIFIER_DRAWN_KINDS = setOf(LeafKind.IMAGE, LeafKind.ICON)
 
         /** Finding recorded when children at the same matched position have incompatible types. */
         const val RULE_NODE_TYPE_MISMATCH: String = "NODE_TYPE_MISMATCH"

@@ -42,6 +42,10 @@ data class SourceLocation(
  * [padding] holds only the space inside that area. The margin is never negative and, unlike CSS margins,
  * never collapses with a neighbour's margin. Design layers have no margin, and the diff engine does not
  * compare it yet.
+ * @property hasUnreadModifier `true` when the container's modifier chain holds a call the source adapter
+ * could not read, which may draw on the container, e.g. a project modifier such as
+ * `Modifier.artworkLayer(R.drawable.bike, ...)` that paints an image with `drawBehind`. Design layers
+ * never set it.
  */
 @Serializable
 @SerialName("container")
@@ -65,7 +69,8 @@ data class ContainerNode(
     val isScrollable: Boolean = false,
     val isLazyContainer: Boolean = false,
     val role: ContainerRole? = null,
-    val margin: IrValue<PaddingValues> = IrValue.Absent
+    val margin: IrValue<PaddingValues> = IrValue.Absent,
+    val hasUnreadModifier: Boolean = false
 ) : LayoutNode
 
 /**

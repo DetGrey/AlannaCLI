@@ -378,6 +378,8 @@ internal fun foldSingleChildFigmaContainer(
  * Folds up to [MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH] Compose wrapper layers during diffing—preserving
  * `--dump-ir=compose` completely untouched—across three general Material 3 patterns:
  * 1. A styled `Card`/`ElevatedCard`/`OutlinedCard`/`Surface` wrapping one unstyled `Column`, `Row`, or `Box`.
+ *    A background image behind the body is skipped, e.g. `Card { Box { Image(Modifier.fillMaxSize()); Column { ... } } }`
+ *    folds into the `Column` (see [contentAboveBackdrop]).
  * 2. A transparent `IconButton`/`IconToggleButton` touch target wrapping one styled or explicitly sized container.
  * 3. An unstyled horizontal-inset `Box` inside a top app bar or marked navigation-bar slot wrapping a
  *    visual control, also through a condition whose branch is chosen against [figma]. The control takes
@@ -416,9 +418,12 @@ internal fun foldSingleChildComposeContainer(
     var current: ContainerNode = compose
     var depth = 0
     while (depth < MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH) {
-        val visualChildren = filterVisualComposeNodes(current.children)
-        if (visualChildren.size != 1) break
-        val inner = slotContent(current, visualChildren.single(), figma, isTopAppBarSlot) ?: break
+        // A surface such as `Card { Box { Image(Modifier.fillMaxSize()); Column { ... } } }` folds past
+        // its background image into the `Column`, which holds the padding and spacing.
+        val sole = filterVisualComposeNodes(current.children).singleOrNull()
+            ?: contentAboveBackdrop(current).takeIf { current.role == ContainerRole.SURFACE }
+            ?: break
+        val inner = slotContent(current, sole, figma, isTopAppBarSlot) ?: break
         val folded = when {
             isMaterialSurfaceWithLayoutBody(current, inner) -> {
                 current.copy(

@@ -381,7 +381,7 @@ class TextHandler : ComposableCallHandler {
     /**
      * Reads the text of a default string resource. Format arguments are filled in when their values
      * are known in the code, e.g. `stringResource(R.string.items, 3)` with `Items %1$d` gives
-     * `Items 3`.
+     * `Items 3`. A call without arguments gives the text as written, as on Android.
      *
      * @param resourceIdText Resource key as written, e.g. `R.string.items`.
      * @param call The `stringResource(...)` call.
@@ -396,10 +396,9 @@ class TextHandler : ComposableCallHandler {
         val key = resourceIdText.substringAfterLast('.')
         val resolved = context.stringResources[key] ?: return null
         val arguments = call.valueArguments.drop(1)
-        if (arguments.isEmpty()) {
-            // A resource with a placeholder such as `%1$s` but no arguments cannot be filled in.
-            return if (formatPlaceholder.containsMatchIn(resolved)) null else resolved
-        }
+        // Without format arguments, Android returns the text as written and fills in nothing, so
+        // `30% Off` stays `30% Off`, also when `%` looks like the start of a placeholder.
+        if (arguments.isEmpty()) return resolved
         val values = arguments.map<KtValueArgument, Any> { argument ->
             val value = StaticValues.resolve(argument.getArgumentExpression(), context) as? JsonPrimitive ?: return null
             if (value.isString) value.content
@@ -444,7 +443,6 @@ class TextHandler : ComposableCallHandler {
 
     private companion object {
         val resourceKey = Regex("(?:[\\w]+\\.)*[A-Za-z0-9_]*R\\.string\\.[\\w]+")
-        val formatPlaceholder = Regex("%(?:\\d+\\$)?[-#+ 0,(]*(?:\\d+)?(?:\\.\\d+)?[a-zA-Z%]")
         val typographyReceivers = setOf("MaterialTheme.typography", "androidx.compose.material3.MaterialTheme.typography")
         val overflowReceivers = setOf("TextOverflow", "androidx.compose.ui.text.style.TextOverflow")
         private const val MAX_CONDITIONAL_BRANCH_DEPTH: Int = 8

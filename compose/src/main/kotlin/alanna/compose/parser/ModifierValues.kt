@@ -136,7 +136,9 @@ data class ModifierValues(
                     ),
                     isScrollable = node.isScrollable || hasHorizontalScroll,
                     constraints = mergedConstraints,
-                    style = mergedStyle
+                    style = mergedStyle,
+                    // A modifier that cannot be read may draw on the container, e.g. an image behind it.
+                    hasUnreadModifier = node.hasUnreadModifier || unreadableChain != null
                 )
             }
             is LeafNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)

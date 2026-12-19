@@ -10,6 +10,7 @@ import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DesignBounds
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -1385,5 +1386,138 @@ class ChildAlignmentStrategyTest {
 
         val compose = assertIs<ContainerNode>(assertIs<ChildAlignmentStep.MatchedPair>(steps[childIndex]).compose)
         assertEquals(IrValue.Known(PaddingValues(expectedTop, expectedStart, expectedBottom, expectedEnd)), compose.padding)
+    }
+
+    /** Builds a leaf of [kind] with the given sizing on both axes. */
+    private fun sizedLeaf(kind: LeafKind, rule: SizingRule) =
+        LeafNode(kind, constraints = SizingConstraints(IrValue.Known(rule), IrValue.Known(rule)))
+
+    /**
+     * An image or `Canvas` that fills its parent is a background layer, also when a condition shows it.
+     * A smaller leaf, a fractional fill or a text is not.
+     */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(
+        "full image, true",
+        "full canvas, true",
+        "conditional image, true",
+        "fixed image, false",
+        "half fill, false",
+        "full icon, false",
+        "text, false"
+    )
+    fun `recognises background layers`(case: String, expected: Boolean) {
+        val fill = SizingRule.FILL(IrValue.Known(1f))
+        val node = when (case) {
+            "full image" -> sizedLeaf(LeafKind.IMAGE, fill)
+            "full canvas" -> sizedLeaf(LeafKind.GENERIC, SizingRule.FILL())
+            "conditional image" -> ChoiceNode(
+                listOf(ChoiceBranch(listOf(sizedLeaf(LeafKind.IMAGE, fill))), ChoiceBranch(emptyList()))
+            )
+            "fixed image" -> sizedLeaf(LeafKind.IMAGE, SizingRule.FIXED(40f))
+            "half fill" -> sizedLeaf(LeafKind.IMAGE, SizingRule.FILL(IrValue.Known(0.5f)))
+            "full icon" -> sizedLeaf(LeafKind.ICON, fill)
+            else -> TextNode("Title", IrValue.Known(14f))
+        }
+
+        assertEquals(expected, isBackdropLayer(node))
+    }
+
+    /**
+     * `Box { Image(Modifier.fillMaxSize()); Column { ... } }` gives the `Column`. A background drawn
+     * after the content, a second content child or a `Column` parent give no content child.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["backdrop first", "backdrop last", "two content children", "column parent"])
+    fun `finds the content above a background layer`(case: String) {
+        val backdrop = sizedLeaf(LeafKind.IMAGE, SizingRule.FILL())
+        val content = ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), children = listOf(TextNode("Title", IrValue.Known(14f))))
+        val (direction, children) = when (case) {
+            "backdrop first" -> LayoutDirection.STACK to listOf(backdrop, content)
+            "backdrop last" -> LayoutDirection.STACK to listOf(content, backdrop)
+            "two content children" -> LayoutDirection.STACK to listOf(backdrop, content, content.copy(name = "Other"))
+            else -> LayoutDirection.VERTICAL to listOf(backdrop, content)
+        }
+
+        val found = contentAboveBackdrop(ContainerNode(IrValue.Known(direction), children = children))
+
+        assertEquals(if (case == "backdrop first") content else null, found)
+    }
+
+    /** A style that only clips draws nothing of its own, while a background does. */
+    @ParameterizedTest(name = "clip {0}, background {1} -> {2}")
+    @CsvSource("false, false, true", "true, false, true", "true, true, false")
+    fun `treats clipping alone as drawing nothing`(clips: Boolean, painted: Boolean, expected: Boolean) {
+        val background = if (painted) IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFFFF"))) else IrValue.Absent
+        val style = StyleProperties(background = background, clipsContent = clips)
+
+        assertEquals(expected, style.drawsNothing)
+    }
+
+    /** Design layers of a screen without Auto Layout, from the top: a promotion card, a category row and a product list. */
+    private val freeLayout = IrValue.Unknown("No Auto Layout")
+    private val promoCard = ContainerNode(freeLayout, id = "promo", name = "Top Card", children = listOf(TextNode("30% Off", IrValue.Known(24f))))
+    private val categories = ContainerNode(
+        freeLayout, id = "categories", name = "Categories",
+        children = listOf(LeafNode(LeafKind.ICON, name = "Road"), LeafNode(LeafKind.ICON, name = "Mountain"))
+    )
+    private val products = ContainerNode(
+        freeLayout, id = "products", name = "Items",
+        children = listOf(ContainerNode(freeLayout, name = "Item 1"), ContainerNode(freeLayout, name = "Item 2"))
+    )
+    private val placedLayers = LayoutMatchHints(
+        designBounds = mapOf(
+            "promo" to DesignBounds(0f, 100f, 375f, 300f),
+            "categories" to DesignBounds(0f, 320f, 375f, 390f),
+            "products" to DesignBounds(0f, 400f, 375f, 800f)
+        )
+    )
+
+    /** Builds a lazy column with a promotion text, a category row and a product loop. */
+    private fun lazyColumn(promoText: String) = ContainerNode(
+        IrValue.Known(LayoutDirection.VERTICAL),
+        name = "LazyColumn",
+        children = listOf(
+            ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Box", children = listOf(TextNode(promoText, IrValue.Known(24f)))),
+            ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), name = "Row", children = listOf(RepeatNode(listOf(LeafNode(LeafKind.ICON))))),
+            RepeatNode(listOf(ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), name = "Card")))
+        )
+    )
+
+    /**
+     * In a design without Auto Layout, the promotion text pairs the first item with "Top Card", and
+     * the row and the loop below it take "Categories" and "Items" by their place in the design.
+     * Without a shared text there is no anchor, and the row stays unpaired.
+     */
+    @ParameterizedTest(name = "promotion text {0} -> row paired {1}")
+    @CsvSource("30% Off, true", "Free shipping, false")
+    fun `pairs the items of a column by their place in the design`(promoText: String, expectPaired: Boolean) {
+        val result = SequentialChildAlignmentStrategy().alignWithMetadata(
+            figmaChildren = listOf(products, categories, promoCard),
+            composeChildren = listOf(lazyColumn(promoText)),
+            figmaDirection = freeLayout,
+            matchHints = placedLayers
+        )
+
+        val rowPartner = result.steps.filterIsInstance<ChildAlignmentStep.MatchedPair>()
+            .firstOrNull { (it.compose as? ContainerNode)?.name == "Row" }?.figma
+        assertEquals(if (expectPaired) categories else null, rowPartner)
+    }
+
+    /** The product loop is compared with the cards of "Items", also when they sit in a group with one child. */
+    @ParameterizedTest(name = "wrapped in a group: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `compares a loop placed by position with the cards of its list`(isWrapped: Boolean) {
+        val list = if (isWrapped) products.copy(children = listOf(ContainerNode(freeLayout, name = "Group 23", children = products.children))) else products
+
+        val result = SequentialChildAlignmentStrategy().alignWithMetadata(
+            figmaChildren = listOf(list, categories, promoCard),
+            composeChildren = listOf(lazyColumn("30% Off")),
+            figmaDirection = freeLayout,
+            matchHints = placedLayers
+        )
+
+        val loopPartner = result.steps.filterIsInstance<ChildAlignmentStep.MatchedPair>().single { it.compose is RepeatNode }.figma
+        assertEquals(products.children, assertIs<ContainerNode>(loopPartner).children)
     }
 }

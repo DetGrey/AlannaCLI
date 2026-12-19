@@ -2628,4 +2628,32 @@ class ConformanceDiffEngineTest {
         assertTrue(first.notCompared.any { it.property == "text color" }, first.notCompared.toString())
         assertEquals(first.notCompared, second.notCompared)
     }
+
+    /**
+     * A design picture without a Compose partner is not compared when the Compose container has a
+     * modifier Alanna could not read, e.g. `Box(Modifier.artworkLayer(R.drawable.bike, ...)) { Text("30% Off") }`,
+     * and neither is the child count. With a readable modifier chain, the picture is missing.
+     */
+    @ParameterizedTest(name = "unread modifier {0}")
+    @ValueSource(booleans = [true, false])
+    fun `does not report a picture that an unread modifier may draw`(hasUnreadModifier: Boolean) {
+        val engine = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule()))
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(LeafNode(LeafKind.IMAGE, id = "1:2"), TextNode("30% Off", IrValue.Known(24f), id = "1:3")),
+            id = "1:1"
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(TextNode("30% Off", IrValue.Known(24f))),
+            sourceLocation = SourceLocation("Screen.kt", 10, 5),
+            hasUnreadModifier = hasUnreadModifier
+        )
+
+        val report = engine.check(figma, compose, ValidationContext())
+
+        val ruleIds = report.diagnostics.map { it.ruleId }.toSet()
+        val reported = setOf("MISSING_NODE_ERROR", "CHILD_COUNT_MISMATCH").intersect(ruleIds)
+        assertEquals(if (hasUnreadModifier) emptySet() else setOf("MISSING_NODE_ERROR", "CHILD_COUNT_MISMATCH"), reported)
+    }
 }

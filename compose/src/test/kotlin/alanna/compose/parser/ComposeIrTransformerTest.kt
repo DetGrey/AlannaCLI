@@ -5,6 +5,7 @@ import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
@@ -14,6 +15,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
@@ -1067,6 +1069,47 @@ class ComposeIrTransformerTest {
             listOf(listOf("Edit Mode", "Form"), listOf("View Mode")),
             choice.branches.map { branch -> branch.nodes.map { assertIs<TextNode>(it).text } }
         )
+    }
+
+    /**
+     * `if (showBar) CatalogBottomBar()` gives an optional bar that is still marked as the bottom bar,
+     * so it can be matched with a design "Tab Bar".
+     */
+    @Test
+    fun `keeps the bottom bar mark on a bar shown by a condition`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val parsed = psi.createAndParse(
+            tempDir,
+            "OptionalBarScreen.kt",
+            """
+            package test
+            import androidx.compose.runtime.Composable
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.Row
+            import androidx.compose.material3.Text
+
+            @Composable
+            fun OptionalBarScreen(showBar: Boolean) {
+                Column {
+                    Text("Body")
+                    if (showBar) CatalogBottomBar()
+                }
+            }
+
+            @Composable
+            fun CatalogBottomBar() {
+                Row { Text("Home") }
+            }
+            """.trimIndent()
+        )
+        val hints = ComposeMatchHintsBuilder()
+
+        val root = psi.transformer.transform(parsed, psi.resolver.resolve(parsed), matchHints = hints)
+
+        val bar = assertIs<ContainerNode>(assertIs<ContainerNode>(root).children.last())
+        assertEquals(true to NavigationRegion.BOTTOM, bar.isOptional to hints.build().navigationRegion(bar))
     }
 
     /**

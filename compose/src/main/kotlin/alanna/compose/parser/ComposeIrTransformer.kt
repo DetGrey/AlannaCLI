@@ -850,7 +850,12 @@ class ComposeIrTransformer(
         context: TransformContext
     ): List<LayoutNode> = when (nodes.size) {
         0 -> emptyList()
-        1 -> listOf(nodes.single().markOptional())
+        1 -> {
+            val node = nodes.single()
+            // The optional copy keeps the roles marked on the node, e.g. the bottom bar in
+            // `if (showBar) CatalogBottomBar()`, which is matched with a design "Tab Bar".
+            listOf(node.markOptional().also { context.matchHints?.replaceNode(node, it) })
+        }
         else -> createChoice(expression, listOf(nodes, emptyList()), context)
     }
 

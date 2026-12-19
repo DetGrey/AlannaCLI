@@ -259,7 +259,8 @@ class TextHandlerTest {
     /**
      * Checks that static string resources (`R.string.*` and aliased `CoreR.string.*`) and
      * single-hop local `val` initializers resolve to `LITERAL` when available in `stringResources`,
-     * while format-argument calls and missing keys stay `RESOURCE_REFERENCE`.
+     * while format-argument calls and missing keys stay `RESOURCE_REFERENCE`. A call without
+     * arguments gives the text as written, also when it holds a `%` such as `30% Off`.
      */
     @ParameterizedTest(name = "resolves resource text for {0}")
     @CsvSource(
@@ -270,7 +271,8 @@ class TextHandlerTest {
             "Text(localLabel) | Checkout | LITERAL",
             "Text(localLiteral) | Inline Literal | LITERAL",
             "Text(stringResource(R.string.formatted_price, price)) | R.string.formatted_price | RESOURCE_REFERENCE",
-            "Text(stringResource(R.string.missing_key)) | R.string.missing_key | RESOURCE_REFERENCE"
+            "Text(stringResource(R.string.missing_key)) | R.string.missing_key | RESOURCE_REFERENCE",
+            "Text(stringResource(R.string.promotion)) | 30% Off | LITERAL"
         ]
     )
     fun `resolves static string resources and local val bindings into preview text`(
@@ -285,7 +287,8 @@ class TextHandlerTest {
             stringResources = mapOf(
                 "checkout_title" to "Checkout",
                 "core_continue" to "Continue",
-                "formatted_price" to "%1\$s total"
+                "formatted_price" to "%1\$s total",
+                "promotion" to "30% Off"
             ),
             localDeclarations = mapOf(
                 "localLabel" to localLabelExpr,

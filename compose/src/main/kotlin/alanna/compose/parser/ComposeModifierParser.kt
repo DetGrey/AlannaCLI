@@ -233,6 +233,12 @@ object ComposeModifierParser {
                 state.horizontalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
                 state.verticalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
             }
+            // `Modifier.matchParentSize()` in a `Box` takes the box's size, like `fillMaxSize()`,
+            // but without making the box larger, e.g. a background `Canvas` behind the content.
+            "matchParentSize" -> {
+                state.horizontalSizing = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f)))
+                state.verticalSizing = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f)))
+            }
             "wrapContentWidth" -> state.horizontalSizing = parseWrappingWidth(call)
             "wrapContentHeight" -> state.verticalSizing = IrValue.Known(SizingRule.HUG)
             "wrapContentSize" -> {

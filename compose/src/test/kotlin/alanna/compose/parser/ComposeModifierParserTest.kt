@@ -101,6 +101,31 @@ class ComposeModifierParserTest {
     }
 
     /**
+     * A container whose modifier chain holds a call that cannot be read, e.g. a project modifier
+     * from another module that may draw an image, is marked. A readable chain is not.
+     */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(delimiter = '|', value = [
+        "Modifier.height(40.dp).artworkLayer(R.drawable.bike) | true",
+        "Modifier.height(40.dp) | false"
+    ])
+    fun `marks a container with an unread modifier`(
+        modifier: String,
+        expected: Boolean,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "ArtworkScreen.kt", """
+            @Composable
+            fun ArtworkScreen() {
+                Box(modifier = $modifier)
+            }
+        """)
+
+        assertEquals(expected, assertIs<ContainerNode>(root).hasUnreadModifier)
+    }
+
+    /**
      * Checks that a top padding subtotal and token survive alongside an unreadable term.
      */
     @Test
@@ -397,7 +422,8 @@ class ComposeModifierParserTest {
         assertTrue(assertIs<ContainerNode>(actual).isScrollable)
     }
     /**
-     * Checks that the modifier parser extracts fill sizing rules from fillMax modifiers.
+     * Checks that the modifier parser extracts fill sizing rules from fillMax modifiers and from
+     * `matchParentSize()`, which takes the size of its `Box`.
      */
     @ParameterizedTest(name = "extracts fill constraints from Modifier.{0} -> horiz={1}, vert={2}")
     @CsvSource(
@@ -406,7 +432,8 @@ class ComposeModifierParserTest {
         "fillMaxHeight(), 0.0, 1.0",
         "fillMaxHeight(0.5f), 0.0, 0.5",
         "fillMaxSize(), 1.0, 1.0",
-        "fillMaxSize(0.7f), 0.7, 0.7"
+        "fillMaxSize(0.7f), 0.7, 0.7",
+        "matchParentSize(), 1.0, 1.0"
     )
     fun `extracts fill sizing rules from fillMax modifiers`(
         modifierCall: String,

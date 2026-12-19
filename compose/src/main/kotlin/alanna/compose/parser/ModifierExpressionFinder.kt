@@ -95,6 +95,7 @@ internal object ModifierExpressionFinder {
         "fillMaxWidth",
         "fillMaxHeight",
         "fillMaxSize",
+        "matchParentSize",
         "weight",
         "wrapContentWidth",
         "wrapContentHeight",

@@ -15,7 +15,6 @@ import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
-import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.diff.engine.UnorderedChildAligner.Companion.MAX_UNORDERED_CHOICE_EXPANSIONS
@@ -39,6 +38,7 @@ internal class UnorderedChildAligner(
     private val repeatMatcher: RepeatNodeMatcher,
     private val scorer: NodeSimilarityScorer
 ) {
+    private val positionalPairing = PositionalColumnPairing(scorer)
 
     /**
      * Aligns [figmaChildren] against [visualCompose] deterministically across z-order layer ordering
@@ -70,8 +70,10 @@ internal class UnorderedChildAligner(
             closedRows[row] = Unit
             found.second.members.forEach { rowMembers[it] = Unit }
         }
+        // Children of each opened vertical container, which can also be paired by their place in the design.
+        val verticalRuns = mutableListOf<List<LayoutNode>>()
         val (resolvedCompose, preUnwrapped) =
-            unwrapMultiSectionWrappers(expandedCompose, layers, depth = 0, matchHints, closedRows)
+            unwrapMultiSectionWrappers(expandedCompose, layers, depth = 0, matchHints, closedRows, verticalRuns)
         var didUnwrap = preUnwrapped
         val rowIndices = rowSections.map { (row, _) -> resolvedCompose.indexOfFirst { it === row } }
         check(rowIndices.none { it < 0 }) { "A closed row must stay among the Compose siblings" }
@@ -101,7 +103,8 @@ internal class UnorderedChildAligner(
             matchedFigma = matchedFigma,
             matchedStepsByComposeIndex = matchedStepsByComposeIndex,
             matchHints = matchHints,
-            isTopAppBarParent = isTopAppBarParent
+            isTopAppBarParent = isTopAppBarParent,
+            verticalRuns = verticalRuns
         )
 
         // Step C: Fallback-unwrap still-unmatched wrappers if any inner child matches leftover Figma siblings.
@@ -165,13 +168,15 @@ internal class UnorderedChildAligner(
 
     /**
      * Recursively promotes inner children of qualifying wrapper containers up to [MAX_UNORDERED_WRAPPER_UNWRAP_DEPTH].
+     * The promoted children of each opened vertical container are added to [verticalRuns] in source order.
      */
     private fun unwrapMultiSectionWrappers(
         nodes: List<LayoutNode>,
         figma: List<LayoutNode>,
         depth: Int,
         matchHints: LayoutMatchHints,
-        closedRows: IdentityHashMap<LayoutNode, Unit> = IdentityHashMap()
+        closedRows: IdentityHashMap<LayoutNode, Unit> = IdentityHashMap(),
+        verticalRuns: MutableList<List<LayoutNode>>? = null
     ): Pair<List<LayoutNode>, Boolean> {
         if (depth >= MAX_UNORDERED_WRAPPER_UNWRAP_DEPTH || figma.size < 2) {
             return nodes to false
@@ -184,7 +189,9 @@ internal class UnorderedChildAligner(
             ) {
                 anyUnwrapped = true
                 val innerVisual = expandUnorderedChoices(figma, filterVisualComposeNodes(node.children))
-                val (deeplyUnwrapped, _) = unwrapMultiSectionWrappers(innerVisual, figma, depth + 1, matchHints)
+                val (deeplyUnwrapped, _) =
+                    unwrapMultiSectionWrappers(innerVisual, figma, depth + 1, matchHints, verticalRuns = verticalRuns)
+                if (node.direction.knownValue() == LayoutDirection.VERTICAL) verticalRuns?.add(deeplyUnwrapped)
                 result.addAll(deeplyUnwrapped)
             } else {
                 result.add(node)
@@ -228,7 +235,44 @@ internal class UnorderedChildAligner(
             matchedIndices = matchedIndices,
             matchHints = matchHints
         )
-        return matchedIndices.size >= 2
+        if (matchedIndices.size >= 2) return true
+        return opensByPosition(wrapper, innerVisual, figma, matchHints)
+    }
+
+    /**
+     * Returns `true` when [wrapper] is a vertical container whose children can take more than one
+     * design sibling by their place in the design (see [PositionalColumnPairing]). The child that
+     * matches a sibling best on evidence, e.g. a shared text, is the anchor, and at least one other
+     * child must find a layer from it.
+     *
+     * @param wrapper Candidate Compose wrapper.
+     * @param innerVisual Expanded visual children of [wrapper].
+     * @param figma Design siblings.
+     * @param matchHints Hints holding the design bounds.
+     */
+    private fun opensByPosition(
+        wrapper: ContainerNode,
+        innerVisual: List<LayoutNode>,
+        figma: List<LayoutNode>,
+        matchHints: LayoutMatchHints
+    ): Boolean {
+        if (wrapper.direction.knownValue() != LayoutDirection.VERTICAL) return false
+        var anchor: Pair<Int, Int>? = null
+        var bestScore = 0
+        for ((childIndex, child) in innerVisual.withIndex()) {
+            if (child is RepeatNode || child is ChoiceNode) continue
+            for ((figmaIndex, design) in figma.withIndex()) {
+                val effectiveCompose = foldSingleChildComposeContainer(child, design, matchHints)
+                val effectiveFigma = unwrapOrFoldFigmaWrapper(design, effectiveCompose, matchHints)
+                val score = scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose)
+                if (score > bestScore) {
+                    bestScore = score
+                    anchor = childIndex to figmaIndex
+                }
+            }
+        }
+        val (childIndex, figmaIndex) = anchor ?: return false
+        return positionalPairing.pair(innerVisual, figma, mapOf(childIndex to figmaIndex), { true }, matchHints).isNotEmpty()
     }
 
     /**
@@ -253,8 +297,13 @@ internal class UnorderedChildAligner(
         if (innerContainers.isEmpty()) return false
 
         // Single-child generic shell: unwrap when the sole inner container beats the wrapper on any Figma sibling.
+        // A `Box` with a background layer behind one container, e.g.
+        // `Box { Canvas(Modifier.matchParentSize()); Column { ... } }`, is such a shell too. The background
+        // layer is kept as a sibling, so it can still pair with a design background.
         val singleInner = innerContainers.singleOrNull()
-        if (singleInner != null && innerVisual.size == 1) {
+        val isShellAroundInner = innerVisual.size == 1 ||
+            (wrapper.direction.knownValue() == LayoutDirection.STACK && innerVisual.filterNot(::isBackdropLayer) == listOf(singleInner))
+        if (singleInner != null && isShellAroundInner) {
             return figma.any { figmaChild ->
                 val innerScore = scorer.scoreForUnorderedMatch(figmaChild, singleInner)
                 innerScore > 0 && innerScore > scorer.scoreForUnorderedMatch(figmaChild, wrapper)
@@ -346,18 +395,93 @@ internal class UnorderedChildAligner(
         matchedFigma: BooleanArray,
         matchedStepsByComposeIndex: Array<ChildAlignmentStep?>,
         matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
+        isTopAppBarParent: Boolean,
+        verticalRuns: List<List<LayoutNode>> = emptyList()
     ): Int {
+        val figmaIndexByCompose = IntArray(compose.size) { NO_MATCH }
         val concreteMatches = pairConcreteNodes(
             figma = figma,
             compose = compose,
             matchedFigma = matchedFigma,
             matchedStepsByComposeIndex = matchedStepsByComposeIndex,
             matchHints = matchHints,
+            isTopAppBarParent = isTopAppBarParent,
+            figmaIndexByCompose = figmaIndexByCompose
+        )
+        val positionalMatches = pairRunsByPosition(
+            runs = verticalRuns,
+            figma = figma,
+            compose = compose,
+            matchedFigma = matchedFigma,
+            matchedStepsByComposeIndex = matchedStepsByComposeIndex,
+            figmaIndexByCompose = figmaIndexByCompose,
+            matchHints = matchHints,
             isTopAppBarParent = isTopAppBarParent
         )
         val repeatMatches = pairRepeatNodes(figma, compose, matchedFigma, matchedStepsByComposeIndex, matchHints)
-        return concreteMatches + repeatMatches
+        return concreteMatches + positionalMatches + repeatMatches
+    }
+
+    /**
+     * Pairs the still unmatched children of each opened vertical container with free design siblings
+     * by their place in the design, using the children already paired on evidence as anchors.
+     * For example, a lazy grid whose promotion card matched "Top Card" pairs its category row with
+     * "Categories" just below it (see [PositionalColumnPairing]).
+     *
+     * @return The number of new pairs.
+     */
+    private fun pairRunsByPosition(
+        runs: List<List<LayoutNode>>,
+        figma: List<LayoutNode>,
+        compose: List<LayoutNode>,
+        matchedFigma: BooleanArray,
+        matchedStepsByComposeIndex: Array<ChildAlignmentStep?>,
+        figmaIndexByCompose: IntArray,
+        matchHints: LayoutMatchHints,
+        isTopAppBarParent: Boolean
+    ): Int {
+        var matchedCount = 0
+        for (run in runs) {
+            val composeIndices = run.map { node -> compose.indexOfFirst { it === node } }
+            if (composeIndices.any { it < 0 }) continue
+            val anchors = composeIndices.withIndex()
+                .filter { (_, composeIndex) -> figmaIndexByCompose[composeIndex] != NO_MATCH }
+                .associate { (runIndex, composeIndex) -> runIndex to figmaIndexByCompose[composeIndex] }
+            val pairs = positionalPairing.pair(run, figma, anchors, { !matchedFigma[it] }, matchHints)
+            for ((runIndex, figmaIndex) in pairs) {
+                val composeIndex = composeIndices[runIndex]
+                if (matchedStepsByComposeIndex[composeIndex] != null || matchedFigma[figmaIndex]) continue
+                val node = compose[composeIndex]
+                // A loop is compared item by item with the children of its design frame.
+                val effectiveCompose = if (node is RepeatNode) node else foldSingleChildComposeContainer(
+                    compose = node,
+                    figma = figma[figmaIndex],
+                    matchHints = matchHints,
+                    isTopAppBarSlot = isTopAppBarParent
+                )
+                val targetFigma = if (node is RepeatNode) listFrameOf(figma[figmaIndex])
+                    else unwrapOrFoldFigmaWrapper(figma[figmaIndex], effectiveCompose, matchHints)
+                matchedFigma[figmaIndex] = true
+                figmaIndexByCompose[composeIndex] = figmaIndex
+                matchedStepsByComposeIndex[composeIndex] = ChildAlignmentStep.MatchedPair(targetFigma, effectiveCompose)
+                matchedCount++
+            }
+        }
+        return matchedCount
+    }
+
+    /**
+     * Returns the frame that holds the repeated items of a design list. A list is often wrapped in
+     * groups with one child each, e.g. "Items" holding only "Group 23" with the six product cards.
+     * The loop is then compared with the cards in "Group 23".
+     */
+    private fun listFrameOf(design: LayoutNode): LayoutNode {
+        var current = design
+        repeat(MAX_SOLE_LEAF_DEPTH) {
+            val inner = (current as? ContainerNode)?.children?.singleOrNull() as? ContainerNode ?: return current
+            current = inner
+        }
+        return current
     }
 
     /**
@@ -369,7 +493,8 @@ internal class UnorderedChildAligner(
         matchedFigma: BooleanArray,
         matchedStepsByComposeIndex: Array<ChildAlignmentStep?>,
         matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
+        isTopAppBarParent: Boolean,
+        figmaIndexByCompose: IntArray? = null
     ): Int {
         var matchedCount = 0
         val candidates = collectUnorderedCandidates(figma, compose, matchedFigma, matchHints, isTopAppBarParent)
@@ -388,6 +513,7 @@ internal class UnorderedChildAligner(
             val targetFigma = unwrapOrFoldFigmaWrapper(rawFigma, effectiveCompose, matchHints)
             matchedStepsByComposeIndex[candidate.composeIndex] =
                 ChildAlignmentStep.MatchedPair(targetFigma, effectiveCompose)
+            figmaIndexByCompose?.set(candidate.composeIndex, candidate.figmaIndex)
             matchedCount++
         }
         return matchedCount
@@ -833,7 +959,7 @@ internal class UnorderedChildAligner(
 
     /** Keeps visual or positional owners in the tree even when their children resemble other regions. */
     private fun canOpenWrapper(wrapper: ContainerNode, hints: LayoutMatchHints): Boolean =
-        hints.compose.navigationRegion(wrapper) == null && wrapper.style == StyleProperties() &&
+        hints.compose.navigationRegion(wrapper) == null && wrapper.style.drawsNothing &&
             wrapper.constraints.offset is IrValue.Absent && !wrapper.constraints.hasSelfAlignment &&
             wrapper.constraints.minimumInteractiveSizeDp is IrValue.Absent &&
             wrapper.padding !is IrValue.Unknown &&
@@ -897,6 +1023,8 @@ internal class UnorderedChildAligner(
         private const val MAX_SOLE_LEAF_DEPTH: Int = 3
 
         /** Leaf kinds that pair without a shared name when each side has only one of them. */
+        /** Marks a Compose sibling without a design partner in an index array. */
+        private const val NO_MATCH = -1
         private val SOLE_KIND_LEAVES = setOf(LeafKind.ICON, LeafKind.IMAGE, LeafKind.DIVIDER)
     }
 }
