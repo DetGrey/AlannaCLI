@@ -380,11 +380,16 @@ class IrConformanceDiffVisitor(
         ): PreparedContainerPair {
             val strippedOuter = stripDesignShadowLayers(figma, context.matchHints)
             val strippedChildren = stripChildDesignShadowLayers(strippedOuter.children, context.matchHints)
-            val preparedFigma = strippedOuter.copy(children = strippedChildren)
+            // A round button drawn as `Box { Image(circle); Image(icon) }` has its circle in the code as a
+            // picture, so both the picture and the paint of the design shape are left out.
+            val composeContent = DrawnBackdrop.withoutPicture(figma, compose, context.matchHints)
+            val surface = strippedOuter.copy(children = strippedChildren)
+            val preparedFigma = if (composeContent === compose) surface
+                else DrawnBackdrop.withoutSurfacePaint(surface, compose, context)
             val effectiveCompose = foldSingleChildComposeContainer(
                 // `Column { Row(); HorizontalDivider() }` against a design frame with a stroke is
                 // compared as the column with a border, so the row pairs with the frame's child.
-                compose = foldEdgeDividerIntoBorder(compose, preparedFigma),
+                compose = foldEdgeDividerIntoBorder(composeContent, preparedFigma),
                 figma = preparedFigma,
                 matchHints = context.matchHints,
                 isTopAppBarSlot = context.parentIsTopAppBar
@@ -417,7 +422,8 @@ class IrConformanceDiffVisitor(
 
         /**
          * Returns the design container the rules compare with the Compose container. Padding that only
-         * centres a text slot is removed, and a container placed by position without Auto Layout gets
+         * centres a text slot is removed, and so is padding where the code centres its content in the
+         * same outer size, see [CentredInset]. A container placed by position without Auto Layout gets
          * the inset its position implies.
          */
         private fun resolveDesignForRules(
@@ -434,7 +440,7 @@ class IrConformanceDiffVisitor(
                 isCenteredFillLikeHug(contentFigma, effectiveCompose, context) ->
                     withComposeVerticalPlacement(contentFigma, effectiveCompose)
                 else -> contentFigma
-            }
+            }.let { CentredInset.remove(it, effectiveCompose, context) }
             // A frame without Auto Layout places this child by position, not by padding.
             val freeParent = context.freePositionParent
             val sectionBounds = context.sectionBounds

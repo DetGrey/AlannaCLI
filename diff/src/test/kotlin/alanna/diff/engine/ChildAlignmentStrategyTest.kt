@@ -1578,4 +1578,33 @@ class ChildAlignmentStrategyTest {
 
         assertTrue(ChildAlignmentStep.UnmatchedFigma(designTitle) in result.steps)
     }
+
+    /** A round button's circle is left out of the design, and is a picture in the code. */
+    @Test
+    fun `pairs a button that draws its background shape as a picture`() {
+        val fill: IrValue<SizingRule> = IrValue.Known(SizingRule.FILL())
+        val circle = LeafNode(LeafKind.IMAGE, constraints = SizingConstraints(horizontal = fill, vertical = fill))
+        val button = ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Box", children = listOf(circle, LeafNode(LeafKind.IMAGE)))
+        val layer = ContainerNode(freeLayout, id = "button", name = "Ticket button", children = listOf(LeafNode(LeafKind.ICON)))
+        val glow = ContainerNode(freeLayout, id = "glow", name = "Group 28", children = List(3) { LeafNode(LeafKind.GENERIC) })
+        val hints = LayoutMatchHints(
+            designSections = mapOf("button" to DesignSectionHints(null, isUndecoratedFrame = false, shadowLayerIds = setOf("ellipse")))
+        )
+
+        val result = SequentialChildAlignmentStrategy().alignWithMetadata(listOf(glow, layer), listOf(button), freeLayout, hints)
+
+        assertEquals(listOf(ChildAlignmentStep.MatchedPair(layer, button), ChildAlignmentStep.UnmatchedFigma(glow)), result.steps)
+    }
+
+    /** With more than one image, the design icon could be either of them. */
+    @ParameterizedTest(name = "{0} images -> icon paired {1}")
+    @CsvSource("1, true", "2, false")
+    fun `pairs the only design icon with the only image`(images: Int, expectPaired: Boolean) {
+        val icon = LeafNode(LeafKind.ICON, id = "icon", name = "Ticket")
+        val composeChildren = List(images) { LeafNode(LeafKind.IMAGE, name = "Image") }
+
+        val result = SequentialChildAlignmentStrategy().alignWithMetadata(listOf(icon), composeChildren, freeLayout)
+
+        assertEquals(expectPaired, result.steps.any { it is ChildAlignmentStep.MatchedPair })
+    }
 }

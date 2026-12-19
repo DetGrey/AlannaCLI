@@ -1461,6 +1461,47 @@ class SizingConstraintRuleTest {
 
         assertEquals(listOf(expectedLine), diagnostics.map { it.sourceLocation?.line })
     }
+
+    /** "Home" is drawn 19x20dp inside a 24x24dp icon frame. */
+    private val homeIcon = leafOfSize(LeafKind.ICON, 24f, 24f).copy(id = "home")
+
+    private fun leafOfSize(kind: LeafKind, width: Float, height: Float) = LeafNode(
+        kind = kind,
+        constraints = SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FIXED(width)),
+            vertical = IrValue.Known(SizingRule.FIXED(height))
+        )
+    )
+
+    private fun homeContext() = ValidationContext(
+        matchHints = LayoutMatchHints(designBounds = mapOf("home" to DesignBounds(2.5f, 2f, 21.5f, 22f)))
+    )
+
+    /**
+     * Only an `Image` in exactly the size of the drawing may be a cropped file. An `Icon`, or an image
+     * in another size, is compared with the 24dp frame.
+     */
+    @ParameterizedTest(name = "{0} {1}x{2}dp -> {3} findings")
+    @CsvSource("IMAGE, 19, 20, 0", "IMAGE, 24, 24, 0", "IMAGE, 18, 18, 2", "IMAGE, 19, 24, 1", "ICON, 19, 20, 2")
+    fun `compares an image with the icon frame unless it has the size of the drawing`(
+        kind: LeafKind,
+        width: Float,
+        height: Float,
+        findings: Int
+    ) {
+        assertEquals(findings, rule.evaluate(homeIcon, leafOfSize(kind, width, height), homeContext()).size)
+    }
+
+    /** The image file may include the empty space of the frame, so the size is not confirmed as right. */
+    @ParameterizedTest(name = "image {0}x{1}dp -> {2} values not compared")
+    @CsvSource("19, 20, 1", "24, 24, 0")
+    fun `records an image in the size of the drawing as not compared`(width: Float, height: Float, count: Int) {
+        val context = homeContext()
+
+        rule.evaluate(homeIcon, leafOfSize(LeafKind.IMAGE, width, height), context)
+
+        assertEquals(count, context.notCompared.values().size)
+    }
 }
 
 private const val ICON_BOX_DP: Float = 24f

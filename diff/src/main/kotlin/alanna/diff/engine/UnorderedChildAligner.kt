@@ -480,14 +480,18 @@ internal class UnorderedChildAligner(
         val freeFigma = figma.indices.filter { index ->
             !matchedFigma[index] && figma[index] is ContainerNode && NavigationRegion.fromLabel(figma[index].name) == null
         }
+        fun foldCompose(composeIndex: Int, figmaIndex: Int): ContainerNode? = foldSingleChildComposeContainer(
+            compose = compose[composeIndex],
+            figma = figma[figmaIndex],
+            matchHints = matchHints,
+            isTopAppBarSlot = isTopAppBarParent
+        ) as? ContainerNode
         val candidates = freeCompose.flatMap { composeIndex ->
             freeFigma.mapNotNull { figmaIndex ->
-                val effectiveCompose = foldSingleChildComposeContainer(
-                    compose = compose[composeIndex],
-                    figma = figma[figmaIndex],
-                    matchHints = matchHints,
-                    isTopAppBarSlot = isTopAppBarParent
-                ) as? ContainerNode ?: return@mapNotNull null
+                // The design's background shape is already left out, so a background picture is too.
+                val effectiveCompose = foldCompose(composeIndex, figmaIndex)
+                    ?.let { DrawnBackdrop.withoutPicture(figma[figmaIndex], it, matchHints) }
+                    ?: return@mapNotNull null
                 val effectiveFigma = unwrapOrFoldFigmaWrapper(figma[figmaIndex], effectiveCompose, matchHints)
                     as? ContainerNode ?: return@mapNotNull null
                 StructuralContainerPairing.Candidate(composeIndex, figmaIndex, effectiveCompose, effectiveFigma)
@@ -497,7 +501,9 @@ internal class UnorderedChildAligner(
         for (pair in pairs) {
             matchedFigma[pair.figmaIndex] = true
             figmaIndexByCompose[pair.composeIndex] = pair.figmaIndex
-            matchedStepsByComposeIndex[pair.composeIndex] = ChildAlignmentStep.MatchedPair(pair.figma, pair.compose)
+            // The pair keeps the background picture, so the visitor can tell that the surface is drawn.
+            val pairedCompose = foldCompose(pair.composeIndex, pair.figmaIndex) ?: pair.compose
+            matchedStepsByComposeIndex[pair.composeIndex] = ChildAlignmentStep.MatchedPair(pair.figma, pairedCompose)
         }
         return pairs.size
     }
@@ -658,7 +664,8 @@ internal class UnorderedChildAligner(
      * line in a design list row and the one `HorizontalDivider` in its Compose item. Without a
      * shared name the pair is too weak for unordered matching, but no other pairing is possible.
      * Two containers pair in the same way when each is the only child of its parent, e.g. the inner
-     * circle of a badge and the inner `Box` of `Box { Box { Icon() } }`. Two texts pair when each is
+     * circle of a badge and the inner `Box` of `Box { Box { Icon() } }`, and so do a design icon and an
+     * `Image`, because a custom icon is often shown as an image. Two texts pair when each is
      * the only text on its side, e.g. a tab label and `Text(stringResource(tab.labelRes))`, so a
      * changed font size or wording is reported on the pair instead of as a missing text.
      *
@@ -675,8 +682,9 @@ internal class UnorderedChildAligner(
         figmaSiblings: List<LayoutNode>,
         composeSiblings: List<LayoutNode>
     ): Int {
-        if (figma is ContainerNode && compose is ContainerNode) {
-            val onlyChildren = figmaSiblings.size == 1 && composeSiblings.size == 1
+        val onlyChildren = figmaSiblings.size == 1 && composeSiblings.size == 1
+        val isIconShownAsImage = (figma as? LeafNode)?.kind == LeafKind.ICON && (compose as? LeafNode)?.kind == LeafKind.IMAGE
+        if ((figma is ContainerNode && compose is ContainerNode) || isIconShownAsImage) {
             return if (onlyChildren) maxOf(scorer.scoreNodePair(figma, compose), 1) else 0
         }
         if (composeSiblings.any { it is RepeatNode || it is ChoiceNode }) return 0

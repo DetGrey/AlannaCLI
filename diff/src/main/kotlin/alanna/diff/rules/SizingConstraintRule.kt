@@ -72,7 +72,8 @@ class SizingConstraintRule(
         compose: LayoutNode,
         context: ValidationContext
     ): List<LayoutDiagnostic> = buildList {
-        for (axis in SizingAxis.entries) {
+        val axes = if (noteDrawingSizedImage(figma, compose, context)) emptyList() else SizingAxis.entries
+        for (axis in axes) {
             val start = size
             validateAxisSizing(figma, compose, axis, context, this)
             pointAtSizingModifier(this, start, compose, axis.selectLocation(compose))
@@ -524,6 +525,47 @@ class SizingConstraintRule(
         val expected = figma.direction.knownValue() ?: return false
         val actual = compose.direction.knownValue() ?: return false
         return expected != actual && expected != LayoutDirection.STACK && actual != LayoutDirection.STACK
+    }
+
+    /**
+     * Records the size as not compared when an `Image` has the size of the drawing inside the design's
+     * icon frame. For example, "Home" is drawn 19x20dp in a 24x24dp frame, and the code is
+     * `Image(painterResource(R.drawable.tab_home), null, Modifier.size(19.dp, 20.dp))`.
+     *
+     * The size is right when the image file is cropped to the drawing, but too small when the file holds
+     * the whole frame, because the frame is then scaled down. The file is not read, so this cannot be
+     * decided. An `Icon`, and an `Image` in any other size, is compared with the frame as usual.
+     *
+     * @param figma Design node, an icon that carries the size of its frame.
+     * @param compose Compose node.
+     * @param context Context with the design bounds, the tolerance and the record of values not compared.
+     * @return `true` when the size was recorded as not compared.
+     */
+    private fun noteDrawingSizedImage(figma: LayoutNode, compose: LayoutNode, context: ValidationContext): Boolean {
+        if ((figma as? LeafNode)?.kind != LeafKind.ICON || (compose as? LeafNode)?.kind != LeafKind.IMAGE) return false
+        val drawing = context.matchHints.findDesignBounds(figma) ?: return false
+        val drawingDp = listOf(drawing.right - drawing.left, drawing.bottom - drawing.top)
+        val frameDp = SizingAxis.entries.map { fixedDp(figma, it) ?: return false }
+        val imageDp = SizingAxis.entries.map { fixedDp(compose, it) ?: return false }
+        fun isImageSize(size: List<Float>) = size.zip(imageDp).all { (expected, actual) -> abs(expected - actual) <= context.toleranceDp }
+
+        if (isImageSize(frameDp) || !isImageSize(drawingDp)) return false
+        val drawingLabel = drawingDp.joinToString(" x ", transform = ::formatDp)
+        val frameLabel = frameDp.joinToString(" x ", transform = ::formatDp)
+        context.noteNotCompared(
+            "size",
+            "The image has the size of the $drawingLabel drawing inside the $frameLabel icon frame, " +
+                "but the image file was not read and may include the empty space of the frame",
+            figma,
+            compose
+        )
+        return true
+    }
+
+    /** Returns the single fixed dp size of [node] on [axis], or `null` when it has none. */
+    private fun fixedDp(node: LayoutNode, axis: SizingAxis): Float? {
+        val fixed = axis.select(node).knownValue() as? SizingRule.FIXED ?: return null
+        return if (fixed.possibleDp.isEmpty()) fixed.measure.resolveDp().knownValue() else null
     }
 
     /**
