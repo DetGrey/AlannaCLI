@@ -83,6 +83,7 @@ class StandardContainerHandler : ComposableCallHandler {
         return ContainerNode(
             direction = IrValue.Known(direction),
             spacing = items.spacing,
+            spacingLocations = arrangementLocation(call, withinLine, context),
             alignment = Alignment(
                 primary = items.alignment,
                 counter = ComposeAlignmentParser.parseCounterAlignment(call, itemAlignment, positionalIndex = 3)
@@ -97,6 +98,16 @@ class StandardContainerHandler : ComposableCallHandler {
                 maxLines = parseFlowLimit(PsiExpressionUtils.findArgument(call, "maxLines", positionalIndex = 5))
             )
         )
+    }
+
+    /**
+     * Returns the line of the arrangement argument, e.g. `verticalArrangement = Arrangement.spacedBy(8.dp)`
+     * on its own line, so a spacing finding points there. Without the argument the list is empty
+     * and the finding points at the call.
+     */
+    private fun arrangementLocation(call: KtCallExpression, argumentName: String, context: TransformContext): List<SourceLocation> {
+        val argument = PsiExpressionUtils.findArgumentExpression(call, argumentName, positionalIndex = 1) ?: return emptyList()
+        return listOfNotNull(context.locateInFile(argument))
     }
 
     // Keep the field for an explicit limit even when its value comes from a call.
@@ -129,6 +140,7 @@ class StandardContainerHandler : ComposableCallHandler {
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = arrangement.spacing,
+            spacingLocations = arrangementLocation(call, "verticalArrangement", context),
             alignment = alignment,
             children = children,
             sourceLocation = location,
@@ -156,6 +168,7 @@ class StandardContainerHandler : ComposableCallHandler {
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             spacing = arrangement.spacing,
+            spacingLocations = arrangementLocation(call, "horizontalArrangement", context),
             alignment = alignment,
             children = children,
             sourceLocation = location,

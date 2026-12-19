@@ -1003,4 +1003,67 @@ class TopologyRuleTest {
 
         assertEquals(listOf(expectedRule).filter { it.isNotBlank() }, actualRules)
     }
+
+    /**
+     * Builds a 300dp wide design row with three 60dp children that start at [starts], and a Compose
+     * row with [arrangement] whose arrangement argument is on line 7.
+     */
+    private fun sharedSpaceRows(arrangement: PrimaryAlignment, starts: List<Float>): Triple<ContainerNode, ContainerNode, ValidationContext> {
+        val ids = starts.indices.map { "child$it" }
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = ids.map { text(it).copy(id = it) }
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(primary = IrValue.Known(arrangement)),
+            children = ids.map { text(it) }
+        ).copy(spacingLocations = listOf(SourceLocation("Screen.kt", 7, 9)))
+        val bounds = mapOf("1:42" to DesignBounds(0f, 0f, 300f, 40f)) +
+            ids.zip(starts).associate { (id, start) -> id to DesignBounds(start, 0f, start + 60f, 40f) }
+        return Triple(figma, compose, ValidationContext(matchHints = LayoutMatchHints(designBounds = bounds)))
+    }
+
+    /**
+     * `SpaceEvenly` needs the same gap at the edges and between the children, and `SpaceAround`
+     * half a gap at the edges. The design gaps are measured from the child positions.
+     */
+    @ParameterizedTest(name = "{0} with children at {1} -> {2}")
+    @CsvSource(
+        delimiter = ';',
+        value = [
+            "SPACE_EVENLY; 30,120,210; ",
+            "SPACE_EVENLY; 10,120,230; 'SPACE_EVENLY(30dp)'",
+            "SPACE_AROUND; 20,120,220; ",
+            "SPACE_AROUND; 10,120,230; 'SPACE_AROUND(edges 20dp, between 40dp)'"
+        ]
+    )
+    fun `compares shared free space with the design gaps`(arrangement: PrimaryAlignment, starts: String, actual: String?) {
+        val (figma, compose, context) = sharedSpaceRows(arrangement, starts.split(",").map { it.toFloat() })
+
+        val diagnostics = rule.evaluate(figma, compose, context).filter { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+
+        assertEquals(actual?.let(::listOf).orEmpty(), diagnostics.map { it.actual })
+    }
+
+    /** A mismatch lists the measured gaps and points at the arrangement argument. */
+    @Test
+    fun `reports the design gaps at the arrangement line`() {
+        val (figma, compose, context) = sharedSpaceRows(PrimaryAlignment.SPACE_EVENLY, listOf(10f, 120f, 230f))
+
+        val finding = rule.evaluate(figma, compose, context).single { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+
+        assertEquals("edges 10dp/10dp, between 50dp/50dp" to 7, finding.expected to finding.sourceLocation?.line)
+    }
+
+    /** Without design positions, the shared free space is recorded as not compared. */
+    @Test
+    fun `notes shared free space as not compared without design positions`() {
+        val (figma, compose, _) = sharedSpaceRows(PrimaryAlignment.SPACE_AROUND, listOf(20f, 120f, 220f))
+        val context = ValidationContext()
+
+        rule.evaluate(figma, compose, context)
+
+        assertEquals(listOf("primary alignment"), context.notCompared.values().map { it.property })
+    }
 }

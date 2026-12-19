@@ -8,10 +8,16 @@ import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractBackgroundPaint
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
+import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutWeight
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingRule
+import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -56,14 +62,18 @@ object HandlerExtractionUtils {
      * @param call The caller expression.
      * @param paramName The named parameter holding the slot lambda or forwarded slot reference.
      * @param context Active transformation context.
+     * @param positionalIndex Position of the slot when it is passed without a name, e.g. `0` for the
+     *   text in `DropdownMenuItem({ Text("Home") }, onClick)`, or `null` to require the name.
      * @return List of parsed child [LayoutNode] instances from the slot.
      */
     fun extractSlot(
         call: KtCallExpression,
         paramName: String,
-        context: TransformContext
+        context: TransformContext,
+        positionalIndex: Int? = null
     ): List<LayoutNode> {
-        val block = PsiExpressionUtils.findNamedLambda(call, paramName)?.bodyExpression
+        val argument = PsiExpressionUtils.findArgument(call, paramName, positionalIndex)
+        val block = PsiExpressionUtils.unwrapLambda(argument?.getArgumentExpression())?.bodyExpression
         if (block != null) {
             return context.extractNodesFromBlock(block, context)
         }
@@ -205,5 +215,28 @@ object HandlerExtractionUtils {
             }
         }
         return IrValue.Unknown(defaultReason)
+    }
+
+    /**
+     * Gives [node] an equal share of the free width in a row, as `Modifier.weight(1f)` does.
+     * Material components use this for a slot that takes the space left by its neighbours, e.g. the
+     * text of a `DropdownMenuItem`, and for the tabs of a `SecondaryTabRow`. A loop gets the weight on
+     * each item it repeats. Other nodes are returned unchanged.
+     *
+     * @param node Slot content read from the component call.
+     * @return [node] with `FILL` width and weight 1, or [node] itself for other node types.
+     */
+    fun fillFreeWidth(node: LayoutNode): LayoutNode {
+        val constraints = node.constraints.copy(
+            horizontal = IrValue.Known(SizingRule.FILL()),
+            weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
+        )
+        return when (node) {
+            is TextNode -> node.copy(constraints = constraints)
+            is ContainerNode -> node.copy(constraints = constraints)
+            is LeafNode -> node.copy(constraints = constraints)
+            is RepeatNode -> node.copy(nodes = node.nodes.map(::fillFreeWidth))
+            else -> node
+        }
     }
 }

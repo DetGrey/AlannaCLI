@@ -39,7 +39,8 @@ class ComposableHandlerRegistryTest {
             "FlowRow", "FlowColumn",
             "Checkbox", "TriStateCheckbox", "RadioButton", "Switch",
             "AssistChip", "FilterChip", "InputChip", "SuggestionChip",
-            "BadgedBox", "Badge"
+            "BadgedBox", "Badge",
+            "ListItem", "DropdownMenuItem", "Tab", "SecondaryTabRow", "Snackbar"
         ]
     )
     fun `default registry resolves all built-in composable callees`(calleeName: String) {

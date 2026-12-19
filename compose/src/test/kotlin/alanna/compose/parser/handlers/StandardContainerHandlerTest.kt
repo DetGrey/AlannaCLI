@@ -98,7 +98,7 @@ class StandardContainerHandlerTest {
             "FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom)) | END",
             "FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp, getAlignment())) | ",
             "FlowColumn(horizontalArrangement = getArrangement()) | ",
-            "FlowRow(verticalArrangement = Arrangement.SpaceAround) | ",
+            "FlowRow(verticalArrangement = Arrangement.SpaceAround) | SPACE_AROUND",
             "FlowRow(Modifier, Arrangement.Start) | START"
         ]
     )

@@ -137,10 +137,10 @@ class TopologyRule : LayoutValidationRule {
             direction = figma.direction,
             alignment = Alignment(
                 primary = compose.alignment.counter.map { it.toPrimary() },
-                // With one child, `SpaceBetween` puts it at the start.
+                // With one child, `SpaceBetween` puts it at the start, and `SpaceAround`/`SpaceEvenly` in the middle.
                 counter = compose.alignment.primary.map { primary ->
                     when (primary) {
-                        PrimaryAlignment.CENTER -> CounterAlignment.CENTER
+                        PrimaryAlignment.CENTER, PrimaryAlignment.SPACE_AROUND, PrimaryAlignment.SPACE_EVENLY -> CounterAlignment.CENTER
                         PrimaryAlignment.END -> CounterAlignment.END
                         PrimaryAlignment.START, PrimaryAlignment.SPACE_BETWEEN -> CounterAlignment.START
                     }
@@ -171,9 +171,14 @@ class TopologyRule : LayoutValidationRule {
             return
         }
 
-        val primary = context.compareOrNote(
-            "primary alignment", figma, compose, figma.alignment.primary, compose.alignment.primary
-        )
+        val composePrimary = compose.alignment.primary.knownValue()
+        val primary = if (composePrimary == PrimaryAlignment.SPACE_AROUND || composePrimary == PrimaryAlignment.SPACE_EVENLY) {
+            // Figma has no such alignment, so the design's gaps are measured instead.
+            compareSharedFreeSpace(figma, compose, composePrimary, context, diagnostics)
+            null
+        } else {
+            context.compareOrNote("primary alignment", figma, compose, figma.alignment.primary, compose.alignment.primary)
+        }
         if (primary != null &&
             primary.figma != primary.compose &&
             !isPrimaryAlignmentEquivalent(figma, compose, primary.figma, primary.compose) &&
@@ -208,6 +213,108 @@ class TopologyRule : LayoutValidationRule {
                 ).withNodes(figma, compose)
             )
         }
+    }
+
+    /**
+     * Compares `Arrangement.SpaceEvenly` or `Arrangement.SpaceAround` with the gaps measured in the
+     * design, because Figma has no alignment that shares out the free space this way.
+     * - `SpaceEvenly` gives the same gap at both edges and between the children.
+     * - `SpaceAround` gives half a gap at each edge and a whole gap between the children.
+     *
+     * The free space is the design container's size on the primary axis, minus its padding and the
+     * children's sizes. Each measured gap is compared with the gap the arrangement gives. For example,
+     * three 60dp tabs in a 360dp row with `SpaceEvenly` need 45dp everywhere, so a design with 16dp
+     * edges and 74dp between the tabs gives `Expected gaps edges 16dp, between 74dp, found SPACE_EVENLY(45dp)`.
+     * The finding points at the arrangement argument. When the design positions, the padding or
+     * the direction cannot be read, or there are fewer than two children, the alignment is recorded
+     * as not compared.
+     *
+     * @param figma Design container.
+     * @param compose Compose container with `SPACE_EVENLY` or `SPACE_AROUND`.
+     * @param arrangement The Compose arrangement.
+     * @param context Context with the design bounds, the tolerance and the record of values not compared.
+     * @param diagnostics Output list for a finding.
+     */
+    private fun compareSharedFreeSpace(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        arrangement: PrimaryAlignment,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        val gaps = measureDesignGaps(figma, compose.direction.knownValue(), context)
+        if (gaps == null) {
+            context.noteNotCompared(
+                "primary alignment",
+                "${arrangement.name} has no Figma alignment, and the design gaps could not be measured",
+                figma,
+                compose
+            )
+            return
+        }
+        val (edgeGaps, betweenGaps) = gaps
+        val free = edgeGaps.sum() + betweenGaps.sum()
+        val count = betweenGaps.size + 1
+        val (edgeDp, betweenDp) = if (arrangement == PrimaryAlignment.SPACE_EVENLY) {
+            (free / (count + 1)).let { it to it }
+        } else {
+            free / (2 * count) to free / count
+        }
+        val matches = edgeGaps.all { context.isWithinTolerance(it, edgeDp) } &&
+            betweenGaps.all { context.isWithinTolerance(it, betweenDp) }
+        if (matches) return
+        val expected = "edges ${edgeGaps.joinToString("/") { formatDp(it) }}, between ${betweenGaps.joinToString("/") { formatDp(it) }}"
+        val actual = if (arrangement == PrimaryAlignment.SPACE_EVENLY) {
+            "${arrangement.name}(${formatDp(edgeDp)})"
+        } else {
+            "${arrangement.name}(edges ${formatDp(edgeDp)}, between ${formatDp(betweenDp)})"
+        }
+        val diagnostic = LayoutDiagnostic(
+            ruleId = ALIGNMENT_PRIMARY_MISMATCH,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Expected gaps $expected, found $actual.",
+            expected = expected,
+            actual = actual
+        ).withNodes(figma, compose)
+        diagnostics.add(compose.spacingLocations.firstOrNull()?.let { diagnostic.copy(sourceLocation = it) } ?: diagnostic)
+    }
+
+    /**
+     * Measures the gaps along the primary axis of a design container from its children's positions:
+     * the two edge gaps inside the padding, and each gap between neighbours in order of position.
+     *
+     * @param figma Design container.
+     * @param direction Direction of the Compose container, which sets the primary axis.
+     * @param context Context with the design bounds.
+     * @return The edge gaps (start, end) and the gaps between children, or `null` when they cannot be measured.
+     */
+    private fun measureDesignGaps(
+        figma: ContainerNode,
+        direction: LayoutDirection?,
+        context: ValidationContext
+    ): Pair<List<Float>, List<Float>>? {
+        val horizontal = when (direction) {
+            LayoutDirection.HORIZONTAL -> true
+            LayoutDirection.VERTICAL -> false
+            else -> return null
+        }
+        val children = figma.children.filterNot { it.isOverlay }
+        if (children.size < 2) return null
+        val parent = context.matchHints.findDesignBounds(figma) ?: return null
+        val padding = when (val value = figma.padding) {
+            IrValue.Absent -> PaddingValues()
+            else -> value.knownValue()?.takeIf { it.contributions.isEmpty() } ?: return null
+        }
+        // Each child's start and end on the primary axis, in order of position.
+        val spans = children.map { child ->
+            val bounds = context.matchHints.findDesignBounds(child) ?: return null
+            if (horizontal) bounds.left to bounds.right else bounds.top to bounds.bottom
+        }.sortedBy { it.first }
+        val start = if (horizontal) parent.left + padding.startDp else parent.top + padding.topDp
+        val end = if (horizontal) parent.right - padding.endDp else parent.bottom - padding.bottomDp
+        val edgeGaps = listOf(spans.first().first - start, end - spans.last().second)
+        val betweenGaps = spans.zipWithNext { previous, next -> next.first - previous.second }
+        return edgeGaps to betweenGaps
     }
 
     /**

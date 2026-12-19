@@ -70,7 +70,10 @@ object ComposeArrangementParser {
             val position = parseArrangementAlignment(expression, axis)
             val spacing = when (position) {
                 is IrValue.Unknown -> position
-                IrValue.Known(PrimaryAlignment.SPACE_BETWEEN) -> IrValue.Absent
+                // These arrangements share out the free space, so they declare no fixed gap.
+                IrValue.Known(PrimaryAlignment.SPACE_BETWEEN),
+                IrValue.Known(PrimaryAlignment.SPACE_AROUND),
+                IrValue.Known(PrimaryAlignment.SPACE_EVENLY) -> IrValue.Absent
                 else -> IrValue.Known(Spacing.Uniform())
             }
             return ParsedArrangement(spacing, position)
@@ -141,6 +144,8 @@ object ComposeArrangementParser {
         val position = when (PsiExpressionUtils.resolveConstantName(expression, arrangementOwner)) {
             "Center" -> PrimaryAlignment.CENTER
             "SpaceBetween" -> PrimaryAlignment.SPACE_BETWEEN
+            "SpaceAround" -> PrimaryAlignment.SPACE_AROUND
+            "SpaceEvenly" -> PrimaryAlignment.SPACE_EVENLY
             if (horizontal) "Start" else "Top" -> PrimaryAlignment.START
             if (horizontal) "End" else "Bottom" -> PrimaryAlignment.END
             else -> null

@@ -87,4 +87,15 @@ data class TransformContext(
     val effectiveDeclarations: Map<String, KtExpression>
         get() = if (boundParameters.isEmpty() && localDeclarations.isEmpty()) fileDeclarations
         else fileDeclarations + boundParameters + localDeclarations
+
+    /**
+     * Returns the line and column of [element], e.g. a `.padding(16.dp)` call on its own line, when
+     * it is in the file being read. An element written in another file, such as a caller's `modifier`
+     * argument, has no line in this file and gives `null`.
+     */
+    fun locateInFile(element: PsiElement): SourceLocation? {
+        val elementDocument = element.containingFile?.viewProvider?.document
+        if (document == null || elementDocument !== document) return null
+        return extractSourceLocation(element, this)
+    }
 }

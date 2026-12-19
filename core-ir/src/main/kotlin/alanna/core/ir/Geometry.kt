@@ -1,5 +1,6 @@
 package alanna.core.ir
 
+import alanna.core.ir.PaddingValues.Companion.CENTERED_IN_MIN_HEIGHT
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
@@ -69,6 +70,11 @@ enum class LayoutDirection {
  * @property minHeight Lower bound of a height that follows the content, e.g. `48.dp` from `Modifier.heightIn(min = 48.dp)`
  *   or the 40dp minimum height of a Material `Button`. Only the drawn height counts, not the touch target.
  * @property maxHeight Upper bound of a height that follows the content, e.g. `56.dp` from `Modifier.heightIn(max = 56.dp)`.
+ * @property minWidth Lower bound of a width that follows the content, e.g. `112.dp` from `Modifier.widthIn(min = 112.dp)`.
+ * @property maxWidth Upper bound of a width that follows the content, e.g. `280.dp` from `Modifier.widthIn(max = 280.dp)`.
+ * @property widthLocation Source location of the modifier that sets the width, e.g. `.width(120.dp)` on its own
+ *   line, or `null` when no modifier sets it.
+ * @property heightLocation Source location of the modifier that sets the height, or `null` when no modifier sets it.
  */
 @Serializable
 data class SizingConstraints(
@@ -80,7 +86,11 @@ data class SizingConstraints(
     val hasSelfAlignment: Boolean = false,
     val minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent,
     val minHeight: IrValue<DimensionValue> = IrValue.Absent,
-    val maxHeight: IrValue<DimensionValue> = IrValue.Absent
+    val maxHeight: IrValue<DimensionValue> = IrValue.Absent,
+    val minWidth: IrValue<DimensionValue> = IrValue.Absent,
+    val maxWidth: IrValue<DimensionValue> = IrValue.Absent,
+    val widthLocation: SourceLocation? = null,
+    val heightLocation: SourceLocation? = null
 )
 
 /**
@@ -374,7 +384,9 @@ enum class PrimaryAlignment {
     START,
     CENTER,
     END,
-    SPACE_BETWEEN
+    SPACE_BETWEEN,
+    SPACE_AROUND,
+    SPACE_EVENLY
 }
 
 /**

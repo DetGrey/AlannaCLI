@@ -24,7 +24,7 @@ class ComposableHandlerRegistry(
         /**
          * Creates the default suite of composable call handlers covering standard and flow containers,
          * lazy lists, visual leaf elements, text, styled containers, buttons, text fields,
-         * scaffolds, app bars, dialogs, bottom sheets, dropdown menus, chips, and badges.
+         * scaffolds, app bars, dialogs, bottom sheets, dropdown menus, chips, badges, list items, menu items, tabs, and snackbars.
          */
         fun defaultHandlers(): List<ComposableCallHandler> = listOf(
             StandardContainerHandler(),
@@ -40,7 +40,10 @@ class ComposableHandlerRegistry(
             ModalBottomSheetHandler(),
             DropdownMenuHandler(),
             ChipHandler(),
-            BadgeHandler()
+            BadgeHandler(),
+            ListRowHandler(),
+            TabHandler(),
+            SnackbarHandler()
         )
     }
 }

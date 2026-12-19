@@ -1,10 +1,10 @@
 package alanna.diff.rules
 
-import alanna.core.ir.CornerRadius
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DimensionValue
@@ -1409,5 +1409,55 @@ class SizingConstraintRuleTest {
         )
 
         assertEquals(findings, rule.evaluate(figma, compose, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
+    }
+
+    /**
+     * A fixed design width is reported only outside the Compose width bounds, e.g. a 100dp design
+     * layer against `Modifier.widthIn(max = 80.dp)`. Inside the bounds it is not compared.
+     */
+    @ParameterizedTest(name = "design {0}dp vs min={1}, max={2} -> {3}")
+    @CsvSource(
+        "100, , 80, 'HUG(max 80dp)'",
+        "200, 112, 280, ",
+        "90, 112, 280, 'HUG(min 112dp, max 280dp)'"
+    )
+    fun `reports a fixed design width outside the width bounds`(designDp: Float, minDp: Float?, maxDp: Float?, actual: String?) {
+        val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(designDp))))
+        val compose = composeLeaf(
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.HUG),
+                minWidth = minDp?.let { IrValue.Known(DimensionValue.Literal(it)) } ?: IrValue.Absent,
+                maxWidth = maxDp?.let { IrValue.Known(DimensionValue.Literal(it)) } ?: IrValue.Absent
+            )
+        )
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(actual?.let(::listOf).orEmpty(), diagnostics.map { it.actual })
+    }
+
+    /** A size finding points at the line of the sizing modifier, e.g. `.height(40.dp)` below the call. */
+    @ParameterizedTest(name = "{0} finding points at line {1}")
+    @CsvSource("horizontal, 31", "vertical, 32")
+    fun `points a size finding at the sizing modifier`(axis: String, expectedLine: Int) {
+        val horizontal = axis == "horizontal"
+        val figma = figmaLeaf(
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(if (horizontal) 50f else 40f)),
+                vertical = IrValue.Known(SizingRule.FIXED(40f))
+            )
+        )
+        val compose = composeLeaf(
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(40f)),
+                vertical = IrValue.Known(SizingRule.FIXED(if (horizontal) 40f else 50f)),
+                widthLocation = SourceLocation("Card.kt", 31, 13),
+                heightLocation = SourceLocation("Card.kt", 32, 13)
+            )
+        )
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(listOf(expectedLine), diagnostics.map { it.sourceLocation?.line })
     }
 }

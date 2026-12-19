@@ -42,6 +42,8 @@ class ComposeArrangementParserTest {
     @CsvSource(
         "Arrangement.Center, CENTER",
         "Arrangement.SpaceBetween, SPACE_BETWEEN",
+        "Arrangement.SpaceAround, SPACE_AROUND",
+        "Arrangement.SpaceEvenly, SPACE_EVENLY",
         "Arrangement.Bottom, END",
         "Arrangement.Top, START"
     )

@@ -7,7 +7,7 @@
       "status": "ok",
       "errors": 0,
       "warnings": 0,
-      "notCompared": 64,
+      "notCompared": 62,
       "diagnostics": []
     }
   },
@@ -24,7 +24,7 @@
       "status": "ok",
       "errors": 0,
       "warnings": 0,
-      "notCompared": 64,
+      "notCompared": 62,
       "diagnostics": []
     }
   },
@@ -41,14 +41,14 @@
       "status": "fail",
       "errors": 3,
       "warnings": 0,
-      "notCompared": 64,
+      "notCompared": 62,
       "diagnostics": [
         {
           "rule": "PADDING_TOP_MISMATCH",
           "severity": "ERROR",
           "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
-          "line": 116,
-          "col": 5,
+          "line": 125,
+          "col": 18,
           "expected": "16dp",
           "actual": "20dp",
           "figmaId": "1:340",
@@ -58,8 +58,8 @@
           "rule": "PADDING_BOTTOM_MISMATCH",
           "severity": "ERROR",
           "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
-          "line": 116,
-          "col": 5,
+          "line": 125,
+          "col": 18,
           "expected": "16dp",
           "actual": "20dp",
           "figmaId": "1:340",
@@ -96,7 +96,7 @@
       "status": "fail",
       "errors": 2,
       "warnings": 0,
-      "notCompared": 64,
+      "notCompared": 62,
       "diagnostics": [
         {
           "rule": "SIZING_HORIZONTAL_MISMATCH",
@@ -140,7 +140,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 1,
-      "notCompared": 64,
+      "notCompared": 62,
       "diagnostics": [
         {
           "rule": "HARDCODED_OFFSET_WARNING",
@@ -168,7 +168,7 @@
       "status": "fail",
       "errors": 1,
       "warnings": 0,
-      "notCompared": 64,
+      "notCompared": 62,
       "diagnostics": [
         {
           "rule": "TEXT_COLOR_MISMATCH",
@@ -197,7 +197,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 1,
-      "notCompared": 65,
+      "notCompared": 63,
       "diagnostics": [
         {
           "rule": "HARDCODED_TEXT_DP_WARNING",
@@ -230,7 +230,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 1,
-      "notCompared": 64,
+      "notCompared": 62,
       "diagnostics": [
         {
           "rule": "REDUNDANT_BOX_WARNING",
@@ -256,7 +256,7 @@
       "status": "ok",
       "errors": 0,
       "warnings": 0,
-      "notCompared": 64,
+      "notCompared": 62,
       "diagnostics": []
     }
   },
@@ -273,14 +273,14 @@
       "status": "fail",
       "errors": 1,
       "warnings": 0,
-      "notCompared": 64,
+      "notCompared": 62,
       "diagnostics": [
         {
           "rule": "SPACING_MISMATCH",
           "severity": "ERROR",
           "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
-          "line": 181,
-          "col": 5,
+          "line": 195,
+          "col": 37,
           "expected": "8dp",
           "actual": "12dp",
           "figmaId": "1:244",
@@ -302,7 +302,7 @@
       "status": "fail",
       "errors": 1,
       "warnings": 0,
-      "notCompared": 63,
+      "notCompared": 61,
       "diagnostics": [
         {
           "rule": "MISSING_NODE_ERROR",
@@ -334,7 +334,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 2,
-      "notCompared": 65,
+      "notCompared": 63,
       "diagnostics": [
         {
           "rule": "REDUNDANT_BOX_WARNING",

@@ -90,7 +90,9 @@ internal object ThemeTokenFolding {
             vertical = vertical,
             offset = offset,
             minHeight = constraints.minHeight.map { foldDimension(it, themeTokens) },
-            maxHeight = constraints.maxHeight.map { foldDimension(it, themeTokens) }
+            maxHeight = constraints.maxHeight.map { foldDimension(it, themeTokens) },
+            minWidth = constraints.minWidth.map { foldDimension(it, themeTokens) },
+            maxWidth = constraints.maxWidth.map { foldDimension(it, themeTokens) }
         )
     }
 

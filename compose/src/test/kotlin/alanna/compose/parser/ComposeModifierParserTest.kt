@@ -312,7 +312,8 @@ class ComposeModifierParserTest {
             "size(48.dp); 48.0; 48.0",
             "size(size = 48.dp); 48.0; 48.0",
             "size(100.dp, 50.dp); 100.0; 50.0",
-            "size(width = 100.dp, height = 50.dp); 100.0; 50.0"
+            "size(width = 100.dp, height = 50.dp); 100.0; 50.0",
+            "requiredSize(48.dp); 48.0; 48.0"
         ]
     )
     fun `extracts fixed sizing constraints from size modifier variants`(
@@ -349,7 +350,9 @@ class ComposeModifierParserTest {
     @ParameterizedTest(name = "extracts explicit {0} constraint {1}dp")
     @CsvSource(
         "width, 120.0",
-        "height, 60.0"
+        "height, 60.0",
+        "requiredWidth, 120.0",
+        "requiredHeight, 60.0"
     )
     fun `extracts explicit width and height constraints`(
         dimension: String,
@@ -374,7 +377,7 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call)
-        if (dimension == "width") {
+        if (dimension.endsWith("idth")) {
             assertEquals(SizingRule.FIXED(expectedDp), values.horizontalSizing?.knownValue())
             assertNull(values.verticalSizing?.knownValue())
         } else {
@@ -1448,7 +1451,16 @@ class ComposeModifierParserTest {
         "focusable()",
         "pointerInput(Unit) {}",
         "selectableGroup()",
-        "clearAndSetSemantics {}"
+        "clearAndSetSemantics {}",
+        "graphicsLayer { alpha = 0.5f }",
+        "rotate(45f)",
+        "scale(1.2f)",
+        "drawBehind {}",
+        "drawWithCache { onDrawBehind {} }",
+        "drawWithContent { drawContent() }",
+        "blur(4.dp)",
+        "onFocusChanged {}",
+        "animateContentSize()"
     ])
     fun `recognizes standard window insets and scroll modifiers as layout neutral`(
         modifierCall: String,
@@ -1773,5 +1785,83 @@ class ComposeModifierParserTest {
         }.toMap()
         val call = body.statements.firstNotNullOf { PsiExpressionUtils.extractCallExpression(it) }
         return call to decls
+    }
+
+    /**
+     * `widthIn`, `sizeIn` and `defaultMinSize` keep the size following the content and store the
+     * width bounds they give.
+     */
+    @ParameterizedTest(name = "Modifier.{0} -> min={1}, max={2}")
+    @CsvSource(
+        "'widthIn(max = 80.dp)', , 80",
+        "'widthIn(112.dp, 280.dp)', 112, 280",
+        "'sizeIn(minWidth = 112.dp, maxWidth = 280.dp)', 112, 280",
+        "'defaultMinSize(minWidth = 64.dp)', 64, "
+    )
+    fun `reads width bounds as a hugging width`(modifier: String, min: Float?, max: Float?, psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier)"))
+
+        assertEquals(
+            Triple(SizingRule.HUG, min, max),
+            Triple(
+                values.horizontalSizing?.knownValue(),
+                values.minWidth.knownValue()?.valueDp?.knownValue(),
+                values.maxWidth.knownValue()?.valueDp?.knownValue()
+            )
+        )
+    }
+
+    /** `sizeIn` also gives height bounds, e.g. `sizeIn(minHeight = 48.dp, maxHeight = 96.dp)`. */
+    @Test
+    fun `reads sizeIn height bounds`(psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.sizeIn(minHeight = 48.dp, maxHeight = 96.dp))"))
+
+        assertEquals(48f to 96f, values.minHeight.knownValue()?.valueDp?.knownValue() to values.maxHeight.knownValue()?.valueDp?.knownValue())
+    }
+
+    /** `windowInsetsTopHeight` makes only the height unknown, so the width stays readable. */
+    @Test
+    fun `keeps the width readable next to a window insets height`(psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(
+            psi.parseCall("Box(modifier = Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars))")
+        )
+
+        assertEquals(
+            SizingRule.FILL(fraction = IrValue.Known(1f)) to true,
+            values.horizontalSizing?.knownValue() to (values.verticalSizing is IrValue.Unknown)
+        )
+    }
+
+    /**
+     * Each finding can point at the line of the modifier or argument that sets the value, even when
+     * the call spans several lines.
+     */
+    @ParameterizedTest(name = "{0} is located on line {1}")
+    @CsvSource("padding, 6", "height, 7", "width, 5", "spacing, 9")
+    fun `records the line of each modifier in a multi-line call`(property: String, expectedLine: Int, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = assertIs<ContainerNode>(
+            psi.createAndTransform(tempDir, "LocatedScreen.kt", """
+                @Composable
+                fun LocatedScreen() {
+                    Column(
+                        modifier = Modifier
+                            .width(200.dp)
+                            .padding(top = 8.dp)
+                            .height(40.dp),
+                        verticalArrangement =
+                            Arrangement.spacedBy(4.dp)
+                    ) {}
+                }
+            """)
+        )
+
+        val location = when (property) {
+            "padding" -> root.paddingLocations[PaddingEdge.TOP]?.singleOrNull()
+            "height" -> root.constraints.heightLocation
+            "width" -> root.constraints.widthLocation
+            else -> root.spacingLocations.singleOrNull()
+        }
+
+        assertEquals(expectedLine, location?.line)
     }
 }

@@ -129,7 +129,8 @@ object AsciiTreePrinter {
             val y = formatValue(offset.y, true, ::formatDimension)
             "[x=$x, y=$y]"
         }?.let { parts.add("offset=$it") }
-        formatHeightBounds(node.constraints, verbose)?.let { parts.add("heightBounds=$it") }
+        formatBounds(node.constraints.minWidth, node.constraints.maxWidth, verbose)?.let { parts.add("widthBounds=$it") }
+        formatBounds(node.constraints.minHeight, node.constraints.maxHeight, verbose)?.let { parts.add("heightBounds=$it") }
 
         // 3. Container specific metrics: spacing and padding
         if (node is ContainerNode) {
@@ -392,13 +393,17 @@ object AsciiTreePrinter {
     }
 
     /**
-     * Renders the height bounds as `[min=40dp, max=absent]`, or `null` when the node has none and
-     * [verbose] is off.
+     * Renders width or height bounds as `[min=40dp, max=absent]`, or `null` when the node has none
+     * and [verbose] is off.
+     *
+     * @param minBound Lower bound, e.g. from `heightIn(min = 40.dp)`.
+     * @param maxBound Upper bound, e.g. from `widthIn(max = 280.dp)`.
+     * @param verbose Whether absent bounds are shown.
      */
-    private fun formatHeightBounds(constraints: SizingConstraints, verbose: Boolean): String? {
-        if (!verbose && constraints.minHeight == IrValue.Absent && constraints.maxHeight == IrValue.Absent) return null
-        val min = formatValue(constraints.minHeight, true, ::formatDimension)
-        val max = formatValue(constraints.maxHeight, true, ::formatDimension)
+    private fun formatBounds(minBound: IrValue<DimensionValue>, maxBound: IrValue<DimensionValue>, verbose: Boolean): String? {
+        if (!verbose && minBound == IrValue.Absent && maxBound == IrValue.Absent) return null
+        val min = formatValue(minBound, true, ::formatDimension)
+        val max = formatValue(maxBound, true, ::formatDimension)
         return "[min=$min, max=$max]"
     }
 

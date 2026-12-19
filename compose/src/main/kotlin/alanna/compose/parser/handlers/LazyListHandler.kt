@@ -95,6 +95,8 @@ class LazyListHandler : ComposableCallHandler {
             ContainerNode(
                 direction = IrValue.Known(direction),
                 spacing = arrangement.spacing,
+                // A spacing finding points at the arrangement argument, e.g. `verticalArrangement = Arrangement.spacedBy(8.dp)`.
+                spacingLocations = listOfNotNull(explicitArrangement?.let { context.locateInFile(it) }),
                 alignment = alignment,
                 scrollContentInsets = contentPadding,
                 children = children,

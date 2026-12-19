@@ -121,7 +121,9 @@ private fun SizingConstraints.roundSubpixels(stepDp: Float): SizingConstraints =
     vertical = vertical.map { it.roundSubpixels(stepDp) },
     offset = offset.map { it.roundSubpixels(stepDp) },
     minHeight = minHeight.map { it.roundSubpixels(stepDp) },
-    maxHeight = maxHeight.map { it.roundSubpixels(stepDp) }
+    maxHeight = maxHeight.map { it.roundSubpixels(stepDp) },
+    minWidth = minWidth.map { it.roundSubpixels(stepDp) },
+    maxWidth = maxWidth.map { it.roundSubpixels(stepDp) }
 )
 
 private fun LayoutOffset.roundSubpixels(stepDp: Float): LayoutOffset = copy(

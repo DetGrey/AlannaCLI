@@ -12,6 +12,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
+import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
@@ -71,8 +72,11 @@ class SizingConstraintRule(
         compose: LayoutNode,
         context: ValidationContext
     ): List<LayoutDiagnostic> = buildList {
-        validateAxisSizing(figma, compose, SizingAxis.HORIZONTAL, context, this)
-        validateAxisSizing(figma, compose, SizingAxis.VERTICAL, context, this)
+        for (axis in SizingAxis.entries) {
+            val start = size
+            validateAxisSizing(figma, compose, axis, context, this)
+            pointAtSizingModifier(this, start, compose, axis.selectLocation(compose))
+        }
         validateWeight(figma, compose, context, this)
         validateAspectRatio(figma, compose, context, this)
         validateHardcodedOffset(figma, compose, this)
@@ -135,6 +139,12 @@ class SizingConstraintRule(
             compareHeightBounds(figma, compose, figmaRule, context, diagnostics)
             return
         }
+        if (axis == SizingAxis.HORIZONTAL && figmaRule is SizingRule.FIXED &&
+            composeRule == SizingRule.HUG && hasWidthBounds(compose)
+        ) {
+            compareWidthBounds(figma, compose, figmaRule, context, diagnostics)
+            return
+        }
         when (figmaRule) {
             is SizingRule.FIXED if composeRule is SizingRule.FIXED ->
                 compareFixedMeasures(figma, compose, axis, figmaRule, composeRule, context, diagnostics)
@@ -161,6 +171,83 @@ class SizingConstraintRule(
                 )
             }
         }
+    }
+
+    /**
+     * Moves the findings added from [start] on to the line of the modifier that sets the size, e.g.
+     * `.height(40.dp)` on its own line below `Row(`. Findings that already point elsewhere keep
+     * their line, and without such a modifier they stay on the composable call.
+     */
+    private fun pointAtSizingModifier(
+        diagnostics: MutableList<LayoutDiagnostic>,
+        start: Int,
+        compose: LayoutNode,
+        location: SourceLocation?
+    ) {
+        if (location == null) return
+        for (index in start until diagnostics.size) {
+            if (diagnostics[index].sourceLocation == compose.sourceLocation) {
+                diagnostics[index] = diagnostics[index].copy(sourceLocation = location)
+            }
+        }
+    }
+
+    private fun hasWidthBounds(compose: LayoutNode): Boolean =
+        compose.constraints.minWidth != IrValue.Absent || compose.constraints.maxWidth != IrValue.Absent
+
+    /**
+     * Compares a fixed design width with a Compose width that follows its content within bounds,
+     * e.g. `Modifier.widthIn(max = 80.dp)`. A design width outside the bounds is reported: a 100dp
+     * design layer gives `Expected FIXED(100dp), found HUG(max 80dp)`. Inside the bounds the width
+     * depends on the content, such as the width of a text, so it is recorded as not compared, and so
+     * is a bound that cannot be read.
+     *
+     * @param figma Design node.
+     * @param compose Compose node with at least one width bound.
+     * @param figmaRule Fixed design width.
+     * @param context Context holding the tolerance and the record of values not compared.
+     * @param diagnostics Output list for a finding.
+     */
+    private fun compareWidthBounds(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        figmaRule: SizingRule.FIXED,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        val minBound = compose.constraints.minWidth.resolveDp()
+        val maxBound = compose.constraints.maxWidth.resolveDp()
+        val unknownBound = (minBound as? IrValue.Unknown) ?: (maxBound as? IrValue.Unknown)
+        if (unknownBound != null) {
+            context.noteNotCompared("horizontal sizing", unknownBound.reason ?: "A width bound is unknown", figma, compose)
+            return
+        }
+        val widthDp = figmaRule.measure.resolveDp().knownValue() ?: return
+        val minDp = minBound.knownValue()
+        val maxDp = maxBound.knownValue()
+        val belowMin = minDp != null && widthDp < minDp && !context.isWithinTolerance(widthDp, minDp)
+        val aboveMax = maxDp != null && widthDp > maxDp && !context.isWithinTolerance(widthDp, maxDp)
+        if (!belowMin && !aboveMax) {
+            context.noteNotCompared(
+                "horizontal sizing",
+                "The Compose width follows its content within the width bounds, so the drawn width is not known",
+                figma,
+                compose
+            )
+            return
+        }
+        val bounds = listOfNotNull(minDp?.let { "min ${formatDp(it)}" }, maxDp?.let { "max ${formatDp(it)}" })
+        val expected = formatSizingRule(figmaRule)
+        val actual = "HUG(${bounds.joinToString(", ")})"
+        diagnostics.add(
+            LayoutDiagnostic(
+                ruleId = SIZING_HORIZONTAL_MISMATCH,
+                severity = DiagnosticSeverity.ERROR,
+                message = "Expected horizontal sizing $expected, found $actual.",
+                expected = expected,
+                actual = actual
+            ).withNodes(figma, compose)
+        )
     }
 
     private fun hasHeightBounds(compose: LayoutNode): Boolean =
@@ -1008,6 +1095,12 @@ class SizingConstraintRule(
         fun select(node: LayoutNode): IrValue<SizingRule> = when (this) {
             HORIZONTAL -> node.constraints.horizontal
             VERTICAL -> node.constraints.vertical
+        }
+
+        /** Returns the line of the modifier that sets the node's size on this axis, if any. */
+        fun selectLocation(node: LayoutNode): SourceLocation? = when (this) {
+            HORIZONTAL -> node.constraints.widthLocation
+            VERTICAL -> node.constraints.heightLocation
         }
 
         /**

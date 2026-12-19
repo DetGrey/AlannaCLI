@@ -16,6 +16,7 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.core.ir.map
@@ -41,7 +42,12 @@ data class ModifierValues(
     val clipsContent: Boolean = false,
     val minHeight: IrValue<DimensionValue> = IrValue.Absent,
     val maxHeight: IrValue<DimensionValue> = IrValue.Absent,
-    val margin: PaddingValues = PaddingValues()
+    val margin: PaddingValues = PaddingValues(),
+    val minWidth: IrValue<DimensionValue> = IrValue.Absent,
+    val maxWidth: IrValue<DimensionValue> = IrValue.Absent,
+    val widthLocation: SourceLocation? = null,
+    val heightLocation: SourceLocation? = null,
+    val paddingLocations: Map<PaddingEdge, List<SourceLocation>> = emptyMap()
 ) {
     val hasPadding: Boolean
         get() = !padding.isZero
@@ -67,7 +73,8 @@ data class ModifierValues(
             background == null && cornerRadius == null && border == null &&
             elevationDp == null && weight == null && aspectRatio == null &&
             offset == null && !hasSelfAlignment && !hasHorizontalScroll && minimumInteractiveSizeDp == IrValue.Absent && !clipsContent &&
-            minHeight == IrValue.Absent && maxHeight == IrValue.Absent
+            minHeight == IrValue.Absent && maxHeight == IrValue.Absent &&
+            minWidth == IrValue.Absent && maxWidth == IrValue.Absent
 
     /**
      * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
@@ -87,7 +94,12 @@ data class ModifierValues(
                 else minimumInteractiveSizeDp,
             // `Modifier.heightIn(min = 56.dp)` on a `Button` replaces the button's own 40dp minimum.
             minHeight = if (minHeight == IrValue.Absent) node.constraints.minHeight else minHeight,
-            maxHeight = if (maxHeight == IrValue.Absent) node.constraints.maxHeight else maxHeight
+            maxHeight = if (maxHeight == IrValue.Absent) node.constraints.maxHeight else maxHeight,
+            minWidth = if (minWidth == IrValue.Absent) node.constraints.minWidth else minWidth,
+            maxWidth = if (maxWidth == IrValue.Absent) node.constraints.maxWidth else maxWidth,
+            // Keep the line of the modifier that sets each axis, so a finding points at `.height(40.dp)`.
+            widthLocation = if (horizontalSizing != null) widthLocation else node.constraints.widthLocation,
+            heightLocation = if (verticalSizing != null) heightLocation else node.constraints.heightLocation
         )
         val mergedStyle = node.style.copy(
             background = when {
@@ -116,6 +128,9 @@ data class ModifierValues(
                 }
                 node.copy(
                     padding = mergedPadding,
+                    paddingLocations = (node.paddingLocations.keys + paddingLocations.keys).associateWith { edge ->
+                        node.paddingLocations[edge].orEmpty() + paddingLocations[edge].orEmpty()
+                    },
                     margin = if (margin.isZero) node.margin else IrValue.Known(
                         (node.margin.knownValue() ?: PaddingValues()) + margin
                     ),

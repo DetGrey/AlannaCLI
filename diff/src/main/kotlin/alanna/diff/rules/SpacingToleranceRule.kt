@@ -378,8 +378,9 @@ class SpacingToleranceRule : LayoutValidationRule {
     }
 
     /**
-     * Returns the source location to report for a gap: the spacer that adds to it, or the
-     * container itself.
+     * Returns the source location to report for a gap: the spacer that adds to it, then the
+     * arrangement argument (the first entry in [ContainerNode.spacingLocations] when the code has
+     * one), or the container itself.
      */
     private fun resolveSpacingLocation(
         compose: ContainerNode,
@@ -394,9 +395,7 @@ class SpacingToleranceRule : LayoutValidationRule {
                 return contributionLocation
             }
         }
-        return compose.spacingLocations.getOrNull(gapIndex)
-            ?: compose.spacingLocations.firstOrNull()
-            ?: compose.sourceLocation
+        return compose.spacingLocations.firstOrNull() ?: compose.sourceLocation
     }
 
     /**
