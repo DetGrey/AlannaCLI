@@ -482,4 +482,17 @@ class ButtonHandlerTest {
 
         assertEquals(expected, container.role)
     }
+
+    /**
+     * Text buttons reserve the 48dp Material touch target, and their default padding keeps the 8dp
+     * top and bottom of `ButtonDefaults.ContentPadding` in the layout.
+     */
+    @ParameterizedTest(name = "{0} reserves 48dp and an 8dp layout inset")
+    @ValueSource(strings = ["Button", "TextButton"])
+    fun `gives text buttons a 48dp touch target and an 8dp layout inset`(calleeName: String, psi: PsiTestEnvironment) {
+        val button = handleButton(psi, "$calleeName(onClick = {}) { Text(\"Save\") }")
+
+        val inset = button.padding.knownValue()?.layoutDp(PaddingEdge.TOP)?.knownValue()
+        assertEquals(48f to 8f, button.constraints.minimumInteractiveSizeDp.knownValue() to inset)
+    }
 }

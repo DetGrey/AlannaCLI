@@ -285,6 +285,20 @@ data class PaddingValues(
     }
 
     /**
+     * Reads the inset that counts towards the layout size on [edge]. Works like [effectiveDp], but
+     * skips [CENTERED_IN_MIN_HEIGHT]: a Material button keeps its 8dp padding in the layout, although a
+     * short label is drawn further in. Any other unreadable term still leaves the inset unknown.
+     *
+     * @param edge Edge to read.
+     * @return The layout inset in dp, or [IrValue.Unknown] when a term cannot be read.
+     */
+    fun layoutDp(edge: PaddingEdge): IrValue<Float> {
+        val terms = contributions[edge] ?: return effectiveDp(edge)
+        return copy(contributions = contributions + (edge to terms.filterNot { it == CENTERED_IN_MIN_HEIGHT }))
+            .effectiveDp(edge)
+    }
+
+    /**
      * Adds another modifier's padding without discarding tokens or unreadable terms.
      */
     operator fun plus(other: PaddingValues): PaddingValues = PaddingValues(
@@ -310,6 +324,13 @@ data class PaddingValues(
     }
 
     companion object {
+        /**
+         * Unknown top or bottom inset of a Material button whose label is centred in its 40dp minimum
+         * height. The drawn inset depends on the label, but the base padding still sets the layout size.
+         */
+        val CENTERED_IN_MIN_HEIGHT: IrValue<DimensionValue> =
+            IrValue.Unknown("Material Button centres its label in a 40dp minimum height")
+
         /**
          * Creates padding with the same inset on all four edges.
          */

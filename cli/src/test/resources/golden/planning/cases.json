@@ -39,7 +39,7 @@
     "exitCode": 1,
     "report": {
       "status": "fail",
-      "errors": 2,
+      "errors": 3,
       "warnings": 0,
       "notCompared": 64,
       "diagnostics": [
@@ -62,6 +62,17 @@
           "col": 5,
           "expected": "16dp",
           "actual": "20dp",
+          "figmaId": "1:340",
+          "figmaName": "Section - Expected Total Price Header"
+        },
+        {
+          "rule": "SIZING_VERTICAL_MISMATCH",
+          "severity": "ERROR",
+          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
+          "line": 116,
+          "col": 5,
+          "expected": "HUG(84dp)",
+          "actual": "HUG(88dp)",
           "figmaId": "1:340",
           "figmaName": "Section - Expected Total Price Header"
         }

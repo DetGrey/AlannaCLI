@@ -15,6 +15,7 @@ import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
@@ -104,6 +105,84 @@ class SizingConstraintRuleTest {
 
         assertEquals(emptyList(), rule.evaluate(figma, compose, defaultContext))
     }
+
+    /**
+     * Inside its height bounds a button is compared on the height computed from its content: 8dp
+     * padding and a 20sp label give 40dp, so a 44dp design button is reported and a 40dp one is not.
+     */
+    @ParameterizedTest(name = "design {0}dp -> {1}")
+    @CsvSource("44, 'HUG(40dp)'", "40, ")
+    fun `compares a fixed design height inside the bounds with the content height`(designDp: Float, actual: String?) {
+        val figma = designButton(IrValue.Known(SizingRule.FIXED(designDp)), lineHeightSp = 20f)
+        val compose = composeButton(touchTarget = IrValue.Absent)
+        val context = ValidationContext(parentDirection = IrValue.Known(LayoutDirection.HORIZONTAL), matchHints = designHints(labelHeightDp = 20f))
+
+        val diagnostics = rule.evaluate(figma, compose, context)
+
+        assertEquals(actual?.let(::listOf).orEmpty(), diagnostics.map { it.actual })
+    }
+
+    /** A design label on two lines leaves the content height unknown, so the height is not compared. */
+    @Test
+    fun `does not compare the content height when a design text wraps`() {
+        val figma = designButton(IrValue.Known(SizingRule.FIXED(44f)), lineHeightSp = 20f)
+        val context = ValidationContext(parentDirection = IrValue.Known(LayoutDirection.HORIZONTAL), matchHints = designHints(labelHeightDp = 40f))
+
+        rule.evaluate(figma, composeButton(touchTarget = IrValue.Absent), context)
+
+        assertEquals(listOf("vertical sizing"), context.notCompared.values().map { it.property })
+    }
+
+    /**
+     * A row holding a `TextButton` with a 48dp touch target takes up 48dp, so it is reported against a
+     * 40dp design row. Without a taller touch target the hugging row is not compared on height.
+     */
+    @ParameterizedTest(name = "touch target {0} -> {1}")
+    @CsvSource("48, 'HUG(48dp)'", "40, ")
+    fun `compares a hugging row with the height its touch targets add`(touchTargetDp: Float, actual: String?) {
+        val designRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            id = "row",
+            constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.HUG)),
+            children = listOf(designButton(IrValue.Known(SizingRule.FIXED(40f)), lineHeightSp = 16f))
+        )
+        val composeRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            sourceLocation = SourceLocation("Header.kt", 12, 9),
+            children = listOf(composeButton(touchTarget = IrValue.Known(touchTargetDp)))
+        )
+        val hints = LayoutMatchHints(
+            designBounds = designHints(labelHeightDp = 16f).designBounds + ("row" to DesignBounds(0f, 0f, 320f, 40f))
+        )
+
+        val diagnostics = rule.evaluate(designRow, composeRow, ValidationContext(matchHints = hints))
+
+        assertEquals(actual?.let(::listOf).orEmpty(), diagnostics.map { it.actual })
+    }
+
+    private fun designButton(height: IrValue<SizingRule>, lineHeightSp: Float) = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        id = "button",
+        constraints = SizingConstraints(vertical = height),
+        children = listOf(
+            TextNode(text = "Add", fontSizeSp = IrValue.Known(16f), lineHeightSp = IrValue.Known(lineHeightSp), id = "label")
+        )
+    )
+
+    private fun designHints(labelHeightDp: Float) =
+        LayoutMatchHints(designBounds = mapOf("label" to DesignBounds(0f, 0f, 40f, labelHeightDp)))
+
+    private fun composeButton(touchTarget: IrValue<Float>) = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        name = "Button",
+        padding = IrValue.Known(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 8f)),
+        constraints = SizingConstraints(
+            minHeight = IrValue.Known(DimensionValue.Literal(40f)),
+            minimumInteractiveSizeDp = touchTarget
+        ),
+        sourceLocation = SourceLocation("Header.kt", 14, 13),
+        children = listOf(TextNode(text = "Add", fontSizeSp = IrValue.Known(16f), lineHeightSp = IrValue.Known(20f)))
+    )
 
     private fun figmaLeaf(
         constraints: SizingConstraints = SizingConstraints(),
