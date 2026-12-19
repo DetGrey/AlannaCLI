@@ -10,7 +10,8 @@ Run it from the repository root:
 ./alanna <path/to/Screen.kt> figma/<screen>.json --json
 ```
 
-- The Figma designs are stored as local JSON files in `figma/`. No Figma token or network access is needed.
+- The Figma designs are already saved as local JSON files in `figma/`. Do not export or fetch them. No Figma token or network access is needed.
+- Alanna only reads files. It does not change code, so make the fixes yourself and run it again to check them.
 - Use `-c <ComposableName>` if the file contains more than one screen-level composable and the wrong one is picked.
 - Always use one-off runs with `--json`. Do not use `--watch`: it never exits.
 

@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The README and the quickstart copied by `distribution/vendor.sh` start with one command to run, and say where the Figma design comes from, who can run Alanna, and that it does not change code. They also describe how to save a frame as a JSON file and how to open a finding when its path is not a link in Android Studio's terminal.
 - The default tolerance is 0.9dp instead of 1.0dp. Differences below 1dp from rounding, e.g. `47.99` against `48.dp`, still match, while a difference of exactly 1dp is reported, e.g. a `0.dp` divider against a 1dp design line. When Alanna reads the layout from the design's own geometry, such as whether a text is centred or a child fills its row, it allows a fixed 1dp, because Figma rounds an odd pixel to one side. `--tolerance` changes only the reported comparisons, not this reading. Before, a higher `--tolerance` also loosened it.
 
 ### Fixed

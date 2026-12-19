@@ -1,10 +1,18 @@
 # Alanna CLI – Quickstart
 
-Alanna compares a Jetpack Compose screen with its Figma design without building the app. It reads the Kotlin source and a Figma export and lists the differences in layout, spacing, sizing and styling, with the file, line and column where each one is.
+Alanna compares a Jetpack Compose screen with its Figma design without building the app. It lists the differences in layout, spacing, sizing and styling, with the file, line and column where each one is.
 
 ## Run it
 
-Open Android Studio's terminal in the project root.
+Open Android Studio's terminal in the project root and run:
+
+```sh
+./alanna app/src/main/java/<path>/<Screen>.kt figma/<screen>.json
+```
+
+- **Where does the JSON file come from?** It is the Figma design, already saved in the `figma/` folder of this project. You don't need to export anything, and you don't need a Figma token or network access.
+- **Who runs it?** You can, in the terminal, or your AI coding agent can. Both get the same findings.
+- **Does it change my code?** No. Alanna only reads your files and lists the differences. You or your agent decide what to fix.
 
 **Watch mode** re-checks every time you save the file (or another file the screen uses):
 
@@ -13,14 +21,6 @@ Open Android Studio's terminal in the project root.
 ```
 
 Stop it with `Ctrl+C`.
-
-**One-off run:**
-
-```sh
-./alanna app/src/main/java/<path>/<Screen>.kt figma/<screen>.json
-```
-
-The Figma design is stored locally in `figma/`. You don't need a Figma token or network access.
 
 ## Read the output
 
@@ -32,12 +32,19 @@ app/src/main/java/com/example/ProfileScreen.kt:42:9: [ERROR: PADDING_TOP_MISMATC
 Summary: 1 error, 0 warnings.
 ```
 
-- **`file:line:column`** is a link in Android Studio's terminal. Click it (or Cmd+click) to jump to the code.
+- **`file:line:column`** is where the code is, see [Open a finding](#open-a-finding).
 - **Expected** is the value in Figma. **Found** is the value in your Compose code.
 - **`(Figma: Header [1:340])`** is the name and id of the matching Figma layer.
 - **ERROR** means the code differs from the design. **WARNING** points to code that may cause problems, such as a hardcoded `Modifier.offset` or a `.dp` text size.
 - Differences below **1 dp** are ignored. A difference of exactly 1 dp is reported.
 - **`N values not compared`** in the summary counts values Alanna could not read on one side, such as a theme colour it could not resolve. Add `--verbose` to list them.
+
+## Open a finding
+
+- **Click the path** in Android Studio's terminal. If nothing happens, hold Cmd (macOS) or Ctrl (Windows) while clicking.
+- **If the path is not a link,** press Shift twice and enter the file name and line, e.g. `ProfileScreen.kt:42`.
+
+Whether the path is a link depends on the Android Studio version. Alanna prints paths relative to the folder it runs in, and JetBrains terminals link such paths in general from IntelliJ Platform 2026.1. The build number under About Android Studio starts with `AI-261` or higher in those versions.
 
 ## Options
 
@@ -56,4 +63,4 @@ Summary: 1 error, 0 warnings.
 
 ## Not checked yet
 
-Shadows and elevation, text alignment, max lines and text overflow, and gradients are not compared yet. A screen with no findings can still differ from the design in these areas.
+Shadows, the content of images, max lines and text overflow are not compared. Gradients are only compared when they are linear and span the whole element. A screen with no findings can still differ from the design in these areas.

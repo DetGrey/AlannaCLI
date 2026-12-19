@@ -10,10 +10,40 @@ Summary: 1 error, 0 warnings.
 
 > **Status:** beta (`0.6.x`). The CLI options, JSON output and exit codes may still change before `1.0.0`. See [CHANGELOG.md](CHANGELOG.md).
 
+## Quick start
+
+**1. [Install Alanna](#install).**
+
+**2. Add a Figma access token.** Alanna uses it to fetch the design from a Figma link. Skip this step if you run Alanna against a [local JSON file](#use-a-local-json-file), which needs no token. In Figma, go to **Settings > Security > Personal access tokens**, create a token with the `file_content:read` scope, and copy it. Then save it in the `FIGMA_TOKEN` environment variable.
+
+macOS (zsh):
+
+```sh
+echo 'export FIGMA_TOKEN="<your-token>"' >> ~/.zshrc
+```
+
+Windows PowerShell:
+
+```powershell
+[Environment]::SetEnvironmentVariable('FIGMA_TOKEN', '<your-token>', 'User')
+```
+
+Open a new terminal afterwards. On Windows, restart Android Studio before you use its terminal. Treat the token like a password, and don't commit it to your repository.
+
+**3. Run Alanna** from the root folder of your Android project with a screen and a link to its Figma frame:
+
+```sh
+alanna app/src/main/java/com/example/ProfileScreen.kt "https://www.figma.com/design/<key>/<name>?node-id=1-23"
+```
+
+- **Where does the design come from?** Alanna fetches it from the link, so you don't need to export anything. In Figma, right-click the frame and choose **Copy/Paste as > Copy link to selection**. You can also pass a [local JSON file](#use-a-local-json-file) instead of the link.
+- **Who runs it?** You can, in a terminal, or your AI coding agent can, with `--json`. Both get the same findings.
+- **Does it change my code?** No. Alanna only reads your files and lists the differences. You or your agent decide what to fix.
+
 ## Requirements
 
 - Java 17 or newer for manual installs. Android Studio's bundled runtime works. Homebrew and Scoop install Java as a dependency.
-- A Figma design, either as a Figma URL with an access token or as a local Figma `/nodes` JSON export.
+- A Figma design, either as a Figma URL with an access token or as a [local JSON file](#use-a-local-json-file).
 
 ## Install
 
@@ -52,7 +82,7 @@ The CLI is then in `cli/build/install/alanna/bin/` (`alanna` on macOS/Linux, `al
 alanna <Screen.kt> <figma-target> [options]
 ```
 
-`<figma-target>` is a Figma URL, a file key with `--node-id`, or a local JSON file. For URLs and file keys, set a Figma access token in `FIGMA_TOKEN` or pass `--token`.
+`<figma-target>` is a Figma URL, a file key with `--node-id`, or a local JSON file. URLs and file keys need a Figma access token in `FIGMA_TOKEN` (see [Quick start](#quick-start)) or in `--token`.
 
 ```sh
 # Check a screen once
@@ -80,6 +110,33 @@ alanna app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --jso
 
 Run `alanna --help` for all options.
 
+### Open a finding in Android Studio
+
+Each finding starts with `file:line:column`, for example `ProfileScreen.kt:42:9` with its folders in front. To go to the code:
+
+- **Click the path** in Android Studio's terminal. If nothing happens, hold Cmd (macOS) or Ctrl (Windows) while clicking.
+- **If the path is not a link,** press Shift twice and enter the file name and line, e.g. `ProfileScreen.kt:42`.
+
+Whether the path is a link depends on the Android Studio version. Alanna prints paths relative to the folder it runs in, and JetBrains terminals link such paths in general from IntelliJ Platform 2026.1. The build number under About Android Studio starts with `AI-261` or higher in those versions.
+
+### Use a local JSON file
+
+A local file is useful without network access, or when a team shares one copy of the design. Figma has no menu item for this format. Fetch the frame once from the Figma API and save the response.
+
+macOS and Linux:
+
+```sh
+curl -fsS -H "X-Figma-Token: $FIGMA_TOKEN" "https://api.figma.com/v1/files/<key>/nodes?ids=1:23" -o designs/profile.json
+```
+
+Windows PowerShell:
+
+```powershell
+curl.exe -fsS -H "X-Figma-Token: $env:FIGMA_TOKEN" "https://api.figma.com/v1/files/<key>/nodes?ids=1:23" -o designs/profile.json
+```
+
+`<key>` and the node ID come from the Figma link, where `node-id=1-23` is written `1:23`. The folder must exist. The file is not updated when the design changes, so fetch it again after a change.
+
 ### Exit codes
 
 | Code | Meaning |
@@ -100,7 +157,7 @@ When one side of a matched layer is unknown, for example a theme colour that cou
 
 - **Expired or invalid token:** Alanna says which one it is. Create a new personal access token in Figma under Settings > Security > Personal access tokens and update `FIGMA_TOKEN`.
 - **Antivirus or proxy that scans HTTPS:** Alanna trusts both Java's certificates and the operating system's (Windows certificate store, macOS Keychain), so this normally works without setup. If a run still fails with `PKIX path building failed`, point Java at the system store, for example on Windows: `[Environment]::SetEnvironmentVariable('ALANNA_OPTS', '-Djavax.net.ssl.trustStoreType=Windows-ROOT', 'User')`.
-- **No network,** for example in an agent sandbox: export the frame from Figma as JSON and pass the file instead of the URL.
+- **No network,** for example in an agent sandbox: [save the frame as a JSON file](#use-a-local-json-file) beforehand and pass the file instead of the URL.
 
 ### Update notices
 
