@@ -1,5 +1,6 @@
 package alanna.diff.engine
 
+import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.SourceLocation
@@ -243,5 +244,68 @@ class ValidationContextAndCollectorTest {
             listOf(line5, line10, sameAsLine10, line20, line30, line40),
             collector.diagnostics()
         )
+    }
+
+    /**
+     * Verifies that a value seen again at the same Compose location, e.g. once per loop item, is kept once.
+     */
+    @Test
+    fun `NotComparedCollector keeps a repeated value at one location once`() {
+        val collector = NotComparedCollector()
+        val compose = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), sourceLocation = SourceLocation("Screen.kt", 12, 5))
+        val firstItem = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), id = "1:1")
+        val secondItem = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), id = "1:2")
+
+        collector.add("text color", "Theme color 'primary' could not be resolved", firstItem, compose)
+        collector.add("text color", "Theme color 'primary' could not be resolved", secondItem, compose)
+
+        assertEquals(1, collector.values().size)
+    }
+
+    /**
+     * Verifies that values without a Compose location are told apart by their Figma node.
+     */
+    @Test
+    fun `NotComparedCollector keeps values without a location apart by Figma node`() {
+        val collector = NotComparedCollector()
+        val compose = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL))
+
+        collector.add("spacing", "Figma value is unknown", ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), id = "1:1"), compose)
+        collector.add("spacing", "Figma value is unknown", ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), id = "1:2"), compose)
+
+        assertEquals(listOf("1:1", "1:2"), collector.values().map { it.figmaNodeId })
+    }
+
+    /**
+     * Verifies that compareOrNote records an unknown side with its reason and returns no comparison.
+     */
+    @Test
+    fun `compareOrNote records an unknown value with its reason`() {
+        val context = ValidationContext()
+        val figma = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), id = "1:1", name = "Card")
+        val compose = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), sourceLocation = SourceLocation("Card.kt", 8, 5))
+
+        val comparison = context.compareOrNote("spacing", figma, compose, IrValue.Known(8f), IrValue.Unknown("Spacing comes from a parameter"))
+
+        assertEquals(null, comparison)
+        assertEquals(
+            listOf(NotComparedValue("spacing", "Spacing comes from a parameter", SourceLocation("Card.kt", 8, 5), "1:1", "Card")),
+            context.notCompared.values()
+        )
+    }
+
+    /**
+     * Verifies that compareOrNote leaves known and absent values out of the not-compared list.
+     */
+    @ParameterizedTest(name = "compose value {0}")
+    @ValueSource(strings = ["known", "absent"])
+    fun `compareOrNote records nothing for known or absent values`(composeKind: String) {
+        val context = ValidationContext()
+        val node = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL))
+        val composeValue: IrValue<Float> = if (composeKind == "known") IrValue.Known(8f) else IrValue.Absent
+
+        context.compareOrNote("spacing", node, node, IrValue.Known(8f), composeValue)
+
+        assertTrue(context.notCompared.values().isEmpty())
     }
 }

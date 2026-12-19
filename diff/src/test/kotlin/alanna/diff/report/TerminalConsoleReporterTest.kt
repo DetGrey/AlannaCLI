@@ -1,5 +1,7 @@
 package alanna.diff.report
 
+import alanna.diff.engine.NotComparedValue
+import alanna.diff.engine.DiffReport
 import alanna.core.ir.SourceLocation
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
@@ -335,4 +337,56 @@ class TerminalConsoleReporterTest {
             Arguments.of(2, 1, "Summary: 2 errors, 1 warning.", TerminalConsoleReporter.ANSI_RED)
         )
     }
+
+    /**
+     * Verifies that a conforming report with values not compared states their number and how to list them.
+     */
+    @Test
+    fun `adds the not-compared count and the verbose hint to the conforming message`() {
+        val reporter = TerminalConsoleReporter(baseDir = baseDir, ansiEnabled = false)
+
+        val output = reporter.format(DiffReport(emptyList(), listOf(notComparedValue)))
+
+        assertEquals(
+            "[OK] Layout conforms to Figma specification (0 errors, 0 warnings, 1 value not compared, use --verbose to list them).",
+            output
+        )
+    }
+
+    /**
+     * Verifies that each value not compared gets its own clickable line when listing is on.
+     */
+    @Test
+    fun `lists each value not compared before the summary when listing is on`() {
+        val reporter = TerminalConsoleReporter(baseDir = baseDir, ansiEnabled = false, listNotCompared = true)
+
+        val output = reporter.format(DiffReport(emptyList(), listOf(notComparedValue)))
+
+        assertEquals(
+            "app/Screen.kt:42:9: [NOT COMPARED] text color: Theme color 'primary' could not be resolved (Figma: Title [1:23])\n\n" +
+                "[OK] Layout conforms to Figma specification (0 errors, 0 warnings, 1 value not compared).",
+            output
+        )
+    }
+
+    /**
+     * Verifies that the summary after findings ends with the not-compared count.
+     */
+    @Test
+    fun `adds the not-compared count to the summary after findings`() {
+        val reporter = TerminalConsoleReporter(baseDir = baseDir, ansiEnabled = false)
+        val diagnostic = LayoutDiagnostic("SPACING_MISMATCH", DiagnosticSeverity.ERROR, "Expected 8dp spacing, found 12dp.")
+
+        val output = reporter.format(DiffReport(listOf(diagnostic), listOf(notComparedValue, notComparedValue.copy(property = "font size"))))
+
+        assertTrue(output.endsWith("Summary: 1 error, 0 warnings, 2 values not compared, use --verbose to list them."), output)
+    }
+
+    private val notComparedValue = NotComparedValue(
+        property = "text color",
+        reason = "Theme color 'primary' could not be resolved",
+        sourceLocation = SourceLocation(baseDir.resolve("app/Screen.kt").toString(), 42, 9),
+        figmaNodeId = "1:23",
+        figmaNodeName = "Title"
+    )
 }

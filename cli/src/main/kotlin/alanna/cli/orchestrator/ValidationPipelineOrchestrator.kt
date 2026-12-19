@@ -124,8 +124,8 @@ open class ValidationPipelineOrchestrator(
             preDiffWarnings = composeResult.warnings,
             matchHints = LayoutMatchHints(figmaResult.designHints, composeResult.composeHints, figmaResult.designBounds)
         )
-        val diagnostics = measurePhase(profiler, PipelinePhase.DIFFING) {
-            diffEngine.diff(
+        val report = measurePhase(profiler, PipelinePhase.DIFFING) {
+            diffEngine.check(
                 figmaTree = figmaResult.ir,
                 composeTree = composeResult.ir,
                 context = context
@@ -133,12 +133,13 @@ open class ValidationPipelineOrchestrator(
         }
 
         return ValidationResult.Success(
-            diagnostics = diagnostics,
+            diagnostics = report.diagnostics,
             composeIr = composeResult.ir,
             figmaIr = figmaResult.ir,
             warnings = composeResult.warnings,
             profile = profiler?.build(),
-            watchedSourceFiles = watchedSourceFiles
+            watchedSourceFiles = watchedSourceFiles,
+            notCompared = report.notCompared
         )
     }
 

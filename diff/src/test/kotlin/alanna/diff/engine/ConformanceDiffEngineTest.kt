@@ -2595,4 +2595,37 @@ class ConformanceDiffEngineTest {
             diagnostics.map { it.ruleId }.filter { it.startsWith("PADDING_") }.sorted()
         )
     }
+
+    /**
+     * Verifies that each check run starts with its own not-compared list, so a reused context
+     * does not carry values from an earlier run.
+     */
+    @Test
+    fun `check gives each run its own not-compared list`() {
+        val engine = ConformanceDiffEngine(CompositeRuleEngine(StyleTokenRule()))
+        val context = ValidationContext()
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(TextNode(text = "Title", fontSizeSp = IrValue.Known(16f), color = IrValue.Known(ColorValue.Literal("#FF000000")), id = "1:2")),
+            id = "1:1"
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(
+                TextNode(
+                    text = "Title",
+                    fontSizeSp = IrValue.Known(16f),
+                    color = IrValue.Known(ColorValue.TokenRef(name = "onSurface")),
+                    sourceLocation = SourceLocation("Screen.kt", 12, 9)
+                )
+            ),
+            sourceLocation = SourceLocation("Screen.kt", 10, 5)
+        )
+
+        val first = engine.check(figma, compose, context)
+        val second = engine.check(figma, compose, context)
+
+        assertTrue(first.notCompared.any { it.property == "text color" }, first.notCompared.toString())
+        assertEquals(first.notCompared, second.notCompared)
+    }
 }

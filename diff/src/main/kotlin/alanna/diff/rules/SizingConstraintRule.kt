@@ -18,7 +18,6 @@ import alanna.core.ir.knownValue
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.compareKnown
 import alanna.diff.engine.formatDecimal
 import alanna.diff.engine.formatDp
 import alanna.diff.engine.isPlainLayout
@@ -75,7 +74,7 @@ class SizingConstraintRule(
         validateAxisSizing(figma, compose, SizingAxis.HORIZONTAL, context, this)
         validateAxisSizing(figma, compose, SizingAxis.VERTICAL, context, this)
         validateWeight(figma, compose, context, this)
-        validateAspectRatio(figma, compose, this)
+        validateAspectRatio(figma, compose, context, this)
         validateHardcodedOffset(figma, compose, this)
         // TODO: Account for SizingConstraints.minimumInteractiveSizeDp (e.g. 48 dp from `Modifier.minimumInteractiveComponentSize()`) when comparing sizes. Figma has no matching field, so today it only stops wrapper folding.
     }
@@ -104,7 +103,8 @@ class SizingConstraintRule(
         if (isRootViewportSizingMatch(figma, compose, figmaAxis, composeAxis, context)) return
         val effectiveComposeAxis = resolveEffectiveComposeSizing(compose, composeAxis, axis, context)
 
-        val (figmaRule, composeRule) = compareKnown(figmaAxis, effectiveComposeAxis) ?: return
+        val (figmaRule, composeRule) =
+            context.compareOrNote("${axis.label} sizing", figma, compose, figmaAxis, effectiveComposeAxis) ?: return
         val availableWidth = context.composeMaxWidthDp
         val isBoundedPlacement = context.parentIsVerticalLazyList || context.matchHints.compose.isBottomBar(compose)
         if (axis == SizingAxis.HORIZONTAL && isBoundedPlacement && availableWidth != null &&
@@ -173,10 +173,12 @@ class SizingConstraintRule(
      *   the content.
      * - When a bound cannot be read, the height is not compared.
      *
+     * A height that is not compared is recorded in [context].
+     *
      * @param figma Design node.
      * @param compose Compose node with at least one height bound.
      * @param figmaRule Fixed design height.
-     * @param context Context holding the tolerance.
+     * @param context Context holding the tolerance and the record of values not compared.
      * @param diagnostics Output list for a finding.
      */
     private fun compareHeightBounds(
@@ -189,13 +191,25 @@ class SizingConstraintRule(
         // A token that the theme pass could not resolve, e.g. `sizing.touchTarget`, has no dp value.
         val minBound = compose.constraints.minHeight.resolveDp()
         val maxBound = compose.constraints.maxHeight.resolveDp()
-        if (minBound is IrValue.Unknown || maxBound is IrValue.Unknown) return
+        val unknownBound = (minBound as? IrValue.Unknown) ?: (maxBound as? IrValue.Unknown)
+        if (unknownBound != null) {
+            context.noteNotCompared("vertical sizing", unknownBound.reason ?: "A height bound is unknown", figma, compose)
+            return
+        }
         val heightDp = figmaRule.measure.resolveDp().knownValue() ?: return
         val minDp = minBound.knownValue()
         val maxDp = maxBound.knownValue()
         val belowMin = minDp != null && heightDp < minDp && !context.isWithinTolerance(heightDp, minDp)
         val aboveMax = maxDp != null && heightDp > maxDp && !context.isWithinTolerance(heightDp, maxDp)
-        if (!belowMin && !aboveMax) return
+        if (!belowMin && !aboveMax) {
+            context.noteNotCompared(
+                "vertical sizing",
+                "The Compose height follows its content within the height bounds, so the drawn height is not known",
+                figma,
+                compose
+            )
+            return
+        }
         val bounds = listOfNotNull(minDp?.let { "min ${formatDp(it)}" }, maxDp?.let { "max ${formatDp(it)}" })
         val expected = formatSizingRule(figmaRule)
         val actual = "HUG(${bounds.joinToString(", ")})"
@@ -707,7 +721,12 @@ class SizingConstraintRule(
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
         if (composeRule.possibleDp.isNotEmpty()) {
-            val expected = figmaRule.measure.resolveDp().knownValue() ?: return
+            val expectedValue = figmaRule.measure.resolveDp()
+            if (expectedValue is IrValue.Unknown) {
+                context.noteNotCompared("${axis.label} size", expectedValue.reason ?: "Design size is unknown", figma, compose)
+                return
+            }
+            val expected = expectedValue.knownValue() ?: return
             val values = composeRule.possibleDp.sorted()
             if (values.any { abs(expected - it) <= context.toleranceDp }) return
             val alternatives = values.joinToString(" or ", transform = ::formatDp)
@@ -725,7 +744,10 @@ class SizingConstraintRule(
         val mismatch = findDpMismatch(
             expected = figmaRule.measure.resolveDp(),
             actual = composeRule.measure.resolveDp(),
-            context = context
+            context = context,
+            property = "${axis.label} size",
+            figma = figma,
+            compose = compose
         ) ?: return
 
         val expected = "FIXED(${formatDp(mismatch.expectedDp)})"
@@ -754,12 +776,12 @@ class SizingConstraintRule(
         val figmaWeightValue = figma.constraints.weight
         val composeWeightValue = compose.constraints.weight
 
-        val weightComparison = compareKnown(figmaWeightValue, composeWeightValue)
+        val weightComparison = context.compareOrNote("layout weight", figma, compose, figmaWeightValue, composeWeightValue)
         if (weightComparison != null) {
             val expectedWeight = weightComparison.figma
             val actualWeight = weightComparison.compose
 
-            val valueCmp = compareKnown(expectedWeight.value, actualWeight.value)
+            val valueCmp = context.compareOrNote("layout weight", figma, compose, expectedWeight.value, actualWeight.value)
             if (valueCmp != null && !isWithinWeightTolerance(valueCmp.figma, valueCmp.compose)) {
                 val expected = formatDecimal(valueCmp.figma)
                 val actual = formatDecimal(valueCmp.compose)
@@ -774,7 +796,7 @@ class SizingConstraintRule(
                 )
             }
 
-            val fillCmp = compareKnown(expectedWeight.fill, actualWeight.fill)
+            val fillCmp = context.compareOrNote("layout weight fill", figma, compose, expectedWeight.fill, actualWeight.fill)
             if (fillCmp != null && fillCmp.figma != fillCmp.compose) {
                 diagnostics.add(
                     LayoutDiagnostic(
@@ -816,10 +838,13 @@ class SizingConstraintRule(
     private fun validateAspectRatio(
         figma: LayoutNode,
         compose: LayoutNode,
+        context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
         // TODO: Consider exposing aspectRatioTolerance as an optional CLI flag in [CLI-CORE] if real-world testing requires tuning.
-        val (expected, actual) = compareKnown(figma.constraints.aspectRatio, compose.constraints.aspectRatio) ?: return
+        val (expected, actual) = context.compareOrNote(
+            "aspect ratio", figma, compose, figma.constraints.aspectRatio, compose.constraints.aspectRatio
+        ) ?: return
         if (expected.isFinite() && actual.isFinite() && abs(actual - expected) <= aspectRatioTolerance) {
             return
         }

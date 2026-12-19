@@ -755,6 +755,16 @@ class AlannaCommandTest {
 
     companion object {
         /**
+         * Supplies the cases for `reads the cache scope from the clear-cache value`.
+         */
+        @JvmStatic
+        fun clearCacheScopes(): Stream<Arguments> = Stream.of(
+            Arguments.of("all", AlannaCommand.CacheScope.All),
+            Arguments.of("https://www.figma.com/design/abc123/App", AlannaCommand.CacheScope.FigmaFile("abc123")),
+            Arguments.of("https://www.figma.com/design/abc123/App?node-id=108-559", AlannaCommand.CacheScope.Frame("abc123", "108:559"))
+        )
+
+        /**
          * Supplies the cases for `exits with status code 2 on fatal pipeline failures`.
          */
         @JvmStatic
@@ -897,5 +907,73 @@ class AlannaCommandTest {
                 true
             )
         )
+    }
+
+    /**
+     * Verifies that --clear-cache turns its value into the frame, file or whole cache to delete.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("clearCacheScopes")
+    fun `reads the cache scope from the clear-cache value`(value: String, expected: AlannaCommand.CacheScope) {
+        val command = AlannaCommand(orchestratorFactory = { error("Clearing the cache does not validate") })
+        var scope: AlannaCommand.CacheScope? = null
+        command.clearFigmaCache = { scope = it; 0 to Path.of("cache-dir") }
+
+        command.test(listOf("--clear-cache=$value"))
+
+        assertEquals(expected, scope)
+    }
+
+    /**
+     * Verifies that --clear-cache reports how many responses were deleted, for what and from which folder.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "all, 3, Deleted 3 cached Figma responses from",
+        "https://www.figma.com/design/abc123/App, 1, Deleted 1 cached Figma response for file abc123 from",
+        "https://www.figma.com/design/abc123/App?node-id=108-559, 0, Deleted 0 cached Figma responses for frame 108:559 in file abc123 from"
+    )
+    fun `reports what clear-cache deleted`(value: String, deleted: Int, expectedStart: String) {
+        val command = AlannaCommand(orchestratorFactory = { error("Clearing the cache does not validate") })
+        command.clearFigmaCache = { deleted to Path.of("cache-dir") }
+
+        val result = command.test(listOf("--clear-cache=$value"))
+
+        assertEquals(AlannaCommand.EXIT_CODE_OK, result.statusCode)
+        assertEquals("$expectedStart ${Path.of("cache-dir")}.", result.stdout.trim())
+    }
+
+    /**
+     * Verifies that --clear-cache without a value, with a local file or with another link is a usage error.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "--clear-cache, --clear-cache needs a value",
+        "--clear-cache=figma/screen.json, Local Figma JSON files are not cached",
+        "--clear-cache=https://example.com/design, Invalid Figma URL"
+    )
+    fun `rejects a missing or invalid clear-cache value`(argument: String, expectedMessage: String) {
+        val command = AlannaCommand(orchestratorFactory = { error("Clearing the cache does not validate") })
+        command.clearFigmaCache = { error("An invalid value must prevent clearing the cache") }
+
+        val result = command.test(listOf(argument))
+
+        assertEquals(AlannaCommand.EXIT_CODE_FATAL_ERROR, result.statusCode)
+        assertTrue(result.stderr.contains(expectedMessage), result.stderr)
+    }
+
+    /**
+     * Verifies that --clear-cache combined with a validation mode or input is a usage error.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = ["--json", "--watch", "--dump-ir", "--check-for-updates", "Screen.kt"])
+    fun `rejects combining clear-cache with validation modes or inputs`(argument: String) {
+        val command = AlannaCommand(orchestratorFactory = { error("Clearing the cache does not validate") })
+        command.clearFigmaCache = { error("The conflicting argument must prevent clearing the cache") }
+
+        val result = command.test(listOf("--clear-cache=all", argument))
+
+        assertEquals(AlannaCommand.EXIT_CODE_FATAL_ERROR, result.statusCode)
+        assertTrue(result.stderr.contains("Use --clear-cache without validation inputs"))
     }
 }

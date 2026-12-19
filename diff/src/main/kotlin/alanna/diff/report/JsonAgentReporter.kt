@@ -2,7 +2,9 @@ package alanna.diff.report
 
 import alanna.core.ir.dump.SourceLocationFormatter
 import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.DiffReport
 import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.NotComparedValue
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -13,7 +15,9 @@ import java.nio.file.Path
  * autonomous coding agents and MCP tool loops (FR-11, NFR-03, NFR-06).
  *
  * Uses fixed field types with `encodeDefaults = false` to omit absent optional fields cleanly while
- * always preserving top-level summary fields (`status`, `errors`, `warnings`, `diagnostics`).
+ * always preserving top-level summary fields (`status`, `errors`, `warnings`, `notCompared`, `diagnostics`).
+ * `notCompared` counts the values of matched pairs that were not compared. With [listNotCompared], the
+ * `notComparedValues` list says which values and why.
  * Natural-language `message` text is omitted whenever structured `expected` or `actual` values
  * already capture the discrepancy, and included only when both are `null` (for example
  * `REDUNDANT_BOX_WARNING`). Source paths are normalized relative to [baseDir] with forward slashes
@@ -21,19 +25,22 @@ import java.nio.file.Path
  *
  * @property baseDir Base directory used to relativize displayed source paths.
  * @property prettyPrint Whether multi-line indented JSON formatting is enabled instead of compact single-line output.
+ * @property listNotCompared Whether the `notComparedValues` list is included (`--verbose`).
  */
 class JsonAgentReporter(
     private val baseDir: Path = Path.of("").toAbsolutePath(),
-    private val prettyPrint: Boolean = false
+    private val prettyPrint: Boolean = false,
+    private val listNotCompared: Boolean = false
 ) : DiagnosticReporter {
 
     /**
-     * Serializes [diagnostics] in their incoming order into [sink] as a JSON report object (FR-11, NFR-06).
+     * Serializes `diagnostics` in their incoming order into [sink] as a JSON report object (FR-11, NFR-06).
      *
-     * @param diagnostics Ordered diagnostics emitted by the conformance diff engine and pre-diff mappers.
+     * @param report Findings and values not compared from one diff run.
      * @param sink Target character sink receiving the JSON payload without a trailing newline.
      */
-    override fun report(diagnostics: List<LayoutDiagnostic>, sink: Appendable) {
+    override fun report(report: DiffReport, sink: Appendable) {
+        val diagnostics = report.diagnostics
         var errorCount = 0
         var warningCount = 0
         val entries = diagnostics.map { diagnostic ->
@@ -49,7 +56,9 @@ class JsonAgentReporter(
             status = status,
             errors = errorCount,
             warnings = warningCount,
-            diagnostics = entries
+            notCompared = report.notCompared.size,
+            diagnostics = entries,
+            notComparedValues = if (listNotCompared) report.notCompared.map(::toNotComparedEntry) else null
         )
         val serializer = if (prettyPrint) PRETTY_JSON else COMPACT_JSON
         sink.append(serializer.encodeToString(payload))
@@ -75,6 +84,22 @@ class JsonAgentReporter(
         )
     }
 
+    /**
+     * Maps a value that was not compared into its JSON entry DTO.
+     */
+    private fun toNotComparedEntry(value: NotComparedValue): JsonNotComparedEntry {
+        val location = value.sourceLocation
+        return JsonNotComparedEntry(
+            property = value.property,
+            reason = value.reason,
+            file = location?.let { SourceLocationFormatter.formatDisplayPath(it.file, baseDir) },
+            line = location?.line,
+            col = location?.column,
+            figmaId = value.figmaNodeId?.trim()?.takeIf { it.isNotEmpty() },
+            figmaName = value.figmaNodeName?.trim()?.takeIf { it.isNotEmpty() }
+        )
+    }
+
     private fun resolveStatus(errorCount: Int, warningCount: Int): String = when {
         errorCount > 0 -> STATUS_FAIL
         warningCount > 0 -> STATUS_WARNING
@@ -89,7 +114,23 @@ class JsonAgentReporter(
         val status: String,
         val errors: Int,
         val warnings: Int,
-        val diagnostics: List<JsonDiagnosticEntry>
+        val notCompared: Int,
+        val diagnostics: List<JsonDiagnosticEntry>,
+        val notComparedValues: List<JsonNotComparedEntry>? = null
+    )
+
+    /**
+     * JSON shape of one value that was not compared, listed with `--verbose`.
+     */
+    @Serializable
+    private data class JsonNotComparedEntry(
+        val property: String,
+        val reason: String,
+        val file: String? = null,
+        val line: Int? = null,
+        val col: Int? = null,
+        val figmaId: String? = null,
+        val figmaName: String? = null
     )
 
     /**

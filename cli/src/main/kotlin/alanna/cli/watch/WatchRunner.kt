@@ -6,6 +6,7 @@ import alanna.cli.orchestrator.ValidateRequest
 import alanna.cli.orchestrator.ValidationResult
 import alanna.cli.profiler.PipelineProfile
 import alanna.cli.profiler.ProfileTableFormatter
+import alanna.diff.engine.DiffReport
 import alanna.diff.report.DiagnosticReporter
 import alanna.diff.report.ReportFormat
 import alanna.diff.report.ReporterConfig
@@ -27,6 +28,7 @@ import java.time.format.DateTimeFormatter
  * @property baseDir Base directory used by diagnostic reporters to relativize clickable file paths.
  * @property ansiEnabled Whether ANSI terminal clearing and color codes should be emitted.
  * @property prettyPrintJson Whether JSON diagnostics should be pretty-printed (`-v`/`--verbose`).
+ * @property listNotCompared Whether the values that were not compared are listed (`-v`/`--verbose`).
  * @property debounceMs Quiet window in milliseconds used to coalesce OS save bursts.
  */
 data class WatchSessionConfig(
@@ -35,6 +37,7 @@ data class WatchSessionConfig(
     val baseDir: Path,
     val ansiEnabled: Boolean,
     val prettyPrintJson: Boolean,
+    val listNotCompared: Boolean = false,
     val debounceMs: Long = EventDebouncer.DEFAULT_DEBOUNCE_MS
 ) {
     init {
@@ -186,7 +189,7 @@ class WatchRunner(
         watcher.updateWatchedFiles(result.watchedSourceFiles)
 
         val reportStart = nanoTimeProvider()
-        val formatted = reporter.format(result.diagnostics)
+        val formatted = reporter.format(DiffReport(result.diagnostics, result.notCompared))
         val reportingNanos = (nanoTimeProvider() - reportStart).coerceAtLeast(0L)
         val profile = result.profile
         val renderReport = {
@@ -330,11 +333,13 @@ class WatchRunner(
             val reporterConfig = when (config.format) {
                 ReportFormat.TERMINAL -> ReporterConfig.Terminal(
                     baseDir = config.baseDir,
-                    ansiEnabled = config.ansiEnabled
+                    ansiEnabled = config.ansiEnabled,
+                    listNotCompared = config.listNotCompared
                 )
                 ReportFormat.JSON -> ReporterConfig.Json(
                     baseDir = config.baseDir,
-                    prettyPrint = config.prettyPrintJson
+                    prettyPrint = config.prettyPrintJson,
+                    listNotCompared = config.listNotCompared
                 )
             }
             return ReporterFactory.create(reporterConfig)

@@ -7,6 +7,7 @@
       "status": "ok",
       "errors": 0,
       "warnings": 0,
+      "notCompared": 109,
       "diagnostics": []
     }
   },
@@ -23,6 +24,7 @@
       "status": "ok",
       "errors": 0,
       "warnings": 0,
+      "notCompared": 109,
       "diagnostics": []
     }
   },
@@ -39,6 +41,7 @@
       "status": "fail",
       "errors": 2,
       "warnings": 0,
+      "notCompared": 109,
       "diagnostics": [
         {
           "rule": "PADDING_TOP_MISMATCH",
@@ -82,6 +85,7 @@
       "status": "fail",
       "errors": 2,
       "warnings": 0,
+      "notCompared": 109,
       "diagnostics": [
         {
           "rule": "SIZING_HORIZONTAL_MISMATCH",
@@ -125,6 +129,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 1,
+      "notCompared": 109,
       "diagnostics": [
         {
           "rule": "HARDCODED_OFFSET_WARNING",
@@ -152,6 +157,7 @@
       "status": "fail",
       "errors": 1,
       "warnings": 0,
+      "notCompared": 109,
       "diagnostics": [
         {
           "rule": "TEXT_COLOR_MISMATCH",
@@ -180,6 +186,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 1,
+      "notCompared": 110,
       "diagnostics": [
         {
           "rule": "HARDCODED_TEXT_DP_WARNING",
@@ -212,6 +219,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 1,
+      "notCompared": 109,
       "diagnostics": [
         {
           "rule": "REDUNDANT_BOX_WARNING",
@@ -237,6 +245,7 @@
       "status": "ok",
       "errors": 0,
       "warnings": 0,
+      "notCompared": 109,
       "diagnostics": []
     }
   },
@@ -253,6 +262,7 @@
       "status": "fail",
       "errors": 1,
       "warnings": 0,
+      "notCompared": 109,
       "diagnostics": [
         {
           "rule": "SPACING_MISMATCH",
@@ -281,6 +291,7 @@
       "status": "fail",
       "errors": 1,
       "warnings": 0,
+      "notCompared": 108,
       "diagnostics": [
         {
           "rule": "MISSING_NODE_ERROR",
@@ -312,6 +323,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 2,
+      "notCompared": 110,
       "diagnostics": [
         {
           "rule": "REDUNDANT_BOX_WARNING",

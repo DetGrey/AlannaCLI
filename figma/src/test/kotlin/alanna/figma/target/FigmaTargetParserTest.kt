@@ -127,4 +127,17 @@ class FigmaTargetParserTest {
             FigmaTargetParser.parse("   ")
         }
     }
+
+    /**
+     * Verifies that parseLink reads the file key with or without a node ID.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "https://www.figma.com/design/abc123/App, abc123, ",
+        "https://www.figma.com/design/abc123/App?node-id=108-559, abc123, 108:559",
+        "https://www.figma.com/design/abc123/branch/br456/App, br456, "
+    )
+    fun `parseLink reads the file key and an optional node ID`(url: String, fileKey: String, nodeId: String?) {
+        assertEquals(FigmaTargetParser.FigmaLink(fileKey, nodeId), FigmaTargetParser.parseLink(url))
+    }
 }

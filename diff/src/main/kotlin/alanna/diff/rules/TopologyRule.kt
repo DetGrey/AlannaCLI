@@ -20,7 +20,6 @@ import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.NodeSimilarityScorer
 import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.compareKnown
 import alanna.diff.engine.filterVisualComposeNodes
 import alanna.diff.engine.formatDp
 import alanna.diff.engine.isWithinDesignRounding
@@ -71,7 +70,7 @@ class TopologyRule : LayoutValidationRule {
             // `Row { X() }` and `Column { X() }` place their one child the same way, so only the
             // physical alignment is compared, e.g. Figma counter CENTER (vertical) vs Compose primary.
             val axisSwapped = asSingleChildAxisSwap(figma, compose)
-            val directionMismatch = if (axisSwapped != null) null else findDirectionMismatch(figma, compose)
+            val directionMismatch = if (axisSwapped != null) null else findDirectionMismatch(figma, compose, context)
             val directionsCompatible = directionMismatch == null && axisSwapped == null
             when {
                 directionMismatch != null -> add(directionMismatch)
@@ -88,13 +87,19 @@ class TopologyRule : LayoutValidationRule {
      * Compares container layout directions when both sides are [IrValue.Known], allowing a single-child
      * `STACK` (`Box`) to align with a single-child `HORIZONTAL` or `VERTICAL` Auto Layout container.
      *
+     * A direction that is unknown on one side, e.g. a design frame without Auto Layout, is recorded
+     * in [context] as not compared.
+     *
      * @return A [TOPOLOGY_DIRECTION_MISMATCH] diagnostic when known directions disagree, or `null` otherwise.
      */
     private fun findDirectionMismatch(
         figma: ContainerNode,
-        compose: ContainerNode
+        compose: ContainerNode,
+        context: ValidationContext
     ): LayoutDiagnostic? {
-        val (expectedDir, actualDir) = compareKnown(figma.direction, compose.direction) ?: return null
+        val (expectedDir, actualDir) = context.compareOrNote(
+            "layout direction", figma, compose, figma.direction, compose.direction
+        ) ?: return null
         if (expectedDir == actualDir || NodeSimilarityScorer.isSingleChildStackEquivalent(figma, compose)) {
             return null
         }
@@ -166,7 +171,9 @@ class TopologyRule : LayoutValidationRule {
             return
         }
 
-        val primary = compareKnown(figma.alignment.primary, compose.alignment.primary)
+        val primary = context.compareOrNote(
+            "primary alignment", figma, compose, figma.alignment.primary, compose.alignment.primary
+        )
         if (primary != null &&
             primary.figma != primary.compose &&
             !isPrimaryAlignmentEquivalent(figma, compose, primary.figma, primary.compose) &&
@@ -183,7 +190,9 @@ class TopologyRule : LayoutValidationRule {
             )
         }
 
-        val counter = compareKnown(figma.alignment.counter, compose.alignment.counter)
+        val counter = context.compareOrNote(
+            "counter alignment", figma, compose, figma.alignment.counter, compose.alignment.counter
+        )
         if (counter != null &&
             counter.figma != counter.compose &&
             !isCounterAlignmentNoOp(figma, compose) &&
@@ -466,12 +475,15 @@ class TopologyRule : LayoutValidationRule {
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
         val (expectedLineSpacing, actualLineSpacing) =
-            compareKnown(figmaFlow.lineSpacing, composeFlow.lineSpacing) ?: return
+            context.compareOrNote("flow line spacing", figma, compose, figmaFlow.lineSpacing, composeFlow.lineSpacing) ?: return
 
         val mismatch = findDpMismatch(
             expected = expectedLineSpacing.gapDp(0),
             actual = actualLineSpacing.gapDp(0),
-            context = context
+            context = context,
+            property = "flow line spacing",
+            figma = figma,
+            compose = compose
         ) ?: return
 
         val expectedDp = formatDp(mismatch.expectedDp)

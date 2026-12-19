@@ -3,7 +3,9 @@ package alanna.diff.report
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.dump.SourceLocationFormatter
 import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.DiffReport
 import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.NotComparedValue
 import java.nio.file.Path
 
 /**
@@ -15,41 +17,64 @@ import java.nio.file.Path
  *
  * @property baseDir Base directory used to relativize displayed source paths.
  * @property ansiEnabled Whether ANSI color codes (red/yellow/green) are applied to severity tags and summary lines.
+ * @property listNotCompared Whether each value that was not compared gets its own line (`--verbose`).
+ *   Without it, only their number is shown.
  */
 class TerminalConsoleReporter(
     private val baseDir: Path = Path.of("").toAbsolutePath(),
-    private val ansiEnabled: Boolean = true
+    private val ansiEnabled: Boolean = true,
+    private val listNotCompared: Boolean = false
 ) : DiagnosticReporter {
 
     /**
      * Writes formatted diagnostic lines in their incoming order and a summary footer
      * (or a green conforming status line when empty) into [sink] (FR-10, NFR-06).
      *
-     * @param diagnostics Diagnostics emitted by the conformance diff engine and pre-diff mappers.
+     * When values were not compared, their number is added to the summary or status line, e.g.
+     * `4 values not compared`. With [listNotCompared], each one is listed before the summary as
+     * `file:line:col: [NOT COMPARED] text color: <reason>`.
+     *
+     * @param report Findings and values not compared from one diff run.
      * @param sink Target character sink receiving the rendered terminal output.
      */
-    override fun report(diagnostics: List<LayoutDiagnostic>, sink: Appendable) {
+    override fun report(report: DiffReport, sink: Appendable) {
+        val diagnostics = report.diagnostics
+        val notCompared = report.notCompared
+        val lines = diagnostics.map(::formatDiagnosticLine) +
+            if (listNotCompared) notCompared.map(::formatNotComparedLine) else emptyList()
+        if (lines.isNotEmpty()) {
+            sink.append(lines.joinToString("\n"))
+            sink.append("\n\n")
+        }
         if (diagnostics.isEmpty()) {
-            sink.append(colorize(CONFORMING_MESSAGE, ANSI_GREEN))
+            val message = if (notCompared.isEmpty()) CONFORMING_MESSAGE
+                else "[OK] Layout conforms to Figma specification (0 errors, 0 warnings, ${formatNotCompared(notCompared.size)})."
+            sink.append(colorize(message, ANSI_GREEN))
             return
         }
+        val errorCount = diagnostics.count { it.severity == DiagnosticSeverity.ERROR }
+        val warningCount = diagnostics.size - errorCount
+        sink.append(formatSummaryLine(errorCount, warningCount, notCompared.size))
+    }
 
-        var errorCount = 0
-        var warningCount = 0
+    /**
+     * Formats one value that was not compared, e.g.
+     * `Screen.kt:42:9: [NOT COMPARED] text color: Theme color 'primary' could not be resolved (Figma: Title [1:23])`.
+     */
+    private fun formatNotComparedLine(value: NotComparedValue): String {
+        val locationPrefix = formatLocationPrefix(value.sourceLocation)
+        val tag = colorize("[NOT COMPARED]", ANSI_CYAN)
+        val figmaReference = formatFigmaReference(value.figmaNodeName, value.figmaNodeId)
+        return "$locationPrefix$tag ${value.property}: ${value.reason}$figmaReference"
+    }
 
-        diagnostics.forEachIndexed { index, diagnostic ->
-            if (index > 0) {
-                sink.append('\n')
-            }
-            when (diagnostic.severity) {
-                DiagnosticSeverity.ERROR -> errorCount++
-                DiagnosticSeverity.WARNING -> warningCount++
-            }
-            sink.append(formatDiagnosticLine(diagnostic))
-        }
-
-        sink.append("\n\n")
-        sink.append(formatSummaryLine(errorCount, warningCount))
+    /**
+     * Formats the number of values not compared, with a hint to list them when they are not listed.
+     */
+    private fun formatNotCompared(count: Int): String {
+        val noun = if (count == 1) "value" else "values"
+        val hint = if (listNotCompared) "" else ", use --verbose to list them"
+        return "$count $noun not compared$hint"
     }
 
     /**
@@ -102,9 +127,11 @@ class TerminalConsoleReporter(
 
     /**
      * Formats the bottom summary footer in red when any error is present, or yellow for warnings only.
+     * The number of values not compared is added when it is above zero.
      */
-    private fun formatSummaryLine(errorCount: Int, warningCount: Int): String {
-        val summaryText = "Summary: ${formatCount(errorCount, "error")}, ${formatCount(warningCount, "warning")}."
+    private fun formatSummaryLine(errorCount: Int, warningCount: Int, notComparedCount: Int): String {
+        val notCompared = if (notComparedCount > 0) ", ${formatNotCompared(notComparedCount)}" else ""
+        val summaryText = "Summary: ${formatCount(errorCount, "error")}, ${formatCount(warningCount, "warning")}$notCompared."
         val ansiColor = if (errorCount > 0) ANSI_RED else ANSI_YELLOW
         return colorize(summaryText, ansiColor)
     }
@@ -133,6 +160,9 @@ class TerminalConsoleReporter(
 
         /** ANSI escape sequence for green conforming status output. */
         const val ANSI_GREEN: String = "\u001B[32m"
+
+        /** ANSI escape sequence for cyan `[NOT COMPARED]` tags. */
+        const val ANSI_CYAN: String = "\u001B[36m"
 
         /** Status line emitted when no conformance errors or warnings are reported. */
         const val CONFORMING_MESSAGE: String = "[OK] Layout conforms to Figma specification (0 errors, 0 warnings)."

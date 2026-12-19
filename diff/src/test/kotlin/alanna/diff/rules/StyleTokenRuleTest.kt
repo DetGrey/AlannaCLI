@@ -698,4 +698,22 @@ class StyleTokenRuleTest {
         assertTrue(rule.evaluate(figmaMatching, composeMatching, defaultContext).isEmpty())
         assertTrue(rule.evaluate(figmaUnknown, composeUnknown, defaultContext).isEmpty())
     }
+
+    /**
+     * Verifies that a text colour from a theme token that could not be resolved is recorded as not compared.
+     */
+    @Test
+    fun `records an unresolved theme text colour as not compared`() {
+        val context = ValidationContext()
+        val figma = figmaText(color = IrValue.Known(ColorValue.Literal("#FF000000")))
+        val compose = composeText(color = IrValue.Known(ColorValue.TokenRef(name = "primary")))
+
+        val diagnostics = rule.evaluate(figma, compose, context)
+
+        assertTrue(diagnostics.isEmpty())
+        assertEquals(
+            listOf("Theme color 'primary' could not be resolved"),
+            context.notCompared.values().filter { it.property == "text color" }.map { it.reason }
+        )
+    }
 }

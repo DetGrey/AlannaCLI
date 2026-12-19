@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class FigmaCachePathResolverTest {
 
@@ -69,5 +70,17 @@ class FigmaCachePathResolverTest {
     ) {
         val fileName = FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId)
         assertEquals(expectedFileName, fileName)
+    }
+
+    /**
+     * Verifies that the file prefix is the start of every cache file name of that file.
+     */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource("abc123, abc123_", "key:prefix/1, key_prefix_1_")
+    fun `cacheFilePrefix is the start of the file's cache file names`(fileKey: String, expectedPrefix: String) {
+        val prefix = FigmaCachePathResolver.cacheFilePrefix(fileKey)
+
+        assertEquals(expectedPrefix, prefix)
+        assertTrue(FigmaCachePathResolver.buildCacheFileName(fileKey, "1:65").startsWith(prefix))
     }
 }

@@ -53,15 +53,21 @@ object FigmaCachePathResolver {
      * @param nodeId The Figma node identifier.
      * @return A sanitized file name formatted as `${fileKey}_${sanitizedNodeId}.json`.
      */
-    fun buildCacheFileName(fileKey: String, nodeId: String): String {
-        val sanitizedFileKey = fileKey
-            .replace(':', '_')
-            .replace('/', '_')
-            .replace('\\', '_')
-        val sanitizedNodeId = nodeId
-            .replace(':', '_')
-            .replace('/', '_')
-            .replace('\\', '_')
-        return "${sanitizedFileKey}_${sanitizedNodeId}.json"
-    }
+    fun buildCacheFileName(fileKey: String, nodeId: String): String =
+        "${cacheFilePrefix(fileKey)}${sanitize(nodeId)}.json"
+
+    /**
+     * Returns the start that every cache file name of [fileKey] shares, e.g. `abc123_` for the files
+     * `abc123_1_65.json` and `abc123_108_559.json`.
+     *
+     * @param fileKey The Figma file identifier.
+     * @return The sanitized file key followed by `_`.
+     */
+    fun cacheFilePrefix(fileKey: String): String = "${sanitize(fileKey)}_"
+
+    // Replaces characters that are not allowed in file names, e.g. `1:65` becomes `1_65`.
+    private fun sanitize(value: String): String = value
+        .replace(':', '_')
+        .replace('/', '_')
+        .replace('\\', '_')
 }

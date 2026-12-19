@@ -7,6 +7,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -131,5 +132,58 @@ class DiskFigmaCacheTest {
         cache.put("blockedKey", "5:1", """{"version":1}""")
 
         assertNull(cache.get("blockedKey", "5:1"))
+    }
+
+    /**
+     * Verifies that deleteAll returns the number of cached responses it deleted.
+     */
+    @Test
+    fun `deleteAll returns the number of deleted cache files`() {
+        cache.put("fileA", "1:1", """{"id":"A"}""")
+        cache.put("fileB", "2:2", """{"id":"B"}""")
+
+        assertEquals(2, cache.deleteAll())
+    }
+
+    /**
+     * Verifies that deleteAll returns zero when the cache folder does not exist yet.
+     */
+    @Test
+    fun `deleteAll returns zero for a missing cache folder`() {
+        val missing = DiskFigmaCache(cacheDir = tempDir.resolve("missing"))
+
+        assertEquals(0, missing.deleteAll())
+    }
+
+    /**
+     * Verifies that delete removes only the cached response of the given frame.
+     */
+    @Test
+    fun `delete removes only the given frame`() {
+        cache.put("fileA", "1:1", """{"id":"A1"}""")
+        cache.put("fileA", "1:2", """{"id":"A2"}""")
+
+        val deleted = cache.delete("fileA", "1:1")
+
+        assertEquals(1, deleted)
+        assertNull(cache.get("fileA", "1:1"))
+        assertNotNull(cache.get("fileA", "1:2"))
+    }
+
+    /**
+     * Verifies that deleteFile removes every frame of one file and keeps files whose key starts the same way.
+     */
+    @Test
+    fun `deleteFile removes every frame of one file only`() {
+        cache.put("abc", "1:1", """{"id":"1"}""")
+        cache.put("abc", "I1:2;3:4", """{"id":"2"}""")
+        cache.put("abc_def", "1:1", """{"id":"3"}""")
+        cache.put("abcd", "1:1", """{"id":"4"}""")
+
+        val deleted = cache.deleteFile("abc")
+
+        assertEquals(2, deleted)
+        assertNotNull(cache.get("abc_def", "1:1"))
+        assertNotNull(cache.get("abcd", "1:1"))
     }
 }

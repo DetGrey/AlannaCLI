@@ -43,10 +43,12 @@ sealed interface ReporterConfig {
      *
      * @property baseDir Base directory used to relativize clickable terminal file paths.
      * @property ansiEnabled Whether ANSI foreground colors are emitted on severity tags and summaries.
+     * @property listNotCompared Whether each value that was not compared gets its own line.
      */
     data class Terminal(
         override val baseDir: Path = Path.of("").toAbsolutePath(),
-        val ansiEnabled: Boolean = true
+        val ansiEnabled: Boolean = true,
+        val listNotCompared: Boolean = false
     ) : ReporterConfig
 
     /**
@@ -54,10 +56,12 @@ sealed interface ReporterConfig {
      *
      * @property baseDir Base directory used to relativize JSON `file` fields.
      * @property prettyPrint Whether indented multi-line JSON formatting is enabled.
+     * @property listNotCompared Whether the `notComparedValues` list is included.
      */
     data class Json(
         override val baseDir: Path = Path.of("").toAbsolutePath(),
-        val prettyPrint: Boolean = false
+        val prettyPrint: Boolean = false,
+        val listNotCompared: Boolean = false
     ) : ReporterConfig
 }
 
@@ -75,12 +79,14 @@ object ReporterFactory {
     fun create(config: ReporterConfig): DiagnosticReporter = when (config) {
         is ReporterConfig.Terminal -> TerminalConsoleReporter(
             baseDir = config.baseDir,
-            ansiEnabled = config.ansiEnabled
+            ansiEnabled = config.ansiEnabled,
+            listNotCompared = config.listNotCompared
         )
 
         is ReporterConfig.Json -> JsonAgentReporter(
             baseDir = config.baseDir,
-            prettyPrint = config.prettyPrint
+            prettyPrint = config.prettyPrint,
+            listNotCompared = config.listNotCompared
         )
     }
 }

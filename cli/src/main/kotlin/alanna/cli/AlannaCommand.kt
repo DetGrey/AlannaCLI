@@ -22,11 +22,13 @@ import alanna.cli.watch.WatchSessionConfig
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
 import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.DiffReport
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.report.ReportFormat
 import alanna.diff.report.ReporterConfig
 import alanna.diff.report.ReporterFactory
+import alanna.figma.cache.DiskFigmaCache
 import alanna.figma.target.FigmaTarget
 import alanna.figma.target.FigmaTargetParser
 import com.github.ajalt.clikt.core.CliktCommand
@@ -82,6 +84,34 @@ class AlannaCommand(
      * Reads the published version when the user explicitly requests a check.
      */
     internal var checkForUpdates: () -> UpdateCheckResult? = updateNotifier::checkNow
+
+    /**
+     * Deletes the cached Figma responses in [CacheScope] and returns how many files were deleted and
+     * from which folder.
+     */
+    internal var clearFigmaCache: (CacheScope) -> Pair<Int, Path> = { scope ->
+        val cache = DiskFigmaCache()
+        val deleted = when (scope) {
+            CacheScope.All -> cache.deleteAll()
+            is CacheScope.FigmaFile -> cache.deleteFile(scope.fileKey)
+            is CacheScope.Frame -> cache.delete(scope.fileKey, scope.nodeId)
+        }
+        deleted to cache.cacheDir
+    }
+
+    /**
+     * The cached Figma responses that `--clear-cache` deletes.
+     */
+    sealed interface CacheScope {
+        /** Every cached response (`--clear-cache=all`). */
+        data object All : CacheScope
+
+        /** Every frame of one Figma file, from a link without `node-id`. */
+        data class FigmaFile(val fileKey: String) : CacheScope
+
+        /** One frame, from a link with `node-id`. */
+        data class Frame(val fileKey: String, val nodeId: String) : CacheScope
+    }
 
     init {
         versionOption(AlannaVersion.CURRENT)
@@ -171,7 +201,7 @@ class AlannaCommand(
 
     val verboseOption by option(
         "-v", "--verbose",
-        help = "Include default zero metrics in IR dumps and pretty-print JSON diagnostics"
+        help = "Include default zero metrics in IR dumps, list values that were not compared, and pretty-print JSON diagnostics"
     ).flag(default = false)
 
     val profileOption by option(
@@ -189,6 +219,11 @@ class AlannaCommand(
         help = "Check the published Alanna package version and report the result"
     ).flag(default = false)
 
+    private val clearCacheOption by option(
+        "--clear-cache",
+        help = "Delete cached Figma responses and exit: a Figma URL deletes that frame, or the whole file without node-id; 'all' deletes everything"
+    ).optionalValue("")
+
     /**
      * Parses CLI options, dispatches IR inspection (`--dump-ir`), persistent watching (`--watch`),
      * or single-shot conformance validation, and maps outcomes to standard compiler exit codes.
@@ -196,6 +231,7 @@ class AlannaCommand(
     override fun run() {
         when (val action = resolveCommandAction()) {
             CommandAction.CheckForUpdates -> executeUpdateCheck()
+            is CommandAction.ClearCache -> executeClearCache(action.scope)
             is CommandAction.DumpIr -> runWithUpdateNotice(action.format) { executeDumpIr(action) }
             is CommandAction.Watch -> executeWatch(action)
             is CommandAction.Validate -> runWithUpdateNotice(action.format) { executeValidation(action) }
@@ -212,6 +248,43 @@ class AlannaCommand(
             throw ProgramResult(EXIT_CODE_FATAL_ERROR)
         }
         echo(result.message)
+    }
+
+    /**
+     * Deletes the cached Figma responses in [scope] and prints how many were deleted, e.g.
+     * `Deleted 1 cached Figma response for frame 108:559 in file abc123 from C:\Users\me\AppData\Local\alanna\cache.`
+     */
+    private fun executeClearCache(scope: CacheScope) {
+        val (deleted, directory) = clearFigmaCache(scope)
+        val noun = if (deleted == 1) "response" else "responses"
+        val target = when (scope) {
+            CacheScope.All -> ""
+            is CacheScope.FigmaFile -> " for file ${scope.fileKey}"
+            is CacheScope.Frame -> " for frame ${scope.nodeId} in file ${scope.fileKey}"
+        }
+        echo("Deleted $deleted cached Figma $noun$target from $directory.")
+    }
+
+    /**
+     * Reads the value of `--clear-cache`: `all`, or a Figma URL with or without `node-id`.
+     * A missing value or a local file is a usage error, because only Figma API responses are cached.
+     */
+    private fun resolveCacheScope(value: String): CacheScope {
+        val trimmed = value.trim()
+        if (trimmed.equals("all", ignoreCase = true)) return CacheScope.All
+        if (trimmed.isEmpty()) {
+            usageError("--clear-cache needs a value: a Figma URL to delete that frame or file, or 'all' to delete every cached response.")
+        }
+        if (!trimmed.startsWith("http://", ignoreCase = true) && !trimmed.startsWith("https://", ignoreCase = true)) {
+            usageError("--clear-cache takes a Figma URL or 'all'. Local Figma JSON files are not cached.")
+        }
+        val link = try {
+            FigmaTargetParser.parseLink(trimmed)
+        } catch (error: IllegalArgumentException) {
+            usageError(error.message ?: "Invalid Figma URL: '$trimmed'.")
+        }
+        val nodeId = link.nodeId ?: return CacheScope.FigmaFile(link.fileKey)
+        return CacheScope.Frame(link.fileKey, nodeId)
     }
 
     /**
@@ -242,6 +315,15 @@ class AlannaCommand(
      * Resolves CLI flags and positional arguments into an explicit, mutually exclusive [CommandAction].
      */
     private fun resolveCommandAction(): CommandAction {
+        clearCacheOption?.let { value ->
+            if (checkForUpdatesOption || watchOption || dumpIrOption != null || resolveReportFormat() != ReportFormat.TERMINAL ||
+                sourceArg != null || sourceOption != null || figmaArg != null || fileOption != null ||
+                urlOption != null || nodeIdOption != null
+            ) {
+                usageError("Use --clear-cache without validation inputs, --watch, --dump-ir, --check-for-updates, or JSON output.")
+            }
+            return CommandAction.ClearCache(resolveCacheScope(value))
+        }
         if (checkForUpdatesOption) {
             if (watchOption || dumpIrOption != null || resolveReportFormat() != ReportFormat.TERMINAL ||
                 sourceArg != null || sourceOption != null || figmaArg != null || fileOption != null ||
@@ -302,7 +384,8 @@ class AlannaCommand(
             format = action.format,
             baseDir = baseDir,
             ansiEnabled = ansiEnabled && !noColorOption,
-            prettyPrintJson = verboseOption
+            prettyPrintJson = verboseOption,
+            listNotCompared = verboseOption
         )
         watchOrchestratorFactory().use { orchestrator ->
             val customStarter = watchRunnerStarter
@@ -449,6 +532,10 @@ class AlannaCommand(
          */
         data object CheckForUpdates : CommandAction
         /**
+         * Deletes the cached Figma responses in [scope] without running a validation (`--clear-cache`).
+         */
+        data class ClearCache(val scope: CacheScope) : CommandAction
+        /**
          * Prints the extracted IR tree(s) without comparing them (`--dump-ir`).
          */
         data class DumpIr(val request: DumpIrRequest, val format: ReportFormat) : CommandAction
@@ -490,14 +577,17 @@ class AlannaCommand(
                 val reporterConfig = when (reportFormat) {
                     ReportFormat.TERMINAL -> ReporterConfig.Terminal(
                         baseDir = baseDir,
-                        ansiEnabled = ansiEnabled && !noColorOption
+                        ansiEnabled = ansiEnabled && !noColorOption,
+                        listNotCompared = verboseOption
                     )
                     ReportFormat.JSON -> ReporterConfig.Json(
                         baseDir = baseDir,
-                        prettyPrint = verboseOption
+                        prettyPrint = verboseOption,
+                        listNotCompared = verboseOption
                     )
                 }
-                val formatted = ReporterFactory.create(reporterConfig).format(result.diagnostics)
+                val formatted = ReporterFactory.create(reporterConfig)
+                    .format(DiffReport(result.diagnostics, result.notCompared))
                 val reportingNanos = (nanoTimeProvider() - reportStart).coerceAtLeast(0L)
                 echo(formatted)
                 emitProfileIfEnabled(result.profile, reportingNanos)
@@ -579,19 +669,21 @@ class AlannaCommand(
     }
 
     /**
-     * Formats the Compose and/or Figma IR as ASCII trees under a heading each.
+     * Formats the Compose and/or Figma IR as ASCII trees under a heading each, coloured unless
+     * `--no-color` or `NO_COLOR` is set.
      */
     private fun formatAsciiDump(result: DumpIrResult.Success): String = buildString {
+        val colors = ansiEnabled && !noColorOption
         if (result.target.includesCompose) {
             appendLine("=== Compose Canonical IR ===")
-            append(result.composeIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
+            append(result.composeIr?.toAsciiTree(verbose = verboseOption, ansiEnabled = colors) ?: "<Empty IR>")
             if (result.target == DumpTarget.ALL) {
                 append("\n\n")
             }
         }
         if (result.target.includesFigma) {
             appendLine("=== Figma Canonical IR ===")
-            append(result.figmaIr?.toAsciiTree(verbose = verboseOption) ?: "<Empty IR>")
+            append(result.figmaIr?.toAsciiTree(verbose = verboseOption, ansiEnabled = colors) ?: "<Empty IR>")
         }
     }
 

@@ -1,5 +1,7 @@
 package alanna.diff.report
 
+import alanna.diff.engine.NotComparedValue
+import alanna.diff.engine.DiffReport
 import alanna.core.ir.SourceLocation
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
@@ -33,7 +35,7 @@ class JsonAgentReporterTest {
     fun `formats empty diagnostics list as compact ok JSON`() {
         val output = reporter.format(emptyList())
 
-        assertEquals("""{"status":"ok","errors":0,"warnings":0,"diagnostics":[]}""", output)
+        assertEquals("""{"status":"ok","errors":0,"warnings":0,"notCompared":0,"diagnostics":[]}""", output)
         assertFalse(output.contains('\n'))
     }
 
@@ -236,5 +238,45 @@ class JsonAgentReporterTest {
         repeat(10) {
             assertEquals(expected, reporter.format(diagnostics))
         }
+    }
+
+    /**
+     * Verifies that the JSON report always holds the not-compared count, and the list only when listing is on.
+     */
+    @ParameterizedTest(name = "listNotCompared={0}")
+    @CsvSource("false, false", "true, true")
+    fun `adds the not-compared count and lists the values only when listing is on`(listNotCompared: Boolean, listed: Boolean) {
+        val value = NotComparedValue("text color", "Theme color 'primary' could not be resolved", SourceLocation("Screen.kt", 4, 2), "1:23", "Title")
+        val reporter = JsonAgentReporter(baseDir = baseDir, listNotCompared = listNotCompared)
+
+        val json = Json.parseToJsonElement(reporter.format(DiffReport(emptyList(), listOf(value)))).jsonObject
+
+        assertEquals("1", json.getValue("notCompared").jsonPrimitive.content)
+        assertEquals(listed, json.containsKey("notComparedValues"))
+    }
+
+    /**
+     * Verifies the fields of one listed value that was not compared.
+     */
+    @Test
+    fun `lists a value not compared with its property reason location and Figma node`() {
+        val value = NotComparedValue("text color", "Theme color 'primary' could not be resolved", SourceLocation("Screen.kt", 4, 2), "1:23", "Title")
+        val reporter = JsonAgentReporter(baseDir = baseDir, listNotCompared = true)
+
+        val entry = Json.parseToJsonElement(reporter.format(DiffReport(emptyList(), listOf(value)))).jsonObject
+            .getValue("notComparedValues").jsonArray.single().jsonObject
+
+        assertEquals(
+            mapOf(
+                "property" to "text color",
+                "reason" to "Theme color 'primary' could not be resolved",
+                "file" to "Screen.kt",
+                "line" to "4",
+                "col" to "2",
+                "figmaId" to "1:23",
+                "figmaName" to "Title"
+            ),
+            entry.mapValues { it.value.jsonPrimitive.content }
+        )
     }
 }

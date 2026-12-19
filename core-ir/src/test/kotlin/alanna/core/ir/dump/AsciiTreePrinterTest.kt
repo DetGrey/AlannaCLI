@@ -336,4 +336,64 @@ class AsciiTreePrinterTest {
         assertTrue(verboseOutput.contains("spacing=0dp"))
         assertTrue(verboseOutput.contains("padding=0dp"))
     }
+
+    /**
+     * Checks that a node that may be left out at runtime is marked optional after its header.
+     */
+    @Test
+    fun `marks an optional node after its header`() {
+        val node = LeafNode(kind = LeafKind.SPACER, isOptional = true)
+
+        assertEquals("LEAF [SPACER] optional constraints=[H:absent, V:absent]", node.toAsciiTree())
+    }
+
+    /**
+     * Checks that colours mark the node type, the role and unknown values, and leave the source location plain.
+     */
+    @Test
+    fun `colours the type role and unknown values but not the source location`() {
+        val node = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            role = ContainerRole.SURFACE,
+            spacing = IrValue.Unknown("Spacing comes from a parameter"),
+            sourceLocation = SourceLocation("Card.kt", 3, 5)
+        )
+
+        val output = node.toAsciiTree(ansiEnabled = true)
+
+        assertEquals(
+            "${CYAN}CONTAINER$RESET [VERTICAL] constraints=[H:absent, V:absent] ${MAGENTA}role=SURFACE$RESET " +
+                "spacing=${YELLOW}unknown (Spacing comes from a parameter)$RESET ${SourceLocation("Card.kt", 3, 5).toBracketedString()}",
+            output
+        )
+    }
+
+    /**
+     * Checks that the word unknown inside a quoted text preview is not coloured.
+     */
+    @Test
+    fun `leaves quoted text uncoloured`() {
+        val node = TextNode(text = "unknown", fontSizeSp = IrValue.Known(14f), name = "unknown (title)")
+
+        val output = node.toAsciiTree(ansiEnabled = true)
+
+        assertTrue(output.contains("$RESET \"unknown\" \"unknown (title)\" constraints="), output)
+    }
+
+    /**
+     * Checks that the tree has no escape codes when colours are off.
+     */
+    @Test
+    fun `adds no escape codes when colours are off`() {
+        val node = ContainerNode(direction = IrValue.Unknown("No Auto Layout"), role = ContainerRole.LAYOUT, isOptional = true)
+
+        assertFalse(node.toAsciiTree(ansiEnabled = false).contains('\u001B'))
+    }
+
+    private companion object {
+        const val RESET = "\u001B[0m"
+        const val CYAN = "\u001B[36m"
+        const val MAGENTA = "\u001B[35m"
+        const val YELLOW = "\u001B[33m"
+    }
 }

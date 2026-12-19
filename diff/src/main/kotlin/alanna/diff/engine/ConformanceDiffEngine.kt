@@ -42,15 +42,34 @@ class ConformanceDiffEngine(
         figmaTree: LayoutNode,
         composeTree: LayoutNode,
         context: ValidationContext = ValidationContext()
-    ): List<LayoutDiagnostic> {
+    ): List<LayoutDiagnostic> = check(figmaTree, composeTree, context).diagnostics
+
+    /**
+     * Compares [figmaTree] against [composeTree] like [diff], and also returns the values of matched
+     * pairs that were not compared, e.g. a colour whose theme token could not be read.
+     *
+     * Each call uses a new [NotComparedCollector], so runs stay isolated also when the same [context]
+     * is reused, e.g. by `--watch`.
+     *
+     * @param figmaTree Root node of the normalized canonical Figma IR tree.
+     * @param composeTree Root node of the normalized canonical Compose IR tree.
+     * @param context Validation parameters including numerical tolerance and pre-diff warnings.
+     * @return The findings and the values that were not compared.
+     */
+    fun check(
+        figmaTree: LayoutNode,
+        composeTree: LayoutNode,
+        context: ValidationContext = ValidationContext()
+    ): DiffReport {
         val collector = DiagnosticCollector()
+        val runContext = context.copy(notCompared = NotComparedCollector())
         visitor.visit(
             figma = figmaTree,
             compose = composeTree,
-            context = context,
+            context = runContext,
             collector = collector
         )
         collector.addAllInterleaved(PreDiffDiagnosticMapper.mapAll(context.preDiffWarnings))
-        return collector.diagnostics()
+        return DiffReport(collector.diagnostics(), runContext.notCompared.values())
     }
 }

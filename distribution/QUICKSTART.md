@@ -37,6 +37,7 @@ Summary: 1 error, 0 warnings.
 - **`(Figma: Header [1:340])`** is the name and id of the matching Figma layer.
 - **ERROR** means the code differs from the design. **WARNING** points to code that may cause problems, such as a hardcoded `Modifier.offset` or a `.dp` text size.
 - Differences below **1 dp** are ignored. A difference of exactly 1 dp is reported.
+- **`N values not compared`** in the summary counts values Alanna could not read on one side, such as a theme colour it could not resolve. Add `--verbose` to list them.
 
 ## Options
 
@@ -47,6 +48,7 @@ Summary: 1 error, 0 warnings.
 | `--tolerance <dp>` | Change the allowed difference (default `0.9`) |
 | `--json` | Machine-readable output, intended for AI agents |
 | `--no-color` | Plain text without colors |
+| `--verbose` | List the values that were not compared |
 
 ## With an AI agent
 

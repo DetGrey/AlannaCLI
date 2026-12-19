@@ -75,7 +75,7 @@ class SpacingToleranceRule : LayoutValidationRule {
         if (hasIntermediateResidualSpacer(compose)) {
             return
         }
-        val (figmaSpacing, composeSpacing) = compareKnown(figma.spacing, compose.spacing) ?: return
+        val (figmaSpacing, composeSpacing) = context.compareOrNote("spacing", figma, compose, figma.spacing, compose.spacing) ?: return
         if (isUniformSpacing(figmaSpacing) && isUniformSpacing(composeSpacing)) {
             if (!hasVisibleGaps(figma, compose) || isSimulatedSpaceBetweenSpacing(figma, compose, figmaSpacing)) {
                 return
@@ -125,7 +125,10 @@ class SpacingToleranceRule : LayoutValidationRule {
         val mismatch = findDpMismatch(
             expected = figmaSpacing.gapDp(gapIndex),
             actual = composeSpacing.gapDp(gapIndex),
-            context = context
+            context = context,
+            property = if (includeGapIndexInMessage) "spacing at gap $gapIndex" else "spacing",
+            figma = figma,
+            compose = compose
         ) ?: return
 
         val expectedDp = formatDp(mismatch.expectedDp)
@@ -207,7 +210,12 @@ class SpacingToleranceRule : LayoutValidationRule {
                     diagnostics = diagnostics
                 )
                 // Unreadable dynamic contentPadding makes the total effective inset unknown (NFR-07).
-                is IrValue.Unknown -> return
+                is IrValue.Unknown -> {
+                    context.noteNotCompared(
+                        "padding", composeScroll.reason ?: "Scroll content padding is unknown", figma, compose
+                    )
+                    return
+                }
             }
             return
         }
@@ -236,13 +244,14 @@ class SpacingToleranceRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val (figmaKnownPadding, composeKnownPadding) = compareKnown(figmaPadding, composePadding) ?: return
+        val kindLabel = if (isScrollInset) "scroll content inset" else "padding"
+        val (figmaKnownPadding, composeKnownPadding) =
+            context.compareOrNote(kindLabel, figma, compose, figmaPadding, composePadding) ?: return
 
         val (leadingEdge, trailingEdge) = primaryPaddingEdges(compose)
         val skipLeading = !isScrollInset && leadingEdge != null && isResidualSpacer(compose.children.firstOrNull())
         val skipTrailing = !isScrollInset && trailingEdge != null && isResidualSpacer(compose.children.lastOrNull())
 
-        val kindLabel = if (isScrollInset) "scroll content inset" else "padding"
         for (edge in PaddingEdge.entries) {
             if ((skipLeading && edge == leadingEdge) || (skipTrailing && edge == trailingEdge)) {
                 continue
@@ -258,7 +267,10 @@ class SpacingToleranceRule : LayoutValidationRule {
                 val actualGap = actualPadding.knownValue()?.plus(projectedSpacing.composeListGapDp) ?: continue
                 findDpMismatch(IrValue.Known(expectedGap), IrValue.Known(actualGap), context)
             } else {
-                findDpMismatch(figmaKnownPadding.effectiveDp(edge), actualPadding, context)
+                findDpMismatch(
+                    figmaKnownPadding.effectiveDp(edge), actualPadding, context,
+                    "${edge.name.lowercase(Locale.ROOT)} $kindLabel", figma, compose
+                )
             } ?: continue
 
             val expectedDp = formatDp(mismatch.expectedDp)

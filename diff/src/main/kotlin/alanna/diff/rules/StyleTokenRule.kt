@@ -15,7 +15,6 @@ import alanna.core.ir.withAlpha
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.compareKnown
 import alanna.diff.engine.formatDecimal
 import alanna.diff.engine.formatDp
 import alanna.diff.rules.StyleTokenRule.Companion.BACKGROUND_GRADIENT_MISMATCH
@@ -60,9 +59,9 @@ class StyleTokenRule : LayoutValidationRule {
         compose: LayoutNode,
         context: ValidationContext
     ): List<LayoutDiagnostic> = buildList {
-        validateBackground(figma, compose, this)
-        validateTypography(figma, compose, this)
-        validateIconTint(figma, compose, this)
+        validateBackground(figma, compose, context, this)
+        validateTypography(figma, compose, context, this)
+        validateIconTint(figma, compose, context, this)
         validateCornerRadius(figma, compose, context, this)
         validateBorder(figma, compose, context, this)
         // TODO: Diff StyleProperties.elevationDp once Figma shadow effects are mapped to Compose elevation.
@@ -75,15 +74,19 @@ class StyleTokenRule : LayoutValidationRule {
     private fun validateBackground(
         figma: LayoutNode,
         compose: LayoutNode,
+        context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val (figmaBg, composeBg) = compareKnown(figma.style.background, compose.style.background) ?: return
+        val (figmaBg, composeBg) = context.compareOrNote(
+            "background", figma, compose, figma.style.background, compose.style.background
+        ) ?: return
         if (figmaBg is BackgroundStyle.Gradient && composeBg is BackgroundStyle.Gradient) {
-            validateGradient(figma, compose, figmaBg, composeBg)?.let(diagnostics::add)
+            validateGradient(figma, compose, figmaBg, composeBg, context)?.let(diagnostics::add)
             return
         }
         if (figmaBg is BackgroundStyle.Gradient || composeBg is BackgroundStyle.Gradient) {
             // TODO: Report a gradient on one side against a solid fill on the other once it is clear how such a pair should be compared.
+            context.noteNotCompared("background", "A gradient is not compared with a solid fill", figma, compose)
             return
         }
         if (figmaBg is BackgroundStyle.Solid && composeBg is BackgroundStyle.Solid) {
@@ -96,6 +99,7 @@ class StyleTokenRule : LayoutValidationRule {
                 propertyLabel = "background color",
                 figma = figma,
                 compose = compose,
+                context = context,
                 diagnostics = diagnostics
             )
         }
@@ -109,6 +113,7 @@ class StyleTokenRule : LayoutValidationRule {
      * @param compose Compose node.
      * @param expected Gradient read from the design.
      * @param actual Gradient read from the Compose code.
+     * @param context Context that records a gradient colour that could not be read.
      * @return A [BACKGROUND_GRADIENT_MISMATCH] diagnostic, or `null` when the gradients are equal or a
      *   colour is not known as a hex value.
      */
@@ -116,8 +121,14 @@ class StyleTokenRule : LayoutValidationRule {
         figma: LayoutNode,
         compose: LayoutNode,
         expected: BackgroundStyle.Gradient,
-        actual: BackgroundStyle.Gradient
+        actual: BackgroundStyle.Gradient,
+        context: ValidationContext
     ): LayoutDiagnostic? {
+        val unreadable = (expected.colors + actual.colors).firstOrNull { it.hexValue.knownValue() == null }
+        if (unreadable != null) {
+            context.noteNotCompared("background gradient", unreadableColorReason(unreadable), figma, compose)
+            return null
+        }
         val expectedColors = expected.colors.map { it.hexValue.knownValue() ?: return null }
         val actualColors = actual.colors.map { it.hexValue.knownValue() ?: return null }
         val sameOffsets = gradientOffsets(expected).zip(gradientOffsets(actual))
@@ -143,6 +154,7 @@ class StyleTokenRule : LayoutValidationRule {
     private fun validateTypography(
         figma: LayoutNode,
         compose: LayoutNode,
+        context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
         if (figma !is TextNode || compose !is TextNode) {
@@ -162,15 +174,15 @@ class StyleTokenRule : LayoutValidationRule {
             )
         }
 
-        validateFontSize(figma, compose)?.let(diagnostics::add)
+        validateFontSize(figma, compose, context)?.let(diagnostics::add)
 
-        validateFontWeight(figma, compose)?.let(diagnostics::add)
+        validateFontWeight(figma, compose, context)?.let(diagnostics::add)
 
-        validateFontFamily(figma, compose)?.let(diagnostics::add)
-        validateLineHeight(figma, compose)?.let(diagnostics::add)
-        validateTextAlignment(figma, compose)?.let(diagnostics::add)
+        validateFontFamily(figma, compose, context)?.let(diagnostics::add)
+        validateLineHeight(figma, compose, context)?.let(diagnostics::add)
+        validateTextAlignment(figma, compose, context)?.let(diagnostics::add)
 
-        compareKnown(figma.color, compose.color)?.let { (expectedColor, actualColor) ->
+        context.compareOrNote("text color", figma, compose, figma.color, compose.color)?.let { (expectedColor, actualColor) ->
             validateColor(
                 figmaColor = expectedColor,
                 composeColor = actualColor,
@@ -180,6 +192,7 @@ class StyleTokenRule : LayoutValidationRule {
                 propertyLabel = "text color",
                 figma = figma,
                 compose = compose,
+                context = context,
                 diagnostics = diagnostics
             )
         }
@@ -206,10 +219,12 @@ class StyleTokenRule : LayoutValidationRule {
      *
      * @param figma Design text.
      * @param compose Compose text.
+     * @param context Context that records an alignment that could not be read.
      * @return A `TEXT_ALIGNMENT_MISMATCH` diagnostic, or `null` when both are known and equal or one is unknown.
      */
-    private fun validateTextAlignment(figma: TextNode, compose: TextNode): LayoutDiagnostic? {
-        val (expected, actual) = compareKnown(figma.textAlign, compose.textAlign) ?: return null
+    private fun validateTextAlignment(figma: TextNode, compose: TextNode, context: ValidationContext): LayoutDiagnostic? {
+        val (expected, actual) = context.compareOrNote("text alignment", figma, compose, figma.textAlign, compose.textAlign)
+            ?: return null
         if (expected == actual) return null
         val expectedEdge = resolveAlignment(expected)
         val actualEdge = resolveAlignment(actual)
@@ -223,12 +238,19 @@ class StyleTokenRule : LayoutValidationRule {
         ).withNodes(figma, compose)
     }
 
-    /** Reports a font-size mismatch only when every reachable size is beyond the tolerance. */
-    private fun validateFontSize(figma: TextNode, compose: TextNode): LayoutDiagnostic? {
-        val expected = figma.fontSizeSp.knownValue() ?: return null
+    /**
+     * Reports a font-size mismatch only when every reachable size is beyond the tolerance. A size
+     * that cannot be read on either side, e.g. `style = styleFor(level)`, is recorded as not compared.
+     */
+    private fun validateFontSize(figma: TextNode, compose: TextNode, context: ValidationContext): LayoutDiagnostic? {
+        val expected = knownOrNote("font size", figma, compose, figma.fontSizeSp, context) ?: return null
         val size = compose.fontSizeSp.knownValue()
         val values = size?.let(::listOf) ?: compose.possibleFontSizesSp.sorted()
-        if (values.isEmpty() || values.any { abs(expected - it) <= FONT_SIZE_SP_TOLERANCE }) return null
+        if (values.isEmpty()) {
+            noteUnknown("font size", figma, compose, compose.fontSizeSp, context)
+            return null
+        }
+        if (values.any { abs(expected - it) <= FONT_SIZE_SP_TOLERANCE }) return null
         val actual = values.joinToString(" or ", transform = ::formatSp)
         return LayoutDiagnostic(
             ruleId = FONT_SIZE_MISMATCH,
@@ -240,15 +262,19 @@ class StyleTokenRule : LayoutValidationRule {
     }
 
     /** Reports a font-weight mismatch only when every known Compose alternative differs. */
-    private fun validateFontWeight(figma: TextNode, compose: TextNode): LayoutDiagnostic? {
-        val expected = figma.fontWeight.knownValue() ?: return null
+    private fun validateFontWeight(figma: TextNode, compose: TextNode, context: ValidationContext): LayoutDiagnostic? {
+        val expected = knownOrNote("font weight", figma, compose, figma.fontWeight, context) ?: return null
         val known = compose.fontWeight.knownValue()
         val actual = if (known != null) {
             if (expected == known) return null
             known.toString()
         } else {
             val candidates = compose.possibleFontWeights
-            if (candidates.isEmpty() || expected in candidates) return null
+            if (candidates.isEmpty()) {
+                noteUnknown("font weight", figma, compose, compose.fontWeight, context)
+                return null
+            }
+            if (expected in candidates) return null
             candidates.sorted().joinToString(" or ")
         }
         return LayoutDiagnostic(
@@ -261,8 +287,9 @@ class StyleTokenRule : LayoutValidationRule {
     }
 
     /** Reports different known family names while ignoring differences in capitalization. */
-    private fun validateFontFamily(figma: TextNode, compose: TextNode): LayoutDiagnostic? {
-        val (expected, actual) = compareKnown(figma.fontFamily, compose.fontFamily) ?: return null
+    private fun validateFontFamily(figma: TextNode, compose: TextNode, context: ValidationContext): LayoutDiagnostic? {
+        val (expected, actual) = context.compareOrNote("font family", figma, compose, figma.fontFamily, compose.fontFamily)
+            ?: return null
         if (expected.equals(actual, ignoreCase = true)) return null
         return LayoutDiagnostic(
             ruleId = FONT_FAMILY_MISMATCH,
@@ -274,8 +301,9 @@ class StyleTokenRule : LayoutValidationRule {
     }
 
     /** Reports an explicit nominal line-height difference beyond the text measurement tolerance. */
-    private fun validateLineHeight(figma: TextNode, compose: TextNode): LayoutDiagnostic? {
-        val (expected, actual) = compareKnown(figma.lineHeightSp, compose.lineHeightSp) ?: return null
+    private fun validateLineHeight(figma: TextNode, compose: TextNode, context: ValidationContext): LayoutDiagnostic? {
+        val (expected, actual) = context.compareOrNote("line height", figma, compose, figma.lineHeightSp, compose.lineHeightSp)
+            ?: return null
         if (abs(expected - actual) <= FONT_SIZE_SP_TOLERANCE) return null
         return LayoutDiagnostic(
             ruleId = LINE_HEIGHT_MISMATCH,
@@ -292,6 +320,7 @@ class StyleTokenRule : LayoutValidationRule {
     private fun validateIconTint(
         figma: LayoutNode,
         compose: LayoutNode,
+        context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
         if (figma !is LeafNode || compose !is LeafNode) {
@@ -300,7 +329,7 @@ class StyleTokenRule : LayoutValidationRule {
         if (figma.kind != LeafKind.ICON || compose.kind != LeafKind.ICON) {
             return
         }
-        val (expectedTint, actualTint) = compareKnown(figma.tint, compose.tint) ?: return
+        val (expectedTint, actualTint) = context.compareOrNote("icon tint", figma, compose, figma.tint, compose.tint) ?: return
         validateColor(
             figmaColor = expectedTint,
             composeColor = actualTint,
@@ -310,6 +339,7 @@ class StyleTokenRule : LayoutValidationRule {
             propertyLabel = "icon tint",
             figma = figma,
             compose = compose,
+            context = context,
             diagnostics = diagnostics
         )
     }
@@ -324,19 +354,23 @@ class StyleTokenRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val (figmaRadius, composeRadius) = compareKnown(figma.style.cornerRadius, compose.style.cornerRadius) ?: return
+        val (figmaRadius, composeRadius) = context.compareOrNote(
+            "corner radius", figma, compose, figma.style.cornerRadius, compose.style.cornerRadius
+        ) ?: return
 
         if (figmaRadius.isCircular && composeRadius.isCircular) {
             return
         }
 
         if (figmaRadius.isCircular != composeRadius.isCircular) {
-            validateCircularVsNumericCornerRadius(figmaRadius, composeRadius, figma, compose, diagnostics)
+            validateCircularVsNumericCornerRadius(figmaRadius, composeRadius, figma, compose, context, diagnostics)
             return
         }
 
         if (figmaRadius.isUniform && composeRadius.isUniform) {
-            val mismatch = findDpMismatch(figmaRadius.topStartDp, composeRadius.topStartDp, context) ?: return
+            val mismatch = findDpMismatch(
+                figmaRadius.topStartDp, composeRadius.topStartDp, context, "corner radius", figma, compose
+            ) ?: return
             diagnostics.add(
                 LayoutDiagnostic(
                     ruleId = CORNER_RADIUS_MISMATCH,
@@ -350,7 +384,9 @@ class StyleTokenRule : LayoutValidationRule {
         }
 
         for (corner in CornerSlot.entries) {
-            val mismatch = findDpMismatch(corner.select(figmaRadius), corner.select(composeRadius), context) ?: continue
+            val mismatch = findDpMismatch(
+                corner.select(figmaRadius), corner.select(composeRadius), context, "${corner.label} corner radius", figma, compose
+            ) ?: continue
             diagnostics.add(
                 LayoutDiagnostic(
                     ruleId = corner.ruleId,
@@ -373,11 +409,14 @@ class StyleTokenRule : LayoutValidationRule {
         composeRadius: CornerRadius,
         figma: LayoutNode,
         compose: LayoutNode,
+        context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
         val numeric = if (figmaRadius.isCircular) composeRadius else figmaRadius
         val corners = listOf(numeric.topStartDp, numeric.topEndDp, numeric.bottomEndDp, numeric.bottomStartDp)
-        if (corners.any { it is IrValue.Unknown }) {
+        val unknown = corners.firstNotNullOfOrNull { it as? IrValue.Unknown }
+        if (unknown != null) {
+            context.noteNotCompared("corner radius", unknown.reason ?: "A corner radius is unknown", figma, compose)
             return
         }
 
@@ -412,9 +451,11 @@ class StyleTokenRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val (figmaBorder, composeBorder) = compareKnown(figma.style.border, compose.style.border) ?: return
+        val (figmaBorder, composeBorder) = context.compareOrNote(
+            "border", figma, compose, figma.style.border, compose.style.border
+        ) ?: return
 
-        findDpMismatch(figmaBorder.widthDp, composeBorder.widthDp, context)?.let { mismatch ->
+        findDpMismatch(figmaBorder.widthDp, composeBorder.widthDp, context, "border width", figma, compose)?.let { mismatch ->
             diagnostics.add(
                 LayoutDiagnostic(
                     ruleId = BORDER_WIDTH_MISMATCH,
@@ -426,7 +467,7 @@ class StyleTokenRule : LayoutValidationRule {
             )
         }
 
-        compareKnown(figmaBorder.color, composeBorder.color)?.let { (expectedColor, actualColor) ->
+        context.compareOrNote("border color", figma, compose, figmaBorder.color, composeBorder.color)?.let { (expectedColor, actualColor) ->
             validateColor(
                 figmaColor = expectedColor,
                 composeColor = actualColor,
@@ -436,6 +477,7 @@ class StyleTokenRule : LayoutValidationRule {
                 propertyLabel = "border color",
                 figma = figma,
                 compose = compose,
+                context = context,
                 diagnostics = diagnostics
             )
         }
@@ -445,8 +487,9 @@ class StyleTokenRule : LayoutValidationRule {
      * Resolves normalized `#AARRGGBB` candidate hexes for both sides (folding `alphaOverride` when
      * present) and emits [diagnosticRuleId] if no candidate hex matches across sides.
      *
-     * Silently skips comparison when either `alphaOverride` is [IrValue.Unknown] or either color
-     * yields zero statically resolved hex values (NFR-07).
+     * Skips the comparison when either `alphaOverride` is [IrValue.Unknown] or either color yields
+     * zero statically resolved hex values (NFR-07), and records it in the context as not compared,
+     * e.g. `MaterialTheme.colorScheme.primary` when the theme file could not be read.
      */
     private fun validateColor(
         figmaColor: ColorValue,
@@ -457,15 +500,20 @@ class StyleTokenRule : LayoutValidationRule {
         propertyLabel: String,
         figma: LayoutNode,
         compose: LayoutNode,
+        context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        if (figmaAlpha is IrValue.Unknown || composeAlpha is IrValue.Unknown) {
+        val unknownAlpha = (figmaAlpha as? IrValue.Unknown) ?: (composeAlpha as? IrValue.Unknown)
+        if (unknownAlpha != null) {
+            context.noteNotCompared(propertyLabel, unknownAlpha.reason ?: "The color alpha is unknown", figma, compose)
             return
         }
 
         val figmaHexes = resolveCandidateHexes(figmaColor, figmaAlpha)
         val composeHexes = resolveCandidateHexes(composeColor, composeAlpha)
         if (figmaHexes.isEmpty() || composeHexes.isEmpty()) {
+            val unreadable = if (figmaHexes.isEmpty()) figmaColor else composeColor
+            context.noteNotCompared(propertyLabel, unreadableColorReason(unreadable), figma, compose)
             return
         }
 
@@ -522,6 +570,41 @@ class StyleTokenRule : LayoutValidationRule {
             6 -> "#FF$cleaned"
             else -> null
         }
+    }
+
+    /**
+     * Explains why [color] has no hex value, e.g. a theme token that could not be resolved.
+     */
+    private fun unreadableColorReason(color: ColorValue): String = when (color) {
+        is ColorValue.Literal -> "Color '${color.hex}' could not be read"
+        is ColorValue.TokenRef -> (color.resolvedHex as? IrValue.Unknown)?.reason
+            ?: "Theme color '${color.name}' could not be resolved"
+    }
+
+    /**
+     * Returns the known value of [value], or records [property] as not compared when [value] is
+     * unknown. An absent value returns `null` without a record.
+     */
+    private fun <T : Any> knownOrNote(
+        property: String,
+        figma: LayoutNode,
+        compose: LayoutNode,
+        value: IrValue<T>,
+        context: ValidationContext
+    ): T? {
+        noteUnknown(property, figma, compose, value, context)
+        return value.knownValue()
+    }
+
+    /** Records [property] as not compared when [value] is unknown. */
+    private fun noteUnknown(
+        property: String,
+        figma: LayoutNode,
+        compose: LayoutNode,
+        value: IrValue<*>,
+        context: ValidationContext
+    ) {
+        if (value is IrValue.Unknown) context.noteNotCompared(property, value.reason ?: "Value is unknown", figma, compose)
     }
 
     private fun formatColorForDiagnostic(color: ColorValue, resolvedHexes: List<String>): String =

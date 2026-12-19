@@ -12,6 +12,14 @@ import java.nio.file.Path
  */
 object FigmaTargetParser {
 
+    /**
+     * A Figma browser link, with or without a frame.
+     *
+     * @property fileKey Figma file key, or the branch key of a branch link.
+     * @property nodeId Normalized node ID from `node-id`, or `null` when the link has none.
+     */
+    data class FigmaLink(val fileKey: String, val nodeId: String?)
+
     // Captures: (1) main fileKey, (2) optional branchKey from /branch/<branchKey>, (3) optional query string; ignores trailing #fragment.
     private val FIGMA_URL_REGEX = Regex(
         """https?://(?:www\.)?figma\.com/(?:design|file)/([a-zA-Z0-9_-]+)(?:/branch/([a-zA-Z0-9_-]+))?(?:/[^?#]*)?(?:\?([^#]*))?(?:#.*)?""",
@@ -71,6 +79,22 @@ object FigmaTargetParser {
      * @throws IllegalArgumentException If the URL does not match a valid Figma link or lacks `node-id`.
      */
     fun parseUrl(url: String): FigmaTarget.Remote {
+        val link = parseLink(url)
+        val nodeId = link.nodeId ?: throw IllegalArgumentException(
+            "Figma URL is missing the required 'node-id' query parameter: '${url.trim()}'."
+        )
+        return FigmaTarget.Remote(fileKey = link.fileKey, nodeId = nodeId)
+    }
+
+    /**
+     * Parses a Figma browser URL whose `node-id` may be missing, e.g. a link to a whole file such as
+     * `https://www.figma.com/design/abc123/App`. Used by `--clear-cache`, which accepts both.
+     *
+     * @param url Direct browser URL copied from Figma.
+     * @return The file key (or branch key) and the normalized node ID, or `null` without `node-id`.
+     * @throws IllegalArgumentException If the URL is not a valid Figma link.
+     */
+    fun parseLink(url: String): FigmaLink {
         val trimmed = url.trim()
         val match = FIGMA_URL_REGEX.matchEntire(trimmed)
             ?: throw IllegalArgumentException(
@@ -82,19 +106,9 @@ object FigmaTargetParser {
         // Figma REST API treats a branch key as its own file_key for /v1/files/{key}/nodes.
         val fileKey = if (branchKey.isNotEmpty()) branchKey else mainFileKey
         val queryString = match.groupValues.getOrNull(3) ?: ""
+        val rawNodeId = NODE_ID_PARAM_REGEX.find(queryString)?.groupValues?.get(1)
 
-        val nodeMatch = NODE_ID_PARAM_REGEX.find(queryString)
-            ?: throw IllegalArgumentException(
-                "Figma URL is missing the required 'node-id' query parameter: '$trimmed'."
-            )
-
-        val rawNodeId = nodeMatch.groupValues[1]
-        val normalizedNodeId = normalizeNodeId(rawNodeId)
-
-        return FigmaTarget.Remote(
-            fileKey = fileKey,
-            nodeId = normalizedNodeId
-        )
+        return FigmaLink(fileKey = fileKey, nodeId = rawNodeId?.let(::normalizeNodeId))
     }
 
     /**

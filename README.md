@@ -75,6 +75,8 @@ alanna app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --jso
 | `--dump-ir[=all\|compose\|figma]` | Print the intermediate representation instead of comparing                        |
 | `--profile`                       | Print the time spent in each pipeline phase                                       |
 | `--refresh`, `--no-cache`         | Ignore the local Figma cache, or don't write it to disk                           |
+| `--clear-cache=<figma-url\|all>`  | Delete the cached responses of one frame, one file or all, and exit               |
+| `--verbose`                       | List the values that were not compared, and pretty-print JSON                     |
 
 Run `alanna --help` for all options.
 
@@ -88,7 +90,11 @@ Run `alanna --help` for all options.
 
 ### Figma cache
 
-Responses from the Figma API are cached on disk so repeated runs work offline: `$XDG_CACHE_HOME/alanna/` if set, otherwise `~/.cache/alanna/` on macOS and Linux, and `%LOCALAPPDATA%\alanna\cache\` on Windows. Use `--no-cache` to keep everything in memory.
+Responses from the Figma API are cached on disk so repeated runs work offline: `$XDG_CACHE_HOME/alanna/` if set, otherwise `~/.cache/alanna/` on macOS and Linux, and `%LOCALAPPDATA%\alanna\cache\` on Windows. Use `--no-cache` to keep everything in memory, and `alanna --clear-cache=<figma-url>` to delete the cached responses of one frame (or of the whole file, when the link has no `node-id`). `--clear-cache=all` deletes the whole cache.
+
+### Values not compared
+
+When one side of a matched layer is unknown, for example a theme colour that could not be resolved or a Figma frame without Auto Layout, the value is not compared. The summary says how many values this applies to, and `--verbose` lists them with the reason. These values do not change the exit code.
 
 ### Figma connection errors
 

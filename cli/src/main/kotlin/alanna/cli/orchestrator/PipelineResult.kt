@@ -6,6 +6,7 @@ import alanna.core.ir.SourceLocation
 import alanna.core.ir.dump.toCompilerPrefix
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.NotComparedValue
 import java.nio.file.Path
 
 /**
@@ -24,6 +25,7 @@ sealed interface ValidationResult {
      * @property warnings Non-fatal pre-diff warnings collected during Compose IR normalization.
      * @property profile Optional per-phase timing snapshot collected when `--profile` is enabled.
      * @property watchedSourceFiles Normalized paths of `.kt` files read during this run (for `--watch`).
+     * @property notCompared Values of matched pairs that were not compared, e.g. an unresolved theme colour.
      */
     data class Success(
         val diagnostics: List<LayoutDiagnostic>,
@@ -31,7 +33,8 @@ sealed interface ValidationResult {
         val figmaIr: LayoutNode,
         val warnings: List<PreDiffWarning> = emptyList(),
         val profile: PipelineProfile? = null,
-        val watchedSourceFiles: Set<Path> = emptySet()
+        val watchedSourceFiles: Set<Path> = emptySet(),
+        val notCompared: List<NotComparedValue> = emptyList()
     ) : ValidationResult
 }
 

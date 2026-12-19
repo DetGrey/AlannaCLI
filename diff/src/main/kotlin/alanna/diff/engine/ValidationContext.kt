@@ -6,6 +6,7 @@ import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
+import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
@@ -55,6 +56,8 @@ import kotlin.math.abs
  *   children vertically, e.g. `Row(verticalAlignment = Alignment.CenterVertically)`.
  * @property parentIsTopAppBar True when the enclosing container is a Material 3 top app bar, or a container marked
  *   as a top or bottom navigation region, whose direct children represent bar slots.
+ * @property notCompared Collects the values that were not compared during the run. Copies of a context share
+ *   one collector; [ConformanceDiffEngine.check] gives each run a new one.
  */
 data class ValidationContext(
     val toleranceDp: Float = DEFAULT_TOLERANCE_DP,
@@ -79,7 +82,8 @@ data class ValidationContext(
     val parentComposeTextPlacement: TextAlign? = null,
     val sectionBounds: DesignBounds? = null,
     val loopItemSurface: DesignBounds? = null,
-    val parentSurfaceBounds: DesignBounds? = null
+    val parentSurfaceBounds: DesignBounds? = null,
+    val notCompared: NotComparedCollector = NotComparedCollector()
 ) {
     init {
         require(toleranceDp.isFinite() && toleranceDp >= 0f) {
@@ -94,6 +98,47 @@ data class ValidationContext(
         require(rootHeightDp == null || (rootHeightDp.isFinite() && rootHeightDp >= 0f)) {
             "Root height must be a finite non-negative dp value, but was $rootHeightDp."
         }
+    }
+
+    /**
+     * Compares [figmaValue] with [composeValue] like [compareKnown]. When one side is unknown, the value
+     * is recorded in [notCompared] with the unknown value's reason, e.g. a text colour whose theme token
+     * could not be read. A value that is absent on one side is not recorded, because the rules decide
+     * what absence means.
+     *
+     * @param property Compared property, e.g. `text color`.
+     * @param figma Design node of the pair.
+     * @param compose Compose node of the pair.
+     * @param figmaValue Value from the design.
+     * @param composeValue Value from the Compose code.
+     * @return Both known values, or `null` when the values cannot be compared.
+     */
+    fun <T : Any> compareOrNote(
+        property: String,
+        figma: LayoutNode,
+        compose: LayoutNode,
+        figmaValue: IrValue<T>,
+        composeValue: IrValue<T>
+    ): IrValueComparison.BothKnown<T>? = when (val comparison = compareIrValue(figmaValue, composeValue)) {
+        is IrValueComparison.BothKnown -> comparison
+        is IrValueComparison.Skipped -> {
+            notCompared.add(property, comparison.reason, figma, compose)
+            null
+        }
+        else -> null
+    }
+
+    /**
+     * Records that [property] of the pair [figma] and [compose] was not compared, for a rule that
+     * cannot decide a value although both sides are known.
+     *
+     * @param property Compared property, e.g. `vertical sizing`.
+     * @param reason Why the value was not compared.
+     * @param figma Design node of the pair.
+     * @param compose Compose node of the pair.
+     */
+    fun noteNotCompared(property: String, reason: String, figma: LayoutNode, compose: LayoutNode) {
+        notCompared.add(property, reason, figma, compose)
     }
 
     /**
