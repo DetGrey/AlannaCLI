@@ -26,10 +26,9 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.NavigationRegion
-import alanna.core.ir.RepeatNode
 import alanna.core.ir.SourceLocation
-import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
+import alanna.core.ir.markOptional
 import kotlinx.serialization.json.JsonNull
 import org.jetbrains.kotlin.com.intellij.openapi.editor.Document
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
@@ -949,14 +948,6 @@ class ComposeIrTransformer(
         if (typeText.isNullOrBlank()) return false
         val simpleName = typeText.substringBefore('<').substringAfterLast('.').trim()
         return simpleName.endsWith("Loading")
-    }
-
-    private fun LayoutNode.markOptional(): LayoutNode = when (this) {
-        is ContainerNode -> copy(isOptional = true)
-        is LeafNode -> copy(isOptional = true)
-        is TextNode -> copy(isOptional = true)
-        is ChoiceNode -> copy(isOptional = true)
-        is RepeatNode -> copy(isOptional = true)
     }
 
     /**

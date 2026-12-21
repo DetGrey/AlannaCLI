@@ -2455,7 +2455,9 @@ class ComposeIrTransformerTest {
         )
 
         val outerRow = assertIs<ContainerNode>(root)
-        val trigger = assertIs<ContainerNode>(outerRow.children.single())
+        val flowChildren = outerRow.children.filterNot { it.isOverlay }
+        val overlayChildren = outerRow.children.filter { it.isOverlay }
+        val trigger = assertIs<ContainerNode>(flowChildren.single())
         assertEquals("Row", trigger.name)
         assertEquals(LayoutDirection.HORIZONTAL, trigger.direction.knownValue())
         assertEquals(SizingRule.FILL(IrValue.Known(1f)), trigger.constraints.horizontal.knownValue())
@@ -2466,6 +2468,9 @@ class ComposeIrTransformerTest {
         )
         assertEquals(1, trigger.children.size)
         assertIs<TextNode>(trigger.children.single())
+        val menuOverlay = assertIs<ContainerNode>(overlayChildren.single())
+        assertEquals("DropdownMenu", menuOverlay.name)
+        assertTrue(menuOverlay.isOptional)
     }
 
     /**

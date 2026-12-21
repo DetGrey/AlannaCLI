@@ -1,5 +1,6 @@
 package alanna.diff.engine
 
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -150,36 +151,37 @@ internal class SequentialChildAligner(
         matchHints: LayoutMatchHints,
         isTopAppBarParent: Boolean
     ): ResolvedOverlayPair {
+        val targetOverlay = if (composeNode.isOverlay) unwrapOverlayScrim(figmaOverlay) else figmaOverlay
         val effectiveCompose = foldSingleChildComposeContainer(
             compose = composeNode,
-            figma = figmaOverlay,
+            figma = targetOverlay,
             matchHints = matchHints,
             isTopAppBarSlot = isTopAppBarParent
         )
         if (effectiveCompose is TextNode || effectiveCompose is LeafNode) {
             val unwrapped = unwrapUnstyledFigmaLeafWrapper(
-                figma = figmaOverlay,
+                figma = targetOverlay,
                 compose = effectiveCompose,
                 matchHints = matchHints,
                 allowOuterOverlay = true
             )
             return ResolvedOverlayPair(unwrapped, effectiveCompose, emptyList())
         }
-        if (figmaOverlay !is ContainerNode || effectiveCompose !is ContainerNode) {
-            return ResolvedOverlayPair(figmaOverlay, effectiveCompose, emptyList())
+        if (targetOverlay !is ContainerNode || effectiveCompose !is ContainerNode) {
+            return ResolvedOverlayPair(targetOverlay, effectiveCompose, emptyList())
         }
-        val outerDir = compareIrValue(figmaOverlay.direction, effectiveCompose.direction)
+        val outerDir = compareIrValue(targetOverlay.direction, effectiveCompose.direction)
         if (outerDir !is IrValueComparison.BothKnown || outerDir.figma == outerDir.compose) {
-            val folded = foldSingleChildFigmaContainer(figmaOverlay, effectiveCompose, matchHints)
+            val folded = foldSingleChildFigmaContainer(targetOverlay, effectiveCompose, matchHints)
             return ResolvedOverlayPair(folded, effectiveCompose, emptyList())
         }
 
-        val outerScore = scorer.scoreNodePair(figmaOverlay, effectiveCompose)
+        val outerScore = scorer.scoreNodePair(targetOverlay, effectiveCompose)
         var bestChildIndex = -1
         var bestChildScore = outerScore
 
-        for (index in figmaOverlay.children.indices) {
-            val child = figmaOverlay.children[index] as? ContainerNode ?: continue
+        for (index in targetOverlay.children.indices) {
+            val child = targetOverlay.children[index] as? ContainerNode ?: continue
             val childDir = compareIrValue(child.direction, effectiveCompose.direction)
             if (childDir !is IrValueComparison.BothKnown || childDir.figma != childDir.compose) continue
             if (!scorer.hasContainerMatchEvidence(child, effectiveCompose)) continue
@@ -191,18 +193,18 @@ internal class SequentialChildAligner(
         }
 
         if (bestChildIndex < 0) {
-            val folded = foldSingleChildFigmaContainer(figmaOverlay, effectiveCompose, matchHints)
+            val folded = foldSingleChildFigmaContainer(targetOverlay, effectiveCompose, matchHints)
             return ResolvedOverlayPair(folded, effectiveCompose, emptyList())
         }
-        val matchedChild = figmaOverlay.children[bestChildIndex]
+        val matchedChild = targetOverlay.children[bestChildIndex]
         // Figma can store padding on a single-child overlay wrapper (e.g. Fixed Bottom Bar 1:187 -> 1:188).
         // Merge it into the child.
-        val target = if (figmaOverlay.children.size == 1 && matchedChild is ContainerNode) {
-            matchedChild.copy(padding = mergeContainerPadding(figmaOverlay.padding, matchedChild.padding))
+        val target = if (targetOverlay.children.size == 1 && matchedChild is ContainerNode) {
+            matchedChild.copy(padding = mergeContainerPadding(targetOverlay.padding, matchedChild.padding))
         } else {
             matchedChild
         }
-        val unmatched = figmaOverlay.children.filterIndexed { index, _ -> index != bestChildIndex }
+        val unmatched = targetOverlay.children.filterIndexed { index, _ -> index != bestChildIndex }
         return ResolvedOverlayPair(targetFigma = target, targetCompose = effectiveCompose, unmatchedSiblings = unmatched)
     }
 
@@ -346,15 +348,44 @@ internal class SequentialChildAligner(
         figmaNode: LayoutNode,
         composeNode: LayoutNode,
         matchHints: LayoutMatchHints
-    ): LayoutNode = when (composeNode) {
-        is TextNode, is LeafNode -> unwrapUnstyledFigmaLeafWrapper(
-            figma = figmaNode,
-            compose = composeNode,
-            matchHints = matchHints,
-            allowOuterOverlay = figmaNode.isOverlay
-        )
-        is ContainerNode -> foldSingleChildFigmaContainer(figmaNode, composeNode, matchHints)
-        else -> figmaNode
+    ): LayoutNode {
+        val unwrapped = if (composeNode.isOverlay) unwrapOverlayScrim(figmaNode) else figmaNode
+        return when (composeNode) {
+            is TextNode, is LeafNode -> unwrapUnstyledFigmaLeafWrapper(
+                figma = unwrapped,
+                compose = composeNode,
+                matchHints = matchHints,
+                allowOuterOverlay = unwrapped.isOverlay
+            )
+            is ContainerNode -> foldSingleChildFigmaContainer(unwrapped, composeNode, matchHints)
+            else -> unwrapped
+        }
+    }
+
+    /**
+     * Unwraps a translucent scrim overlay container (such as a semi-transparent modal backdrop
+     * wrapping a single dialog, sheet, or drawer card) to its inner [ContainerNode] child.
+     */
+    private fun unwrapOverlayScrim(node: LayoutNode): LayoutNode {
+        val container = node as? ContainerNode ?: return node
+        if (!container.isOverlay || container.children.size != 1) return node
+        val child = container.children.single() as? ContainerNode ?: return node
+        val fill = container.style.background.knownValue() as? BackgroundStyle.Solid ?: return node
+        if (!isTranslucentSolid(fill)) return node
+        if (container.style.border.knownValue() != null) return node
+        val radius = container.style.cornerRadius.knownValue()
+        if (radius != null && !radius.isZero) return node
+        return child.copy(isOverlay = true)
+    }
+
+    /** Returns `true` when [fill] has an opacity strictly between 0 and 1. */
+    private fun isTranslucentSolid(fill: BackgroundStyle.Solid): Boolean {
+        val overrideAlpha = fill.alphaOverride.knownValue()
+        if (overrideAlpha != null && overrideAlpha > 0f && overrideAlpha < 1f) return true
+        val hex = fill.color.hexValue.knownValue()?.removePrefix("#") ?: return false
+        if (hex.length != ARGB_HEX_LENGTH) return false
+        val alphaByte = hex.substring(0, 2).toIntOrNull(16) ?: return false
+        return alphaByte in 1 until OPAQUE_ALPHA_BYTE
     }
 
     /**
@@ -974,6 +1005,8 @@ internal class SequentialChildAligner(
         private const val MAX_GAP_TEXTS: Int = 32
         private const val MAX_DIRECTION_MATCH_CHILDREN: Int = 4
         private const val MAX_OVERLAY_CHOICE_EXPANSIONS: Int = 32
+        private const val ARGB_HEX_LENGTH: Int = 8
+        private const val OPAQUE_ALPHA_BYTE: Int = 0xFF
 
         /** Roles of containers that carry no layer name of their own, such as a row, card or icon button. */
         private val GENERIC_AND_SURFACE_ROLES: Set<ContainerRole> =

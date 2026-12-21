@@ -183,7 +183,7 @@ internal object Material3Defaults {
         const val CONTAINER_COLOR: String = "surface"
     }
 
-    /** `DropdownMenuItem` (`Menu.kt`). */
+    /** `DropdownMenu`, `ExposedDropdownMenu`, and `DropdownMenuItem` (`Menu.kt`, `MenuTokens`). */
     object MenuItem {
         const val SIDE_PADDING_DP: Float = 12f
 
@@ -192,6 +192,9 @@ internal object Material3Defaults {
         const val MIN_HEIGHT_DP: Float = 48f
         const val MIN_WIDTH_DP: Float = 112f
         const val MAX_WIDTH_DP: Float = 280f
+
+        /** Default container color of `DropdownMenu` and `ExposedDropdownMenu` (`MenuTokens.ContainerColor`). */
+        const val CONTAINER_COLOR: String = "surfaceContainer"
     }
 
     /** `Tab` (`Tab.kt`). */
@@ -246,10 +249,37 @@ internal object Material3Defaults {
         /** Minimum height of `ShortNavigationBar`. */
         const val SHORT_BAR_MIN_HEIGHT_DP: Float = 64f
 
-        /** Default width of `PermanentDrawerSheet` and `DismissibleDrawerSheet` (`NavigationDrawerTokens.ContainerWidth`). */
+        /** Default width of `PermanentDrawerSheet`, `DismissibleDrawerSheet`, and `ModalDrawerSheet` (`NavigationDrawerTokens.ContainerWidth`). */
         const val DRAWER_WIDTH_DP: Float = 360f
 
         /** Default height of `NavigationDrawerItem` (`NavigationDrawerTokens.ActiveIndicatorHeight`). */
         const val DRAWER_ITEM_HEIGHT_DP: Float = 56f
+    }
+
+    /** `AlertDialog`, `DatePickerDialog`, and `TimePickerDialog` (`DialogTokens`). */
+    object Dialog {
+        /** Outer padding of `AlertDialog` (`DialogPadding`). */
+        const val PADDING_DP: Float = 24f
+
+        /** Container corner radius of Material 3 dialogs (`DialogTokens.ContainerShape`). */
+        const val CORNER_RADIUS_DP: Float = Shapes.EXTRA_LARGE_DP
+
+        /** Default container color of Material 3 dialogs (`DialogTokens.ContainerColor`). */
+        const val CONTAINER_COLOR: String = "surfaceContainerHigh"
+    }
+
+    /** `RichTooltip` and `PlainTooltip` (`RichTooltipTokens`, `PlainTooltipTokens`). */
+    object Tooltip {
+        /** Corner radius of `RichTooltip` (`RichTooltipTokens.ContainerShape`). */
+        const val RICH_CORNER_RADIUS_DP: Float = Shapes.MEDIUM_DP
+
+        /** Corner radius of `PlainTooltip` (`PlainTooltipTokens.ContainerShape`). */
+        const val PLAIN_CORNER_RADIUS_DP: Float = Shapes.EXTRA_SMALL_DP
+
+        /** Default container color of `RichTooltip` (`RichTooltipTokens.ContainerColor`). */
+        const val RICH_CONTAINER_COLOR: String = "surfaceContainer"
+
+        /** Default container color of `PlainTooltip` (`PlainTooltipTokens.ContainerColor`). */
+        const val PLAIN_CONTAINER_COLOR: String = "inverseSurface"
     }
 }

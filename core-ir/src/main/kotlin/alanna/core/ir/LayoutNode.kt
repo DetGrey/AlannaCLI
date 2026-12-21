@@ -263,3 +263,26 @@ data class RepeatNode(
     override val isOptional: Boolean = false,
     override val isOverlay: Boolean = false
 ) : LayoutNode
+
+/**
+ * Returns a copy of this [LayoutNode] marked as optional (`isOptional = true`).
+ */
+fun LayoutNode.markOptional(): LayoutNode = when (this) {
+    is ContainerNode -> copy(isOptional = true)
+    is LeafNode -> copy(isOptional = true)
+    is TextNode -> copy(isOptional = true)
+    is ChoiceNode -> copy(isOptional = true)
+    is RepeatNode -> copy(isOptional = true)
+}
+
+/**
+ * Returns a copy of this [LayoutNode] marked as an optional overlay (`isOptional = true, isOverlay = true`
+ * for concrete visual nodes, and `isOptional = true` for control-flow wrappers).
+ */
+fun LayoutNode.markOptionalOverlay(): LayoutNode = when (this) {
+    is ContainerNode -> copy(isOptional = true, isOverlay = true)
+    is LeafNode -> copy(isOptional = true, isOverlay = true)
+    is TextNode -> copy(isOptional = true, isOverlay = true)
+    is ChoiceNode -> copy(isOptional = true)
+    is RepeatNode -> copy(isOptional = true)
+}

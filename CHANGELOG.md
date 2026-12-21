@@ -15,10 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ChipHandler` now supports `ElevatedAssistChip`, `ElevatedFilterChip`, and `ElevatedSuggestionChip` (with no default outline border).
 - Added `SearchBarHandler` for `SearchBar`, `TopSearchBar`, `DockedSearchBar`, `SearchBarDefaults.InputField` (56dp pill bar), and `ExpandedFullScreenSearchBar` (optional overlay).
 - Added `SegmentedButtonHandler` for `SingleChoiceSegmentedButtonRow`, `MultiChoiceSegmentedButtonRow`, and `SegmentedButton` (40dp minimum height, 8dp icon-to-label gap).
-- Added `NavigationHandler` for `NavigationRail`, `NavigationRailItem`, `WideNavigationRail`, `WideNavigationRailItem`, `ShortNavigationBar`, `ShortNavigationBarItem`, `PermanentNavigationDrawer`, `DismissibleNavigationDrawer`, `PermanentDrawerSheet`, `DismissibleDrawerSheet`, and `NavigationDrawerItem`.
+- Added `NavigationHandler` for `NavigationRail`, `NavigationRailItem`, `WideNavigationRail`, `WideNavigationRailItem`, `ShortNavigationBar`, `ShortNavigationBarItem`, `PermanentNavigationDrawer`, `DismissibleNavigationDrawer`, `ModalNavigationDrawer`, `PermanentDrawerSheet`, `DismissibleDrawerSheet`, `ModalDrawerSheet`, and `NavigationDrawerItem`.
+- Added `TooltipHandler` for `TooltipBox` (emitting anchor content in flow and `tooltip` as an optional overlay), `RichTooltip` (12dp corners), and `PlainTooltip` (4dp corners).
+- `DialogHandler` (renamed from `AlertDialogHandler`) now supports `Dialog`, `BasicAlertDialog`, `DatePickerDialog`, and `TimePickerDialog` as overlay containers (`isOverlay = true`), extracts the `icon` slot on `AlertDialog`, and applies Material 3 defaults (24dp padding, 28dp corners, and `surfaceContainerHigh` background on `AlertDialog`; 28dp corners and `surfaceContainerHigh` on picker dialogs).
+- `ScaffoldHandler` now supports `BottomSheetScaffold`, extracting `topBar`, primary `content`, and `sheetContent` as an overlay.
 
 ### Fixed
 
+- `DropdownMenu` and `ExposedDropdownMenu` with a dynamic `expanded` argument now emit an optional overlay container (`isOverlay = true, isOptional = true`) so open menus in Figma can pair and be validated while closed menus continue to skip cleanly.
+- Nested Compose `isOverlay = true` popup/window nodes (dropdowns, tooltips, modal dialogs, and bottom sheet scaffold sheets) are hoisted iteratively in `:diff` to pair against top-level `ABSOLUTE` Figma overlays without modifying container identity or breaking match hints.
+- Translucent Figma modal scrim overlays wrapping a single dialog, sheet, or drawer card are unwrapped in `:diff` when paired with a Compose overlay so the dialog/sheet card is compared directly.
 - `MediumTopAppBar` and `LargeTopAppBar` are now modeled as two-row `VERTICAL` containers (an upper horizontal action row for `navigationIcon` and `actions`, followed by `title`) with Material 3 heights of 112dp and 152dp.
 - `ExtendedFloatingActionButton` with `text` and `icon` slots now extracts both `icon` and `text` in visual order with Material 3's 12dp gap instead of dropping one slot.
 

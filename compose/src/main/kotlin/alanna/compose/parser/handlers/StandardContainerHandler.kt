@@ -180,7 +180,8 @@ class StandardContainerHandler : ComposableCallHandler {
     /**
      * Reads a box's children and their two-axis content alignment.
      * Unwraps an unstyled, default-aligned dropdown anchor `Box` that hosts a single visible
-     * trigger node alongside a closed popup call so the trigger inherits the box's layout sizing.
+     * trigger node alongside a closed or dynamic popup call so the trigger inherits the box's
+     * layout sizing while any optional overlay popup remains attached for root overlay matching.
      */
     private fun parseBox(
         call: KtCallExpression,
@@ -191,7 +192,9 @@ class StandardContainerHandler : ComposableCallHandler {
         val children = HandlerExtractionUtils.extractChildren(call, context)
 
         if (isTransparentDropdownAnchorBox(call, children, alignment, context)) {
-            return children
+            val (overlays, flow) = children.partition { it.isOverlay }
+            // Keep the single flow trigger first so call-site modifiers apply to it, not the popup overlay.
+            return flow + overlays
         }
 
         return listOf(
@@ -207,9 +210,9 @@ class StandardContainerHandler : ComposableCallHandler {
     }
 
     /**
-     * Returns `true` when [call] represents a neutral anchor `Box` wrapping one visible child
-     * together with a closed `DropdownMenu`/`ExposedDropdownMenu`, without styling, padding, or
-     * conflicting fixed sizing on the child.
+     * Returns `true` when [call] represents a neutral anchor `Box` wrapping one visible flow child
+     * together with a closed or dynamic `DropdownMenu`/`ExposedDropdownMenu`, without styling,
+     * padding, or conflicting fixed sizing on the flow child.
      */
     private fun isTransparentDropdownAnchorBox(
         call: KtCallExpression,
@@ -217,13 +220,14 @@ class StandardContainerHandler : ComposableCallHandler {
         alignment: Alignment,
         context: TransformContext
     ): Boolean {
-        if (alignment != Alignment() || children.size != 1) return false
+        val flowChildren = children.filterNot { it.isOverlay }
+        if (alignment != Alignment() || flowChildren.size != 1) return false
         if (!containsClosedPopupCall(call, context)) return false
 
         val modifiers = ComposeModifierParser.parse(call, context)
         if (hasAnchorBoxDisqualifyingModifier(modifiers)) return false
 
-        return !hasConflictingFixedAxis(modifiers, children.single())
+        return !hasConflictingFixedAxis(modifiers, flowChildren.single())
     }
 
     /**

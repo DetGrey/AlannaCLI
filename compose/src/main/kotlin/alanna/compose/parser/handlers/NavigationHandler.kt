@@ -4,29 +4,27 @@ import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
-import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
-import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
-import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
-import alanna.core.ir.TextNode
+import alanna.core.ir.markOptional
+import alanna.core.ir.markOptionalOverlay
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
  * Call handler for Material 3 adaptive navigation components:
  * `NavigationRail`, `NavigationRailItem`, `WideNavigationRail`, `WideNavigationRailItem`,
  * `ShortNavigationBar`, `ShortNavigationBarItem`, `PermanentNavigationDrawer`,
- * `DismissibleNavigationDrawer`, `PermanentDrawerSheet`, `DismissibleDrawerSheet`,
- * and `NavigationDrawerItem`.
+ * `DismissibleNavigationDrawer`, `ModalNavigationDrawer`, `PermanentDrawerSheet`,
+ * `DismissibleDrawerSheet`, `ModalDrawerSheet`, and `NavigationDrawerItem`.
  */
 class NavigationHandler : ComposableCallHandler {
 
@@ -39,8 +37,10 @@ class NavigationHandler : ComposableCallHandler {
         "ShortNavigationBarItem",
         "PermanentNavigationDrawer",
         "DismissibleNavigationDrawer",
+        "ModalNavigationDrawer",
         "PermanentDrawerSheet",
         "DismissibleDrawerSheet",
+        "ModalDrawerSheet",
         "NavigationDrawerItem"
     )
 
@@ -69,7 +69,10 @@ class NavigationHandler : ComposableCallHandler {
             }
             "PermanentNavigationDrawer" -> listOf(parseSideDrawer(callee, call, location, context, optionalDrawer = false))
             "DismissibleNavigationDrawer" -> listOf(parseSideDrawer(callee, call, location, context, optionalDrawer = true))
-            "PermanentDrawerSheet", "DismissibleDrawerSheet" -> listOf(parseDrawerSheet(callee, call, location, context))
+            "ModalNavigationDrawer" -> listOf(parseModalDrawer(call, location, context))
+            "PermanentDrawerSheet", "DismissibleDrawerSheet", "ModalDrawerSheet" -> listOf(
+                parseDrawerSheet(callee, call, location, context)
+            )
             "NavigationDrawerItem" -> listOf(parseDrawerItem(call, location, context))
             else -> emptyList()
         }
@@ -176,7 +179,7 @@ class NavigationHandler : ComposableCallHandler {
         optionalDrawer: Boolean
     ): ContainerNode {
         val rawDrawer = HandlerExtractionUtils.extractSlot(call, "drawerContent", context)
-        val drawerNodes = if (optionalDrawer) rawDrawer.map(::markNodeOptional) else rawDrawer
+        val drawerNodes = if (optionalDrawer) rawDrawer.map(LayoutNode::markOptional) else rawDrawer
         val contentNodes = HandlerExtractionUtils.extractChildren(call, context)
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
@@ -191,7 +194,32 @@ class NavigationHandler : ComposableCallHandler {
     }
 
     /**
-     * Reads `PermanentDrawerSheet` or `DismissibleDrawerSheet` as a vertical 360dp full-height sheet.
+     * Reads `ModalNavigationDrawer` as a full-screen vertical container holding the primary screen
+     * `content` alongside `drawerContent` marked as an optional overlay.
+     */
+    private fun parseModalDrawer(
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): ContainerNode {
+        val contentNodes = HandlerExtractionUtils.extractChildren(call, context)
+        val drawerNodes = HandlerExtractionUtils.extractSlot(call, "drawerContent", context)
+            .map(LayoutNode::markOptionalOverlay)
+        return ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = contentNodes + drawerNodes,
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                vertical = IrValue.Known(SizingRule.FILL())
+            ),
+            sourceLocation = location,
+            name = "ModalNavigationDrawer"
+        )
+    }
+
+    /**
+     * Reads `PermanentDrawerSheet`, `DismissibleDrawerSheet`, or `ModalDrawerSheet` as a vertical
+     * 360dp full-height sheet.
      */
     private fun parseDrawerSheet(
         calleeName: String,
@@ -242,14 +270,6 @@ class NavigationHandler : ComposableCallHandler {
             sourceLocation = location,
             name = "NavigationDrawerItem"
         )
-    }
-
-    private fun markNodeOptional(node: LayoutNode): LayoutNode = when (node) {
-        is ContainerNode -> node.copy(isOptional = true)
-        is LeafNode -> node.copy(isOptional = true)
-        is TextNode -> node.copy(isOptional = true)
-        is ChoiceNode -> node.copy(isOptional = true)
-        is RepeatNode -> node.copy(isOptional = true)
     }
 
     private companion object {

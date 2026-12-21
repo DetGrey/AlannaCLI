@@ -38,20 +38,17 @@ class DropdownMenuHandlerTest {
     }
 
     /**
-     * Verifies that closed, omitted, or dynamically controlled dropdown popups emit no inline layout nodes.
+     * Verifies that statically closed dropdown popups (`expanded = false`) emit no layout nodes.
      */
-    @ParameterizedTest(name = "{0} omits inline children")
+    @ParameterizedTest(name = "{0} omits children when statically closed")
     @CsvSource(
         delimiter = '|',
         value = [
             "DropdownMenu(expanded = false, onDismissRequest = {}) { Text(\"Item\") }",
-            "DropdownMenu(expanded = expanded, onDismissRequest = {}) { Text(\"Item\") }",
-            "DropdownMenu(onDismissRequest = {}) { Text(\"Item\") }",
-            "ExposedDropdownMenu(expanded = false, onDismissRequest = {}) { Text(\"Item\") }",
-            "ExposedDropdownMenu(expanded = isOpen, onDismissRequest = {}) { Text(\"Item\") }"
+            "ExposedDropdownMenu(expanded = false, onDismissRequest = {}) { Text(\"Item\") }"
         ]
     )
-    fun `returns empty list when dropdown is closed, dynamic, or omits expanded`(
+    fun `returns empty list when dropdown is statically closed`(
         callCode: String,
         psi: PsiTestEnvironment
     ) {
@@ -63,10 +60,42 @@ class DropdownMenuHandlerTest {
     }
 
     /**
-     * Verifies that DropdownMenu and ExposedDropdownMenu extract menu items into a vertical container
-     * when expanded is statically fixed to true.
+     * Verifies that dynamically controlled or omitted-expanded dropdown popups emit an optional
+     * vertical overlay container so open menus can pair against Figma overlays while closed ones skip.
      */
-    @ParameterizedTest(name = "{0}(expanded = true) extracts vertical container")
+    @ParameterizedTest(name = "{0} emits optional overlay container")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "DropdownMenu(expanded = expanded, onDismissRequest = {}) { Text(\"Item\") }",
+            "DropdownMenu(onDismissRequest = {}) { Text(\"Item\") }",
+            "ExposedDropdownMenu(expanded = isOpen, onDismissRequest = {}) { Text(\"Item\") }"
+        ]
+    )
+    fun `returns optional overlay container when dropdown is dynamic or omits expanded`(
+        callCode: String,
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall(callCode)
+        val context = emptyContext(
+            extractBlock = { _, _ -> listOf(TextNode(text = "Item", fontSizeSp = IrValue.Absent)) }
+        )
+
+        val nodes = handler.handle(call, dummyLocation, context)
+
+        assertEquals(1, nodes.size)
+        val container = assertIs<ContainerNode>(nodes.single())
+        assertEquals(LayoutDirection.VERTICAL, container.direction.knownValue())
+        assertTrue(container.isOverlay)
+        assertTrue(container.isOptional)
+        assertEquals(1, container.children.size)
+    }
+
+    /**
+     * Verifies that DropdownMenu and ExposedDropdownMenu extract menu items into a required
+     * vertical overlay container when expanded is statically fixed to true.
+     */
+    @ParameterizedTest(name = "{0}(expanded = true) extracts required overlay container")
     @ValueSource(strings = ["DropdownMenu", "ExposedDropdownMenu"])
     fun `extracts vertical container when expanded is literal true`(
         calleeName: String,
@@ -83,6 +112,8 @@ class DropdownMenuHandlerTest {
         val container = assertIs<ContainerNode>(nodes.single())
         assertEquals(LayoutDirection.VERTICAL, container.direction.knownValue())
         assertEquals(calleeName, container.name)
+        assertTrue(container.isOverlay)
+        assertEquals(false, container.isOptional)
         assertEquals(1, container.children.size)
     }
 

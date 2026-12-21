@@ -217,4 +217,46 @@ class ScaffoldHandlerTest {
 
         assertEquals(ContainerRole.SCAFFOLD, container.role)
     }
+
+    /**
+     * Verifies that `BottomSheetScaffold` extracts `topBar`, primary `content`, and `sheetContent`
+     * as an overlay container.
+     */
+    @Test
+    fun `extracts BottomSheetScaffold with sheetContent overlay`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "BottomSheetScaffoldScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.BottomSheetScaffold
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun BottomSheetScaffoldScreen() {
+                BottomSheetScaffold(
+                    topBar = { Text("Stats") },
+                    sheetContent = { Text("Weekly goals") }
+                ) {
+                    Text("Body")
+                }
+            }
+            """
+        )
+
+        val scaffold = assertIs<ContainerNode>(root)
+        assertEquals("BottomSheetScaffold", scaffold.name)
+        assertEquals(ContainerRole.SCAFFOLD, scaffold.role)
+        assertEquals(3, scaffold.children.size)
+        assertEquals("Stats", assertIs<TextNode>(scaffold.children[0]).text)
+        assertEquals("Body", assertIs<TextNode>(scaffold.children[1]).text)
+        val sheet = assertIs<ContainerNode>(scaffold.children[2])
+        assertEquals("BottomSheetScaffoldSheet", sheet.name)
+        assertEquals(true, sheet.isOverlay)
+        assertEquals("Weekly goals", assertIs<TextNode>(sheet.children.single()).text)
+    }
 }

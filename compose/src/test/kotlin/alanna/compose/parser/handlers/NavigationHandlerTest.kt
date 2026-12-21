@@ -180,4 +180,44 @@ class NavigationHandlerTest {
         assertTrue(dismSheet.isOptional)
         assertEquals("Main", assertIs<TextNode>(dismissible.children[1]).text)
     }
+
+    /**
+     * Verifies that `ModalNavigationDrawer` emits a `STACK` container with primary `content`
+     * and `ModalDrawerSheet` marked as an optional overlay.
+     */
+    @Test
+    fun `extracts ModalNavigationDrawer with ModalDrawerSheet as optional overlay`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val drawer = assertIs<ContainerNode>(
+            psi.createAndTransform(
+                tempDir,
+                "ModalDrawerScreen.kt",
+                """
+                package test
+                import androidx.compose.material3.ModalDrawerSheet
+                import androidx.compose.material3.ModalNavigationDrawer
+                import androidx.compose.material3.Text
+                import androidx.compose.runtime.Composable
+
+                @Composable
+                fun ModalDrawerScreen() {
+                    ModalNavigationDrawer(
+                        drawerContent = { ModalDrawerSheet { Text("Feed") } }
+                    ) {
+                        Text("Main")
+                    }
+                }
+                """
+            )
+        )
+        assertEquals(LayoutDirection.VERTICAL, drawer.direction.knownValue())
+        assertEquals("Main", assertIs<TextNode>(drawer.children[0]).text)
+        val sheet = assertIs<ContainerNode>(drawer.children[1])
+        assertEquals("ModalDrawerSheet", sheet.name)
+        assertTrue(sheet.isOverlay)
+        assertTrue(sheet.isOptional)
+        assertEquals(IrValue.Known(SizingRule.FIXED(360f)), sheet.constraints.horizontal)
+    }
 }

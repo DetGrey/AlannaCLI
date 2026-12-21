@@ -36,7 +36,7 @@ class ComposableHandlerRegistry(
             TextFieldHandler(),
             ScaffoldHandler(),
             AppBarHandler(),
-            AlertDialogHandler(),
+            DialogHandler(),
             ModalBottomSheetHandler(),
             DropdownMenuHandler(),
             ChipHandler(),
@@ -46,7 +46,8 @@ class ComposableHandlerRegistry(
             SnackbarHandler(),
             SearchBarHandler(),
             SegmentedButtonHandler(),
-            NavigationHandler()
+            NavigationHandler(),
+            TooltipHandler()
         )
     }
 }

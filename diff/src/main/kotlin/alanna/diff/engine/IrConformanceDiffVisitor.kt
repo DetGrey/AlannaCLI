@@ -21,9 +21,12 @@ import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
+import alanna.core.ir.markOptional
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectDirectSuggestedTokenWarnings
 import alanna.diff.engine.IrConformanceDiffVisitor.Companion.MAX_ROOT_UNWRAP_HOPS
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
  * Walks the Figma and Compose layout trees together (Terence Parr's External Visitor,
@@ -68,6 +71,9 @@ class IrConformanceDiffVisitor(
      */
     private inner class Traversal {
         private val pending = ArrayDeque<() -> Unit>()
+        private val hoistedOverlays: MutableSet<LayoutNode> = Collections.newSetFromMap(IdentityHashMap())
+        private var rootCompose: LayoutNode? = null
+        private var rootHoistedOverlays: List<LayoutNode> = emptyList()
 
         /**
          * Schedules the root pair to the stack and runs the most recently added task until the stack is empty.
@@ -79,11 +85,83 @@ class IrConformanceDiffVisitor(
             collector: DiagnosticCollector
         ) {
             val effectiveCompose = unwrapSingleChildRootShell(figma, compose)
+            rootCompose = effectiveCompose
+            collectNestedOverlays(effectiveCompose)
             val viewport = withRootViewportDimensions(figma, context)
             val rootContext = viewport.copy(composeMaxWidthDp = context.composeMaxWidthDp ?: viewport.rootWidthDp)
             schedulePair(figma, effectiveCompose, rootContext, collector)
             while (pending.isNotEmpty()) {
                 pending.removeLast().invoke()
+            }
+        }
+
+        /**
+         * Iteratively collects nested Compose `isOverlay = true` nodes below [root]'s direct children
+         * into [hoistedOverlays] (by object identity) and [rootHoistedOverlays] without copying any
+         * container nodes, preserving [ComposeMatchHints] identity lookups and stack safety.
+         */
+        private fun collectNestedOverlays(root: LayoutNode) {
+            if (root !is ContainerNode) return
+            val collected = mutableListOf<LayoutNode>()
+            val queue = ArrayDeque<Pair<LayoutNode, Boolean>>()
+            for (child in root.children) {
+                if (!child.isOverlay) {
+                    enqueueDescendants(child, underBranchingChoice = false, queue = queue)
+                }
+            }
+            while (queue.isNotEmpty()) {
+                val (node, underBranchingChoice) = queue.removeFirst()
+                if (node.isOverlay) {
+                    if (hoistedOverlays.add(node)) {
+                        collected.add(if (underBranchingChoice && !node.isOptional) node.markOptional() else node)
+                    }
+                    continue
+                }
+                enqueueDescendants(node, underBranchingChoice, queue)
+            }
+            rootHoistedOverlays = collected
+        }
+
+        /** Enqueues direct descendants of [node] for iterative nested-overlay scanning. */
+        private fun enqueueDescendants(
+            node: LayoutNode,
+            underBranchingChoice: Boolean,
+            queue: ArrayDeque<Pair<LayoutNode, Boolean>>
+        ) {
+            when (node) {
+                is ContainerNode -> {
+                    for (child in node.children) {
+                        queue.addLast(child to underBranchingChoice)
+                    }
+                }
+                is ChoiceNode -> {
+                    val branching = underBranchingChoice || node.branches.size > 1 || node.hasEmptyAlternative
+                    val allOverlayBranches = node.branches.all { b -> b.nodes.all { it.isOverlay } } &&
+                        node.branches.any { it.nodes.isNotEmpty() }
+                    if (allOverlayBranches) {
+                        hoistedOverlays.add(node)
+                    }
+                    for (branch in node.branches) {
+                        for (child in branch.nodes) {
+                            queue.addLast(child to branching)
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+
+        /** Adjusts [children] by appending hoisted overlays at the root or filtering them out in nested containers. */
+        private fun adjustComposeChildrenForHoistedOverlays(
+            compose: LayoutNode,
+            effectiveCompose: LayoutNode,
+            children: List<LayoutNode>
+        ): List<LayoutNode> {
+            if (hoistedOverlays.isEmpty()) return children
+            return if (compose === rootCompose || effectiveCompose === rootCompose) {
+                children + rootHoistedOverlays
+            } else {
+                children.filterNot { it in hoistedOverlays }
             }
         }
 
@@ -331,7 +409,7 @@ class IrConformanceDiffVisitor(
             val contentFigma = prepared.contentFigma
             val alignment = childAlignmentStrategy.alignWithMetadata(
                 figmaChildren = stripChildDesignShadowLayers(contentFigma.children, context.matchHints),
-                composeChildren = effectiveCompose.children,
+                composeChildren = adjustComposeChildrenForHoistedOverlays(compose, effectiveCompose, effectiveCompose.children),
                 figmaDirection = contentFigma.direction,
                 matchHints = context.matchHints,
                 // A custom bar such as `AppTopBar { Row { Box(weight) ... } }` needs slot folding while
@@ -778,7 +856,7 @@ class IrConformanceDiffVisitor(
             val alignableChildren = stripChildDesignShadowLayers(parentFigma.children, context.matchHints)
             val steps = childAlignmentStrategy.alignWithMetadata(
                 figmaChildren = alignableChildren,
-                composeChildren = composeChildren,
+                composeChildren = adjustComposeChildrenForHoistedOverlays(parentCompose, parentCompose, composeChildren),
                 figmaDirection = parentFigma.direction,
                 matchHints = context.matchHints
             ).steps
