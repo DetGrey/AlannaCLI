@@ -64,7 +64,8 @@ data class Material3Defaults private constructor(
     internal val navigation: Navigation = Navigation(),
     internal val dialog: Dialog = Dialog(),
     internal val tooltip: Tooltip = Tooltip(),
-    internal val dragHandle: DragHandle = DragHandle()
+    internal val dragHandle: DragHandle = DragHandle(),
+    internal val badge: Badge = Badge()
 ) {
 
     /** Corner radii of the default theme shapes, `MaterialTheme.shapes` (`ShapeTokens`). */
@@ -277,8 +278,12 @@ data class Material3Defaults private constructor(
         val iconSpacingDp: Float = 8f
     )
 
-    /** Navigation rails, short navigation bar, and navigation drawers (`NavigationRail.kt`, `NavigationDrawer.kt`, `ShortNavigationBar.kt`). */
+    /** Navigation rails, navigation bars, and navigation drawers (`NavigationBar.kt`, `NavigationRail.kt`, `NavigationDrawer.kt`, `ShortNavigationBar.kt`). */
     internal data class Navigation(
+        /** Minimum height of `NavigationBar` (`NavigationBarTokens.ContainerHeight`). */
+        val barMinHeightDp: Float = 80f,
+        /** Default container color of `NavigationBar` (`NavigationBarTokens.ContainerColor`). */
+        val barContainerColor: String = "surfaceContainer",
         /** Minimum width of a compact `NavigationRail` (`NavigationRailBaselineTokens.ContainerWidth`). */
         val railMinWidthDp: Float = 80f,
         /** Minimum height of `ShortNavigationBar`. */
@@ -315,6 +320,16 @@ data class Material3Defaults private constructor(
     internal data class DragHandle(
         val verticalWidthDp: Float = 4f,
         val verticalHeightDp: Float = 48f
+    )
+
+    /** `Badge` (`Badge.kt`, `BadgeTokens`). */
+    internal data class Badge(
+        /** Fixed width and height of an empty dot `Badge` (`BadgeTokens.Size`). */
+        val emptySizeDp: Float = 6f,
+        /** Minimum width and height of a `Badge` with content (`BadgeTokens.LargeSize`). */
+        val largeMinSizeDp: Float = 16f,
+        /** Default container color of `Badge` (`BadgeTokens.Color`). */
+        val containerColor: String = "error"
     )
 
     /**

@@ -357,4 +357,34 @@ class AppBarHandlerTest {
 
         assertEquals(expected, container.role)
     }
+
+    /**
+     * Checks that `NavigationBar` gets its Material 3 default 80dp minimum height and `surfaceContainer` background.
+     */
+    @Test
+    fun `gives NavigationBar 80dp minimum height and surfaceContainer default background`(psi: PsiTestEnvironment) {
+        val bar = assertIs<ContainerNode>(psi.handleCall(handler, "NavigationBar {}").single())
+
+        assertEquals(IrValue.Known(SizingRule.HUG), bar.constraints.vertical)
+        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(80f)), bar.constraints.minHeight)
+        assertEquals(
+            alanna.core.ir.BackgroundStyle.Solid(alanna.core.ir.ColorValue.TokenRef("surfaceContainer")),
+            bar.style.background.knownValue()
+        )
+    }
+
+    /**
+     * Checks that an explicit `containerColor` on `NavigationBar` overrides the default `surfaceContainer` role.
+     */
+    @Test
+    fun `reads explicit containerColor on NavigationBar`(psi: PsiTestEnvironment) {
+        val bar = assertIs<ContainerNode>(
+            psi.handleCall(handler, "NavigationBar(containerColor = Color(0xFF112233)) {}").single()
+        )
+
+        assertEquals(
+            alanna.core.ir.BackgroundStyle.Solid(alanna.core.ir.ColorValue.Literal("#FF112233")),
+            bar.style.background.knownValue()
+        )
+    }
 }

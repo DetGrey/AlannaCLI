@@ -134,4 +134,55 @@ class BadgeHandlerTest {
         val content = assertIs<LeafNode>(badgedBox.children[0])
         assertEquals("Icon", content.name)
     }
+
+    /**
+     * Checks that an empty `Badge()` gets a fixed 6dp x 6dp size and default `error` background.
+     */
+    @Test
+    fun `gives empty Badge 6dp fixed size and error background`(psi: PsiTestEnvironment) {
+        val badge = assertIs<ContainerNode>(psi.handleCall(handler, "Badge()").single())
+
+        assertEquals(IrValue.Known(alanna.core.ir.SizingRule.FIXED(6f)), badge.constraints.horizontal)
+        assertEquals(IrValue.Known(alanna.core.ir.SizingRule.FIXED(6f)), badge.constraints.vertical)
+        assertEquals(
+            alanna.core.ir.BackgroundStyle.Solid(alanna.core.ir.ColorValue.TokenRef("error")),
+            badge.style.background.knownValue()
+        )
+    }
+
+    /**
+     * Checks that a `Badge` with content gets HUG sizing with 16dp minimum width and height.
+     */
+    @Test
+    fun `gives Badge with content 16dp minimum size and respects explicit containerColor`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "LargeBadgeScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Badge
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.graphics.Color
+
+            @Composable
+            fun LargeBadgeScreen() {
+                Badge(containerColor = Color(0xFF00AA00)) { Text("9") }
+            }
+            """
+        )
+        val badge = assertIs<ContainerNode>(root)
+
+        assertEquals(IrValue.Known(alanna.core.ir.SizingRule.HUG), badge.constraints.horizontal)
+        assertEquals(IrValue.Known(alanna.core.ir.SizingRule.HUG), badge.constraints.vertical)
+        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(16f)), badge.constraints.minWidth)
+        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(16f)), badge.constraints.minHeight)
+        assertEquals(
+            alanna.core.ir.BackgroundStyle.Solid(alanna.core.ir.ColorValue.Literal("#FF00AA00")),
+            badge.style.background.knownValue()
+        )
+    }
 }

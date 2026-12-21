@@ -39,6 +39,8 @@ class VisualLeafHandler : ComposableCallHandler {
         "Canvas",
         "LinearProgressIndicator",
         "CircularProgressIndicator",
+        "Slider",
+        "RangeSlider",
         "Checkbox",
         "TriStateCheckbox",
         "RadioButton",
@@ -73,6 +75,7 @@ class VisualLeafHandler : ComposableCallHandler {
             "Spacer" -> LeafKind.SPACER
             "Icon" -> LeafKind.ICON
             "Checkbox", "TriStateCheckbox", "RadioButton", "Switch", "VerticalDragHandle",
+            "LinearProgressIndicator", "CircularProgressIndicator", "Slider", "RangeSlider",
             "TimeInput", "TimePicker", "DatePicker", "DateRangePicker" -> LeafKind.CONTROL
             "Divider", "HorizontalDivider", "VerticalDivider" -> LeafKind.DIVIDER
             "Image" -> LeafKind.IMAGE
@@ -106,9 +109,9 @@ class VisualLeafHandler : ComposableCallHandler {
                 vertical = IrValue.Known(SizingRule.FIXED(context.material3.dragHandle.verticalHeightDp)),
                 minimumInteractiveSizeDp = IrValue.Known(context.material3.minInteractiveSizeDp)
             )
-            in OPAQUE_PICKER_CONTROLS -> SizingConstraints(
-                horizontal = IrValue.Unknown(PICKER_SIZE_REASON),
-                vertical = IrValue.Unknown(PICKER_SIZE_REASON)
+            in OPAQUE_CONTROLS -> SizingConstraints(
+                horizontal = IrValue.Unknown(OPAQUE_CONTROL_SIZE_REASON),
+                vertical = IrValue.Unknown(OPAQUE_CONTROL_SIZE_REASON)
             )
             else -> SizingConstraints()
         }
@@ -325,8 +328,17 @@ class VisualLeafHandler : ComposableCallHandler {
         // Selection controls with a fixed Material 3 size, e.g. `Checkbox(checked, onCheckedChange)`.
         val SELECTION_CONTROLS: Set<String> = setOf("Checkbox", "TriStateCheckbox", "RadioButton", "Switch")
         const val SELECTION_CONTROL_STYLE_REASON = "Selection control visual styling is managed by Material 3"
-        const val PICKER_SIZE_REASON = "Picker control dimensions are managed by Material 3"
-        val OPAQUE_PICKER_CONTROLS: Set<String> = setOf("TimeInput", "TimePicker", "DatePicker", "DateRangePicker")
+        const val OPAQUE_CONTROL_SIZE_REASON = "Opaque Material 3 control dimensions are managed by Material 3"
+        val OPAQUE_CONTROLS: Set<String> = setOf(
+            "LinearProgressIndicator",
+            "CircularProgressIndicator",
+            "Slider",
+            "RangeSlider",
+            "TimeInput",
+            "TimePicker",
+            "DatePicker",
+            "DateRangePicker"
+        )
         val SELECTION_CONTROL_STYLE = StyleProperties(
             background = IrValue.Unknown(SELECTION_CONTROL_STYLE_REASON),
             cornerRadius = IrValue.Unknown(SELECTION_CONTROL_STYLE_REASON),

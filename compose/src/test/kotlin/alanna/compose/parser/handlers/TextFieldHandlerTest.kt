@@ -234,4 +234,86 @@ class TextFieldHandlerTest {
         assertEquals(LayoutDirection.HORIZONTAL, empty.direction.knownValue())
         assertEquals(1, empty.children.size)
     }
+
+    /**
+     * Verifies that `prefix` and `suffix` slots are included around the text in single-text layout.
+     */
+    @Test
+    fun `includes prefix and suffix around text in single-text layout`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "PrefixSuffixScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.OutlinedTextField
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun PrefixSuffixScreen() {
+                OutlinedTextField(
+                    value = "",
+                    onValueChange = {},
+                    prefix = { Text("kr") },
+                    placeholder = { Text("0") },
+                    suffix = { Text(".00") }
+                )
+            }
+            """
+        )
+
+        val field = assertIs<ContainerNode>(root)
+        assertEquals(listOf("kr", "0", ".00"), field.children.map { assertIs<TextNode>(it).text })
+    }
+
+    /**
+     * Verifies that `supportingText` wraps the input box and supporting text in an undecorated
+     * outer vertical container while keeping the field's style on the inner input box.
+     */
+    @Test
+    fun `wraps field and supportingText in outer vertical container while keeping style on input box`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "SupportingTextScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.OutlinedTextField
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun SupportingTextScreen() {
+                OutlinedTextField(
+                    value = "42",
+                    onValueChange = {},
+                    label = { Text("Amount") },
+                    prefix = { Text("$") },
+                    supportingText = { Text("Required") }
+                )
+            }
+            """
+        )
+
+        val wrapper = assertIs<ContainerNode>(root)
+        assertEquals(LayoutDirection.VERTICAL, wrapper.direction.knownValue())
+        assertEquals(IrValue.Absent, wrapper.style.background)
+        assertEquals(IrValue.Absent, wrapper.style.border)
+        assertEquals(2, wrapper.children.size)
+
+        val inputBox = assertIs<ContainerNode>(wrapper.children[0])
+        assertEquals(IrValue.Known(alanna.core.ir.SizingRule.FILL()), inputBox.constraints.horizontal)
+        assertIs<IrValue.Unknown>(inputBox.style.border)
+        assertEquals("Amount", assertIs<TextNode>(inputBox.children[0]).text)
+        val valueRow = assertIs<ContainerNode>(inputBox.children[1])
+        assertEquals(listOf("$", "42"), valueRow.children.map { assertIs<TextNode>(it).text })
+
+        val supporting = assertIs<TextNode>(wrapper.children[1])
+        assertEquals("Required", supporting.text)
+    }
 }

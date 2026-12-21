@@ -2,7 +2,10 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
+import alanna.compose.parser.extractBackgroundPaint
 import alanna.core.ir.Alignment
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
@@ -16,6 +19,7 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.StyleProperties
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -217,6 +221,24 @@ class AppBarHandler : ComposableCallHandler {
             }
         }
 
+        val constraints = if (calleeName == "NavigationBar") {
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                vertical = IrValue.Known(SizingRule.HUG),
+                minHeight = IrValue.Known(DimensionValue.Literal(context.material3.navigation.barMinHeightDp))
+            )
+        } else {
+            FULL_WIDTH_DEFAULT_CONSTRAINTS
+        }
+        val style = if (calleeName == "NavigationBar") {
+            val background = PsiExpressionUtils.findArgumentExpression(call, "containerColor")
+                ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
+                ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(context.material3.navigation.barContainerColor)))
+            StyleProperties(background = background)
+        } else {
+            StyleProperties()
+        }
+
         return listOf(
             ContainerNode(
                 direction = IrValue.Known(LayoutDirection.HORIZONTAL),
@@ -224,7 +246,8 @@ class AppBarHandler : ComposableCallHandler {
                 children = children,
                 sourceLocation = location,
                 name = calleeName,
-                constraints = FULL_WIDTH_DEFAULT_CONSTRAINTS
+                constraints = constraints,
+                style = style
             )
         )
     }

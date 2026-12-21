@@ -11,6 +11,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
@@ -47,6 +48,9 @@ class TextFieldHandler : ComposableCallHandler {
         val style = extractStyleProperties(call, calleeName, context)
         val leadingIcons = HandlerExtractionUtils.extractSlot(call, "leadingIcon", context)
         val trailingIcons = HandlerExtractionUtils.extractSlot(call, "trailingIcon", context)
+        val prefixNodes = HandlerExtractionUtils.extractSlot(call, "prefix", context)
+        val suffixNodes = HandlerExtractionUtils.extractSlot(call, "suffix", context)
+        val supportingNodes = HandlerExtractionUtils.extractSlot(call, "supportingText", context)
         val placeholderNodes = HandlerExtractionUtils.extractSlot(call, "placeholder", context)
         val labelNodes = HandlerExtractionUtils.extractSlot(call, "label", context)
         val valueExpr = PsiExpressionUtils.findArgumentExpression(call, "value", positionalIndex = 0)
@@ -56,50 +60,100 @@ class TextFieldHandler : ComposableCallHandler {
             PsiExpressionUtils.extractStringLiteral(valueExpr)
         }
 
-        // Without a label, or with an explicitly empty literal value, emit the single-text layout.
-        if (labelNodes.isEmpty() || staticValue == "") {
-            val single = buildSingleTextContainer(
-                calleeName, leadingIcons, placeholderNodes, labelNodes, staticValue, trailingIcons, style, location
+        val fieldNode: LayoutNode = when {
+            // Without a label, or with an explicitly empty literal value, emit the single-text layout.
+            labelNodes.isEmpty() || staticValue == "" -> buildSingleTextContainer(
+                calleeName, leadingIcons, prefixNodes, placeholderNodes, labelNodes, staticValue, suffixNodes, trailingIcons, style, location
             )
-            return listOf(single)
+            // Static non-empty value with a label is always rendered as label above value.
+            !staticValue.isNullOrEmpty() -> {
+                val valueNode = createValueTextNode(staticValue, TextSourceKind.LITERAL, location)
+                buildFilledContainer(calleeName, leadingIcons, labelNodes, prefixNodes, valueNode, suffixNodes, trailingIcons, style, location)
+            }
+            // Dynamic value with a label can match either a filled design (label + value) or an empty design.
+            else -> {
+                val valueNode = createValueTextNode(valueExpr?.text.orEmpty(), TextSourceKind.EXPRESSION, location)
+                val filled = buildFilledContainer(
+                    calleeName, leadingIcons, labelNodes, prefixNodes, valueNode, suffixNodes, trailingIcons, style, location
+                )
+                val empty = buildSingleTextContainer(
+                    calleeName, leadingIcons, prefixNodes, placeholderNodes, labelNodes, staticValue = null, suffixNodes, trailingIcons, style, location
+                )
+                ChoiceNode(
+                    branches = listOf(ChoiceBranch(listOf(filled)), ChoiceBranch(listOf(empty))),
+                    sourceLocation = location,
+                    name = calleeName
+                )
+            }
         }
 
-        // Static non-empty value with a label is always rendered as label above value.
-        if (!staticValue.isNullOrEmpty()) {
-            val valueNode = createValueTextNode(staticValue, TextSourceKind.LITERAL, location)
-            return listOf(buildFilledContainer(calleeName, leadingIcons, labelNodes, valueNode, trailingIcons, style, location))
-        }
-
-        // Dynamic value with a label can match either a filled design (label + value) or an empty design.
-        val valueNode = createValueTextNode(valueExpr?.text.orEmpty(), TextSourceKind.EXPRESSION, location)
-        val filled = buildFilledContainer(calleeName, leadingIcons, labelNodes, valueNode, trailingIcons, style, location)
-        val empty = buildSingleTextContainer(
-            calleeName, leadingIcons, placeholderNodes, labelNodes, staticValue = null, trailingIcons, style, location
-        )
-        return listOf(
-            ChoiceNode(
-                branches = listOf(ChoiceBranch(listOf(filled)), ChoiceBranch(listOf(empty))),
-                sourceLocation = location,
-                name = calleeName
-            )
-        )
+        if (supportingNodes.isEmpty()) return listOf(fieldNode)
+        return listOf(wrapWithSupportingText(calleeName, fieldNode, supportingNodes, location))
     }
 
     /**
-     * Builds the filled text-field layout with [labelNodes] stacked vertically above [valueNode].
-     * Uses a direct vertical container when there are no leading/trailing icons, or wraps the
-     * vertical text stack between the icons in a horizontal container.
+     * Wraps the input box and its `supportingText` slot in a vertical container so the box keeps
+     * its background, border, and corner radius while call-site modifiers apply to the whole field.
+     * The inner input box fills the width of the outer wrapper, matching Material 3's layout.
+     */
+    private fun wrapWithSupportingText(
+        calleeName: String,
+        fieldNode: LayoutNode,
+        supportingNodes: List<LayoutNode>,
+        location: SourceLocation
+    ): ContainerNode = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.VERTICAL),
+        spacing = IrValue.Unknown(TEXT_FIELD_SPACING_REASON),
+        children = listOf(fillWidth(fieldNode)) + supportingNodes,
+        sourceLocation = location,
+        name = calleeName
+    )
+
+    private fun fillWidth(node: LayoutNode): LayoutNode = when (node) {
+        is ContainerNode -> node.copy(
+            constraints = node.constraints.copy(horizontal = IrValue.Known(SizingRule.FILL()))
+        )
+        is ChoiceNode -> node.copy(
+            branches = node.branches.map { branch ->
+                branch.copy(nodes = branch.nodes.map(::fillWidth))
+            }
+        )
+        else -> node
+    }
+
+    /**
+     * Builds the filled text-field layout with [labelNodes] stacked vertically above [valueNode]
+     * (and any `prefix`/`suffix` around [valueNode]). Uses a direct vertical container when there
+     * are no leading/trailing icons, or wraps the vertical text stack between the icons in a
+     * horizontal container.
      */
     private fun buildFilledContainer(
         calleeName: String,
         leadingIcons: List<LayoutNode>,
         labelNodes: List<LayoutNode>,
+        prefixNodes: List<LayoutNode>,
         valueNode: TextNode,
+        suffixNodes: List<LayoutNode>,
         trailingIcons: List<LayoutNode>,
         style: StyleProperties,
         location: SourceLocation
     ): ContainerNode {
-        val textStack = labelNodes + valueNode
+        val valueContent: LayoutNode = if (prefixNodes.isEmpty() && suffixNodes.isEmpty()) {
+            valueNode
+        } else {
+            ContainerNode(
+                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                spacing = IrValue.Unknown(TEXT_FIELD_SPACING_REASON),
+                alignment = Alignment(
+                    primary = IrValue.Known(PrimaryAlignment.START),
+                    counter = IrValue.Known(CounterAlignment.CENTER)
+                ),
+                children = prefixNodes + valueNode + suffixNodes,
+                sourceLocation = location,
+                name = "${calleeName}ValueRow"
+            )
+        }
+        val textStack = labelNodes + valueContent
         if (leadingIcons.isEmpty() && trailingIcons.isEmpty()) {
             return ContainerNode(
                 direction = IrValue.Known(LayoutDirection.VERTICAL),
@@ -143,9 +197,11 @@ class TextFieldHandler : ComposableCallHandler {
     private fun buildSingleTextContainer(
         calleeName: String,
         leadingIcons: List<LayoutNode>,
+        prefixNodes: List<LayoutNode>,
         placeholderNodes: List<LayoutNode>,
         labelNodes: List<LayoutNode>,
         staticValue: String?,
+        suffixNodes: List<LayoutNode>,
         trailingIcons: List<LayoutNode>,
         style: StyleProperties,
         location: SourceLocation
@@ -163,7 +219,7 @@ class TextFieldHandler : ComposableCallHandler {
                 primary = IrValue.Known(PrimaryAlignment.START),
                 counter = IrValue.Known(CounterAlignment.CENTER)
             ),
-            children = leadingIcons + primaryText + trailingIcons,
+            children = leadingIcons + prefixNodes + primaryText + suffixNodes + trailingIcons,
             sourceLocation = location,
             style = style,
             name = calleeName

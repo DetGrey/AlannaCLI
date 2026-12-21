@@ -389,4 +389,29 @@ class VisualLeafHandlerTest {
         assertIs<IrValue.Unknown>(leaf.style.border)
         assertIs<IrValue.Unknown>(leaf.style.cornerRadius)
     }
+
+    /**
+     * Verifies that progress indicators and sliders emit `LeafKind.CONTROL` with unknown dimensions
+     * and unknown visual styling so they pair against composite Figma component frames.
+     */
+    @ParameterizedTest(name = "{0} emits opaque LeafKind.CONTROL")
+    @org.junit.jupiter.params.provider.ValueSource(
+        strings = [
+            "LinearProgressIndicator(progress = { 0.5f })",
+            "CircularProgressIndicator()",
+            "Slider(value = 0.5f, onValueChange = {})",
+            "RangeSlider(value = 0f..1f, onValueChange = {})"
+        ]
+    )
+    fun `emits opaque LeafKind CONTROL for progress indicators and sliders`(
+        code: String,
+        psi: PsiTestEnvironment
+    ) {
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, code, errorTheme).single())
+
+        assertEquals(LeafKind.CONTROL, leaf.kind)
+        assertIs<IrValue.Unknown>(leaf.constraints.horizontal)
+        assertIs<IrValue.Unknown>(leaf.constraints.vertical)
+        assertIs<IrValue.Unknown>(leaf.style.background)
+    }
 }
