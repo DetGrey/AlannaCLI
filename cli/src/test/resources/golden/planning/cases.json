@@ -7,7 +7,7 @@
       "status": "ok",
       "errors": 0,
       "warnings": 0,
-      "notCompared": 62,
+      "notCompared": 64,
       "diagnostics": []
     }
   },
@@ -24,7 +24,7 @@
       "status": "ok",
       "errors": 0,
       "warnings": 0,
-      "notCompared": 62,
+      "notCompared": 64,
       "diagnostics": []
     }
   },
@@ -41,7 +41,7 @@
       "status": "fail",
       "errors": 3,
       "warnings": 0,
-      "notCompared": 62,
+      "notCompared": 64,
       "diagnostics": [
         {
           "rule": "PADDING_TOP_MISMATCH",
@@ -96,7 +96,7 @@
       "status": "fail",
       "errors": 2,
       "warnings": 0,
-      "notCompared": 62,
+      "notCompared": 64,
       "diagnostics": [
         {
           "rule": "SIZING_HORIZONTAL_MISMATCH",
@@ -140,7 +140,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 1,
-      "notCompared": 62,
+      "notCompared": 64,
       "diagnostics": [
         {
           "rule": "HARDCODED_OFFSET_WARNING",
@@ -168,7 +168,7 @@
       "status": "fail",
       "errors": 1,
       "warnings": 0,
-      "notCompared": 62,
+      "notCompared": 64,
       "diagnostics": [
         {
           "rule": "TEXT_COLOR_MISMATCH",
@@ -197,7 +197,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 1,
-      "notCompared": 63,
+      "notCompared": 65,
       "diagnostics": [
         {
           "rule": "HARDCODED_TEXT_DP_WARNING",
@@ -230,7 +230,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 1,
-      "notCompared": 62,
+      "notCompared": 64,
       "diagnostics": [
         {
           "rule": "REDUNDANT_BOX_WARNING",
@@ -256,7 +256,7 @@
       "status": "ok",
       "errors": 0,
       "warnings": 0,
-      "notCompared": 62,
+      "notCompared": 64,
       "diagnostics": []
     }
   },
@@ -273,7 +273,7 @@
       "status": "fail",
       "errors": 1,
       "warnings": 0,
-      "notCompared": 62,
+      "notCompared": 64,
       "diagnostics": [
         {
           "rule": "SPACING_MISMATCH",
@@ -302,7 +302,7 @@
       "status": "fail",
       "errors": 1,
       "warnings": 0,
-      "notCompared": 61,
+      "notCompared": 63,
       "diagnostics": [
         {
           "rule": "MISSING_NODE_ERROR",
@@ -334,7 +334,7 @@
       "status": "warning",
       "errors": 0,
       "warnings": 2,
-      "notCompared": 63,
+      "notCompared": 65,
       "diagnostics": [
         {
           "rule": "REDUNDANT_BOX_WARNING",

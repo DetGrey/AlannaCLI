@@ -157,4 +157,81 @@ class TextFieldHandlerTest {
         assertIs<IrValue.Unknown>(field.style.cornerRadius)
         assertIs<IrValue.Unknown>(field.style.border)
     }
+
+    /**
+     * Verifies that a filled OutlinedTextField with a static value and label emits a vertical
+     * container with the label above the value text and unknown internal spacing.
+     */
+    @Test
+    fun `emits vertical label and value stack for filled text field without icons`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "FilledTextFieldScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.OutlinedTextField
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun FilledTextFieldScreen() {
+                OutlinedTextField(
+                    value = "alex@example.com",
+                    onValueChange = {},
+                    label = { Text("Email") }
+                )
+            }
+            """
+        )
+
+        val field = assertIs<ContainerNode>(root)
+        assertEquals(LayoutDirection.VERTICAL, field.direction.knownValue())
+        assertIs<IrValue.Unknown>(field.spacing)
+        assertEquals(2, field.children.size)
+        assertEquals("Email", assertIs<TextNode>(field.children[0]).text)
+        assertEquals("alex@example.com", assertIs<TextNode>(field.children[1]).text)
+    }
+
+    /**
+     * Verifies that a dynamic-value text field with a conditional label emits a ChoiceNode with
+     * both the filled vertical layout and the empty single-text layout.
+     */
+    @Test
+    fun `emits filled and empty choice for dynamic value with conditional label`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ConditionalLabelScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.OutlinedTextField
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ConditionalLabelScreen(email: String, showLabel: Boolean) {
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = {},
+                    label = if (showLabel) { { Text("Email") } } else null
+                )
+            }
+            """
+        )
+
+        val choice = assertIs<alanna.core.ir.ChoiceNode>(root)
+        assertEquals(2, choice.branches.size)
+        val filled = assertIs<ContainerNode>(choice.branches[0].nodes.single())
+        assertEquals(LayoutDirection.VERTICAL, filled.direction.knownValue())
+        assertEquals(2, filled.children.size)
+        assertEquals("Email", assertIs<TextNode>(filled.children[0]).text)
+        val empty = assertIs<ContainerNode>(choice.branches[1].nodes.single())
+        assertEquals(LayoutDirection.HORIZONTAL, empty.direction.knownValue())
+        assertEquals(1, empty.children.size)
+    }
 }

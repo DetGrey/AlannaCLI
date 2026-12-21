@@ -4,6 +4,10 @@ import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.RepeatNode
+import alanna.core.ir.TextNode
 
 /**
  * Deterministically selects the best-matching [ChoiceBranch] from a [ChoiceNode] against
@@ -82,13 +86,18 @@ class ChoiceBranchSelector(
         if (candidates.isEmpty()) return ChoiceBranch(emptyList())
 
         val hasEmptyAlternative = choice.hasEmptyAlternative
+        val hasCompetingContentBranch = candidates.any { containsVisualContent(it.nodes) }
         val perChildSignals = figmaSiblings.map { scorer.collectSubtreeSignals(listOf(it)) }
 
         var bestBranch = candidates.first()
-        var bestScore = scoreUnorderedOrOverlayBranch(bestBranch, figmaSiblings, perChildSignals, hasEmptyAlternative)
+        var bestScore = scoreUnorderedOrOverlayBranch(
+            bestBranch, figmaSiblings, perChildSignals, hasEmptyAlternative, hasCompetingContentBranch
+        )
         for (index in 1 until candidates.size) {
             val candidate = candidates[index]
-            val score = scoreUnorderedOrOverlayBranch(candidate, figmaSiblings, perChildSignals, hasEmptyAlternative)
+            val score = scoreUnorderedOrOverlayBranch(
+                candidate, figmaSiblings, perChildSignals, hasEmptyAlternative, hasCompetingContentBranch
+            )
             if (score > bestScore) {
                 bestScore = score
                 bestBranch = candidate
@@ -106,13 +115,15 @@ class ChoiceBranchSelector(
      * @param figmaSiblings Visible direct children of the Figma container.
      * @param perChildSignals Independently extracted [NodeSimilarityScorer.SubtreeSignals] per sibling.
      * @param hasEmptyAlternative True when [ChoiceNode] also permits rendering zero nodes.
+     * @param hasCompetingContentBranch True when another branch in the same choice has texts, icons, or images.
      * @return Deterministic integer score for ranking [branch].
      */
     private fun scoreUnorderedOrOverlayBranch(
         branch: ChoiceBranch,
         figmaSiblings: List<LayoutNode>,
         perChildSignals: List<NodeSimilarityScorer.SubtreeSignals>,
-        hasEmptyAlternative: Boolean
+        hasEmptyAlternative: Boolean,
+        hasCompetingContentBranch: Boolean
     ): Int {
         if (branch.nodes.isEmpty()) return 0
         val semanticOverlap = branch.nodes.sumOf { branchNode ->
@@ -133,7 +144,7 @@ class ChoiceBranchSelector(
                 scorer.scoreSubtreeOverlap(listOf(branchNode), figmaSignals)
             } ?: 0
         }
-        val total = directBest + overlap
+        val total = directBest + overlap + loadingBranchPenalty(branch, figmaSiblings, hasCompetingContentBranch)
         return if (hasEmptyAlternative && total <= 0) EMPTY_SINGLE_NODE_BRANCH_SCORE else total
     }
 
@@ -148,13 +159,14 @@ class ChoiceBranchSelector(
     ): ChoiceBranch {
         val candidates = candidateBranches(choice)
         if (candidates.isEmpty()) return ChoiceBranch(emptyList())
+        val hasCompetingContentBranch = candidates.any { containsVisualContent(it.nodes) }
 
         var bestBranch = candidates.first()
-        var bestScore = scoreBranch(bestBranch)
+        var bestScore = scoreBranch(bestBranch) + loadingBranchPenalty(bestBranch, figmaWindow, hasCompetingContentBranch)
 
         for (index in 1 until candidates.size) {
             val branch = candidates[index]
-            val score = scoreBranch(branch)
+            val score = scoreBranch(branch) + loadingBranchPenalty(branch, figmaWindow, hasCompetingContentBranch)
             if (score > bestScore ||
                 (score == bestScore && breaksTieBySubtreeOverlap(branch, bestBranch, figmaWindow))
             ) {
@@ -163,6 +175,44 @@ class ChoiceBranchSelector(
             }
         }
         return bestBranch
+    }
+
+    /**
+     * Deprioritizes loading or contentless skeleton branches when the Figma target contains real
+     * visual content (texts, icons, or images) and the branch has no semantic text overlap with it.
+     */
+    private fun loadingBranchPenalty(
+        branch: ChoiceBranch,
+        figmaWindow: List<LayoutNode>,
+        hasCompetingContentBranch: Boolean
+    ): Int {
+        if (branch.nodes.isEmpty() || figmaWindow.isEmpty()) return 0
+        if (!containsVisualContent(figmaWindow)) return 0
+        val figmaSignals = scorer.collectSubtreeSignals(figmaWindow)
+        if (figmaSignals.hasAnySignal && scorer.scoreSemanticSubtreeOverlap(branch.nodes, figmaSignals) > 0) {
+            return 0
+        }
+        if (branch.isLoading) return LOADING_BRANCH_PENALTY
+        if (hasCompetingContentBranch && !containsVisualContent(branch.nodes)) return CONTENTLESS_SKELETON_PENALTY
+        return 0
+    }
+
+    /**
+     * Returns true when any node in [nodes] (within [remainingDepth] levels) is a text, icon, or image.
+     */
+    private fun containsVisualContent(nodes: List<LayoutNode>, remainingDepth: Int = MAX_CONTENT_SCAN_DEPTH): Boolean {
+        if (remainingDepth <= 0) return false
+        for (node in nodes) {
+            val hasContent = when (node) {
+                is TextNode -> true
+                is LeafNode -> node.kind == LeafKind.ICON || node.kind == LeafKind.IMAGE
+                is ContainerNode -> containsVisualContent(node.children, remainingDepth - 1)
+                is RepeatNode -> containsVisualContent(node.nodes, remainingDepth - 1)
+                is ChoiceNode -> node.branches.any { containsVisualContent(it.nodes, remainingDepth - 1) }
+            }
+            if (hasContent) return true
+        }
+        return false
     }
 
     /**
@@ -259,7 +309,10 @@ class ChoiceBranchSelector(
     companion object {
         internal const val LOOKAHEAD_SIBLING_WINDOW: Int = 3
         private const val MAX_COMPARISON_WINDOW: Int = 8
+        private const val MAX_CONTENT_SCAN_DEPTH: Int = 8
         private const val EMPTY_SINGLE_NODE_BRANCH_SCORE: Int = -1
+        private const val LOADING_BRANCH_PENALTY: Int = -500
+        private const val CONTENTLESS_SKELETON_PENALTY: Int = -250
         private const val UNRELATED_OPTIONAL_CONTAINER_SCORE: Int = -1000
     }
 }

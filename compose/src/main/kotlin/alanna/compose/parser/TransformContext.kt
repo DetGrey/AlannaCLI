@@ -77,6 +77,7 @@ data class TransformContext(
     val matchHints: ComposeMatchHintsBuilder? = null,
     val themeFiles: List<KtFile> = emptyList(),
     internal val fontResources: AndroidFontResources? = null,
+    internal val drawableResources: AndroidDrawableResources? = null,
     internal val fileDeclarations: Map<String, KtExpression> = emptyMap(),
     internal val boundValues: JsonObject = JsonObject(emptyMap())
 ) {

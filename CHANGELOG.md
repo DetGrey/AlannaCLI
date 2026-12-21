@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ChoiceBranch` in `:core-ir` has an optional `isLoading: Boolean = false` field so Compose can mark loading branches (`if (uiState.isLoading)`, `is UiState.Loading`) without breaking older IR caches.
+
+### Fixed
+
+- `Icon` without a size modifier now reads `android:width` and `android:height` from vector drawables in `res/drawable*/<name>.xml` when using `painterResource(R.drawable.…)` or `vectorResource(…)`, caps direct icon children of Material 3 icon buttons to the 40dp surface, and marks unresolvable painters as unknown instead of assuming 24dp. `Icons.*` keeps 24dp.
+- `TextField` and `OutlinedTextField` with a `label` now model filled states as a vertical `label` + `value` stack (direct `VERTICAL` without icons, or a vertical column between icons), emit a `ChoiceNode` between filled and empty states when `value` is dynamic, mark internal spacing and Material 3 content padding as unknown, and read conditional slot lambdas such as `label = if (label != null) { { Text(label) } } else null`.
+- Loading and contentless skeleton branches in `if`/`when` are deprioritized in `ChoiceBranchSelector` when the Figma target contains real visual content (texts, icons, or images) and the loading branch has no semantic text overlap with it.
+- `Modifier.menuAnchor(...)` is recognized as layout-neutral so following modifiers such as `fillMaxWidth()` stay readable.
+- Composable lambdas stored in a local `val` and passed as a slot argument are resolved and read.
+- Annotated composable calls such as `@Suppress("DEPRECATION") TabRow(...)` are unwrapped instead of dropped.
+- `VerticalDivider` defaults to `FILL` vertical sizing (`fillMaxHeight()`), matching Material 3 1.4.0 and `HorizontalDivider`.
+
 ### Changed
 
 - In `alanna check --watch` with colours, the update notice is shown after the report instead of between the header and the report, so the findings come first.

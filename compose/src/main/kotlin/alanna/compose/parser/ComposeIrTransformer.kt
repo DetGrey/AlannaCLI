@@ -44,16 +44,21 @@ import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtIsExpression
 import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
+import org.jetbrains.kotlin.psi.KtPrefixExpression
 import org.jetbrains.kotlin.psi.KtProperty
+import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtSafeQualifiedExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtValueArgumentList
+import org.jetbrains.kotlin.psi.KtWhenCondition
+import org.jetbrains.kotlin.psi.KtWhenConditionIsPattern
 import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
 import org.jetbrains.kotlin.psi.KtWhenEntry
 import org.jetbrains.kotlin.psi.KtWhenExpression
@@ -89,6 +94,8 @@ class ComposeIrTransformer(
         private val SAFE_LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed")
         private val TRANSPARENT_RUNTIME_WRAPPERS: Set<String> = setOf("key")
         private val TRANSPARENT_ANIMATION_WRAPPERS: Set<String> = setOf("AnimatedContent", "Crossfade", "AnimatedVisibility")
+        // Standard Kotlin loading flag names such as `isLoading`, `uiState.isRecipesLoading`, or `loading`.
+        private val LOADING_CONDITION_REGEX: Regex = Regex("""(?i)(?:[A-Za-z0-9_?.]+\.)?(?:is[A-Za-z0-9_]*Loading|loading)""")
     }
 
     /**
@@ -176,6 +183,7 @@ class ComposeIrTransformer(
             matchHints = matchHints,
             themeFiles = themeFiles,
             fontResources = AndroidFontResources(parsedFile.filePath),
+            drawableResources = AndroidDrawableResources(parsedFile.filePath),
             fileDeclarations = extractFileDeclarations(resolution.target, parsedFile, externalLookupSession),
         )
 
@@ -311,7 +319,17 @@ class ComposeIrTransformer(
                         break
                     }
                     val continuation = extractStatements(block, statements, index + 1, context)
-                    addAll(createChoice(statement, listOf(exitNodes, continuation), context))
+                    val (thenIsLoading, elseIsLoading) = classifyIfLoadingBranches(statement.condition)
+                    addAll(
+                        createChoiceFromBranches(
+                            statement,
+                            listOf(
+                                ChoiceBranch(exitNodes, isLoading = thenIsLoading),
+                                ChoiceBranch(continuation, isLoading = elseIsLoading)
+                            ),
+                            context
+                        )
+                    )
                     break
                 }
             }
@@ -357,6 +375,11 @@ class ComposeIrTransformer(
         expr: KtExpression,
         context: TransformContext
     ): List<LayoutNode> {
+        // Unwrap annotations on composable calls (e.g. `@Suppress("DEPRECATION") TabRow(...)`).
+        if (expr is KtAnnotatedExpression) {
+            return expr.baseExpression?.let { parseExpression(it, context) }.orEmpty()
+        }
+
         // Case 1: For-in collection loop (Single Template Extraction jf. FR-01)
         if (expr is KtForExpression) {
             val bodyNodes = when (val body = expr.body) {
@@ -376,21 +399,32 @@ class ComposeIrTransformer(
                 return branch?.let { parseBranchExpression(it, context) }.orEmpty()
             }
             val thenNodes = expr.then?.let { parseBranchExpression(it, context) }.orEmpty()
+            val (thenIsLoading, elseIsLoading) = classifyIfLoadingBranches(expr.condition)
             // Without else, one node is optional and multiple nodes share a choice with an empty alternative.
-            val elseExpr = expr.`else` ?: return wrapInConditionalNodes(expr, thenNodes, context)
+            val elseExpr = expr.`else` ?: return wrapInConditionalNodes(expr, thenNodes, context, isLoading = thenIsLoading)
             // With else, preserve both mutually exclusive alternatives, including an empty branch.
-            return createChoice(expr, listOf(thenNodes, parseBranchExpression(elseExpr, context)), context)
+            return createChoiceFromBranches(
+                expr,
+                listOf(
+                    ChoiceBranch(thenNodes, isLoading = thenIsLoading),
+                    ChoiceBranch(parseBranchExpression(elseExpr, context), isLoading = elseIsLoading)
+                ),
+                context
+            )
         }
 
         // Case 3: Preserve each when entry as a separate choice branch, including entries that emit no UI.
         if (expr is KtWhenExpression) {
             val selected = selectKnownWhenEntry(expr, context)
             if (selected != null) return selected.expression?.let { parseBranchExpression(it, context) }.orEmpty()
-            val alternatives = expr.entries.map { entry ->
-                entry.expression?.let { parseBranchExpression(it, context) }.orEmpty()
+            val branches = expr.entries.map { entry ->
+                ChoiceBranch(
+                    nodes = entry.expression?.let { parseBranchExpression(it, context) }.orEmpty(),
+                    isLoading = entry.conditions.any(::isLoadingWhenCondition)
+                )
             }
             // Without else, the choice may be absent when no entry matches.
-            return createChoice(expr, alternatives, context, isOptional = expr.elseExpression == null)
+            return createChoiceFromBranches(expr, branches, context, isOptional = expr.elseExpression == null)
         }
 
         // Case 4: Safe-call `let` or nullable composable slot invocation (e.g. `subtitle?.invoke()`).
@@ -847,7 +881,8 @@ class ComposeIrTransformer(
     private fun wrapInConditionalNodes(
         expression: KtExpression,
         nodes: List<LayoutNode>,
-        context: TransformContext
+        context: TransformContext,
+        isLoading: Boolean = false
     ): List<LayoutNode> = when (nodes.size) {
         0 -> emptyList()
         1 -> {
@@ -856,27 +891,64 @@ class ComposeIrTransformer(
             // `if (showBar) CatalogBottomBar()`, which is matched with a design "Tab Bar".
             listOf(node.markOptional().also { context.matchHints?.replaceNode(node, it) })
         }
-        else -> createChoice(expression, listOf(nodes, emptyList()), context)
+        else -> createChoiceFromBranches(
+            expression,
+            listOf(ChoiceBranch(nodes, isLoading = isLoading), ChoiceBranch(emptyList())),
+            context
+        )
     }
 
     /**
-     * Keeps the alternatives in source order, including empty branches.
-     * Returns no node when all alternatives are empty.
+     * Creates a [ChoiceNode] from pre-built [ChoiceBranch] entries, preserving branch metadata such
+     * as `isLoading`. Returns empty when every branch emits no UI nodes.
      */
-    private fun createChoice(
+    private fun createChoiceFromBranches(
         expression: KtExpression,
-        alternatives: List<List<LayoutNode>>,
+        branches: List<ChoiceBranch>,
         context: TransformContext,
         isOptional: Boolean = false
     ): List<LayoutNode> {
-        if (alternatives.all { it.isEmpty() }) return emptyList()
+        if (branches.all { it.nodes.isEmpty() }) return emptyList()
         return listOf(
             ChoiceNode(
-                branches = alternatives.map(::ChoiceBranch),
+                branches = branches,
                 sourceLocation = extractSourceLocation(expression, context.filePath, context.document),
                 isOptional = isOptional
             )
         )
+    }
+
+    /**
+     * Classifies whether the `then` or `else` branch of an `if` represents a loading state based on
+     * standard Kotlin naming (e.g. `if (uiState.isLoading)` or `if (!isLoading)`).
+     */
+    private fun classifyIfLoadingBranches(condition: KtExpression?): Pair<Boolean, Boolean> {
+        val unwrapped = condition?.let(KtPsiUtil::deparenthesize) ?: return false to false
+        if (unwrapped is KtPrefixExpression && unwrapped.operationReference.text == "!") {
+            return false to isPositiveLoadingCondition(unwrapped.baseExpression)
+        }
+        return isPositiveLoadingCondition(unwrapped) to false
+    }
+
+    /** Checks whether a `when` branch condition matches a loading state (e.g. `is UiState.Loading`). */
+    private fun isLoadingWhenCondition(condition: KtWhenCondition): Boolean = when (condition) {
+        is KtWhenConditionIsPattern -> !condition.isNegated && matchesLoadingTypeName(condition.typeReference?.text)
+        is KtWhenConditionWithExpression -> isPositiveLoadingCondition(condition.expression)
+        else -> false
+    }
+
+    private fun isPositiveLoadingCondition(expr: KtExpression?): Boolean {
+        val unwrapped = expr?.let(KtPsiUtil::deparenthesize) ?: return false
+        if (unwrapped is KtIsExpression) {
+            return !unwrapped.isNegated && matchesLoadingTypeName(unwrapped.typeReference?.text)
+        }
+        return LOADING_CONDITION_REGEX.matches(unwrapped.text.trim())
+    }
+
+    private fun matchesLoadingTypeName(typeText: String?): Boolean {
+        if (typeText.isNullOrBlank()) return false
+        val simpleName = typeText.substringBefore('<').substringAfterLast('.').trim()
+        return simpleName.endsWith("Loading")
     }
 
     private fun LayoutNode.markOptional(): LayoutNode = when (this) {

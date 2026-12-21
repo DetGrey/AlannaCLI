@@ -2844,6 +2844,167 @@ class ComposeIrTransformerTest {
         val box = assertIs<ContainerNode>(assertIs<ContainerNode>(root).children.single())
         assertEquals(IrValue.Known(CornerRadius(IrValue.Known(7f), IrValue.Known(7f), IrValue.Known(7f), IrValue.Known(7f))), box.style.cornerRadius)
     }
+
+    /**
+     * Verifies that `Modifier.menuAnchor(...)` is treated as layout-neutral so following sizing
+     * modifiers such as `fillMaxWidth()` are preserved.
+     */
+    @Test
+    fun `preserves fillMaxWidth after Modifier menuAnchor`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "DropdownAnchorScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.fillMaxWidth
+            import androidx.compose.material3.OutlinedTextField
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+
+            @Composable
+            fun DropdownAnchorScreen() {
+                OutlinedTextField(
+                    value = "",
+                    onValueChange = {},
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                )
+            }
+            """
+        )
+
+        val field = assertIs<ContainerNode>(root)
+        assertEquals(IrValue.Known(SizingRule.FILL(IrValue.Known(1f))), field.constraints.horizontal)
+    }
+
+    /**
+     * Verifies that a composable lambda stored in a local `val` and passed as a slot argument is read.
+     */
+    @Test
+    fun `reads composable lambda stored in a local val`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "LocalLambdaScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun LocalLambdaScreen() {
+                val body: @Composable () -> Unit = { Text("Shared content") }
+                Column(content = body)
+            }
+            """
+        )
+
+        val column = assertIs<ContainerNode>(root)
+        val text = assertIs<TextNode>(column.children.single())
+        assertEquals("Shared content", text.text)
+    }
+
+    /**
+     * Verifies that a composable call annotated with `@Suppress` is still extracted into IR.
+     */
+    @Test
+    fun `extracts composable call annotated with Suppress`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "AnnotatedCallScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun AnnotatedCallScreen() {
+                Column {
+                    @Suppress("DEPRECATION")
+                    Text("Visible")
+                }
+            }
+            """
+        )
+
+        val column = assertIs<ContainerNode>(root)
+        val text = assertIs<TextNode>(column.children.single())
+        assertEquals("Visible", text.text)
+    }
+
+    /**
+     * Verifies that `if (uiState.isLoading)` marks the loading branch with `isLoading = true`.
+     */
+    @Test
+    fun `marks loading branch on ChoiceBranch for isLoading condition`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "LoadingBranchScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun LoadingBranchScreen(isLoading: Boolean) {
+                Column {
+                    if (isLoading) {
+                        Box {}
+                    } else {
+                        Text("Loaded")
+                    }
+                }
+            }
+            """
+        )
+
+        val choice = assertIs<ChoiceNode>(assertIs<ContainerNode>(root).children.single())
+        assertEquals(2, choice.branches.size)
+        assertTrue(choice.branches[0].isLoading)
+        assertFalse(choice.branches[1].isLoading)
+    }
+
+    /**
+     * Verifies that a 48dp vector drawable inside `IconButton` is read from `res/drawable` and
+     * capped at Material 3's 40dp icon button surface.
+     */
+    @Test
+    fun `caps 48dp drawable Icon inside IconButton to 40dp`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val drawableFile = tempDir.resolve("app/src/main/res/drawable/ic_back.xml")
+        Files.createDirectories(drawableFile.parent)
+        Files.writeString(
+            drawableFile,
+            """<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" />"""
+        )
+        val screenFile = tempDir.resolve("app/src/main/java/test/TopBarScreen.kt")
+        Files.createDirectories(screenFile.parent)
+        Files.writeString(
+            screenFile,
+            """
+            package test
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.IconButton
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.res.painterResource
+
+            @Composable
+            fun TopBarScreen() {
+                IconButton(onClick = {}) {
+                    Icon(painter = painterResource(R.drawable.ic_back), contentDescription = null)
+                }
+            }
+            """.trimIndent()
+        )
+
+        val parsed = psi.parser.parseFile(screenFile)
+        val root = psi.transformer.transform(parsed, psi.resolver.resolve(parsed))
+        val button = assertIs<ContainerNode>(root)
+        val icon = assertIs<LeafNode>(button.children.single())
+        assertEquals(IrValue.Known(SizingRule.FIXED(40f)), icon.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(40f)), icon.constraints.vertical)
+    }
 }
 
 /**

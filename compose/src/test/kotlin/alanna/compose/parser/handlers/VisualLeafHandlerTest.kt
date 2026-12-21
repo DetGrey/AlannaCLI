@@ -341,4 +341,27 @@ class VisualLeafHandlerTest {
         val leaf = assertIs<LeafNode>(psi.handleCall(handler, "HorizontalDivider(thickness = computeThickness())", errorTheme).single())
         assertIs<IrValue.Unknown>(leaf.constraints.vertical)
     }
+
+    /**
+     * Verifies that `VerticalDivider` defaults to full height (`FILL`) and 1dp width.
+     */
+    @Test
+    fun `gives VerticalDivider FILL height and default 1dp width`(psi: PsiTestEnvironment) {
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, "VerticalDivider()", errorTheme).single())
+        assertEquals(IrValue.Known(SizingRule.FIXED(1f)), leaf.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FILL()), leaf.constraints.vertical)
+    }
+
+    /**
+     * Verifies that `Icon(painter = ...)` with an unresolvable painter keeps its size unknown
+     * instead of assuming 24dp.
+     */
+    @Test
+    fun `keeps unresolvable painterResource Icon size unknown instead of 24dp`(psi: PsiTestEnvironment) {
+        val leaf = assertIs<LeafNode>(
+            psi.handleCall(handler, "Icon(painter = painterResource(id = iconRes), contentDescription = null)", errorTheme).single()
+        )
+        assertIs<IrValue.Unknown>(leaf.constraints.horizontal)
+        assertIs<IrValue.Unknown>(leaf.constraints.vertical)
+    }
 }

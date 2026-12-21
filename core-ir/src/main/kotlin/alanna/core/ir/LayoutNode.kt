@@ -229,8 +229,18 @@ data class ChoiceNode(
 /**
  * Ordered UI nodes emitted by one alternative. An empty list means that this branch emits no UI.
  */
+/**
+ * One branch inside a [ChoiceNode].
+ *
+ * @property nodes Ordered UI nodes emitted when this branch is taken.
+ * @property isLoading True when the branch comes from a loading condition (e.g. `if (isLoading)`),
+ *   so diffing prefers the content branch when Figma shows populated UI.
+ */
 @Serializable
-data class ChoiceBranch(val nodes: List<LayoutNode>)
+data class ChoiceBranch(
+    val nodes: List<LayoutNode>,
+    val isLoading: Boolean = false
+)
 
 /**
  * Repeat node representing repeated UI elements from loops (e.g., for, forEach, repeat, and LazyList items).

@@ -161,7 +161,8 @@ internal object ModifierExpressionFinder {
         "pointerInput",
         "testTag",
         "semantics",
-        "clearAndSetSemantics"
+        "clearAndSetSemantics",
+        "menuAnchor"
     )
 
     /**
@@ -182,7 +183,8 @@ internal object ModifierExpressionFinder {
         "pointerInput",
         "testTag",
         "semantics",
-        "clearAndSetSemantics"
+        "clearAndSetSemantics",
+        "menuAnchor"
     )
 
     /**

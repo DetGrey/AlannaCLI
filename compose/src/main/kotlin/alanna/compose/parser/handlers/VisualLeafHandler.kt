@@ -81,9 +81,12 @@ class VisualLeafHandler : ComposableCallHandler {
                 horizontal = IrValue.Known(SizingRule.FILL()),
                 vertical = extractDividerThickness(call, context)
             )
-            "VerticalDivider" -> SizingConstraints(horizontal = extractDividerThickness(call, context))
-            // Material `Icon` draws at 24dp x 24dp unless a size modifier on the call replaces it.
-            "Icon" -> DEFAULT_ICON_CONSTRAINTS
+            "VerticalDivider" -> SizingConstraints(
+                horizontal = extractDividerThickness(call, context),
+                vertical = IrValue.Known(SizingRule.FILL())
+            )
+            // Material `Icon` defaults to 24dp for `Icons.*`, or the vector drawable's intrinsic size for `painterResource`.
+            "Icon" -> extractIconConstraints(call, context)
             in SELECTION_CONTROL_SIZES_DP -> selectionControlConstraints(call, calleeName, context)
             else -> SizingConstraints()
         }
@@ -166,6 +169,83 @@ class VisualLeafHandler : ComposableCallHandler {
     }
 
     /**
+     * Resolves the intrinsic size of a Compose `Icon(...)` call before call-site modifiers are applied.
+     *
+     * - `Icons.*` (or named `imageVector` that is not a `vectorResource`) uses Material 3's 24dp default.
+     * - `painterResource(R.drawable.foo)` / `vectorResource(R.drawable.foo)` reads `android:width` and
+     *   `android:height` from the vector XML when available, and otherwise stays unknown.
+     * - Unresolvable painters or bitmaps stay unknown rather than assuming 24dp.
+     */
+    private fun extractIconConstraints(call: KtCallExpression, context: TransformContext): SizingConstraints {
+        val bitmapArg = PsiExpressionUtils.findArgumentExpression(call, "bitmap")
+        if (bitmapArg != null) return unknownIconConstraints("Icon size comes from bitmap resource")
+
+        val painterArg = PsiExpressionUtils.findArgumentExpression(call, "painter")
+        if (painterArg != null) return extractDrawableIconConstraints(painterArg, context)
+
+        val imageVectorArg = PsiExpressionUtils.findArgumentExpression(call, "imageVector")
+        if (imageVectorArg != null) {
+            val resolved = resolveLocalValue(imageVectorArg, context)
+            if (isDrawableResourceCall(resolved)) {
+                return extractDrawableIconConstraints(resolved, context)
+            }
+            return DEFAULT_ICON_CONSTRAINTS
+        }
+
+        val positionalArg = PsiExpressionUtils.findArgumentExpression(call, "imageVector", positionalIndex = 0)
+            ?: return DEFAULT_ICON_CONSTRAINTS
+        val resolved = resolveLocalValue(positionalArg, context)
+        if (isMaterialIconsReference(resolved)) return DEFAULT_ICON_CONSTRAINTS
+        if (isDrawableResourceCall(resolved)) return extractDrawableIconConstraints(resolved, context)
+        return unknownIconConstraints("Icon intrinsic size could not be read")
+    }
+
+    /**
+     * Resolves intrinsic dp dimensions for `painterResource(R.drawable.x)` or `vectorResource(R.drawable.x)`.
+     */
+    private fun extractDrawableIconConstraints(arg: KtExpression, context: TransformContext): SizingConstraints {
+        val resolved = resolveLocalValue(arg, context)
+        val resourceCall = PsiExpressionUtils.extractCallExpression(resolved)
+            ?: return unknownIconConstraints("Icon intrinsic size comes from painter resource")
+        val callee = PsiExpressionUtils.extractIdentifierName(resourceCall)
+        if (callee != "painterResource" && callee != "vectorResource") {
+            return unknownIconConstraints("Icon intrinsic size comes from painter resource")
+        }
+        val idArg = PsiExpressionUtils.findArgumentExpression(resourceCall, "id", positionalIndex = 0)
+            ?: return unknownIconConstraints("Icon drawable resource id could not be read")
+        val resolvedId = resolveLocalValue(idArg, context)
+        val resourceName = extractDrawableResourceName(resolvedId)
+            ?: return unknownIconConstraints("Icon drawable resource could not be resolved")
+        val size = context.drawableResources?.resolveVectorSize(resourceName)
+            ?: return unknownIconConstraints("Icon drawable '$resourceName' size could not be read")
+        return SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FIXED(size.widthDp)),
+            vertical = IrValue.Known(SizingRule.FIXED(size.heightDp))
+        )
+    }
+
+    /** Extracts `<name>` from `R.drawable.<name>`, `CoreR.drawable.<name>`, or `pkg.R.drawable.<name>`. */
+    private fun extractDrawableResourceName(expr: KtExpression): String? {
+        val match = DRAWABLE_RESOURCE_REGEX.matchEntire(expr.text.trim()) ?: return null
+        return match.groupValues[1]
+    }
+
+    private fun isMaterialIconsReference(expr: KtExpression): Boolean {
+        val text = expr.text
+        return text.startsWith("Icons.") || text.contains(".Icons.")
+    }
+
+    private fun isDrawableResourceCall(expr: KtExpression): Boolean {
+        val name = PsiExpressionUtils.extractCallExpression(expr)?.let(PsiExpressionUtils::extractIdentifierName)
+        return name == "painterResource" || name == "vectorResource"
+    }
+
+    private fun unknownIconConstraints(reason: String): SizingConstraints = SizingConstraints(
+        horizontal = IrValue.Unknown(reason),
+        vertical = IrValue.Unknown(reason)
+    )
+
+    /**
      * Extracts the foreground `tint` argument from a Compose `Icon(...)` call.
      *
      * - Omitted `tint` or `LocalContentColor.current` -> [IrValue.Unknown] (inherited at runtime).
@@ -203,6 +283,9 @@ class VisualLeafHandler : ComposableCallHandler {
     private companion object {
         // Material 3 `DividerDefaults.Thickness`.
         const val DEFAULT_DIVIDER_THICKNESS_DP: Float = Material3Defaults.Divider.THICKNESS_DP
+
+        // Matches `R.drawable.ic_back`, `CoreR.drawable.ic_back`, or `com.example.R.drawable.ic_back`.
+        val DRAWABLE_RESOURCE_REGEX = Regex("""(?:[A-Za-z_][A-Za-z0-9_.]*\.)?drawable\.([A-Za-z_][A-Za-z0-9_]*)""")
 
         // Material 3 icons are 24dp, for example `Icon(painterResource(R.drawable.ic_info), null)` without
         // `Modifier.size(...)`. Vector drawables in the Material icon set use the same size.

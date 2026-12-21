@@ -69,7 +69,8 @@ class ButtonHandler : ComposableCallHandler {
         if (calleeName !in supportedCallees) return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
-        val children = HandlerExtractionUtils.extractChildren(call, context)
+        val rawChildren = HandlerExtractionUtils.extractChildren(call, context)
+        val children = constrainIconButtonChildren(calleeName, rawChildren)
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations)
         val buttonPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForButton(calleeName, call)) else contentPadding
 
@@ -125,6 +126,31 @@ class ButtonHandler : ComposableCallHandler {
             )
             else -> SizingConstraints()
         }
+    }
+
+    /**
+     * Caps direct icon children of Material 3 icon buttons to the 40dp visual surface when the
+     * icon's intrinsic drawable size exceeds it (e.g. a 48dp vector inside `IconButton`).
+     */
+    private fun constrainIconButtonChildren(calleeName: String, children: List<LayoutNode>): List<LayoutNode> {
+        if (calleeName !in ICON_BUTTON_SURFACES) return children
+        val maxDp = Material3Defaults.IconButton.CONTAINER_SIZE_DP
+        return children.map { child ->
+            if (child !is LeafNode || child.kind != LeafKind.ICON) return@map child
+            val cappedHorizontal = capFixedSizing(child.constraints.horizontal, maxDp)
+            val cappedVertical = capFixedSizing(child.constraints.vertical, maxDp)
+            if (cappedHorizontal === child.constraints.horizontal && cappedVertical === child.constraints.vertical) {
+                child
+            } else {
+                child.copy(constraints = child.constraints.copy(horizontal = cappedHorizontal, vertical = cappedVertical))
+            }
+        }
+    }
+
+    private fun capFixedSizing(sizing: IrValue<SizingRule>, maxDp: Float): IrValue<SizingRule> {
+        val fixed = (sizing as? IrValue.Known)?.value as? SizingRule.FIXED ?: return sizing
+        val dp = ((fixed.measure as? IrValue.Known)?.value?.valueDp as? IrValue.Known)?.value ?: return sizing
+        return if (dp > maxDp) IrValue.Known(SizingRule.FIXED(maxDp)) else sizing
     }
 
     /**
@@ -332,5 +358,7 @@ class ButtonHandler : ComposableCallHandler {
             "IconButton",
             "IconToggleButton"
         )
+        /** All Material 3 icon button variants whose visual surface caps direct icon children at 40dp. */
+        val ICON_BUTTON_SURFACES: Set<String> = TRANSPARENT_ICON_BUTTONS + SURFACE_ICON_BUTTONS
     }
 }

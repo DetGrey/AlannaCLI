@@ -20,8 +20,11 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
+import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtPsiUtil
 
@@ -73,13 +76,49 @@ object HandlerExtractionUtils {
         positionalIndex: Int? = null
     ): List<LayoutNode> {
         val argument = PsiExpressionUtils.findArgument(call, paramName, positionalIndex)
-        val block = PsiExpressionUtils.unwrapLambda(argument?.getArgumentExpression())?.bodyExpression
+        val argExpr = argument?.getArgumentExpression()
+        val block = unwrapSlotLambda(argExpr)?.bodyExpression
         if (block != null) {
             return context.extractNodesFromBlock(block, context)
         }
         val slot = resolveForwardedSlot(call, paramName, context) ?: return emptyList()
         slot.markConsumed()
         return context.extractNodesFromBlock(slot.body, slot.callerContext)
+    }
+
+    /**
+     * Unwraps a direct slot lambda or a conditional slot where one branch supplies a lambda and
+     * the other is `null`, e.g. `label = if (label != null) { { Text(label) } } else null`.
+     */
+    private fun unwrapSlotLambda(expr: KtExpression?): KtLambdaExpression? {
+        PsiExpressionUtils.unwrapLambda(expr)?.let { return it }
+        val ifExpr = (expr?.let(KtPsiUtil::deparenthesize) ?: expr) as? KtIfExpression ?: return null
+        val thenLambda = unwrapBranchLambda(ifExpr.then)
+        val elseLambda = unwrapBranchLambda(ifExpr.`else`)
+        return when {
+            thenLambda != null && isNullBranch(ifExpr.`else`) -> thenLambda
+            elseLambda != null && isNullBranch(ifExpr.then) -> elseLambda
+            else -> null
+        }
+    }
+
+    private fun unwrapBranchLambda(branch: KtExpression?): KtLambdaExpression? {
+        if (branch == null) return null
+        PsiExpressionUtils.unwrapLambda(branch)?.let { return it }
+        if (branch is KtBlockExpression) {
+            return PsiExpressionUtils.unwrapLambda(branch.statements.singleOrNull())
+        }
+        return null
+    }
+
+    private fun isNullBranch(branch: KtExpression?): Boolean {
+        if (branch == null) return true
+        val unwrapped = KtPsiUtil.deparenthesize(branch) ?: branch
+        if (unwrapped.text == "null") return true
+        if (unwrapped is KtBlockExpression) {
+            return unwrapped.statements.singleOrNull()?.text == "null"
+        }
+        return false
     }
 
     /**

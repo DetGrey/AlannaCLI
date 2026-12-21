@@ -438,4 +438,72 @@ class ChoiceBranchSelectorTest {
 
         assertEquals(keepsBox, selected == box)
     }
+
+    /**
+     * Verifies that a loading branch is deprioritized in favor of a populated content branch
+     * when the Figma target contains real visual content.
+     */
+    @Test
+    fun `prefers content branch over loading branch when Figma has visual content`() {
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("Recipes"), text("Pasta"))
+        )
+        val loadingBranch = ChoiceBranch(
+            nodes = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    children = listOf(ContainerNode(direction = IrValue.Known(LayoutDirection.STACK)))
+                )
+            ),
+            isLoading = true
+        )
+        val contentBranch = ChoiceBranch(
+            nodes = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    children = listOf(text("dynamicTitle"))
+                )
+            )
+        )
+
+        val selected = selector.selectForSingleNode(figma, ChoiceNode(branches = listOf(loadingBranch, contentBranch)))
+
+        assertEquals(contentBranch, selected)
+    }
+
+    /**
+     * Verifies that a contentless skeleton branch without isLoading flag is still deprioritized
+     * when competing against a content branch against a populated Figma target.
+     */
+    @Test
+    fun `prefers content branch over contentless skeleton branch against populated Figma`() {
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("Title"), text("Body"))
+        )
+        val skeletonBranch = ChoiceBranch(
+            nodes = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    children = listOf(
+                        ContainerNode(direction = IrValue.Known(LayoutDirection.STACK)),
+                        ContainerNode(direction = IrValue.Known(LayoutDirection.STACK))
+                    )
+                )
+            )
+        )
+        val contentBranch = ChoiceBranch(
+            nodes = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    children = listOf(text("dynamicTitle"))
+                )
+            )
+        )
+
+        val selected = selector.selectForSingleNode(figma, ChoiceNode(branches = listOf(skeletonBranch, contentBranch)))
+
+        assertEquals(contentBranch, selected)
+    }
 }

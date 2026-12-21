@@ -321,13 +321,18 @@ object PsiExpressionUtils {
     }
 
     /**
-     * Unwraps a lambda expression across parenthesized, labeled, or annotated wrappers.
+     * Unwraps a lambda expression across parenthesized, labeled, annotated, or local `val` wrappers.
      */
     fun unwrapLambda(expr: KtExpression?): KtLambdaExpression? = when (expr) {
         is KtLambdaExpression -> expr
         is KtAnnotatedExpression -> unwrapLambda(expr.baseExpression)
         is KtLabeledExpression -> unwrapLambda(expr.baseExpression)
         is KtParenthesizedExpression -> unwrapLambda(expr.expression)
+        is KtNameReferenceExpression -> {
+            // Follow `val content: @Composable () -> Unit = { ... }` declared in the same scope.
+            val initializer = resolveLocalValInitializer(expr)
+            if (initializer != null && initializer !== expr) unwrapLambda(initializer) else null
+        }
         else -> null
     }
 
