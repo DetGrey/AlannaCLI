@@ -14,6 +14,7 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
@@ -251,7 +252,7 @@ class IrConformanceDiffVisitor(
                 return outer.children.single() as? ContainerNode
             }
             if (outer.style != StyleProperties()) return null
-            if (outer.padding != IrValue.Known(PaddingValues()) && outer.padding != IrValue.Absent) {
+            if (!outer.padding.isAbsentOrZero()) {
                 return null
             }
 

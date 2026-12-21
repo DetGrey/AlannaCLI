@@ -38,6 +38,7 @@ import alanna.figma.model.FigmaVectorNode
 import alanna.figma.transform.FigmaDesignHintsCollector.COEXTENSIVE_BOUNDS_TOLERANCE_PX
 import alanna.figma.transform.FigmaDesignHintsCollector.SURFACE_BACKGROUND_SHAPE_TYPES
 import alanna.figma.transform.FigmaDesignHintsCollector.isCoextensiveBounds
+import alanna.figma.transform.FigmaDesignHintsCollector.isCoveringSurfaceShape
 import alanna.figma.transform.FigmaIrTransformer.withSurfaceShapeStyle
 import alanna.figma.transform.FigmaStyleMapper.extractLeafTintAndStyle
 import alanna.figma.transform.FigmaStyleMapper.extractStyle
@@ -370,11 +371,13 @@ object FigmaIrTransformer {
      * @return [style] with the surface shape's background, corner and border, or [style] unchanged.
      */
     private fun withSurfaceShapeStyle(node: FigmaAutoLayoutNode, style: StyleProperties): StyleProperties {
-        if (node.fills?.any { it.visible } == true || node.children.size < 2) return style
-        val shape = node.children.first() as? FigmaVectorNode ?: return style
-        if (!shape.visible || shape.type !in SURFACE_BACKGROUND_SHAPE_TYPES) return style
-        if (!isCoextensiveBounds(shape.absoluteBoundingBox, node.absoluteBoundingBox)) return style
-        val surface = shapeStyle(shape)
+        val first = node.children.firstOrNull() ?: return style
+        if (!isCoveringSurfaceShape(first, node)) return style
+        val surface = when (first) {
+            is FigmaVectorNode -> shapeStyle(first)
+            is FigmaFrameNode -> extractStyle(first)
+            else -> return style
+        }
         return style.copy(
             background = surface.background,
             cornerRadius = surface.cornerRadius,

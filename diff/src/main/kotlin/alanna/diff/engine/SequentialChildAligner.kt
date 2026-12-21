@@ -12,6 +12,8 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.isAbsentOrZero
+import alanna.core.ir.mergeWith
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
@@ -71,6 +73,21 @@ internal class SequentialChildAligner(
         else ChildAlignmentStep.UnmatchedCompose(compose)
 
     /**
+     * Unwraps a single neutral, zero-padded flow container (such as a top-level `Content` frame
+     * sitting next to root `ABSOLUTE` overlays) when Compose supplies multiple flat flow siblings.
+     */
+    private fun unwrapSingleNeutralFlowContainer(
+        flowFigma: List<LayoutNode>,
+        flowCompose: List<LayoutNode>,
+        matchHints: LayoutMatchHints
+    ): List<LayoutNode> {
+        if (flowCompose.size < 2) return flowFigma
+        val single = flowFigma.singleOrNull() as? ContainerNode ?: return flowFigma
+        if (single.children.size < 2 || !isNeutralInnerContainer(single, matchHints)) return flowFigma
+        return single.children
+    }
+
+    /**
      * Pairs Figma `isOverlay` (`ABSOLUTE`) children against the highest-scoring matching Compose
      * siblings regardless of z-order, then aligns all non-overlay flow children strictly sequentially.
      */
@@ -106,12 +123,16 @@ internal class SequentialChildAligner(
             }
         }
 
-        val flowFigma = figma.indices
+        val rawFlowFigma = figma.indices
             .filterNot { figma[it].isOverlay }
             .map { figma[it] }
         val flowCompose = expandedCompose.indices
             .filterNot { overlayMatchedCompose[it] || expandedCompose[it].isOverlay }
             .map { expandedCompose[it] }
+        // When a screen root holds overlays alongside one single neutral flow wrapper (e.g. a
+        // `Content` frame wrapping top bar + body) while Compose already emits flat flow children,
+        // unwrap that single wrapper so the first Compose child does not pair with the whole wrapper.
+        val flowFigma = unwrapSingleNeutralFlowContainer(rawFlowFigma, flowCompose, matchHints)
         val flowSteps = alignSequentialOnly(flowFigma, flowCompose, matchHints, isTopAppBarParent)
 
         return buildList {
@@ -200,30 +221,12 @@ internal class SequentialChildAligner(
         // Figma can store padding on a single-child overlay wrapper (e.g. Fixed Bottom Bar 1:187 -> 1:188).
         // Merge it into the child.
         val target = if (targetOverlay.children.size == 1 && matchedChild is ContainerNode) {
-            matchedChild.copy(padding = mergeContainerPadding(targetOverlay.padding, matchedChild.padding))
+            matchedChild.copy(padding = targetOverlay.padding.mergeWith(matchedChild.padding, "Overlay wrapper padding is unknown"))
         } else {
             matchedChild
         }
         val unmatched = targetOverlay.children.filterIndexed { index, _ -> index != bestChildIndex }
         return ResolvedOverlayPair(targetFigma = target, targetCompose = effectiveCompose, unmatchedSiblings = unmatched)
-    }
-
-    /**
-     * Merges [outer] single-child overlay wrapper padding into [inner] padding so R2 validates
-     * the combined edge insets against Compose.
-     *
-     * @param outer Padding declared on the enclosing 1-child overlay wrapper.
-     * @param inner Padding declared on the descended inner container.
-     * @return Combined padding preserving `Unknown` when either side is unresolved.
-     */
-    private fun mergeContainerPadding(
-        outer: IrValue<PaddingValues>,
-        inner: IrValue<PaddingValues>
-    ): IrValue<PaddingValues> = when {
-        outer == IrValue.Absent || outer == IrValue.Known(PaddingValues()) -> inner
-        inner == IrValue.Absent || inner == IrValue.Known(PaddingValues()) -> outer
-        outer is IrValue.Known && inner is IrValue.Known -> IrValue.Known(outer.value + inner.value)
-        else -> (outer as? IrValue.Unknown) ?: (inner as? IrValue.Unknown) ?: IrValue.Unknown("Overlay wrapper padding is unknown")
     }
 
     /**
@@ -653,7 +656,7 @@ internal class SequentialChildAligner(
         val children = filterVisualComposeNodes(composeNode.children)
         if (children.size < 2 || figmaIndex + children.size > figma.size) return null
         if (children.any { it is ChoiceNode || it is RepeatNode || it.isOptional }) return null
-        val hasPadding = composeNode.padding != IrValue.Absent && composeNode.padding != IrValue.Known(PaddingValues())
+        val hasPadding = !composeNode.padding.isAbsentOrZero()
         if (hasPadding && children.any { it !is ContainerNode }) return null
 
         var childrenScore = 0

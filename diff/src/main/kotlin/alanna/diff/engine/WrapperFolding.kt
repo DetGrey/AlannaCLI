@@ -15,6 +15,8 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.isAbsentOrZero
+import alanna.core.ir.mergeWith
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
@@ -187,7 +189,7 @@ internal fun normalizeFigmaIconBoxContainer(
 
     if (compose.isOverlay || compose.isScrollable) return figma
     if (compose.direction.knownValue() != LayoutDirection.STACK || compose.style != StyleProperties()) return figma
-    if (!isZeroOrAbsentPadding(compose.padding)) return figma
+    if (!compose.padding.isAbsentOrZero()) return figma
     if (compose.constraints.horizontal.knownValue() !is SizingRule.FIXED ||
         compose.constraints.vertical.knownValue() !is SizingRule.FIXED
     ) return figma
@@ -335,16 +337,26 @@ internal fun foldSingleChildFigmaContainer(
 
     var current: ContainerNode = figma
     var depth = 0
+    var foldedPaddedInner = false
     while (depth < MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH && current.children.size == 1) {
         val rawInner = current.children.single() as? ContainerNode ?: break
         val inner = stripDesignShadowLayers(rawInner, matchHints)
+        val outerHasNoPadding = current.padding.isAbsentOrZero()
+        val isNeutralInner = isNeutralInnerContainer(inner, matchHints)
+        val isPaddedStateLayer = !isNeutralInner && outerHasNoPadding && isUndecoratedInnerContainer(inner, matchHints)
         current = when {
-            isNeutralInnerContainer(inner, matchHints) && inner.direction is IrValue.Known -> {
-                // Keep outer styling, padding, and constraints while promoting inner layout flow and children.
+            (isNeutralInner || isPaddedStateLayer) && inner.direction is IrValue.Known -> {
+                if (isPaddedStateLayer) foldedPaddedInner = true
+                // Keep outer styling and constraints while combining padding and promoting inner flow/children.
                 current.copy(
                     direction = inner.direction,
                     spacing = inner.spacing,
-                    alignment = inner.alignment,
+                    padding = current.padding.mergeWith(inner.padding, "Folded wrapper padding is unknown"),
+                    alignment = if (inner.alignment == Alignment() && current.alignment != Alignment()) {
+                        current.alignment
+                    } else {
+                        inner.alignment
+                    },
                     children = stripChildDesignShadowLayers(inner.children, matchHints),
                     spacingLocations = inner.spacingLocations,
                     flow = inner.flow
@@ -370,8 +382,15 @@ internal fun foldSingleChildFigmaContainer(
         current.direction.knownValue() == composeDir
     val childrenExpanded = current.children.size > 1 &&
         (visualCompose.size > 1 || visualCompose.any { it is RepeatNode })
+    // Only expose a single leaf/text child when folding a padded state-layer (e.g. Button -> State-layer -> Text);
+    // zero-padded icon wrappers are handled directly by child leaf unwrapping without altering button alignment.
+    val leafChildExposed = foldedPaddedInner &&
+        current.children.size == 1 &&
+        current.children.single() !is ContainerNode &&
+        visualCompose.size == 1 &&
+        visualCompose.single() !is ContainerNode
     // Never unfold a design section whose outer frame differs from compose and whose folded children also disagree cleanly.
-    return if (directionImproved || childrenExpanded) current else figma
+    return if (directionImproved || childrenExpanded || leafChildExposed) current else figma
 }
 
 /**
@@ -795,7 +814,7 @@ private fun isTransparentIconButtonWrapper(
 ): Boolean {
     if (outer.role != ContainerRole.ICON_BUTTON || outer.isOverlay || outer.isScrollable) return false
     if (outer.style.background != IrValue.Absent || outer.style.border != IrValue.Absent) return false
-    if (!isZeroOrAbsentPadding(outer.padding)) return false
+    if (!outer.padding.isAbsentOrZero()) return false
     if (outer.constraints.horizontal != IrValue.Absent || outer.constraints.vertical != IrValue.Absent) return false
     return inner.style != StyleProperties() ||
         inner.constraints.horizontal is IrValue.Known ||
@@ -852,12 +871,7 @@ private fun promoteInnerComposeControl(
 private fun combineComposePadding(
     outer: IrValue<PaddingValues>,
     inner: IrValue<PaddingValues>
-): IrValue<PaddingValues> = when {
-    outer == IrValue.Absent || outer == IrValue.Known(PaddingValues()) -> inner
-    inner == IrValue.Absent || inner == IrValue.Known(PaddingValues()) -> outer
-    outer is IrValue.Known && inner is IrValue.Known -> IrValue.Known(outer.value + inner.value)
-    else -> (outer as? IrValue.Unknown) ?: (inner as? IrValue.Unknown) ?: IrValue.Unknown("Combined padding is unknown")
-}
+): IrValue<PaddingValues> = outer.mergeWith(inner, "Combined padding is unknown")
 
 /**
  * Merges source locations for each [PaddingEdge] across folded outer and inner Compose containers.
@@ -907,22 +921,13 @@ private fun mergeComposeSurfaceConstraints(
 )
 
 /**
- * Returns `true` when [padding] is `Absent` or resolves to `0dp` on all four edges.
- *
- * @param padding Padding [IrValue] to inspect.
- * @return `true` when zero padding is applied.
- */
-private fun isZeroOrAbsentPadding(padding: IrValue<PaddingValues>): Boolean =
-    padding == IrValue.Absent || padding == IrValue.Known(PaddingValues())
-
-/**
  * Returns `true` when [padding] introduces no concrete top or bottom inset (`0dp` or absent vertical edges).
  *
  * @param padding Padding [IrValue] from a `TopAppBar` slot `Box`.
  * @return `true` when vertical edges carry zero inset.
  */
 private fun hasOnlyHorizontalOrZeroPadding(padding: IrValue<PaddingValues>): Boolean {
-    if (isZeroOrAbsentPadding(padding)) return true
+    if (padding.isAbsentOrZero()) return true
     val known = (padding as? IrValue.Known)?.value ?: return false
     return known.topDp == 0f &&
         known.bottomDp == 0f &&
@@ -978,8 +983,20 @@ internal fun isNeutralInnerContainer(
     container: ContainerNode,
     matchHints: LayoutMatchHints
 ): Boolean {
+    if (!isUndecoratedInnerContainer(container, matchHints)) return false
+    return container.padding.isAbsentOrZero()
+}
+
+/**
+ * Returns `true` when [container] adds no visual styling, clipping, overlay positioning, or
+ * scrollability — even if it carries edge padding (for example a Design Kit `State-layer` or
+ * `Content` frame inside a styled component).
+ */
+private fun isUndecoratedInnerContainer(
+    container: ContainerNode,
+    matchHints: LayoutMatchHints
+): Boolean {
     if (container.isOverlay || container.isScrollable) return false
-    if (container.padding != IrValue.Absent && container.padding != IrValue.Known(PaddingValues())) return false
     val sectionHint = matchHints.findDesignSection(container)
     if (sectionHint != null) return sectionHint.isUndecoratedFrame
     return container.style == StyleProperties()
@@ -1006,7 +1023,7 @@ private fun isUnstyledSingleChildLeafWrapper(
     val hasValidPadding = when {
         allowOpticalIconPadding -> hasZeroOrOpticalIconPadding(container.padding)
         allowTrailingTextPadding -> hasZeroOrTrailingTextPadding(container.padding)
-        else -> container.padding == IrValue.Absent || container.padding == IrValue.Known(PaddingValues())
+        else -> container.padding.isAbsentOrZero()
     }
     if (!hasValidPadding) return false
     val sectionHint = matchHints.findDesignSection(container)

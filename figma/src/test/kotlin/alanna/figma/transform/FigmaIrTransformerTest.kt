@@ -1391,6 +1391,45 @@ class FigmaIrTransformerTest {
     }
 
     /**
+     * Checks that an empty coextensive first-child surface frame (such as a Design Kit `Shape`
+     * layer providing an outlined field's border and corners) transfers its border and corner
+     * radius to the parent container and is recorded in `shadowLayerIds`.
+     */
+    @Test
+    fun `transform adopts border and corners from empty coextensive first-child surface frame`() {
+        val outline = FigmaColor(0.5f, 0.5f, 0.5f, 1f)
+        val box = FigmaBoundingBox(x = 0f, y = 0f, width = 328f, height = 56f)
+        val shapeFrame = FigmaFrameNode(
+            id = "shape",
+            name = "Shape",
+            type = "FRAME",
+            layoutPositioning = FigmaLayoutPositioning.ABSOLUTE,
+            fills = emptyList(),
+            strokes = listOf(solidPaint(outline)),
+            strokeWeight = 1f,
+            cornerRadius = 4f,
+            absoluteBoundingBox = box,
+            children = emptyList()
+        )
+        val container = FigmaFrameNode(
+            id = "field",
+            name = "Container",
+            layoutMode = FigmaLayoutMode.HORIZONTAL,
+            fills = emptyList(),
+            absoluteBoundingBox = box,
+            children = listOf(shapeFrame, FigmaTextNode(id = "txt", characters = "Title"))
+        )
+        val root = FigmaFrameNode(id = "root", layoutMode = FigmaLayoutMode.VERTICAL, children = listOf(container))
+
+        val mapped = assertIs<ContainerNode>(assertIs<ContainerNode>(FigmaIrTransformer.transform(root)).children.single())
+        val hints = FigmaDesignHintsCollector.collectDesignSectionHints(root)
+
+        assertEquals(IrValue.Known(CornerRadius.all(4f)), mapped.style.cornerRadius)
+        assertTrue(mapped.style.border is IrValue.Known)
+        assertTrue("shape" in hints["field"]?.shadowLayerIds.orEmpty())
+    }
+
+    /**
      * Checks that an inset shape is only wrapped around a single text or leaf. A shape with two layers
      * or a group on top stays a sibling of those layers.
      */

@@ -398,3 +398,27 @@ enum class CounterAlignment {
     CENTER,
     END
 }
+
+/**
+ * Returns `true` when this padding value is either [IrValue.Absent] or a known all-zero [PaddingValues].
+ */
+fun IrValue<PaddingValues>.isAbsentOrZero(): Boolean =
+    this == IrValue.Absent || this == IrValue.Known(PaddingValues())
+
+/**
+ * Combines two [PaddingValues] additively when folded across a wrapper pair, preserving
+ * [IrValue.Unknown] when either non-zero side cannot be resolved statically.
+ *
+ * @param other Inner or companion padding to combine with this padding.
+ * @param unknownReason Fallback reason used when combining produces an unknown value without a prior reason.
+ * @return Combined [IrValue] padding.
+ */
+fun IrValue<PaddingValues>.mergeWith(
+    other: IrValue<PaddingValues>,
+    unknownReason: String = "Combined padding is unknown"
+): IrValue<PaddingValues> = when {
+    isAbsentOrZero() -> other
+    other.isAbsentOrZero() -> this
+    this is IrValue.Known && other is IrValue.Known -> IrValue.Known(value + other.value)
+    else -> (this as? IrValue.Unknown) ?: (other as? IrValue.Unknown) ?: IrValue.Unknown(unknownReason)
+}

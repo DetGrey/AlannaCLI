@@ -11,6 +11,7 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
+import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.knownValue
 
 /**
@@ -93,7 +94,7 @@ private fun ContainerNode.isRedundantBox(flattenedChildren: List<LayoutNode>): B
     if (isOptional) return false
     if (isScrollable) return false
     if (style != StyleProperties()) return false
-    if (padding != IrValue.Known(PaddingValues()) && padding != IrValue.Absent) return false
+    if (!padding.isAbsentOrZero()) return false
     // A wrapper that holds the margin of `Text(Modifier.padding(8.dp).background(...))` keeps that space.
     if (margin != IrValue.Absent && margin.knownValue()?.isZero != true) return false
     if (constraints.horizontal != IrValue.Absent || constraints.vertical != IrValue.Absent) return false

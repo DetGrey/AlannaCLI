@@ -5,6 +5,7 @@ import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DesignVerticalBounds
 import alanna.figma.model.FigmaAutoLayoutNode
 import alanna.figma.model.FigmaBoundingBox
+import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaLayoutPositioning
 import alanna.figma.model.FigmaNode
 import alanna.figma.model.FigmaPaintType
@@ -115,27 +116,39 @@ object FigmaDesignHintsCollector {
     private fun collectShadowLayerIds(parent: FigmaAutoLayoutNode): Set<String> {
         val bounds = parent.absoluteBoundingBox ?: return emptySet()
         if (bounds.width == null || bounds.height == null || bounds.y == null) return emptySet()
-        val parentHasVisibleFill = parent.fills?.any { it.visible } == true
         return buildSet {
             parent.children.forEachIndexed { index, child ->
-                if (child !is FigmaVectorNode || !isCoextensiveBounds(child.absoluteBoundingBox, bounds)) {
+                if (child !is FigmaSizedNode || !isCoextensiveBounds(child.absoluteBoundingBox, bounds)) {
                     return@forEachIndexed
                 }
-                val isShadow = isShadowRectangle(child) && (
+                val isShadow = child is FigmaVectorNode && isShadowRectangle(child) && (
                     child.name.endsWith(":shadow") ||
                         (child.cornerRadius == parent.cornerRadius &&
                             child.rectangleCornerRadii == parent.rectangleCornerRadii)
                     )
                 val isSurfaceBackgroundShape = index == 0 &&
-                    parent.children.size >= 2 &&
-                    !parentHasVisibleFill &&
                     child.id.isNotBlank() &&
-                    child.visible &&
-                    child.type in SURFACE_BACKGROUND_SHAPE_TYPES
+                    isCoveringSurfaceShape(child, parent)
                 if (isShadow || isSurfaceBackgroundShape) {
                     add(child.id)
                 }
             }
+        }
+    }
+
+    /**
+     * Returns `true` when [child] is a visible coextensive background shape (`RECTANGLE`, `ELLIPSE`,
+     * or empty painted `FRAME`) that supplies the surface style of an unfilled multi-child [parent].
+     */
+    internal fun isCoveringSurfaceShape(child: FigmaNode, parent: FigmaAutoLayoutNode): Boolean {
+        if (parent.children.size < 2 || parent.fills?.any { it.visible } == true) return false
+        if (child !is FigmaSizedNode || !child.visible) return false
+        if (!isCoextensiveBounds(child.absoluteBoundingBox, parent.absoluteBoundingBox)) return false
+        return when (child) {
+            is FigmaVectorNode -> child.type in SURFACE_BACKGROUND_SHAPE_TYPES
+            is FigmaFrameNode -> child.children.none { it.visible } &&
+                (child.fills?.any { it.visible } == true || child.strokes?.any { it.visible } == true)
+            else -> false
         }
     }
 
