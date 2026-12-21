@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LeafKind.CONTROL` in `:core-ir` for atomic Material 3 selection controls (`Switch`, `Checkbox`, `TriStateCheckbox`, `RadioButton`), allowing them to pair against Figma component frames on outer size without emitting `NODE_TYPE_MISMATCH` or descending into internal Figma sublayers.
 - `TabHandler` now supports `TabRow`, `PrimaryTabRow`, `ScrollableTabRow`, `PrimaryScrollableTabRow`, and `SecondaryScrollableTabRow` in addition to `SecondaryTabRow`. Fixed tab rows distribute width equally across tabs; scrollable tab rows preserve natural tab widths and read `edgePadding` (default 52dp).
 - `ChipHandler` now supports `ElevatedAssistChip`, `ElevatedFilterChip`, and `ElevatedSuggestionChip` (with no default outline border).
+- Added `SearchBarHandler` for `SearchBar`, `TopSearchBar`, `DockedSearchBar`, `SearchBarDefaults.InputField` (56dp pill bar), and `ExpandedFullScreenSearchBar` (optional overlay).
+- Added `SegmentedButtonHandler` for `SingleChoiceSegmentedButtonRow`, `MultiChoiceSegmentedButtonRow`, and `SegmentedButton` (40dp minimum height, 8dp icon-to-label gap).
+- Added `NavigationHandler` for `NavigationRail`, `NavigationRailItem`, `WideNavigationRail`, `WideNavigationRailItem`, `ShortNavigationBar`, `ShortNavigationBarItem`, `PermanentNavigationDrawer`, `DismissibleNavigationDrawer`, `PermanentDrawerSheet`, `DismissibleDrawerSheet`, and `NavigationDrawerItem`.
 
 ### Fixed
 

@@ -219,4 +219,37 @@ internal object Material3Defaults {
         const val CORNER_RADIUS_DP: Float = Shapes.EXTRA_SMALL_DP
         const val CONTAINER_COLOR: String = "inverseSurface"
     }
+
+    /** `SearchBar`, `TopSearchBar`, `DockedSearchBar`, and `SearchBarDefaults.InputField` (`SearchBar.kt`). */
+    object SearchBar {
+        /** Height of the collapsed search bar input field (`SearchBarDefaults.InputFieldHeight`). */
+        const val INPUT_FIELD_HEIGHT_DP: Float = 56f
+
+        /** Corner radius of the pill-shaped search bar (`SearchBarTokens.ContainerShape`). */
+        const val CORNER_RADIUS_DP: Float = Shapes.EXTRA_LARGE_DP
+    }
+
+    /** `SegmentedButton` (`SegmentedButton.kt`, `OutlinedSegmentedButtonTokens`). */
+    object SegmentedButton {
+        /** Minimum height of a segmented button (`OutlinedSegmentedButtonTokens.ContainerHeight`). */
+        const val MIN_HEIGHT_DP: Float = 40f
+
+        /** Gap between icon and label inside a segmented button. */
+        const val ICON_SPACING_DP: Float = 8f
+    }
+
+    /** Navigation rails, short navigation bar, and navigation drawers (`NavigationRail.kt`, `NavigationDrawer.kt`, `ShortNavigationBar.kt`). */
+    object Navigation {
+        /** Minimum width of a compact `NavigationRail` (`NavigationRailBaselineTokens.ContainerWidth`). */
+        const val RAIL_MIN_WIDTH_DP: Float = 80f
+
+        /** Minimum height of `ShortNavigationBar`. */
+        const val SHORT_BAR_MIN_HEIGHT_DP: Float = 64f
+
+        /** Default width of `PermanentDrawerSheet` and `DismissibleDrawerSheet` (`NavigationDrawerTokens.ContainerWidth`). */
+        const val DRAWER_WIDTH_DP: Float = 360f
+
+        /** Default height of `NavigationDrawerItem` (`NavigationDrawerTokens.ActiveIndicatorHeight`). */
+        const val DRAWER_ITEM_HEIGHT_DP: Float = 56f
+    }
 }

@@ -43,7 +43,10 @@ class ComposableHandlerRegistry(
             BadgeHandler(),
             ListRowHandler(),
             TabHandler(),
-            SnackbarHandler()
+            SnackbarHandler(),
+            SearchBarHandler(),
+            SegmentedButtonHandler(),
+            NavigationHandler()
         )
     }
 }
