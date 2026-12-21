@@ -28,7 +28,9 @@ class TextFieldHandler : ComposableCallHandler {
 
     override val supportedCallees: Set<String> = setOf(
         "TextField",
-        "OutlinedTextField"
+        "OutlinedTextField",
+        "SecureTextField",
+        "OutlinedSecureTextField"
     )
 
     /**
@@ -48,7 +50,11 @@ class TextFieldHandler : ComposableCallHandler {
         val placeholderNodes = HandlerExtractionUtils.extractSlot(call, "placeholder", context)
         val labelNodes = HandlerExtractionUtils.extractSlot(call, "label", context)
         val valueExpr = PsiExpressionUtils.findArgumentExpression(call, "value", positionalIndex = 0)
-        val staticValue = PsiExpressionUtils.extractStringLiteral(valueExpr)
+        val staticValue = if (calleeName in SECURE_TEXT_FIELD_CALLEES) {
+            null
+        } else {
+            PsiExpressionUtils.extractStringLiteral(valueExpr)
+        }
 
         // Without a label, or with an explicitly empty literal value, emit the single-text layout.
         if (labelNodes.isEmpty() || staticValue == "") {
@@ -186,8 +192,8 @@ class TextFieldHandler : ComposableCallHandler {
             defaultUnknownReason = "Text field shape comes from the component"
         )
 
-        // Border resolution (border parameter or M3 OutlinedTextField default)
-        val defaultBorder = if (calleeName == "OutlinedTextField") {
+        // Border resolution (border parameter or M3 OutlinedTextField / OutlinedSecureTextField default)
+        val defaultBorder = if (calleeName == "OutlinedTextField" || calleeName == "OutlinedSecureTextField") {
             IrValue.Unknown("Text field border depends on focus")
         } else {
             IrValue.Absent
@@ -210,6 +216,7 @@ class TextFieldHandler : ComposableCallHandler {
     }
 
     private companion object {
+        val SECURE_TEXT_FIELD_CALLEES: Set<String> = setOf("SecureTextField", "OutlinedSecureTextField")
         /** Reason for the value text's style, which comes from the text field and is not read. */
         const val TEXT_FIELD_STYLE_REASON = "Text field value style comes from the component and is not read"
 

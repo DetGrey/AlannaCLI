@@ -282,4 +282,10 @@ internal object Material3Defaults {
         /** Default container color of `PlainTooltip` (`PlainTooltipTokens.ContainerColor`). */
         const val PLAIN_CONTAINER_COLOR: String = "inverseSurface"
     }
+
+    /** `VerticalDragHandle` (`VerticalDragHandleDefaults.Sizes.defaultSize`). */
+    object DragHandle {
+        const val VERTICAL_WIDTH_DP: Float = 4f
+        const val VERTICAL_HEIGHT_DP: Float = 48f
+    }
 }

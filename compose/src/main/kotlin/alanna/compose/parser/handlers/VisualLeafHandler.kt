@@ -42,7 +42,12 @@ class VisualLeafHandler : ComposableCallHandler {
         "Checkbox",
         "TriStateCheckbox",
         "RadioButton",
-        "Switch"
+        "Switch",
+        "VerticalDragHandle",
+        "TimeInput",
+        "TimePicker",
+        "DatePicker",
+        "DateRangePicker"
     )
 
     /**
@@ -67,7 +72,8 @@ class VisualLeafHandler : ComposableCallHandler {
         val kind = when (calleeName) {
             "Spacer" -> LeafKind.SPACER
             "Icon" -> LeafKind.ICON
-            "Checkbox", "TriStateCheckbox", "RadioButton", "Switch" -> LeafKind.CONTROL
+            "Checkbox", "TriStateCheckbox", "RadioButton", "Switch", "VerticalDragHandle",
+            "TimeInput", "TimePicker", "DatePicker", "DateRangePicker" -> LeafKind.CONTROL
             "Divider", "HorizontalDivider", "VerticalDivider" -> LeafKind.DIVIDER
             "Image" -> LeafKind.IMAGE
             else -> LeafKind.GENERIC
@@ -95,6 +101,15 @@ class VisualLeafHandler : ComposableCallHandler {
             // Material `Icon` defaults to 24dp for `Icons.*`, or the vector drawable's intrinsic size for `painterResource`.
             "Icon" -> extractIconConstraints(call, context)
             in SELECTION_CONTROL_SIZES_DP -> selectionControlConstraints(call, calleeName, context)
+            "VerticalDragHandle" -> SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(Material3Defaults.DragHandle.VERTICAL_WIDTH_DP)),
+                vertical = IrValue.Known(SizingRule.FIXED(Material3Defaults.DragHandle.VERTICAL_HEIGHT_DP)),
+                minimumInteractiveSizeDp = IrValue.Known(Material3Defaults.MIN_INTERACTIVE_SIZE_DP)
+            )
+            in OPAQUE_PICKER_CONTROLS -> SizingConstraints(
+                horizontal = IrValue.Unknown(PICKER_SIZE_REASON),
+                vertical = IrValue.Unknown(PICKER_SIZE_REASON)
+            )
             else -> SizingConstraints()
         }
 
@@ -310,6 +325,8 @@ class VisualLeafHandler : ComposableCallHandler {
             "Switch" to (Material3Defaults.Switch.WIDTH_DP to Material3Defaults.Switch.HEIGHT_DP)
         )
         const val SELECTION_CONTROL_STYLE_REASON = "Selection control visual styling is managed by Material 3"
+        const val PICKER_SIZE_REASON = "Picker control dimensions are managed by Material 3"
+        val OPAQUE_PICKER_CONTROLS: Set<String> = setOf("TimeInput", "TimePicker", "DatePicker", "DateRangePicker")
         val SELECTION_CONTROL_STYLE = StyleProperties(
             background = IrValue.Unknown(SELECTION_CONTROL_STYLE_REASON),
             cornerRadius = IrValue.Unknown(SELECTION_CONTROL_STYLE_REASON),

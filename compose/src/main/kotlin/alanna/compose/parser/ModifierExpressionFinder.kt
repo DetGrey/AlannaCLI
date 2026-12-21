@@ -107,6 +107,7 @@ internal object ModifierExpressionFinder {
         "background",
         "border",
         "clip",
+        "maskClip",
         "clipToBounds",
         "offset",
         "absoluteOffset",

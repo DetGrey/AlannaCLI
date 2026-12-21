@@ -26,6 +26,7 @@ import org.jetbrains.kotlin.psi.KtTreeVisitorVoid
  * @property possibleFontWeights Exhaustive weights when a runtime branch determines the value.
  * @property possibleFontSizesSp Exhaustive sizes when a runtime branch determines the style.
  * @property fontResources Android font resource names for the declared family.
+ * @property availableFontWeights Declared weights in the resolved `FontFamily(Font(...))`, or `null` when unknown.
  * @property lineHeightSp The nominal line height in scalable units.
  */
 data class ComposeTextStyle(
@@ -36,6 +37,7 @@ data class ComposeTextStyle(
     val possibleFontWeights: Set<Int> = emptySet(),
     val possibleFontSizesSp: Set<Float> = emptySet(),
     val fontResources: Set<String>? = null,
+    val availableFontWeights: Set<Int>? = null,
     val lineHeightSp: Float? = null
 ) {
     /**
@@ -64,6 +66,7 @@ data class ComposeTextStyle(
 
         // Keep the style's value when an argument is missing. If we cannot read an argument, only its own value becomes unknown.
         // Text also keeps its style when a direct argument is set to a default like fontWeight = null.
+        val resolvedFamily = resolveFontFamily(call, directTextArguments, themeFiles, localDeclarations)
         return copy(
             fontSizeSp = parsedSize.sp,
             possibleFontSizesSp = if (inheritSize) possibleFontSizesSp else emptySet(),
@@ -75,21 +78,51 @@ data class ComposeTextStyle(
             } else {
                 extractSemanticColor(color, themeTokens, localDeclarations)
             },
-            fontResources = resolveFontResources(call, directTextArguments, themeFiles, localDeclarations),
+            fontResources = resolvedFamily.resources,
+            availableFontWeights = resolvedFamily.weights,
             lineHeightSp = resolveLineHeight(call, directTextArguments)
         )
     }
 
+    /**
+     * Resolves the effective rendered weight Compose selects from [availableFontWeights] for
+     * [requestedWeight] using Compose's `FontMatcher` (CSS Fonts Level 4) order for weights below
+     * the synthetic bold threshold (`600`):
+     * - `400..500`: first upward in `requested..500`, then downward `< requested`, then upward `> 500`.
+     * - `< 400`: first downward `<= requested`, then upward `> requested`.
+     *
+     * Weights `>= 600` are returned unchanged so explicit SemiBold/Bold declarations matching Figma
+     * are not falsely shifted when synthetic bold or a neighbouring bold face is used.
+     */
+    internal fun effectiveFontWeight(requestedWeight: Int): Int {
+        val available = availableFontWeights
+        if (available.isNullOrEmpty() || requestedWeight in available) return requestedWeight
+        if (requestedWeight >= FAKE_BOLD_MIN_WEIGHT) return requestedWeight
+        return if (requestedWeight in NORMAL_FONT_WEIGHT..MEDIUM_FONT_WEIGHT) {
+            available.filter { it in requestedWeight..MEDIUM_FONT_WEIGHT }.minOrNull()
+                ?: available.filter { it < requestedWeight }.maxOrNull()
+                ?: available.filter { it > MEDIUM_FONT_WEIGHT }.minOrNull()
+                ?: requestedWeight
+        } else {
+            available.filter { it <= requestedWeight }.maxOrNull()
+                ?: available.filter { it > requestedWeight }.minOrNull()
+                ?: requestedWeight
+        }
+    }
+
     /** Applies a declared family or inherits the existing family when Text leaves it unspecified. */
-    private fun resolveFontResources(
+    private fun resolveFontFamily(
         call: KtCallExpression,
         directTextArguments: Boolean,
         files: Collection<KtFile>,
         locals: Map<String, KtExpression>
-    ): Set<String>? {
-        val argument = PsiExpressionUtils.findArgumentExpression(call, "fontFamily") ?: return fontResources
-        if (directTextArguments && argument.text == "null") return fontResources
-        return parseFontResources(argument, files, locals)
+    ): ParsedFontFamily {
+        val argument = PsiExpressionUtils.findArgumentExpression(call, "fontFamily")
+            ?: return ParsedFontFamily(fontResources, availableFontWeights)
+        if (directTextArguments && argument.text == "null") {
+            return ParsedFontFamily(fontResources, availableFontWeights)
+        }
+        return parseFontFamily(argument, files, locals)
     }
 
     /** Reads an explicit scalable line height, preserving the style when Text has no override. */
@@ -109,6 +142,18 @@ private data class ParsedFontSize(
     val sp: Float? = null,
     val hardcodedDp: Float? = null
 )
+
+/**
+ * Resource names and declared font weights extracted from a `FontFamily(Font(...))` call.
+ */
+private data class ParsedFontFamily(
+    val resources: Set<String>? = null,
+    val weights: Set<Int>? = null
+)
+
+private const val NORMAL_FONT_WEIGHT = 400
+private const val MEDIUM_FONT_WEIGHT = 500
+private const val FAKE_BOLD_MIN_WEIGHT = 600
 
 private val unspecifiedSizes = setOf("TextUnit.Unspecified", "androidx.compose.ui.unit.TextUnit.Unspecified")
 private val unspecifiedColors = setOf("Color.Unspecified", "androidx.compose.ui.graphics.Color.Unspecified")
@@ -202,6 +247,7 @@ internal fun resolveTextStyle(expression: KtExpression?, context: TransformConte
         possibleFontWeights = if (weights.size > 1) weights else emptySet(),
         possibleFontSizesSp = if (sizes.size > 1) sizes else emptySet(),
         fontResources = styles.map { it.fontResources }.distinct().singleOrNull(),
+        availableFontWeights = styles.map { it.availableFontWeights }.distinct().singleOrNull(),
         lineHeightSp = styles.map { it.lineHeightSp }.distinct().singleOrNull()
     )
 }
@@ -221,13 +267,13 @@ private fun resolveNamedTextStyle(expression: KtExpression, context: TransformCo
     )
 }
 
-/** Resolves a FontFamily declaration and collects the resource IDs supplied to its Font entries. */
-private fun parseFontResources(
+/** Resolves a FontFamily declaration and collects the resource IDs and weights supplied to its Font entries. */
+private fun parseFontFamily(
     expression: KtExpression,
     files: Collection<KtFile>,
     locals: Map<String, KtExpression>
-): Set<String>? {
-    val reference = KtPsiUtil.deparenthesize(expression) ?: return null
+): ParsedFontFamily {
+    val reference = KtPsiUtil.deparenthesize(expression) ?: return ParsedFontFamily()
     val property = PsiExpressionUtils.resolveSameFileDeclaration(reference) ?: findThemeProperty(reference, files)
     val initializer = when (property) {
         is KtProperty if !property.isVar && property.getter == null && !property.hasModifier(KtTokens.OPEN_KEYWORD) ->
@@ -235,19 +281,33 @@ private fun parseFontResources(
         null -> locals[(reference as? KtNameReferenceExpression)?.getReferencedName()] ?: reference
         else -> null
     }
-    val family = findCallNamed(initializer, "FontFamily") ?: return null
-    if (family.valueArguments.isEmpty()) return null
-    return buildSet {
-        for (argument in family.valueArguments) {
-            val font = findCallNamed(argument.getArgumentExpression(), "Font") ?: return null
-            val resource = PsiExpressionUtils.findArgumentExpression(font, "resId", positionalIndex = 0)
-                as? KtDotQualifiedExpression ?: return null
-            if (resource.receiverExpression.text != "R.font") return null
-            val name = (resource.selectorExpression as? KtNameReferenceExpression)?.getReferencedName() ?: return null
-            if (!androidFontResourceName.matches(name)) return null
-            add(name)
+    val family = findCallNamed(initializer, "FontFamily") ?: return ParsedFontFamily()
+    if (family.valueArguments.isEmpty()) return ParsedFontFamily()
+    val resources = mutableSetOf<String>()
+    val weights = mutableSetOf<Int>()
+    var allWeightsKnown = true
+    for (argument in family.valueArguments) {
+        val font = findCallNamed(argument.getArgumentExpression(), "Font") ?: return ParsedFontFamily()
+        val resource = PsiExpressionUtils.findArgumentExpression(font, "resId", positionalIndex = 0)
+            as? KtDotQualifiedExpression ?: return ParsedFontFamily()
+        if (resource.receiverExpression.text != "R.font") return ParsedFontFamily()
+        val name = (resource.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
+            ?: return ParsedFontFamily()
+        if (!androidFontResourceName.matches(name)) return ParsedFontFamily()
+        resources.add(name)
+
+        val weightExpr = PsiExpressionUtils.findArgumentExpression(font, "weight", positionalIndex = 1)
+        val entryWeight = if (weightExpr == null) NORMAL_FONT_WEIGHT else extractFontWeight(weightExpr)
+        if (entryWeight != null) {
+            weights.add(entryWeight)
+        } else {
+            allWeightsKnown = false
         }
     }
+    return ParsedFontFamily(
+        resources = resources,
+        weights = if (allWeightsKnown && weights.isNotEmpty()) weights else null
+    )
 }
 
 private val androidFontResourceName = Regex("[a-z][a-z0-9_]*")

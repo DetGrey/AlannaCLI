@@ -41,7 +41,7 @@ object ComposeModifierParser {
      * Modifiers that start the painted area of an element. Padding before the first of them, as in
      * `Modifier.padding(8.dp).border(...)`, lies outside that area and is read as margin.
      */
-    private val PAINT_MODIFIERS: Set<String> = setOf("background", "border", "clip")
+    private val PAINT_MODIFIERS: Set<String> = setOf("background", "border", "clip", "maskClip")
 
     /**
      * Parses the modifier chain from the given composable [call], if present.
@@ -303,7 +303,7 @@ object ComposeModifierParser {
                 if (shapeRadius != null) state.cornerRadius = shapeRadius
             }
             "clipToBounds" -> state.clipsContent = true
-            "clip" -> state.cornerRadius = parseClip(call, themeTokens)
+            "clip", "maskClip" -> state.cornerRadius = parseClip(call, themeTokens)
             "shadow" -> {
                 val value = PsiExpressionUtils.findArgumentExpression(call, "elevation", 0)
                 state.elevation = ComposeValueParser.extractDp(value, localDeclarations)

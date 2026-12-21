@@ -2,6 +2,7 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeAlignmentParser
 import alanna.compose.parser.ComposeArrangementParser
+import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.ParsedArrangement
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
@@ -12,8 +13,11 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.Spacing
 import alanna.core.ir.knownOrUnknown
+import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -36,11 +40,13 @@ class LazyListHandler : ComposableCallHandler {
         "LazyVerticalGrid",
         "LazyHorizontalGrid",
         "LazyVerticalStaggeredGrid",
-        "LazyHorizontalStaggeredGrid"
+        "LazyHorizontalStaggeredGrid",
+        "HorizontalMultiBrowseCarousel",
+        "HorizontalUncontainedCarousel"
     )
 
     /**
-     * Reads a lazy list or grid, including placement, content padding, and item templates.
+     * Reads a lazy list, grid, or Material 3 carousel, including placement, content padding, and item templates.
      */
     override fun handle(
         call: KtCallExpression,
@@ -49,6 +55,9 @@ class LazyListHandler : ComposableCallHandler {
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
+        if (calleeName in CAROUSEL_CALLEES) {
+            return listOf(parseCarousel(calleeName, call, location, context))
+        }
 
         val isVertical = calleeName in VERTICAL_CALLEES
         val isGrid = calleeName in GRID_CALLEES
@@ -179,7 +188,49 @@ class LazyListHandler : ComposableCallHandler {
         return context.extractNodesFromBlock(slot.body, slot.callerContext.copy(inLazyListScope = true))
     }
 
+    /**
+     * Reads `HorizontalMultiBrowseCarousel` or `HorizontalUncontainedCarousel` as a horizontal
+     * scrollable container whose item lambda is wrapped in a [RepeatNode].
+     */
+    private fun parseCarousel(
+        calleeName: String,
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): ContainerNode {
+        val spacingArg = PsiExpressionUtils.findArgument(call, "itemSpacing")
+        val spacing = if (spacingArg == null) {
+            IrValue.Known(Spacing.Uniform(0f))
+        } else {
+            val dp = ComposeValueParser.extractDp(spacingArg.getArgumentExpression(), context.effectiveDeclarations).knownValue()
+            dp?.let { IrValue.Known(Spacing.Uniform(it)) } ?: IrValue.Unknown("Carousel itemSpacing could not be read")
+        }
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations)
+        val itemNodes = HandlerExtractionUtils.extractChildren(call, context)
+        val children = if (itemNodes.isEmpty()) {
+            emptyList()
+        } else {
+            listOf(RepeatNode(nodes = itemNodes, count = IrValue.Unknown("Carousel item count is dynamic"), sourceLocation = location))
+        }
+        return ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            spacing = spacing,
+            spacingLocations = listOfNotNull(spacingArg?.let { context.locateInFile(it) }),
+            scrollContentInsets = contentPadding,
+            children = children,
+            sourceLocation = location,
+            name = calleeName,
+            isScrollable = true,
+            isLazyContainer = true,
+            role = ContainerRole.LAZY_LIST
+        )
+    }
+
     private companion object {
+        val CAROUSEL_CALLEES: Set<String> = setOf(
+            "HorizontalMultiBrowseCarousel",
+            "HorizontalUncontainedCarousel"
+        )
         val VERTICAL_CALLEES: Set<String> = setOf(
             "LazyColumn",
             "LazyVerticalGrid",

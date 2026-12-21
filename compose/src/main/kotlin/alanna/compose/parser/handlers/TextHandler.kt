@@ -176,24 +176,31 @@ class TextHandler : ComposableCallHandler {
         textAlign: IrValue<TextAlign>,
         location: SourceLocation,
         fontFamily: String?
-    ): TextNode = TextNode(
-        text = preview,
-        fontSizeSp = resolveFontSize(finalStyle),
-        fontWeight = finalStyle.fontWeight.knownOrUnknown("Font weight could not be read"),
-        color = finalStyle.color.knownOrUnknown("Text color could not be read"),
-        textAlign = textAlign,
-        sourceLocation = location,
-        name = "Text",
-        textSourceKind = sourceKind,
-        typographyRole = role,
-        maxLines = maxLines,
-        overflow = overflow,
-        hardcodedFontSizeDp = finalStyle.hardcodedFontSizeDp,
-        possibleFontWeights = finalStyle.possibleFontWeights,
-        possibleFontSizesSp = finalStyle.possibleFontSizesSp,
-        fontFamily = fontFamily?.let { IrValue.Known(it) } ?: IrValue.Absent,
-        lineHeightSp = finalStyle.lineHeightSp?.let { IrValue.Known(it) } ?: IrValue.Absent
-    )
+    ): TextNode {
+        val effectivePossibleWeights = finalStyle.possibleFontWeights
+            .map(finalStyle::effectiveFontWeight)
+            .toSortedSet()
+        val effectiveWeight = effectivePossibleWeights.singleOrNull()
+            ?: finalStyle.fontWeight?.let(finalStyle::effectiveFontWeight)
+        return TextNode(
+            text = preview,
+            fontSizeSp = resolveFontSize(finalStyle),
+            fontWeight = effectiveWeight.knownOrUnknown("Font weight could not be read"),
+            color = finalStyle.color.knownOrUnknown("Text color could not be read"),
+            textAlign = textAlign,
+            sourceLocation = location,
+            name = "Text",
+            textSourceKind = sourceKind,
+            typographyRole = role,
+            maxLines = maxLines,
+            overflow = overflow,
+            hardcodedFontSizeDp = finalStyle.hardcodedFontSizeDp,
+            possibleFontWeights = if (effectivePossibleWeights.size > 1) effectivePossibleWeights else emptySet(),
+            possibleFontSizesSp = finalStyle.possibleFontSizesSp,
+            fontFamily = fontFamily?.let { IrValue.Known(it) } ?: IrValue.Absent,
+            lineHeightSp = finalStyle.lineHeightSp?.let { IrValue.Known(it) } ?: IrValue.Absent
+        )
+    }
 
     /**
      * Extracts deduplicated branch `(preview, TextSourceKind)` pairs when [expression] resolves to an

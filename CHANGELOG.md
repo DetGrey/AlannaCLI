@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `TooltipHandler` for `TooltipBox` (emitting anchor content in flow and `tooltip` as an optional overlay), `RichTooltip` (12dp corners), and `PlainTooltip` (4dp corners).
 - `DialogHandler` (renamed from `AlertDialogHandler`) now supports `Dialog`, `BasicAlertDialog`, `DatePickerDialog`, and `TimePickerDialog` as overlay containers (`isOverlay = true`), extracts the `icon` slot on `AlertDialog`, and applies Material 3 defaults (24dp padding, 28dp corners, and `surfaceContainerHigh` background on `AlertDialog`; 28dp corners and `surfaceContainerHigh` on picker dialogs).
 - `ScaffoldHandler` now supports `BottomSheetScaffold`, extracting `topBar`, primary `content`, and `sheetContent` as an overlay.
+- `LazyListHandler` now supports `HorizontalMultiBrowseCarousel` and `HorizontalUncontainedCarousel` (`itemSpacing`, `contentPadding`, and `RepeatNode` item templates), and `Modifier.maskClip(...)` is parsed as a corner-radius clip modifier.
+- `TextFieldHandler` now supports `SecureTextField` and `OutlinedSecureTextField` (with outline border default on `OutlinedSecureTextField`).
+- `VisualLeafHandler` now supports `VerticalDragHandle` (`4dp x 48dp`, `48dp` touch target) and Material 3 picker controls (`TimeInput`, `TimePicker`, `DatePicker`, `DateRangePicker`) as `LeafKind.CONTROL`.
 
 ### Fixed
 
@@ -28,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Undecorated padded single-child inner Figma wrappers (such as Design Kit `State-layer` or `Content` frames inside a zero-padded styled component) are folded into their outer container in `:diff` with combined padding when paired against a flat Compose component, while preserving 2-layer Figma-vs-Compose pairs.
 - A single neutral, zero-padded Figma flow wrapper (such as a top-level `Content` frame sitting alongside `ABSOLUTE` overlays) is unwrapped in `:diff` when Compose supplies multiple flat flow siblings, preventing the first flow child from pairing with the entire wrapper.
 - Empty coextensive first-child Figma surface frames (such as Design Kit `Shape` frames supplying a border or fill) are now treated as the parent container's surface style in `:figma` alongside `RECTANGLE` and `ELLIPSE` background shapes.
+- `ComposeTypographyParser` and `TextHandler` now resolve the weights declared in `FontFamily(Font(..., weight = ...))` and map requested weights below `600` (such as Material 3's inherited `500` on a `400`-only font family) to the nearest available weight in the family, avoiding false `FONT_WEIGHT_MISMATCH` errors when Android renders `400`.
 - `MediumTopAppBar` and `LargeTopAppBar` are now modeled as two-row `VERTICAL` containers (an upper horizontal action row for `navigationIcon` and `actions`, followed by `title`) with Material 3 heights of 112dp and 152dp.
 - `ExtendedFloatingActionButton` with `text` and `icon` slots now extracts both `icon` and `text` in visual order with Material 3's 12dp gap instead of dropping one slot.
 
