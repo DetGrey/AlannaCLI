@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-21
+
 ### Added
 
 - `alanna fetch <figma-target> <file.json>` saves a Figma frame as a local JSON file that `alanna check` can read, so `curl` is no longer needed. It always fetches the frame live from Figma, does not read or write the cache, creates missing folders and replaces an existing file.
