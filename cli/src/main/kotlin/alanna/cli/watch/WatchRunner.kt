@@ -146,7 +146,7 @@ class WatchRunner(
     }
 
     /**
-     * Keeps the notice in the watch header and redraws an existing ANSI frame without revalidating.
+     * Keeps the notice at the end of the watch frame and redraws an existing ANSI frame without revalidating.
      *
      * @param notice The completed check's message for this session.
      */
@@ -238,10 +238,11 @@ class WatchRunner(
         synchronized(terminalOutputLock) {
             if (terminalOutputClosed) return
             val header = formatTerminalBanner()
+            // The notice comes after the report, so the findings are read first.
             val frame = {
                 out(header)
-                emitUpdateNotice()
                 renderReport()
+                emitUpdateNotice()
             }
             lastTerminalFrame = frame
             frame()
@@ -249,7 +250,7 @@ class WatchRunner(
     }
 
     /**
-     * Prints the session notice under the header, or just once when the terminal keeps its history.
+     * Prints the session notice after the report, or just once when the terminal keeps its history.
      */
     private fun emitUpdateNotice() {
         val notice = updateNotice ?: return

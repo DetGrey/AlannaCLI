@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- In `alanna check --watch` with colours, the update notice is shown after the report instead of between the header and the report, so the findings come first.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added

@@ -106,10 +106,10 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
     }
 
     /**
-     * Verifies that a late notice redraws the last report and stays below the next watch header.
+     * Verifies that a late notice redraws the last report and stays after the report in the next frame.
      */
     @Test
-    fun `keeps an update notice below the ANSI watch header across redraws`(@TempDir tempDir: Path) {
+    fun `keeps an update notice after the ANSI watch report across redraws`(@TempDir tempDir: Path) {
         val sourceFile = Files.writeString(tempDir.resolve("Screen.kt"), "fun Screen() {}")
         val orchestrator = FakeWatchOrchestrator(
             outcomes = ArrayDeque(listOf(sampleSuccess(sourceFile), sampleSuccess(sourceFile)))
@@ -122,7 +122,7 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
         ).use { runner ->
             runner.runValidationCycle(isInitialRun = true)
             val (header, report) = output.toList()
-            val expectedFrame = listOf(header, notice, report)
+            val expectedFrame = listOf(header, report, notice)
 
             runner.showUpdateNotice(notice)
             assertEquals(expectedFrame, output.drop(2))
