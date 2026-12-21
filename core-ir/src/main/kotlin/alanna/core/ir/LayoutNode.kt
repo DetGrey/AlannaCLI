@@ -182,6 +182,7 @@ enum class LeafKind {
     ICON,
     DIVIDER,
     IMAGE,
+    CONTROL,
     GENERIC
 }
 

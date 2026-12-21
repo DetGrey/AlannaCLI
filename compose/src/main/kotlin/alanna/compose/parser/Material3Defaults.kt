@@ -109,6 +109,9 @@ internal object Material3Defaults {
 
         /** End padding of `ExtendedFloatingActionButton` with `text` and `icon`, after the text. */
         const val EXTENDED_TEXT_END_PADDING_DP: Float = 20f
+
+        /** Gap between the icon and label in `ExtendedFloatingActionButton` (`ExtendedFabIconPadding`). */
+        const val EXTENDED_ICON_SPACING_DP: Float = 12f
     }
 
     /** `Card`, `ElevatedCard` and `OutlinedCard` (`CardDefaults.shape`). */
@@ -129,9 +132,11 @@ internal object Material3Defaults {
         const val MIN_HEIGHT_DP: Float = 32f
     }
 
-    /** `TopAppBar` with a one-line title (`AppBarSmallTokens.ContainerHeight`). */
+    /** `TopAppBar`, `MediumTopAppBar`, and `LargeTopAppBar` (`AppBarSmallTokens`, `AppBarMediumTokens`, `AppBarLargeTokens`). */
     object TopAppBar {
         const val HEIGHT_DP: Float = 64f
+        const val MEDIUM_HEIGHT_DP: Float = 112f
+        const val LARGE_HEIGHT_DP: Float = 152f
     }
 
     /** `Icon` without a size modifier whose painter has no size of its own (`SmallIconButtonTokens.IconSize`). */
@@ -199,6 +204,9 @@ internal object Material3Defaults {
 
         /** Minimum height with both an icon and a text. */
         const val ICON_AND_TEXT_MIN_HEIGHT_DP: Float = 72f
+
+        /** Default start and end edge padding of scrollable tab rows (`TabRowDefaults.ScrollableTabRowEdgeStartPadding`). */
+        const val SCROLLABLE_EDGE_PADDING_DP: Float = 52f
     }
 
     /** `Snackbar` (`Snackbar.kt`, `SnackbarTokens`). */

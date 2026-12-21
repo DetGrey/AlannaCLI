@@ -205,7 +205,7 @@ class ChoiceBranchSelector(
         for (node in nodes) {
             val hasContent = when (node) {
                 is TextNode -> true
-                is LeafNode -> node.kind == LeafKind.ICON || node.kind == LeafKind.IMAGE
+                is LeafNode -> node.kind == LeafKind.ICON || node.kind == LeafKind.IMAGE || node.kind == LeafKind.CONTROL
                 is ContainerNode -> containsVisualContent(node.children, remainingDepth - 1)
                 is RepeatNode -> containsVisualContent(node.nodes, remainingDepth - 1)
                 is ChoiceNode -> node.branches.any { containsVisualContent(it.nodes, remainingDepth - 1) }

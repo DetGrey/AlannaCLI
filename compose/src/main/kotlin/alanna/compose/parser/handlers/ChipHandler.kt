@@ -32,9 +32,12 @@ class ChipHandler : ComposableCallHandler {
 
     override val supportedCallees: Set<String> = setOf(
         "AssistChip",
+        "ElevatedAssistChip",
         "FilterChip",
+        "ElevatedFilterChip",
         "InputChip",
-        "SuggestionChip"
+        "SuggestionChip",
+        "ElevatedSuggestionChip"
     )
 
     /**
@@ -147,6 +150,7 @@ class ChipHandler : ComposableCallHandler {
      * @return The default border, [IrValue.Absent] for a selected chip, or unknown for a variable state.
      */
     private fun defaultBorderForChip(call: KtCallExpression, calleeName: String): IrValue<BorderStroke> {
+        if (calleeName in ELEVATED_CHIPS) return IrValue.Absent
         val unselected = IrValue.Known(BorderStroke(Material3Defaults.Outline.WIDTH_DP, ColorValue.TokenRef(Material3Defaults.Outline.COLOR)))
         if (calleeName !in SELECTABLE_CHIPS) return unselected
         return when (PsiExpressionUtils.findArgumentExpression(call, "selected")?.text) {
@@ -159,6 +163,8 @@ class ChipHandler : ComposableCallHandler {
     private companion object {
         /** Chips whose border depends on the `selected` argument. */
         val SELECTABLE_CHIPS: Set<String> = setOf("FilterChip", "InputChip")
+        /** Elevated Material 3 chips, which use elevation instead of an outline border. */
+        val ELEVATED_CHIPS: Set<String> = setOf("ElevatedAssistChip", "ElevatedFilterChip", "ElevatedSuggestionChip")
         val MIN_HEIGHT_VERTICAL_INSET_UNKNOWN: IrValue<DimensionValue> =
             IrValue.Unknown("Material chip centres its content in a ${Material3Defaults.Chip.MIN_HEIGHT_DP.toInt()}dp minimum height")
     }

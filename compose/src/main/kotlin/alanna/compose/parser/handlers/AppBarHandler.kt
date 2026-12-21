@@ -50,11 +50,68 @@ class AppBarHandler : ComposableCallHandler {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         if (calleeName !in supportedCallees) return emptyList()
 
-        return if (isTopAppBar(calleeName)) {
-            handleTopAppBar(calleeName, call, location, context)
-        } else {
-            handleBottomBar(calleeName, call, location, context)
+        return when {
+            calleeName in TWO_ROW_TOP_APP_BARS -> handleTwoRowTopAppBar(calleeName, call, location, context)
+            isTopAppBar(calleeName) -> handleTopAppBar(calleeName, call, location, context)
+            else -> handleBottomBar(calleeName, call, location, context)
         }
+    }
+
+    /**
+     * Maps `MediumTopAppBar` (112dp) and `LargeTopAppBar` (152dp) into a two-row vertical
+     * container: an upper horizontal action row (`navigationIcon` and `actions`) followed by the
+     * expanded `title` row below.
+     */
+    private fun handleTwoRowTopAppBar(
+        calleeName: String,
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val navIcons = HandlerExtractionUtils.extractSlot(call, "navigationIcon", context)
+        val actions = HandlerExtractionUtils.extractSlot(call, "actions", context)
+        val title = HandlerExtractionUtils.extractSlot(call, "title", context)
+
+        val children = buildList {
+            if (navIcons.isNotEmpty() || actions.isNotEmpty()) {
+                add(
+                    ContainerNode(
+                        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                        spacing = IrValue.Unknown("Material TopAppBar action row spacing is managed by Material 3"),
+                        alignment = Alignment(
+                            primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN),
+                            counter = IrValue.Known(CounterAlignment.CENTER)
+                        ),
+                        children = navIcons + actions,
+                        sourceLocation = location,
+                        name = "${calleeName}ActionRow",
+                        constraints = FULL_WIDTH_DEFAULT_CONSTRAINTS
+                    )
+                )
+            }
+            addAll(title)
+        }
+
+        val heightDp = if (calleeName == "MediumTopAppBar") {
+            Material3Defaults.TopAppBar.MEDIUM_HEIGHT_DP
+        } else {
+            Material3Defaults.TopAppBar.LARGE_HEIGHT_DP
+        }
+        return listOf(
+            ContainerNode(
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
+                spacing = IrValue.Unknown("Material TopAppBar vertical row spacing is managed by Material 3"),
+                padding = IrValue.Unknown("Material TopAppBar padding is managed by Material 3"),
+                children = children,
+                sourceLocation = location,
+                name = calleeName,
+                role = ContainerRole.TOP_APP_BAR,
+                constraints = SizingConstraints(
+                    horizontal = IrValue.Known(SizingRule.FILL()),
+                    vertical = IrValue.Known(SizingRule.FIXED(heightDp))
+                )
+            )
+        )
     }
 
     private fun isTopAppBar(calleeName: String): Boolean =
@@ -170,6 +227,7 @@ class AppBarHandler : ComposableCallHandler {
     }
 
     private companion object {
+        val TWO_ROW_TOP_APP_BARS: Set<String> = setOf("MediumTopAppBar", "LargeTopAppBar")
         val FULL_WIDTH_DEFAULT_CONSTRAINTS = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
         val SMALL_TOP_APP_BAR_CONSTRAINTS = SizingConstraints(
             horizontal = IrValue.Known(SizingRule.FILL()),

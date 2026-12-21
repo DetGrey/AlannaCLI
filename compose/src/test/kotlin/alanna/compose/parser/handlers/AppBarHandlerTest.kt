@@ -34,14 +34,12 @@ class AppBarHandlerTest {
     private val handler = AppBarHandler()
 
     /**
-     * Checks that the handler transforms TopAppBar variants into horizontal container with sequential navigation, title, and actions.
+     * Checks that the handler transforms single-row TopAppBar variants into horizontal container with sequential navigation, title, and actions.
      */
     @ParameterizedTest(name = "transforms {0} with primary alignment {1}")
     @CsvSource(
         "CenterAlignedTopAppBar, SPACE_BETWEEN",
-        "TopAppBar, START",
-        "MediumTopAppBar, START",
-        "LargeTopAppBar, START"
+        "TopAppBar, START"
     )
     fun `transforms TopAppBar variants into horizontal container with sequential navigation, title, and actions`(
         calleeName: String,
@@ -74,12 +72,7 @@ class AppBarHandlerTest {
         assertEquals(calleeName, bar.name)
         assertEquals(LayoutDirection.HORIZONTAL, bar.direction.knownValue())
         assertEquals(IrValue.Known(SizingRule.FILL()), bar.constraints.horizontal)
-        val expectedVertical = if (calleeName == "TopAppBar" || calleeName == "CenterAlignedTopAppBar") {
-            IrValue.Known(SizingRule.FIXED(64f))
-        } else {
-            IrValue.Absent
-        }
-        assertEquals(expectedVertical, bar.constraints.vertical)
+        assertEquals(IrValue.Known(SizingRule.FIXED(64f)), bar.constraints.vertical)
         assertEquals(Alignment(primary = IrValue.Known(expectedPrimary), counter = IrValue.Known(CounterAlignment.CENTER)), bar.alignment)
         assertEquals(3, bar.children.size)
 
@@ -90,6 +83,56 @@ class AppBarHandlerTest {
         assertEquals("Icon", navIcon.name)
         assertEquals("App Title", titleText.text)
         assertEquals("Icon", actionIcon.name)
+    }
+
+    /**
+     * Verifies that `MediumTopAppBar` and `LargeTopAppBar` map into two-row vertical containers
+     * with an upper horizontal action row, expanded title below, and Material 3 heights (112dp / 152dp).
+     */
+    @ParameterizedTest(name = "transforms {0} into two-row vertical bar with height {1}dp")
+    @CsvSource(
+        "MediumTopAppBar, 112.0",
+        "LargeTopAppBar, 152.0"
+    )
+    fun `transforms MediumTopAppBar and LargeTopAppBar into two-row vertical container`(
+        calleeName: String,
+        expectedHeightDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "${calleeName}Screen.kt",
+            """
+            package test
+            import androidx.compose.material3.$calleeName
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ${calleeName}Screen() {
+                $calleeName(
+                    navigationIcon = { Icon() },
+                    title = { Text("Expanded Title") },
+                    actions = { Icon() }
+                )
+            }
+            """
+        )
+
+        val bar = assertIs<ContainerNode>(root)
+        assertEquals(calleeName, bar.name)
+        assertEquals(LayoutDirection.VERTICAL, bar.direction.knownValue())
+        assertEquals(IrValue.Known(SizingRule.FILL()), bar.constraints.horizontal)
+        assertEquals(IrValue.Known(SizingRule.FIXED(expectedHeightDp)), bar.constraints.vertical)
+        assertEquals(2, bar.children.size)
+
+        val actionRow = assertIs<ContainerNode>(bar.children[0])
+        assertEquals(LayoutDirection.HORIZONTAL, actionRow.direction.knownValue())
+        assertEquals(2, actionRow.children.size)
+        val title = assertIs<TextNode>(bar.children[1])
+        assertEquals("Expanded Title", title.text)
     }
 
     /**

@@ -72,4 +72,47 @@ class TabHandlerTest {
             row.direction to row.children.map { it.constraints.weight.knownValue()?.value?.knownValue() }
         )
     }
+
+    /**
+     * Verifies that fixed tab row variants distribute equal weight across tabs.
+     */
+    @ParameterizedTest(name = "{0} gives each tab equal weight")
+    @org.junit.jupiter.params.provider.ValueSource(strings = ["TabRow", "PrimaryTabRow", "SecondaryTabRow"])
+    fun `gives each tab equal weight across fixed tab row variants`(
+        calleeName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val row = transform(psi, tempDir, """
+            $calleeName(selectedTabIndex = 0) {
+                Tab(selected = true, onClick = {}, text = { Text("Week") })
+                Tab(selected = false, onClick = {}, text = { Text("Month") })
+            }
+        """)
+
+        assertEquals(calleeName, row.name)
+        assertEquals(listOf(1f, 1f), row.children.map { it.constraints.weight.knownValue()?.value?.knownValue() })
+    }
+
+    /**
+     * Verifies that scrollable tab row variants preserve natural tab widths and read explicit edgePadding.
+     */
+    @ParameterizedTest(name = "{0} preserves natural tab width and reads edgePadding")
+    @org.junit.jupiter.params.provider.ValueSource(strings = ["ScrollableTabRow", "PrimaryScrollableTabRow", "SecondaryScrollableTabRow"])
+    fun `preserves natural tab widths and reads edgePadding on scrollable tab rows`(
+        calleeName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val row = transform(psi, tempDir, """
+            $calleeName(selectedTabIndex = 0, edgePadding = 16.dp) {
+                Tab(selected = true, onClick = {}, text = { Text("All") })
+                Tab(selected = false, onClick = {}, text = { Text("Favorites") })
+            }
+        """)
+
+        assertEquals(calleeName, row.name)
+        assertEquals(listOf<Float?>(null, null), row.children.map { it.constraints.weight.knownValue()?.value?.knownValue() })
+        assertEquals(16f to 16f, row.padding.knownValue()?.let { it.startDp to it.endDp })
+    }
 }

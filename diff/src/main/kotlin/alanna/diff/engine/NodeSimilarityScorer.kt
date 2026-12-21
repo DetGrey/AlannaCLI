@@ -125,6 +125,8 @@ object NodeSimilarityScorer {
         return when (figma) {
             is TextNode if compose is TextNode -> compareTextSiblings(figma, compose, hints)
             is ContainerNode if compose is ContainerNode -> compareContainers(figma, compose)
+            is ContainerNode if isControlAgainstContainer(figma, compose) ->
+                compareControlWithContainer(figma, compose as LeafNode)
             is LeafNode if compose is LeafNode -> compareLeaves(figma, compose)
             else -> SiblingMatchEvidence.INCOMPATIBLE_TYPES
         }
@@ -504,7 +506,8 @@ object NodeSimilarityScorer {
         when (val compose = asShapeLeafFor(figma, compose)) {
         is ContainerNode -> figma is ContainerNode
         is TextNode -> figma is TextNode
-        is LeafNode -> figma is LeafNode && isCompatibleLeafKind(figma.kind, compose.kind)
+        is LeafNode -> (figma is LeafNode && isCompatibleLeafKind(figma.kind, compose.kind)) ||
+            isControlAgainstContainer(figma, compose)
         is ChoiceNode, is RepeatNode -> hasCompatibleRepresentative(figma, compose)
     }
 
@@ -546,7 +549,11 @@ object NodeSimilarityScorer {
     ): Int = when (val compose = asShapeLeafFor(figma, compose)) {
         is ContainerNode -> if (figma is ContainerNode) scoreContainers(figma, compose, depth) else 0
         is TextNode -> if (figma is TextNode) scoreTexts(figma, compose) else 0
-        is LeafNode -> if (figma is LeafNode) scoreLeaves(figma, compose) else 0
+        is LeafNode -> when {
+            figma is LeafNode -> scoreLeaves(figma, compose)
+            isControlAgainstContainer(figma, compose) -> scoreControlAgainstContainer(figma as ContainerNode, compose)
+            else -> 0
+        }
         is ChoiceNode -> scoreChoiceAgainstSingle(figma, compose, depth)
         is RepeatNode -> {
             val head = compose.nodes.firstOrNull()
@@ -975,11 +982,45 @@ object NodeSimilarityScorer {
         )
     }
 
+    /**
+     * Returns true when [compose] is an atomic selection control (`Switch`, `Checkbox`, `RadioButton`)
+     * and [figma] is a non-textual component/frame container representing that control.
+     */
+    private fun isControlAgainstContainer(figma: LayoutNode, compose: LayoutNode): Boolean =
+        compose is LeafNode &&
+            compose.kind == LeafKind.CONTROL &&
+            figma is ContainerNode &&
+            !hasTextDescendant(figma)
+
+    private fun compareControlWithContainer(figma: ContainerNode, compose: LeafNode): SiblingMatchEvidence {
+        val nameMatch = compareNames(figma.name, compose.name)
+        return if (nameMatch == SiblingMatchEvidence.NAME_MATCH) {
+            SiblingMatchEvidence.TEXT_OR_KIND_MATCH_WITH_NAME
+        } else {
+            SiblingMatchEvidence.TEXT_OR_KIND_MATCH
+        }
+    }
+
+    private fun scoreControlAgainstContainer(figma: ContainerNode, compose: LeafNode): Int {
+        val nameBonus = if (compareNames(figma.name, compose.name) == SiblingMatchEvidence.NAME_MATCH) 8 else 0
+        return MIN_UNORDERED_LEAF_OR_TEXT_SCORE + nameBonus
+    }
+
+    private fun hasTextDescendant(container: ContainerNode, remainingDepth: Int = 4): Boolean {
+        if (remainingDepth <= 0) return false
+        for (child in container.children) {
+            if (child is TextNode) return true
+            if (child is ContainerNode && hasTextDescendant(child, remainingDepth - 1)) return true
+        }
+        return false
+    }
+
     private fun isCompatibleLeafKind(figmaKind: LeafKind, composeKind: LeafKind): Boolean =
         figmaKind == composeKind ||
             figmaKind == LeafKind.GENERIC ||
             composeKind == LeafKind.GENERIC ||
-            (figmaKind == LeafKind.ICON && composeKind == LeafKind.IMAGE)
+            (figmaKind == LeafKind.ICON && composeKind == LeafKind.IMAGE) ||
+            (figmaKind == LeafKind.ICON && composeKind == LeafKind.CONTROL)
 
     /**
      * Returns `true` when [figmaLabel] and [composeLabel] match case-insensitively after removing

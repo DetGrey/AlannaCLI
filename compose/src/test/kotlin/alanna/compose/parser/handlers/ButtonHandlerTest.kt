@@ -495,4 +495,43 @@ class ButtonHandlerTest {
         val inset = button.padding.knownValue()?.layoutDp(PaddingEdge.TOP)?.knownValue()
         assertEquals(48f to 8f, button.constraints.minimumInteractiveSizeDp.knownValue() to inset)
     }
+
+    /**
+     * Verifies that `ExtendedFloatingActionButton` with `text` and `icon` slots extracts the icon
+     * followed by the text with Material 3's 12dp gap regardless of argument order.
+     */
+    @Test
+    fun `extracts icon and text slots with 12dp spacing on ExtendedFloatingActionButton`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ExtendedFabScreen.kt",
+            """
+            package test
+            import androidx.compose.material.icons.Icons
+            import androidx.compose.material.icons.filled.Add
+            import androidx.compose.material3.ExtendedFloatingActionButton
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ExtendedFabScreen() {
+                ExtendedFloatingActionButton(
+                    text = { Text("Create trip") },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    onClick = {}
+                )
+            }
+            """
+        )
+
+        val fab = assertIs<ContainerNode>(root)
+        assertEquals(2, fab.children.size)
+        assertIs<alanna.core.ir.LeafNode>(fab.children[0])
+        assertEquals("Create trip", assertIs<TextNode>(fab.children[1]).text)
+        assertEquals(IrValue.Known(alanna.core.ir.Spacing.Uniform(12f)), fab.spacing)
+    }
 }

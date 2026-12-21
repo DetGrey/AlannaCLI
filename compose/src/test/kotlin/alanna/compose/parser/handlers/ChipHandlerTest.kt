@@ -221,4 +221,21 @@ class ChipHandlerTest {
             listOf(padding.effectiveDp(PaddingEdge.TOP), padding.effectiveDp(PaddingEdge.BOTTOM)).map { it is IrValue.Unknown }
         )
     }
+
+    /**
+     * Verifies that elevated chip variants are extracted with no default outline border.
+     */
+    @ParameterizedTest(name = "{0} emits Absent default border")
+    @ValueSource(
+        strings = [
+            "ElevatedAssistChip(onClick = {}, label = { Text(\"Pick dates\") })",
+            "ElevatedFilterChip(selected = false, onClick = {}, label = { Text(\"Flights\") })",
+            "ElevatedSuggestionChip(onClick = {}, label = { Text(\"Hotel\") })"
+        ]
+    )
+    fun `omits default outline border on elevated chips`(code: String, psi: PsiTestEnvironment) {
+        val chip = handleChip(psi, code)
+
+        assertEquals(IrValue.Absent, chip.style.border)
+    }
 }

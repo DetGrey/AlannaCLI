@@ -364,4 +364,29 @@ class VisualLeafHandlerTest {
         assertIs<IrValue.Unknown>(leaf.constraints.horizontal)
         assertIs<IrValue.Unknown>(leaf.constraints.vertical)
     }
+
+    /**
+     * Verifies that selection controls are emitted as `LeafKind.CONTROL` with unknown visual style
+     * so they can pair against Figma component frames on outer size alone.
+     */
+    @ParameterizedTest(name = "{0} emits LeafKind.CONTROL")
+    @org.junit.jupiter.params.provider.ValueSource(
+        strings = [
+            "Checkbox(checked = true, onCheckedChange = {})",
+            "TriStateCheckbox(state = ToggleableState.On, onClick = {})",
+            "RadioButton(selected = true, onClick = {})",
+            "Switch(checked = false, onCheckedChange = {})"
+        ]
+    )
+    fun `emits LeafKind CONTROL with unknown visual style for selection controls`(
+        code: String,
+        psi: PsiTestEnvironment
+    ) {
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, code, errorTheme).single())
+
+        assertEquals(LeafKind.CONTROL, leaf.kind)
+        assertIs<IrValue.Unknown>(leaf.style.background)
+        assertIs<IrValue.Unknown>(leaf.style.border)
+        assertIs<IrValue.Unknown>(leaf.style.cornerRadius)
+    }
 }

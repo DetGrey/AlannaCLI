@@ -22,6 +22,7 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import org.jetbrains.kotlin.psi.KtCallExpression
 
@@ -69,7 +70,7 @@ class ButtonHandler : ComposableCallHandler {
         if (calleeName !in supportedCallees) return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
-        val rawChildren = HandlerExtractionUtils.extractChildren(call, context)
+        val (rawChildren, buttonSpacing) = extractButtonChildrenAndSpacing(calleeName, call, context)
         val children = constrainIconButtonChildren(calleeName, rawChildren)
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations)
         val buttonPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForButton(calleeName, call)) else contentPadding
@@ -77,6 +78,7 @@ class ButtonHandler : ComposableCallHandler {
         return listOf(
             ContainerNode(
                 direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                spacing = buttonSpacing,
                 alignment = Alignment(
                     primary = IrValue.Known(PrimaryAlignment.CENTER),
                     counter = IrValue.Known(CounterAlignment.CENTER)
@@ -90,6 +92,28 @@ class ButtonHandler : ComposableCallHandler {
                 constraints = defaultConstraintsForButton(calleeName, children)
             )
         )
+    }
+
+    /**
+     * Extracts child nodes and default slot spacing for a button. For `ExtendedFloatingActionButton`
+     * with `text` and `icon` slots, reads `icon` followed by `text` with Material 3's 12dp gap.
+     */
+    private fun extractButtonChildrenAndSpacing(
+        calleeName: String,
+        call: KtCallExpression,
+        context: TransformContext
+    ): Pair<List<LayoutNode>, IrValue<Spacing>> {
+        if (calleeName == "ExtendedFloatingActionButton" && PsiExpressionUtils.findArgument(call, "text") != null) {
+            val iconNodes = HandlerExtractionUtils.extractSlot(call, "icon", context)
+            val textNodes = HandlerExtractionUtils.extractSlot(call, "text", context)
+            val spacing = if (iconNodes.isNotEmpty() && textNodes.isNotEmpty()) {
+                IrValue.Known(Spacing.Uniform(Material3Defaults.Fab.EXTENDED_ICON_SPACING_DP))
+            } else {
+                IrValue.Absent
+            }
+            return (iconNodes + textNodes) to spacing
+        }
+        return HandlerExtractionUtils.extractChildren(call, context) to IrValue.Absent
     }
 
     /**

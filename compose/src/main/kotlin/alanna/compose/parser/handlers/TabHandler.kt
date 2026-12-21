@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
@@ -10,6 +11,7 @@ import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
@@ -18,19 +20,29 @@ import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
- * Call handler for Material 3 tabs: `Tab` and `SecondaryTabRow`, with the defaults of
- * Material 3 1.4.0 (see `docs/material3-defaults.md`).
+ * Call handler for Material 3 tabs: `Tab`, fixed tab rows (`TabRow`, `PrimaryTabRow`,
+ * `SecondaryTabRow`), and scrollable tab rows (`ScrollableTabRow`, `PrimaryScrollableTabRow`,
+ * `SecondaryScrollableTabRow`), with the defaults of Material 3 1.4.0 (see `docs/material3-defaults.md`).
  * - `Tab(selected, onClick, text = { ... }, icon = { ... })` is a centred column of the icon and
  *   the text. The text has 16dp at each side, and the tab is at least 48dp tall, or 72dp with both
  *   an icon and a text. A `Tab` with a content lambda is a centred column of that content.
- * - `SecondaryTabRow(selectedTabIndex) { ... }` is a row that gives each tab the same width.
+ * - Fixed tab rows split the available width equally between tabs (weight 1 each).
+ * - Scrollable tab rows preserve each tab's natural width and apply `edgePadding` (default 52dp).
  *
  * The tab text style (`titleSmall`) is not applied, because Alanna does not pass a provided text
- * style on to `Text`. `PrimaryTabRow` and `TabRow` are not read.
+ * style on to `Text`. The indicator and divider are drawn on top and are not read.
  */
 class TabHandler : ComposableCallHandler {
 
-    override val supportedCallees: Set<String> = setOf("Tab", "SecondaryTabRow")
+    override val supportedCallees: Set<String> = setOf(
+        "Tab",
+        "TabRow",
+        "PrimaryTabRow",
+        "SecondaryTabRow",
+        "ScrollableTabRow",
+        "PrimaryScrollableTabRow",
+        "SecondaryScrollableTabRow"
+    )
 
     /**
      * Reads a tab or a tab row into a container.
@@ -39,10 +51,14 @@ class TabHandler : ComposableCallHandler {
         call: KtCallExpression,
         location: SourceLocation,
         context: TransformContext
-    ): List<LayoutNode> = when (PsiExpressionUtils.extractIdentifierName(call)) {
-        "Tab" -> listOf(parseTab(call, location, context))
-        "SecondaryTabRow" -> listOf(parseTabRow(call, location, context))
-        else -> emptyList()
+    ): List<LayoutNode> {
+        val callee = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
+        return when (callee) {
+            "Tab" -> listOf(parseTab(call, location, context))
+            in FIXED_TAB_ROWS -> listOf(parseTabRow(callee, call, location, context, scrollable = false))
+            in SCROLLABLE_TAB_ROWS -> listOf(parseTabRow(callee, call, location, context, scrollable = true))
+            else -> emptyList()
+        }
     }
 
     /**
@@ -88,24 +104,60 @@ class TabHandler : ComposableCallHandler {
     }
 
     /**
-     * Reads `SecondaryTabRow(selectedTabIndex, tabs = { ... })`. The row is as wide as its parent and
-     * splits that width equally between the tabs, so each tab gets weight 1. The indicator and the
-     * divider are drawn on top and are not read.
+     * Reads a fixed or scrollable Material 3 tab row (`tabs = { ... }`). Fixed rows split the
+     * parent's width equally across tabs; scrollable rows preserve natural tab widths and apply
+     * `edgePadding` (defaulting to Material 3's 52dp start/end inset).
      */
-    private fun parseTabRow(call: KtCallExpression, location: SourceLocation, context: TransformContext): ContainerNode {
+    private fun parseTabRow(
+        calleeName: String,
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext,
+        scrollable: Boolean
+    ): ContainerNode {
         val tabs = PsiExpressionUtils.findLambda(call, "tabs")?.bodyExpression
             ?.let { context.extractNodesFromBlock(it, context) }
             ?: HandlerExtractionUtils.extractSlot(call, "tabs", context)
+        val children = if (scrollable) tabs else tabs.map(HandlerExtractionUtils::fillFreeWidth)
+        val padding = if (scrollable) extractScrollableEdgePadding(call, context) else IrValue.Known(PaddingValues())
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = padding,
             alignment = Alignment(counter = IrValue.Known(CounterAlignment.CENTER)),
-            children = tabs.map(HandlerExtractionUtils::fillFreeWidth),
+            children = children,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
                 vertical = IrValue.Known(SizingRule.HUG)
             ),
             sourceLocation = location,
-            name = "SecondaryTabRow"
+            name = calleeName
         )
+    }
+
+    /**
+     * Reads `edgePadding` on a scrollable tab row into start/end padding, defaulting to Material 3's
+     * 52dp when omitted.
+     */
+    private fun extractScrollableEdgePadding(call: KtCallExpression, context: TransformContext): IrValue<PaddingValues> {
+        val edgeExpr = PsiExpressionUtils.findArgumentExpression(call, "edgePadding")
+            ?: return IrValue.Known(
+                PaddingValues(
+                    startDp = Material3Defaults.Tab.SCROLLABLE_EDGE_PADDING_DP,
+                    endDp = Material3Defaults.Tab.SCROLLABLE_EDGE_PADDING_DP
+                )
+            )
+        val edgeDim = ComposeValueParser.extractDimension(edgeExpr, context.effectiveDeclarations)
+            ?: return IrValue.Unknown("Scrollable tab row edgePadding could not be read")
+        val edgeValue = IrValue.Known(edgeDim)
+        return IrValue.Known(
+            PaddingValues()
+                .withContribution(PaddingEdge.START, edgeValue)
+                .withContribution(PaddingEdge.END, edgeValue)
+        )
+    }
+
+    private companion object {
+        val FIXED_TAB_ROWS: Set<String> = setOf("TabRow", "PrimaryTabRow", "SecondaryTabRow")
+        val SCROLLABLE_TAB_ROWS: Set<String> = setOf("ScrollableTabRow", "PrimaryScrollableTabRow", "SecondaryScrollableTabRow")
     }
 }

@@ -10,8 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `ChoiceBranch` in `:core-ir` has an optional `isLoading: Boolean = false` field so Compose can mark loading branches (`if (uiState.isLoading)`, `is UiState.Loading`) without breaking older IR caches.
+- `LeafKind.CONTROL` in `:core-ir` for atomic Material 3 selection controls (`Switch`, `Checkbox`, `TriStateCheckbox`, `RadioButton`), allowing them to pair against Figma component frames on outer size without emitting `NODE_TYPE_MISMATCH` or descending into internal Figma sublayers.
+- `TabHandler` now supports `TabRow`, `PrimaryTabRow`, `ScrollableTabRow`, `PrimaryScrollableTabRow`, and `SecondaryScrollableTabRow` in addition to `SecondaryTabRow`. Fixed tab rows distribute width equally across tabs; scrollable tab rows preserve natural tab widths and read `edgePadding` (default 52dp).
+- `ChipHandler` now supports `ElevatedAssistChip`, `ElevatedFilterChip`, and `ElevatedSuggestionChip` (with no default outline border).
 
 ### Fixed
+
+- `MediumTopAppBar` and `LargeTopAppBar` are now modeled as two-row `VERTICAL` containers (an upper horizontal action row for `navigationIcon` and `actions`, followed by `title`) with Material 3 heights of 112dp and 152dp.
+- `ExtendedFloatingActionButton` with `text` and `icon` slots now extracts both `icon` and `text` in visual order with Material 3's 12dp gap instead of dropping one slot.
 
 - `Icon` without a size modifier now reads `android:width` and `android:height` from vector drawables in `res/drawable*/<name>.xml` when using `painterResource(R.drawable.…)` or `vectorResource(…)`, caps direct icon children of Material 3 icon buttons to the 40dp surface, and marks unresolvable painters as unknown instead of assuming 24dp. `Icons.*` keeps 24dp.
 - `TextField` and `OutlinedTextField` with a `label` now model filled states as a vertical `label` + `value` stack (direct `VERTICAL` without icons, or a vertical column between icons), emit a `ChoiceNode` between filled and empty states when `value` is dynamic, mark internal spacing and Material 3 content padding as unknown, and read conditional slot lambdas such as `label = if (label != null) { { Text(label) } } else null`.

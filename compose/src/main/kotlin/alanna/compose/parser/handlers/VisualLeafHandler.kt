@@ -13,6 +13,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCallableReferenceExpression
@@ -65,7 +66,8 @@ class VisualLeafHandler : ComposableCallHandler {
 
         val kind = when (calleeName) {
             "Spacer" -> LeafKind.SPACER
-            "Icon", "Checkbox", "TriStateCheckbox", "RadioButton", "Switch" -> LeafKind.ICON
+            "Icon" -> LeafKind.ICON
+            "Checkbox", "TriStateCheckbox", "RadioButton", "Switch" -> LeafKind.CONTROL
             "Divider", "HorizontalDivider", "VerticalDivider" -> LeafKind.DIVIDER
             "Image" -> LeafKind.IMAGE
             else -> LeafKind.GENERIC
@@ -75,6 +77,11 @@ class VisualLeafHandler : ComposableCallHandler {
             extractIconTint(call, context)
         } else {
             IrValue.Absent
+        }
+        val style = if (kind == LeafKind.CONTROL) {
+            SELECTION_CONTROL_STYLE
+        } else {
+            StyleProperties()
         }
         val constraints = when (calleeName) {
             "HorizontalDivider" -> SizingConstraints(
@@ -97,7 +104,8 @@ class VisualLeafHandler : ComposableCallHandler {
                 tint = tint,
                 name = calleeName,
                 sourceLocation = location,
-                constraints = constraints
+                constraints = constraints,
+                style = style
             )
         )
     }
@@ -300,6 +308,12 @@ class VisualLeafHandler : ComposableCallHandler {
             "TriStateCheckbox" to (Material3Defaults.Checkbox.SIZE_DP to Material3Defaults.Checkbox.SIZE_DP),
             "RadioButton" to (Material3Defaults.RadioButton.SIZE_DP to Material3Defaults.RadioButton.SIZE_DP),
             "Switch" to (Material3Defaults.Switch.WIDTH_DP to Material3Defaults.Switch.HEIGHT_DP)
+        )
+        const val SELECTION_CONTROL_STYLE_REASON = "Selection control visual styling is managed by Material 3"
+        val SELECTION_CONTROL_STYLE = StyleProperties(
+            background = IrValue.Unknown(SELECTION_CONTROL_STYLE_REASON),
+            cornerRadius = IrValue.Unknown(SELECTION_CONTROL_STYLE_REASON),
+            border = IrValue.Unknown(SELECTION_CONTROL_STYLE_REASON)
         )
         val UNSPECIFIED_COLORS = setOf(
             "Color.Unspecified",
