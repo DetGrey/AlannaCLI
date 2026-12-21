@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-21
+
 ### Added
 
 - `ChoiceBranch` in `:core-ir` has an optional `isLoading: Boolean = false` field so Compose can mark loading branches (`if (uiState.isLoading)`, `is UiState.Loading`) without breaking older IR caches.
@@ -34,7 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ComposeTypographyParser` and `TextHandler` now resolve the weights declared in `FontFamily(Font(..., weight = ...))` and map requested weights below `600` (such as Material 3's inherited `500` on a `400`-only font family) to the nearest available weight in the family, avoiding false `FONT_WEIGHT_MISMATCH` errors when Android renders `400`.
 - `MediumTopAppBar` and `LargeTopAppBar` are now modeled as two-row `VERTICAL` containers (an upper horizontal action row for `navigationIcon` and `actions`, followed by `title`) with Material 3 heights of 112dp and 152dp.
 - `ExtendedFloatingActionButton` with `text` and `icon` slots now extracts both `icon` and `text` in visual order with Material 3's 12dp gap instead of dropping one slot.
-
 - `Icon` without a size modifier now reads `android:width` and `android:height` from vector drawables in `res/drawable*/<name>.xml` when using `painterResource(R.drawable.…)` or `vectorResource(…)`, caps direct icon children of Material 3 icon buttons to the 40dp surface, and marks unresolvable painters as unknown instead of assuming 24dp. `Icons.*` keeps 24dp.
 - `TextField` and `OutlinedTextField` with a `label` now model filled states as a vertical `label` + `value` stack (direct `VERTICAL` without icons, or a vertical column between icons), emit a `ChoiceNode` between filled and empty states when `value` is dynamic, mark internal spacing and Material 3 content padding as unknown, and read conditional slot lambdas such as `label = if (label != null) { { Text(label) } } else null`.
 - Loading and contentless skeleton branches in `if`/`when` are deprioritized in `ChoiceBranchSelector` when the Figma target contains real visual content (texts, icons, or images) and the loading branch has no semantic text overlap with it.
