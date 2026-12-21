@@ -51,7 +51,7 @@ jobs:
         run: |
           set +e
           env -u JAVA_HOME HOME="$RUNNER_TEMP/home" ./alanna --version
-          env -u JAVA_HOME HOME="$RUNNER_TEMP/home" ./alanna \
+          env -u JAVA_HOME HOME="$RUNNER_TEMP/home" ./alanna check \
             app/src/main/java/com/example/lifetogether/ui/feature/groceryList/GroceryListScreen.kt \
             figma_designs/planning.json --json --no-cache > report.json
           code=$?

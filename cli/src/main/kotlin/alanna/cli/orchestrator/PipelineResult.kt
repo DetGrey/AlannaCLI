@@ -7,6 +7,7 @@ import alanna.core.ir.dump.toCompilerPrefix
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.NotComparedValue
+import alanna.figma.api.FigmaApiException
 import java.nio.file.Path
 
 /**
@@ -97,7 +98,24 @@ sealed interface PipelineFailure : ValidationResult, DumpIrResult {
      */
     data class FigmaError(
         override val message: String
-    ) : PipelineFailure
+    ) : PipelineFailure {
+        /**
+         * The Figma errors that `alanna check` and `alanna fetch` report with the same text.
+         */
+        companion object {
+            /**
+             * Wraps a token, permission, rate-limit or network error, e.g.
+             * `Figma API error: Figma API token is missing. ...`.
+             */
+            fun fromApiError(error: FigmaApiException): FigmaError = FigmaError("Figma API error: ${error.message}")
+
+            /**
+             * Wraps a Figma response that could not be read, e.g. `Figma ingestion error: ...`.
+             */
+            fun fromUnreadableResponse(error: IllegalArgumentException): FigmaError =
+                FigmaError("Figma ingestion error: ${error.message}")
+        }
+    }
 
     /**
      * User or environment configuration error (for example a missing source file).

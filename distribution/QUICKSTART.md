@@ -7,7 +7,7 @@ Alanna compares a Jetpack Compose screen with its Figma design without building 
 Open Android Studio's terminal in the project root and run:
 
 ```sh
-./alanna app/src/main/java/<path>/<Screen>.kt figma/<screen>.json
+./alanna check app/src/main/java/<path>/<Screen>.kt figma/<screen>.json
 ```
 
 - **Where does the JSON file come from?** It is the Figma design, already saved in the `figma/` folder of this project. You don't need to export anything, and you don't need a Figma token or network access.
@@ -17,7 +17,7 @@ Open Android Studio's terminal in the project root and run:
 **Watch mode** re-checks every time you save the file (or another file the screen uses):
 
 ```sh
-./alanna app/src/main/java/<path>/<Screen>.kt figma/<screen>.json --watch
+./alanna check app/src/main/java/<path>/<Screen>.kt figma/<screen>.json --watch
 ```
 
 Stop it with `Ctrl+C`.
@@ -47,6 +47,8 @@ Summary: 1 error, 0 warnings.
 Whether the path is a link depends on the Android Studio version. Alanna prints paths relative to the folder it runs in, and JetBrains terminals link such paths in general from IntelliJ Platform 2026.1. The build number under About Android Studio starts with `AI-261` or higher in those versions.
 
 ## Options
+
+Add these after `./alanna check <Screen>.kt figma/<screen>.json`:
 
 | Option | What it does |
 |---|---|

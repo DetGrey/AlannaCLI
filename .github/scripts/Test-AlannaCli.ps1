@@ -20,7 +20,7 @@ Copy-Item -LiteralPath $fixture -Destination $project -Recurse
 Push-Location -LiteralPath $project
 try {
     $screen = 'app/src/main/java/com/example/lifetogether/ui/feature/groceryList/GroceryListScreen.kt'
-    $report = & $Launcher $screen figma_designs/planning.json --json --no-cache | ConvertFrom-Json
+    $report = & $Launcher check $screen figma_designs/planning.json --json --no-cache | ConvertFrom-Json
     if ($report.status -ne 'ok') {
         throw "Offline validation returned status '$($report.status)'"
     }

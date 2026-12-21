@@ -359,4 +359,46 @@ class FigmaIngestionServiceTest {
 
         assertEquals(oldJson, diskCache.get("file123", "1:65")?.json)
     }
+
+    /**
+     * Checks that downloadNodeJson fetches live even when the frame is cached, and returns the body unchanged.
+     */
+    @Test
+    fun `downloadNodeJson fetches live and ignores a cached frame`(): Unit = runBlocking {
+        val mockEngine = MockEngine { respond(content = sampleJson, status = HttpStatusCode.OK) }
+        val diskCache = InMemoryFigmaCache()
+        diskCache.put("file123", "1:65", "cached")
+        val service = FigmaIngestionService(FigmaRestClient(HttpClient(mockEngine), defaultToken = "token"), diskCache)
+
+        val json = service.downloadNodeJson(alanna.figma.target.FigmaTarget.Remote(fileKey = "file123", nodeId = "1-65"))
+
+        assertEquals(sampleJson, json)
+    }
+
+    /**
+     * Checks that downloadNodeJson does not write the fetched frame to the cache.
+     */
+    @Test
+    fun `downloadNodeJson does not write the cache`(): Unit = runBlocking {
+        val mockEngine = MockEngine { respond(content = sampleJson, status = HttpStatusCode.OK) }
+        val diskCache = InMemoryFigmaCache()
+        val service = FigmaIngestionService(FigmaRestClient(HttpClient(mockEngine), defaultToken = "token"), diskCache)
+
+        service.downloadNodeJson(alanna.figma.target.FigmaTarget.Remote(fileKey = "file123", nodeId = "1:65"))
+
+        assertNull(diskCache.get("file123", "1:65"))
+    }
+
+    /**
+     * Checks that downloadNodeJson reports a response without the requested frame as not found.
+     */
+    @Test
+    fun `downloadNodeJson rejects a response without the frame`(): Unit = runBlocking {
+        val mockEngine = MockEngine { respond(content = """{"name":"App","nodes":{"1:65":null}}""", status = HttpStatusCode.OK) }
+        val service = FigmaIngestionService(FigmaRestClient(HttpClient(mockEngine), defaultToken = "token"), InMemoryFigmaCache())
+
+        assertFailsWith<FigmaApiException.NotFoundException> {
+            service.downloadNodeJson(alanna.figma.target.FigmaTarget.Remote(fileKey = "file123", nodeId = "1:65"))
+        }
+    }
 }

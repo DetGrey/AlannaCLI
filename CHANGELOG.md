@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `alanna fetch <figma-target> <file.json>` saves a Figma frame as a local JSON file that `alanna check` can read, so `curl` is no longer needed. It always fetches the frame live from Figma, does not read or write the cache, creates missing folders and replaces an existing file.
+
+### Changed
+
+- **Breaking:** Alanna has commands. A screen is compared with `alanna check <Screen.kt> <figma-target> [options]` instead of `alanna <Screen.kt> <figma-target> [options]`. All options of the comparison stay the same and belong to `check`. The old form is an error that names the two commands. `--version` is still given without a command.
+- **Breaking:** `--clear-cache=<figma-url|all>` is now `alanna cache clear <figma-url|all>`, and `--check-for-updates` is now `alanna version --check`. The messages and exit codes are the same. `alanna version` prints the version like `alanna --version`.
+
 ## [0.7.0] - 2026-12-19
 
 ### Added

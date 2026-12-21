@@ -95,7 +95,7 @@ class DiskFigmaCache(
     }
 
     /**
-     * Deletes every cached Figma response (`*.json`) in [cacheDir], as `alanna --clear-cache=all` does.
+     * Deletes every cached Figma response (`*.json`) in [cacheDir], as `alanna cache clear all` does.
      * Temporary files and other folders, such as the update-check stamps, are kept. A file that
      * cannot be deleted, e.g. because another run has it open, is skipped.
      *
@@ -104,7 +104,7 @@ class DiskFigmaCache(
     fun deleteAll(): Int = deleteMatching { true }
 
     /**
-     * Deletes the cached response of one frame, as `alanna --clear-cache=<figma-url>` does for a link
+     * Deletes the cached response of one frame, as `alanna cache clear <figma-url>` does for a link
      * with a `node-id`.
      *
      * @param fileKey Figma file key of the frame.
@@ -117,7 +117,7 @@ class DiskFigmaCache(
     }
 
     /**
-     * Deletes the cached responses of every frame of one Figma file, as `alanna --clear-cache=<figma-url>`
+     * Deletes the cached responses of every frame of one Figma file, as `alanna cache clear <figma-url>`
      * does for a link without a `node-id`. Responses of other files are kept, also when their file key
      * starts with the same characters.
      *

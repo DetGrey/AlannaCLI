@@ -7,7 +7,7 @@ This repository contains Alanna CLI, a command-line tool that compares a Jetpack
 Run it from the repository root:
 
 ```sh
-./alanna <path/to/Screen.kt> figma/<screen>.json --json
+./alanna check <path/to/Screen.kt> figma/<screen>.json --json
 ```
 
 - The Figma designs are already saved as local JSON files in `figma/`. Do not export or fetch them. No Figma token or network access is needed.

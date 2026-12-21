@@ -33,7 +33,7 @@ Open a new terminal afterwards. On Windows, restart Android Studio before you us
 **3. Run Alanna** from the root folder of your Android project with a screen and a link to its Figma frame:
 
 ```sh
-alanna app/src/main/java/com/example/ProfileScreen.kt "https://www.figma.com/design/<key>/<name>?node-id=1-23"
+alanna check app/src/main/java/com/example/ProfileScreen.kt "https://www.figma.com/design/<key>/<name>?node-id=1-23"
 ```
 
 - **Where does the design come from?** Alanna fetches it from the link, so you don't need to export anything. In Figma, right-click the frame and choose **Copy/Paste as > Copy link to selection**. You can also pass a [local JSON file](#use-a-local-json-file) instead of the link.
@@ -78,22 +78,29 @@ The CLI is then in `cli/build/install/alanna/bin/` (`alanna` on macOS/Linux, `al
 
 ## Usage
 
+Alanna has these commands:
+
 ```sh
-alanna <Screen.kt> <figma-target> [options]
+alanna check <Screen.kt> <figma-target> [options]   # compare a screen with its design
+alanna fetch <figma-target> <file.json>             # save a Figma frame as a local JSON file
+alanna cache clear <figma-url|all>                  # delete cached Figma responses
+alanna version [--check]                            # print the version, or check for a newer one
 ```
 
-`<figma-target>` is a Figma URL, a file key with `--node-id`, or a local JSON file. URLs and file keys need a Figma access token in `FIGMA_TOKEN` (see [Quick start](#quick-start)) or in `--token`.
+`<figma-target>` is a Figma URL or a file key with `--node-id`. For `check`, it can also be a local JSON file. URLs and file keys need a Figma access token in `FIGMA_TOKEN` (see [Quick start](#quick-start)) or in `--token`.
 
 ```sh
 # Check a screen once
-alanna app/src/main/java/com/example/ProfileScreen.kt "https://www.figma.com/design/<key>/<name>?node-id=1-23"
+alanna check app/src/main/java/com/example/ProfileScreen.kt "https://www.figma.com/design/<key>/<name>?node-id=1-23"
 
 # Re-check on every save
-alanna app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --watch
+alanna check app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --watch
 
 # Machine-readable output for AI coding agents
-alanna app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --json
+alanna check app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --json
 ```
+
+Options for `alanna check`:
 
 | Option                            | Description                                                                       |
 |-----------------------------------|-----------------------------------------------------------------------------------|
@@ -105,10 +112,9 @@ alanna app/src/main/java/com/example/ProfileScreen.kt designs/profile.json --jso
 | `--dump-ir[=all\|compose\|figma]` | Print the intermediate representation instead of comparing                        |
 | `--profile`                       | Print the time spent in each pipeline phase                                       |
 | `--refresh`, `--no-cache`         | Ignore the local Figma cache, or don't write it to disk                           |
-| `--clear-cache=<figma-url\|all>`  | Delete the cached responses of one frame, one file or all, and exit               |
 | `--verbose`                       | List the values that were not compared, and pretty-print JSON                     |
 
-Run `alanna --help` for all options.
+Run `alanna --help` for the commands, and e.g. `alanna check --help` for the options of one command. `alanna --version` prints the version like `alanna version`.
 
 ### Open a finding in Android Studio
 
@@ -121,21 +127,13 @@ Whether the path is a link depends on the Android Studio version. Alanna prints 
 
 ### Use a local JSON file
 
-A local file is useful without network access, or when a team shares one copy of the design. Figma has no menu item for this format. Fetch the frame once from the Figma API and save the response.
-
-macOS and Linux:
+A local file is useful without network access, or when a team shares one copy of the design. Figma has no menu item for this format, so save the frame with `alanna fetch`:
 
 ```sh
-curl -fsS -H "X-Figma-Token: $FIGMA_TOKEN" "https://api.figma.com/v1/files/<key>/nodes?ids=1:23" -o designs/profile.json
+alanna fetch "https://www.figma.com/design/<key>/<name>?node-id=1-23" designs/profile.json
 ```
 
-Windows PowerShell:
-
-```powershell
-curl.exe -fsS -H "X-Figma-Token: $env:FIGMA_TOKEN" "https://api.figma.com/v1/files/<key>/nodes?ids=1:23" -o designs/profile.json
-```
-
-`<key>` and the node ID come from the Figma link, where `node-id=1-23` is written `1:23`. The folder must exist. The file is not updated when the design changes, so fetch it again after a change.
+Then pass the file to `alanna check` instead of the link. Fetching needs a [Figma access token](#quick-start) once. `alanna fetch` always fetches the frame from Figma and does not use the cache. It creates missing folders and replaces an existing file. The file is not updated when the design changes, so fetch it again after a change.
 
 ### Exit codes
 
@@ -147,7 +145,7 @@ curl.exe -fsS -H "X-Figma-Token: $env:FIGMA_TOKEN" "https://api.figma.com/v1/fil
 
 ### Figma cache
 
-Responses from the Figma API are cached on disk so repeated runs work offline: `$XDG_CACHE_HOME/alanna/` if set, otherwise `~/.cache/alanna/` on macOS and Linux, and `%LOCALAPPDATA%\alanna\cache\` on Windows. Use `--no-cache` to keep everything in memory, and `alanna --clear-cache=<figma-url>` to delete the cached responses of one frame (or of the whole file, when the link has no `node-id`). `--clear-cache=all` deletes the whole cache.
+Responses from the Figma API are cached on disk so repeated runs work offline: `$XDG_CACHE_HOME/alanna/` if set, otherwise `~/.cache/alanna/` on macOS and Linux, and `%LOCALAPPDATA%\alanna\cache\` on Windows. Use `--no-cache` to keep everything in memory, and `alanna cache clear <figma-url>` to delete the cached responses of one frame (or of the whole file, when the link has no `node-id`). `alanna cache clear all` deletes the whole cache.
 
 ### Values not compared
 
@@ -163,7 +161,7 @@ When one side of a matched layer is unknown, for example a theme colour that cou
 
 Interactive Homebrew and Scoop installs can show an upgrade notice in the terminal once every 24 hours. The check uses the published package manifest and runs alongside validation. Watch mode starts one check per session. JSON, CI, and `--no-cache` runs skip the check.
 
-Run `alanna --check-for-updates` to check directly without a Compose file, a Figma target, or the daily reminder limit. It reports whether you are up to date, a newer package is available, or GitHub could not be checked. An unavailable check exits with code `2`.
+Run `alanna version --check` to check directly without a Compose file, a Figma target, or the daily reminder limit. It reports whether you are up to date, a newer package is available, or GitHub could not be checked. An unavailable check exits with code `2`.
 
 ## Try it
 
@@ -171,7 +169,7 @@ The repository contains a complete example: a screen from the LifeTogether app a
 
 ```sh
 ./gradlew :cli:installDist
-./cli/build/install/alanna/bin/alanna \
+./cli/build/install/alanna/bin/alanna check \
   cli/src/test/resources/golden/planning/project/app/src/main/java/com/example/lifetogether/ui/feature/groceryList/GroceryListScreen.kt \
   cli/src/test/resources/golden/planning/project/figma_designs/planning.json
 ```

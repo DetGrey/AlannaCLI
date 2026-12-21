@@ -6,7 +6,7 @@ Alanna extracts layout information from Jetpack Compose source and Figma designs
 
 | Module                | Responsibility                                                                | Main entry points                                                               |
 |-----------------------|-------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
-| `:cli` (cli/)         | Parses command-line arguments, coordinates extraction and writes IR output.   | `Main.kt`, `AlannaCommand.kt`, `ValidationPipelineOrchestrator.kt`              |
+| `:cli` (cli/)         | Parses command-line arguments, coordinates extraction and writes IR output.   | `Main.kt`, `CheckCommand.kt`, `ValidationPipelineOrchestrator.kt`               |
 | `:compose` (compose/) | Parses Kotlin, locates the target composable and maps its layout to IR.       | `KotlinFileParser.kt`, `TargetComposableResolver.kt`, `ComposeIrTransformer.kt` |
 | `:figma` (figma/)     | Loads Figma node data and converts the selected design to IR.                 | `FigmaTargetParser.kt`, `FigmaIngestionService.kt`, `FigmaIrTransformer.kt`     |
 | `:core-ir` (core-ir/) | Defines the shared layout model and provides normalization and tree printing. | `LayoutNode.kt`, `IrValue.kt`, `transform/`, `AsciiTreePrinter.kt`              |
@@ -28,7 +28,11 @@ Source root [cli/src/main/kotlin/alanna/cli](cli/src/main/kotlin/alanna/cli).
 
 | Task                                                            | Start in                                                             | Relevant tests                          |
 |-----------------------------------------------------------------|----------------------------------------------------------------------|-----------------------------------------|
-| Change a flag, argument, or CLI output format                   | `AlannaCommand.kt`                                                   | `AlannaCommandTest.kt`                  |
+| Change a flag, argument, or CLI output format of `alanna check` | `CheckCommand.kt`                                                    | `CheckCommandTest.kt`                   |
+| Change `alanna fetch`                                           | `FetchCommand.kt`                                                    | `FetchCommandTest.kt`                   |
+| Change `alanna cache clear` or `alanna version`                 | `CacheCommand.kt`, `VersionCommand.kt`                               | `CacheCommandTest.kt`, `VersionCommandTest.kt` |
+| Add a command or change the root command                        | `AlannaCommand.kt`                                                   | `AlannaCommandTest.kt`                  |
+| Change an option or behaviour that all commands share           | `AlannaSubcommand.kt`, `FigmaOptions.kt`                             | the test of each command                |
 | Trace which extraction steps run and how failures propagate     | `orchestrator/ValidationPipelineOrchestrator.kt`                     | `ValidationPipelineOrchestratorTest.kt` |
 | Find the inputs and results passed across the pipeline boundary | `orchestrator/ValidationConfig.kt`, `orchestrator/PipelineResult.kt` | `ValidationPipelineOrchestratorTest.kt` |
 

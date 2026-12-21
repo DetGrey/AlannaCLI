@@ -432,17 +432,9 @@ open class ValidationPipelineOrchestrator(
                 )
             }
         } catch (e: FigmaApiException) {
-            return IrResult.Failure(
-                PipelineFailure.FigmaError(
-                    message = "Figma API error: ${e.message}"
-                )
-            )
+            return IrResult.Failure(PipelineFailure.FigmaError.fromApiError(e))
         } catch (e: IllegalArgumentException) {
-            return IrResult.Failure(
-                PipelineFailure.FigmaError(
-                    message = "Figma ingestion error: ${e.message}"
-                )
-            )
+            return IrResult.Failure(PipelineFailure.FigmaError.fromUnreadableResponse(e))
         } catch (e: Exception) {
             return IrResult.Failure(
                 PipelineFailure.FigmaError(

@@ -88,7 +88,7 @@ object FigmaTargetParser {
 
     /**
      * Parses a Figma browser URL whose `node-id` may be missing, e.g. a link to a whole file such as
-     * `https://www.figma.com/design/abc123/App`. Used by `--clear-cache`, which accepts both.
+     * `https://www.figma.com/design/abc123/App`. Used by `alanna cache clear`, which accepts both.
      *
      * @param url Direct browser URL copied from Figma.
      * @return The file key (or branch key) and the normalized node ID, or `null` without `node-id`.

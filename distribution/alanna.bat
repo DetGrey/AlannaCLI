@@ -1,6 +1,6 @@
 @echo off
 rem Windows launcher for a copy of Alanna CLI placed in a project repository (see distribution\vendor.sh).
-rem Usage from the repository root:  alanna.bat <ComposeFile.kt> <figma.json> [options]
+rem Usage from the repository root:  alanna.bat check <ComposeFile.kt> <figma.json> [options]
 rem Lookup order for Java: JAVA_HOME, Android Studio's bundled runtime (JBR), then java on PATH.
 rem Each candidate is started once with -version, so an incomplete runtime is skipped.
 setlocal

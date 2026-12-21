@@ -81,8 +81,8 @@ class PlanningGoldenTest {
      * Runs the real command and validation pipeline against local files using stable relative report paths.
      */
     private fun runValidation(directory: Path): CommandOutput {
-        val result = AlannaCommand(baseDir = directory).test(
-            listOf(directory.resolve(SCREEN).toString(), directory.resolve(DESIGN).toString(), "--json", "--no-cache")
+        val result = AlannaCommand(checkCommand = CheckCommand(baseDir = directory)).test(
+            listOf("check", directory.resolve(SCREEN).toString(), directory.resolve(DESIGN).toString(), "--json", "--no-cache")
         )
         return CommandOutput(result.statusCode, result.stdout, result.stderr)
     }

@@ -2,7 +2,7 @@
 # Launcher for a copy of Alanna CLI placed in a project repository (see distribution/vendor.sh).
 #
 # Usage from the repository root:
-#   ./alanna <ComposeFile.kt> <figma.json> [options]
+#   ./alanna check <ComposeFile.kt> <figma.json> [options]
 #
 # The launcher finds a Java 17+ runtime itself instead of relying on shell
 # configuration such as ~/.zshrc. That way it behaves the same in a developer's
