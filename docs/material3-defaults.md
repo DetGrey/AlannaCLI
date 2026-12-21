@@ -2,11 +2,65 @@
 
 When a call leaves a value at its default, for example `OutlinedButton(onClick = {}) { ... }` without `border`, Compose uses a default from Material 3. Alanna does not run Compose, so the handlers in `compose/src/main/kotlin/alanna/compose/parser/handlers/` keep their own copy of these defaults.
 
-Alanna's defaults follow **Material 3 1.4.0**. The components below have the same defaults in 1.5.0. A project on another Material 3 version can get findings for these defaults although the screen matches the design. For example, `OutlinedButton` and the chips drew an `outline` border up to 1.3.x.
+Alanna has the defaults of **Material 3 1.3, 1.4 and 1.5**, one set per minor version. A patch release such as 1.3.2 uses the values of its minor version. The values are the same in all three versions, except those listed under [Differences between the versions](#differences-between-the-versions).
 
-To find the Material 3 version of a project, look up its Compose BOM in the [BOM mapping](https://developer.android.com/develop/ui/compose/bom/bom-mapping).
+## Which version Alanna uses
+
+`alanna check` picks the version in this order:
+
+1. The `--material3` flag, e.g. `--material3 1.3` or `--material3 1.3.2`.
+2. The project's Gradle files: the build file of the module that holds the checked file, the root build file and `gradle/*.versions.toml`. A version given for `androidx.compose.material3:material3` wins over the Compose BOM, as it does in Gradle. A version set in `buildSrc` or a convention plugin is not read.
+3. Otherwise 1.4.
+
+A version Alanna has no values for uses the nearest supported one: 1.2 and older use 1.3, and versions after 1.5 use 1.5. The terminal then writes a line such as `[INFO] Material 3 1.2.1 is not supported. Using the defaults of 1.3.`, and also when no version was found. The JSON report always has a `material3` object, e.g. `{"found":"1.3.2","used":"1.3","source":"gradle"}`. `found` is left out when no version was found, and `source` is `flag`, `gradle` or `default`. Neither changes the status, the summary or the exit code. `--dump-ir` uses the same version but does not report it.
+
+The reading is in `compose/src/main/kotlin/alanna/compose/parser/Material3VersionResolver.kt`.
+
+### Compose BOM to Material 3
+
+A Compose BOM gives Alanna only the minor version. The tables list the first and last BOM of each minor version, read from every BOM file on Google Maven: the `androidx.compose.material3:material3` entry of each `compose-bom-<version>.pom` in [compose-bom](https://maven.google.com/web/index.html#androidx.compose:compose-bom), [compose-bom-alpha](https://maven.google.com/web/index.html#androidx.compose:compose-bom-alpha) and [compose-bom-beta](https://maven.google.com/web/index.html#androidx.compose:compose-bom-beta). The [BOM mapping](https://developer.android.com/develop/ui/compose/bom/bom-mapping) page shows the stable BOMs. Checked on 21 December 2026, up to `compose-bom` 2026.12.00, `compose-bom-alpha` 2026.12.01 and `compose-bom-beta` 2026.12.00.
+
+`compose-bom`:
+
+| Compose BOM               | Material 3 | Values used by Alanna |
+|---------------------------|------------|-----------------------|
+| before 2023.05.01         | 1.0        | 1.3 (nearest)         |
+| 2023.05.01 – 2024.01.00   | 1.1        | 1.3 (nearest)         |
+| 2024.02.00 – 2024.08.00   | 1.2        | 1.3 (nearest)         |
+| 2024.09.00 – 2025.09.00   | 1.3        | 1.3                   |
+| 2025.09.01 – 2026.09.00   | 1.4        | 1.4                   |
+| 2026.11.01 and later      | 1.5        | 1.5                   |
+
+`compose-bom-alpha` and `compose-bom-beta` have the same dates but newer, pre-release Material 3 versions, so they have their own tables. Alanna uses the values of the final release of that minor version, which can differ from an early alpha.
+
+| `compose-bom-alpha`     | Material 3 | Values used by Alanna |
+|-------------------------|------------|-----------------------|
+| 2024.09.02              | 1.3        | 1.3                   |
+| 2024.09.03 – 2025.07.00 | 1.4        | 1.4                   |
+| 2025.07.01 – 2026.11.00 | 1.5        | 1.5                   |
+| 2026.11.01 and later    | 1.6        | 1.5 (nearest)         |
+
+| `compose-bom-beta`      | Material 3 | Values used by Alanna |
+|-------------------------|------------|-----------------------|
+| 2024.09.02 – 2025.07.00 | 1.3        | 1.3                   |
+| 2025.07.01 – 2026.09.01 | 1.4        | 1.4                   |
+| 2026.10.00 and later    | 1.5        | 1.5                   |
+
+A newer BOM maps to the newest version in its table until a newer Material 3 version is added (see [Checking or adding a version](#checking-or-adding-a-version)).
 
 ## Sources
+
+Each version is checked against the source of its release commit on the GitHub mirror of AndroidX:
+
+| Version | Release        | Commit     | Source                                                                                                         | Changes                                                       |
+|---------|----------------|------------|----------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------|
+| 1.3.2   | 9 April 2025   | `a8c757d3` | [compose/material3/material3/src](https://github.com/androidx/androidx/tree/a8c757d3d74ce0f52c23b8562468fbcc09a7e62f/compose/material3/material3/src) | [Release notes](https://developer.android.com/jetpack/androidx/releases/compose-material3#1.3.2), [commit history](https://github.com/androidx/androidx/commits/a8c757d3d74ce0f52c23b8562468fbcc09a7e62f/compose/material3/material3) |
+| 1.4.0   | 24 Sept. 2025  | `5113b82a` | [compose/material3/material3/src](https://github.com/androidx/androidx/tree/5113b82a4ed6416d6344efa50e41db8cb65928ff/compose/material3/material3/src) | [Release notes](https://developer.android.com/jetpack/androidx/releases/compose-material3#1.4.0), [commit history](https://github.com/androidx/androidx/commits/5113b82a4ed6416d6344efa50e41db8cb65928ff/compose/material3/material3) |
+| 1.5.0   | 18 Nov. 2026   | `919e948e` | [compose/material3/material3/src](https://github.com/androidx/androidx/tree/919e948eaa351c590e7e6fc89d4014fad7a6e78c/compose/material3/material3/src) | [Release notes](https://developer.android.com/jetpack/androidx/releases/compose-material3#1.5.0), [commit history](https://github.com/androidx/androidx/commits/919e948eaa351c590e7e6fc89d4014fad7a6e78c/compose/material3/material3) |
+
+The release notes list the changes since the version before. The commit history shows the commits that lead to the release commit. The values were compared in the `-sources.jar` of each version on [Google Maven](https://maven.google.com/web/index.html#androidx.compose.material3:material3), which holds the same files.
+
+To read a file in another version, replace the commit in a link below. In 1.3 some components, e.g. `DockedSearchBar`, `ExposedDropdownMenu` and `DatePickerDialog`, are in `src/androidMain` instead of `src/commonMain`. `ShortNavigationBar`, `VerticalDragHandle` and `TopSearchBar` are new in 1.4, so their rows below apply from 1.4.
 
 Material 3 1.4.0 source at commit `5113b82a`: [compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3](https://github.com/androidx/androidx/tree/5113b82a4ed6416d6344efa50e41db8cb65928ff/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3). The `*Defaults` objects show which value is used, and `tokens/` holds the colours and sizes they refer to.
 
@@ -32,20 +86,20 @@ Other sources:
 
 ## Default values in Alanna
 
-All values below are kept in one place in Alanna: the object `Material3Defaults` in `compose/src/main/kotlin/alanna/compose/parser/Material3Defaults.kt`, with one nested object per component, e.g. `Material3Defaults.Button`. The column *In Alanna* names that object. Rows without a value of their own, such as an unknown padding, name the handler function that decides it.
+All values below are kept in one place in Alanna: the class `Material3Defaults` in `compose/src/main/kotlin/alanna/compose/parser/Material3Defaults.kt`, with one nested class per component, e.g. `Material3Defaults.Button`. The column *In Alanna* names that class. The handlers read the values of the project's version from `TransformContext.material3`. Rows without a value of their own, such as an unknown padding, name the handler function that decides it.
 
 Values written as *unknown* are not compared, because they depend on state, the inherited content colour, or the size of the content.
 
-| Composable                                                                                  | Property                                  | Material 3 1.4.0                                                                                                     | Source in Material 3                                                                      | In Alanna                                                                   |
+| Composable                                                                                  | Property                                  | Value in 1.3, 1.4 and 1.5                                                                                            | Source in Material 3                                                                      | In Alanna                                                                   |
 |---------------------------------------------------------------------------------------------|-------------------------------------------|----------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------|
-| `OutlinedCard`                                                                              | Border                                    | 1dp `outlineVariant`                                                                                                 | `CardDefaults.outlinedCardBorder()`, `OutlinedCardTokens`                                 | `Material3Defaults.Outline`                                                 |
+| `OutlinedCard`                                                                              | Border                                    | 1dp `outlineVariant` in all three versions                                                                           | `CardDefaults.outlinedCardBorder()`, `OutlinedCardTokens`                                 | `Material3Defaults.Card`, `Material3Defaults.Outline` (width)               |
 | `Card`, `ElevatedCard`, `OutlinedCard`                                                      | Corner radius                             | 12dp (`shapes.medium`)                                                                                               | `CardDefaults.shape`, `FilledCardTokens.ContainerShape`                                   | `Material3Defaults.Card`                                                    |
 | `Button`, `ElevatedButton`, `FilledTonalButton`, `OutlinedButton`                           | Horizontal padding                        | 24dp                                                                                                                 | `ButtonDefaults.ContentPadding`, `BaselineButtonTokens.LeadingSpace`                      | `Material3Defaults.Button`                                                  |
 | `TextButton`                                                                                | Horizontal padding                        | 12dp                                                                                                                 | `ButtonDefaults.TextButtonContentPadding`                                                 | `Material3Defaults.Button`                                                  |
 | Text buttons                                                                                | Vertical padding                          | 8dp in the layout. Compared: unknown, label centred in a 40dp minimum height                                         | `ButtonDefaults.ContentPadding`, `ButtonDefaults.MinHeight`                               | `Material3Defaults.Button`                                                  |
 | Text buttons                                                                                | Minimum height                            | 40dp. A fixed design height above it is compared with the height of the content                                      | `ButtonDefaults.MinHeight`                                                                | `Material3Defaults.Button`                                                  |
 | Text buttons                                                                                | Touch target                              | 48dp. Adds height to the parent, not to the button                                                                   | `LocalMinimumInteractiveComponentSize`                                                    | `Material3Defaults.Button`                                                  |
-| `OutlinedButton`                                                                            | Border                                    | 1dp `outlineVariant`                                                                                                 | `ButtonDefaults.outlinedButtonBorder()`                                                   | `Material3Defaults.Outline`                                                 |
+| `OutlinedButton`                                                                            | Border                                    | 1dp `outlineVariant`. 1.3: 1dp `outline`                                                                             | `ButtonDefaults.outlinedButtonBorder()`, `OutlinedButtonTokens`                           | `Material3Defaults.Outline`                                                 |
 | `IconButton`, `IconToggleButton`                                                            | Size with one icon                        | 48 × 48dp (touch target)                                                                                             | `IconButton`, `minimumInteractiveComponentSize()`                                         | `Material3Defaults.IconButton`                                              |
 | `FilledIconButton`, `FilledTonalIconButton`, `OutlinedIconButton` and their toggle variants | Size with one icon                        | 40 × 40dp                                                                                                            | `IconButtonDefaults.smallContainerSize()`, `SmallIconButtonTokens`                        | `Material3Defaults.IconButton`                                              |
 | The same six icon buttons                                                                   | Padding                                   | Unknown: icon centred in the container                                                                               | `IconButton.kt`                                                                           | `ButtonHandler.defaultPaddingForButton`                                     |
@@ -62,7 +116,7 @@ Values written as *unknown* are not compared, because they depend on state, the 
 | `AssistChip`, `FilterChip`, `InputChip`, `SuggestionChip` and elevated variants             | Corner radius                             | 8dp (`shapes.small`)                                                                                                 | `AssistChipTokens.ContainerShape`                                                         | `Material3Defaults.Chip`                                                    |
 | Chips                                                                                       | Horizontal padding                        | 16dp, or 8dp before a leading icon. End 16dp                                                                         | `HorizontalElementsPadding` (8dp) around the chip and around the label                    | `Material3Defaults.Chip`                                                    |
 | Chips                                                                                       | Vertical padding                          | Unknown: content centred in a 32dp minimum height                                                                    | `AssistChipDefaults.Height`                                                               | `ChipHandler.defaultPaddingForChip`                                         |
-| Chips, unselected                                                                           | Border                                    | 1dp `outlineVariant`                                                                                                 | `assistChipBorder()`, `filterChipBorder()`, `inputChipBorder()`, `suggestionChipBorder()` | `Material3Defaults.Outline`                                                 |
+| Chips, unselected                                                                           | Border                                    | 1dp `outlineVariant`. 1.3: 1dp `outline`                                                                             | `assistChipBorder()`, `filterChipBorder()`, `inputChipBorder()`, `suggestionChipBorder()` | `Material3Defaults.Outline`                                                 |
 | `FilterChip`, `InputChip`, selected                                                         | Border                                    | None (0dp, transparent)                                                                                              | `filterChipBorder()`, `inputChipBorder()`                                                 | `ChipHandler.defaultBorderForChip`                                          |
 | `ElevatedAssistChip`, `ElevatedFilterChip`, `ElevatedSuggestionChip`                        | Border                                    | None (elevated surface without outline)                                                                              | `Chip.kt`                                                                                 | `ChipHandler.defaultBorderForChip`                                          |
 | `ListItem`                                                                                  | Layout                                    | Row of leading, a column of overline, headline and supporting, and trailing. The texts fill the free width           | `ListItem.kt`                                                                             | `ListRowHandler.parseListItem`                                              |
@@ -125,10 +179,32 @@ The text styles that these components provide to their slots, e.g. `bodyLarge` f
 
 Alanna uses the weight and line height of a type style. The font size of a type style is not taken from these defaults.
 
+## Differences between the versions
+
+Only these values of the tables above differ between 1.3, 1.4 and 1.5. In 1.5 the token files are only reformatted (`inline val ... get() =`), and no value Alanna uses changed. `MaterialExpressiveTheme` in 1.5 changes the default colour scheme and motion, not the component values.
+
+| Value                                    | 1.3       | 1.4 and 1.5      | Token, per version                                                                                   | In Alanna                         |
+|------------------------------------------|-----------|------------------|------------------------------------------------------------------------------------------------------|-----------------------------------|
+| `OutlinedButton` border colour           | `outline` | `outlineVariant` | `OutlinedButtonTokens.OutlineColor`: [1.3](https://github.com/androidx/androidx/blob/a8c757d3d74ce0f52c23b8562468fbcc09a7e62f/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/OutlinedButtonTokens.kt) · [1.4](https://github.com/androidx/androidx/blob/5113b82a4ed6416d6344efa50e41db8cb65928ff/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/OutlinedButtonTokens.kt) · [1.5](https://github.com/androidx/androidx/blob/919e948eaa351c590e7e6fc89d4014fad7a6e78c/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/OutlinedButtonTokens.kt)                                  | `Material3Defaults.Outline.color` |
+| `AssistChip` border colour               | `outline` | `outlineVariant` | `AssistChipTokens.FlatOutlineColor`: [1.3](https://github.com/androidx/androidx/blob/a8c757d3d74ce0f52c23b8562468fbcc09a7e62f/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/AssistChipTokens.kt) · [1.4](https://github.com/androidx/androidx/blob/5113b82a4ed6416d6344efa50e41db8cb65928ff/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/AssistChipTokens.kt) · [1.5](https://github.com/androidx/androidx/blob/919e948eaa351c590e7e6fc89d4014fad7a6e78c/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/AssistChipTokens.kt)                                     | `Material3Defaults.Outline.color` |
+| `FilterChip` border colour, unselected   | `outline` | `outlineVariant` | `FilterChipTokens.FlatUnselectedOutlineColor`: [1.3](https://github.com/androidx/androidx/blob/a8c757d3d74ce0f52c23b8562468fbcc09a7e62f/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilterChipTokens.kt) · [1.4](https://github.com/androidx/androidx/blob/5113b82a4ed6416d6344efa50e41db8cb65928ff/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilterChipTokens.kt) · [1.5](https://github.com/androidx/androidx/blob/919e948eaa351c590e7e6fc89d4014fad7a6e78c/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/FilterChipTokens.kt)                           | `Material3Defaults.Outline.color` |
+| `InputChip` border colour, unselected    | `outline` | `outlineVariant` | `InputChipTokens.UnselectedOutlineColor`: [1.3](https://github.com/androidx/androidx/blob/a8c757d3d74ce0f52c23b8562468fbcc09a7e62f/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/InputChipTokens.kt) · [1.4](https://github.com/androidx/androidx/blob/5113b82a4ed6416d6344efa50e41db8cb65928ff/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/InputChipTokens.kt) · [1.5](https://github.com/androidx/androidx/blob/919e948eaa351c590e7e6fc89d4014fad7a6e78c/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/InputChipTokens.kt)                                 | `Material3Defaults.Outline.color` |
+| `SuggestionChip` border colour           | `outline` | `outlineVariant` | `SuggestionChipTokens.FlatOutlineColor`: [1.3](https://github.com/androidx/androidx/blob/a8c757d3d74ce0f52c23b8562468fbcc09a7e62f/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/SuggestionChipTokens.kt) · [1.4](https://github.com/androidx/androidx/blob/5113b82a4ed6416d6344efa50e41db8cb65928ff/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/SuggestionChipTokens.kt) · [1.5](https://github.com/androidx/androidx/blob/919e948eaa351c590e7e6fc89d4014fad7a6e78c/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/SuggestionChipTokens.kt)                             | `Material3Defaults.Outline.color` |
+
+`OutlinedCard` keeps `outlineVariant` in all three versions (`OutlinedCardTokens.OutlineColor`: [1.3](https://github.com/androidx/androidx/blob/a8c757d3d74ce0f52c23b8562468fbcc09a7e62f/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/OutlinedCardTokens.kt) · [1.4](https://github.com/androidx/androidx/blob/5113b82a4ed6416d6344efa50e41db8cb65928ff/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/OutlinedCardTokens.kt) · [1.5](https://github.com/androidx/androidx/blob/919e948eaa351c590e7e6fc89d4014fad7a6e78c/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/OutlinedCardTokens.kt)), so it has its own value, `Material3Defaults.Card.borderColor`.
+
+Versions before 1.3 are not supported. 1.2 draws dialogs, menus and tooltips with a surface colour and tonal elevation instead of the `surfaceContainer` roles, and 1.1 has 16dp top and bottom padding in a three-line `ListItem`.
+
 ## Checking or adding a version
 
-1. Find the Material 3 version from the project's Compose BOM.
+1. Find the Material 3 version from the project's Compose BOM (see the table above).
 2. Open the component's `*Defaults` function in that version and follow it to the token it uses. The token file alone is not enough: `OutlinedIconButtonTokens.OutlineColor` is `OutlineVariant`, but `outlinedIconButtonBorder()` uses `LocalContentColor`.
-3. Compare with the value in `Material3Defaults`. Change it there, and in the tables above; the handlers read every value from that object.
+3. Compare with the value in `Material3Defaults`. The defaults of the class are the 1.4 values. Another version is a copy of 1.4 with only its own values changed, e.g. `V1_4.copy(outline = V1_4.outline.copy(color = "outline"))` for 1.3.
 
-To add a version, add a column for it to the table above, link its source at the release commit, and note the values that differ.
+To add a version:
+
+1. Find its release commit, e.g. from the tag in the [release notes](https://developer.android.com/jetpack/androidx/releases/compose-material3), and add it to the source table above with a link to the changes since the version before.
+2. Compare every value in the tables above with that commit, and add the values that differ to [Differences between the versions](#differences-between-the-versions) with a link per version.
+3. Add the version in the companion of `Material3Defaults` as a copy of 1.4 with those values, and add it to `SUPPORTED`.
+4. Add its first BOM in `compose-bom`, `compose-bom-alpha` and `compose-bom-beta` to `BOM_MATERIAL3_VERSIONS` in `Material3VersionResolver.kt` and to the BOM tables above. The alpha table already names a minor version before its release, e.g. 1.6 from `compose-bom-alpha` 2026.11.01.
+5. Add the version to the tests of the changed values, e.g. `ButtonHandlerTest` and `ChipHandlerTest`, and to `Material3VersionTest`.

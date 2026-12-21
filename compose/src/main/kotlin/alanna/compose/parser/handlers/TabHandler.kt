@@ -1,7 +1,6 @@
 package alanna.compose.parser.handlers
 
 import alanna.compose.parser.ComposeValueParser
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -22,7 +21,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 /**
  * Call handler for Material 3 tabs: `Tab`, fixed tab rows (`TabRow`, `PrimaryTabRow`,
  * `SecondaryTabRow`), and scrollable tab rows (`ScrollableTabRow`, `PrimaryScrollableTabRow`,
- * `SecondaryScrollableTabRow`), with the defaults of Material 3 1.4.0 (see `docs/material3-defaults.md`).
+ * `SecondaryScrollableTabRow`), with the Material 3 defaults (see `docs/material3-defaults.md`).
  * - `Tab(selected, onClick, text = { ... }, icon = { ... })` is a centred column of the icon and
  *   the text. The text has 16dp at each side, and the tab is at least 48dp tall, or 72dp with both
  *   an icon and a text. A `Tab` with a content lambda is a centred column of that content.
@@ -67,6 +66,7 @@ class TabHandler : ComposableCallHandler {
      * centred column is known.
      */
     private fun parseTab(call: KtCallExpression, location: SourceLocation, context: TransformContext): ContainerNode {
+        val tabDefaults = context.material3.tab
         val icon = HandlerExtractionUtils.extractSlot(call, "icon", context)
         val text = HandlerExtractionUtils.extractSlot(call, "text", context)
         // The arguments, not the read nodes, tell which overload is called: `text = { MyLabel() }` is
@@ -76,14 +76,14 @@ class TabHandler : ComposableCallHandler {
         val children = if (usesSlots) icon + text else HandlerExtractionUtils.extractChildren(call, context)
         // The 16dp sits around the text. The column centres its children, so on the tab it has the same effect.
         val padding = if (usesSlots && text.isNotEmpty()) {
-            PaddingValues(startDp = Material3Defaults.Tab.TEXT_SIDE_PADDING_DP, endDp = Material3Defaults.Tab.TEXT_SIDE_PADDING_DP)
+            PaddingValues(startDp = tabDefaults.textSidePaddingDp, endDp = tabDefaults.textSidePaddingDp)
         } else {
             PaddingValues()
         }
         val minHeight: IrValue<DimensionValue> = when {
             !usesSlots -> IrValue.Absent
-            icon.isNotEmpty() && text.isNotEmpty() -> IrValue.Known(DimensionValue.Literal(Material3Defaults.Tab.ICON_AND_TEXT_MIN_HEIGHT_DP))
-            else -> IrValue.Known(DimensionValue.Literal(Material3Defaults.Tab.SINGLE_SLOT_MIN_HEIGHT_DP))
+            icon.isNotEmpty() && text.isNotEmpty() -> IrValue.Known(DimensionValue.Literal(tabDefaults.iconAndTextMinHeightDp))
+            else -> IrValue.Known(DimensionValue.Literal(tabDefaults.singleSlotMinHeightDp))
         }
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
@@ -139,11 +139,12 @@ class TabHandler : ComposableCallHandler {
      * 52dp when omitted.
      */
     private fun extractScrollableEdgePadding(call: KtCallExpression, context: TransformContext): IrValue<PaddingValues> {
+        val tabDefaults = context.material3.tab
         val edgeExpr = PsiExpressionUtils.findArgumentExpression(call, "edgePadding")
             ?: return IrValue.Known(
                 PaddingValues(
-                    startDp = Material3Defaults.Tab.SCROLLABLE_EDGE_PADDING_DP,
-                    endDp = Material3Defaults.Tab.SCROLLABLE_EDGE_PADDING_DP
+                    startDp = tabDefaults.scrollableEdgePaddingDp,
+                    endDp = tabDefaults.scrollableEdgePaddingDp
                 )
             )
         val edgeDim = ComposeValueParser.extractDimension(edgeExpr, context.effectiveDeclarations)

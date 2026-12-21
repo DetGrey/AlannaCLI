@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Compose defaults for Material 3 1.3, 1.4 and 1.5. `alanna check` reads the version from the project's Gradle files (a direct `androidx.compose.material3:material3` version, else the Compose BOM, with own tables for `compose-bom-alpha` and `compose-bom-beta`) and otherwise uses 1.4. A version without its own values uses the nearest supported one. In 1.3, `OutlinedButton` and unselected chips get an `outline` border instead of `outlineVariant`.
+- `--material3 <version>` on `alanna check` sets the Material 3 version, e.g. `--material3 1.3` or `--material3 1.3.2`. Text that is not a version stops with exit code `2`.
+- The JSON report has an optional `material3` object, e.g. `{"found":"1.3.2","used":"1.3","source":"gradle"}`, with `source` `flag`, `gradle` or `default`. The terminal writes an `[INFO]` line before the result when no version was found or the version is not supported. Neither changes the status, the summary or the exit code.
+
 ## [0.9.0] - 2026-12-21
 
 ### Added

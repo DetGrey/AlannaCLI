@@ -72,8 +72,28 @@ class NotComparedCollector {
  *
  * @property diagnostics Ordered findings, as returned by [ConformanceDiffEngine.diff].
  * @property notCompared Values of matched pairs that were not compared.
+ * @property material3 The Material 3 version of the run, or `null` when it is not reported.
  */
 data class DiffReport(
     val diagnostics: List<LayoutDiagnostic>,
-    val notCompared: List<NotComparedValue> = emptyList()
+    val notCompared: List<NotComparedValue> = emptyList(),
+    val material3: Material3Info? = null
+)
+
+/**
+ * The Material 3 version that the Compose defaults of a run were read for. It does not change the
+ * status, the summary or the exit code.
+ *
+ * @property found The version given with `--material3` or read from Gradle, e.g. `1.3.2`, or `null`
+ * when none was found.
+ * @property used The version whose default values were used, e.g. `1.3`.
+ * @property source Where [found] came from: `flag`, `gradle` or `default`.
+ * @property usesFoundVersion Whether [used] is the minor version of [found]. `false` when no version
+ * was found, or when the nearest supported version was used instead.
+ */
+data class Material3Info(
+    val found: String?,
+    val used: String,
+    val source: String,
+    val usesFoundVersion: Boolean
 )

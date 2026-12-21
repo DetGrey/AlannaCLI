@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractBackgroundPaint
@@ -51,7 +50,7 @@ class DropdownMenuHandler : ComposableCallHandler {
 
         val background = PsiExpressionUtils.findArgumentExpression(call, "containerColor")
             ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
-            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(Material3Defaults.MenuItem.CONTAINER_COLOR)))
+            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(context.material3.menuItem.containerColor)))
 
         return listOf(
             ContainerNode(

@@ -188,7 +188,7 @@ class TextFieldHandler : ComposableCallHandler {
         // TODO: Verify the default shapes supplied by Material text fields.
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
-            themeTokens = context.themeTokens,
+            context = context,
             defaultUnknownReason = "Text field shape comes from the component"
         )
 

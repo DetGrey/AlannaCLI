@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.TextNode
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
@@ -44,7 +45,7 @@ class StringResourcesTest {
             }
         """)
 
-        val node = ComposeIrTransformer().transform(parsed, psi.resolver.resolve(parsed), projectRoot = project)
+        val node = ComposeIrTransformer().transform(parsed, psi.resolver.resolve(parsed), projectRoot = project, material3 = TEST_MATERIAL3)
 
         assertEquals(expected, assertIs<TextNode>(node).text)
     }

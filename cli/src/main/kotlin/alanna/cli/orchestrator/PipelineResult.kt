@@ -1,11 +1,13 @@
 package alanna.cli.orchestrator
 
 import alanna.cli.profiler.PipelineProfile
+import alanna.compose.parser.Material3Selection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.dump.toCompilerPrefix
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.Material3Info
 import alanna.diff.engine.NotComparedValue
 import alanna.figma.api.FigmaApiException
 import java.nio.file.Path
@@ -27,6 +29,7 @@ sealed interface ValidationResult {
      * @property profile Optional per-phase timing snapshot collected when `--profile` is enabled.
      * @property watchedSourceFiles Normalized paths of `.kt` files read during this run (for `--watch`).
      * @property notCompared Values of matched pairs that were not compared, e.g. an unresolved theme colour.
+     * @property material3 The Material 3 version found for the project and the default values used.
      */
     data class Success(
         val diagnostics: List<LayoutDiagnostic>,
@@ -35,9 +38,21 @@ sealed interface ValidationResult {
         val warnings: List<PreDiffWarning> = emptyList(),
         val profile: PipelineProfile? = null,
         val watchedSourceFiles: Set<Path> = emptySet(),
-        val notCompared: List<NotComparedValue> = emptyList()
+        val notCompared: List<NotComparedValue> = emptyList(),
+        val material3: Material3Selection? = null
     ) : ValidationResult
 }
+
+/**
+ * Converts the Material 3 selection of a run into the report field, e.g. found `1.3.2`, used `1.3`,
+ * source `gradle`.
+ */
+fun Material3Selection.toReportInfo(): Material3Info = Material3Info(
+    found = found?.toString(),
+    used = used.toString(),
+    source = source.name.lowercase(),
+    usesFoundVersion = matchesFound
+)
 
 /**
  * Outcome of an IR inspection run via [PipelineOrchestrator.dumpIr] (FR-19).

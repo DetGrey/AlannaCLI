@@ -1,6 +1,7 @@
 package alanna.compose.testutils
 
 import alanna.compose.parser.ComposeIrTransformer
+import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.handlers.ComposableCallHandler
 import alanna.compose.psi.KotlinFileParser
@@ -55,7 +56,7 @@ class PsiTestEnvironment(
     ): LayoutNode {
         val parsed = createAndParse(tempDir, fileName, content)
         val resolution = resolver.resolve(parsed)
-        return transformer.transform(parsed, resolution, themeTokens)
+        return transformer.transform(parsed, resolution, themeTokens, material3 = TEST_MATERIAL3)
     }
 
     /**
@@ -94,13 +95,15 @@ class PsiTestEnvironment(
      * @param themeTokens Theme colors the handler can resolve, such as `MaterialTheme.colorScheme.error`.
      * @param localDeclarations Local `val`s in scope of the call, keyed by name, such as
      * `colors` for `val colors = MaterialTheme.colorScheme`.
+     * @param material3 Material 3 default values the handler reads, such as those of 1.3.
      * @return The nodes the handler emits for the call.
      */
     fun handleCall(
         handler: ComposableCallHandler,
         code: String,
         themeTokens: ThemeTokensMap = ThemeTokensMap(),
-        localDeclarations: Map<String, KtExpression> = emptyMap()
+        localDeclarations: Map<String, KtExpression> = emptyMap(),
+        material3: Material3Defaults = TEST_MATERIAL3
     ): List<LayoutNode> {
         val location = SourceLocation("Test.kt", 1, 1)
         val context = TransformContext(
@@ -112,7 +115,8 @@ class PsiTestEnvironment(
             parseExpression = { _, _ -> emptyList() },
             extractSourceLocation = { _, _ -> location },
             themeTokens = themeTokens,
-            localDeclarations = localDeclarations
+            localDeclarations = localDeclarations,
+            material3 = material3
         )
         return handler.handle(parseCall(code), location, context)
     }

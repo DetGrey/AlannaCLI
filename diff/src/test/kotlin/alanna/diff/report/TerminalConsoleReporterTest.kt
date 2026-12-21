@@ -1,13 +1,15 @@
 package alanna.diff.report
 
-import alanna.diff.engine.NotComparedValue
-import alanna.diff.engine.DiffReport
 import alanna.core.ir.SourceLocation
 import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.DiffReport
 import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.Material3Info
+import alanna.diff.engine.NotComparedValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
@@ -389,4 +391,34 @@ class TerminalConsoleReporterTest {
         figmaNodeId = "1:23",
         figmaNodeName = "Title"
     )
+
+    /**
+     * Verifies the note before the result when the defaults are not those of the project's version.
+     */
+    @ParameterizedTest(name = "notes found version \"{0}\" with used version {1}")
+    @CsvSource(
+        "1.2.1, 1.3, '[INFO] Material 3 1.2.1 is not supported. Using the defaults of 1.3.'",
+        ", 1.4, '[INFO] No Material 3 version found in the Gradle files. Using the defaults of 1.4. Set it with --material3.'"
+    )
+    fun `notes when the defaults of another Material 3 version are used`(found: String?, used: String, expectedNote: String) {
+        val reporter = TerminalConsoleReporter(baseDir = baseDir, ansiEnabled = false)
+        val material3 = Material3Info(found = found, used = used, source = if (found == null) "default" else "gradle", usesFoundVersion = false)
+
+        val output = reporter.format(DiffReport(emptyList(), material3 = material3))
+
+        assertEquals("$expectedNote\n\n[OK] Layout conforms to Figma specification (0 errors, 0 warnings).", output)
+    }
+
+    /**
+     * Verifies that no note is written when the defaults of the project's own version are used.
+     */
+    @Test
+    fun `writes no note when the found Material 3 version is used`() {
+        val reporter = TerminalConsoleReporter(baseDir = baseDir, ansiEnabled = false)
+        val material3 = Material3Info(found = "1.3.2", used = "1.3", source = "gradle", usesFoundVersion = true)
+
+        val output = reporter.format(DiffReport(emptyList(), material3 = material3))
+
+        assertEquals(reporter.format(DiffReport(emptyList())), output)
+    }
 }

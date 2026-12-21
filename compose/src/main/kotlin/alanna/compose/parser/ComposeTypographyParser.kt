@@ -160,10 +160,17 @@ private val unspecifiedColors = setOf("Color.Unspecified", "androidx.compose.ui.
 
 /**
  * Reads typography roles from the active theme definition when that definition can be identified.
+ *
+ * @param files Theme files to search for the `typography` argument of `MaterialTheme(...)`.
+ * @param themeTokens Theme tokens used to read colours and dimensions in the text styles.
+ * @param material3 Material 3 default values of the project's version, used for roles copied from
+ * the default type scale, e.g. `bodyLarge = Typography().bodyLarge.copy(fontSize = 18.sp)`.
+ * @return The text styles by role name, or an empty map when the definition cannot be identified.
  */
 internal fun parseThemeTypography(
     files: Collection<KtFile>,
-    themeTokens: ThemeTokensMap
+    themeTokens: ThemeTokensMap,
+    material3: Material3Defaults
 ): Map<String, ComposeTextStyle> {
     // Look for typography = ... inside MaterialTheme calls via single-pass visit without intermediate call lists.
     val themeArguments = buildList {
@@ -193,17 +200,18 @@ internal fun parseThemeTypography(
             // In displaySmall = TextStyle(...), displaySmall is the style name we save.
             val role = PsiExpressionUtils.extractArgumentName(argument) ?: continue
             val expression = argument.getArgumentExpression() ?: continue
-            val style = parseTypographyRole(expression, files, themeTokens) ?: continue
+            val style = parseTypographyRole(expression, files, themeTokens, material3) ?: continue
             put(role, style)
         }
     }
 }
 
-/** Reads explicit roles and copies of default Material 3 typography roles. */
+/** Reads explicit roles and copies of default Material 3 typography roles from [material3]. */
 private fun parseTypographyRole(
     expression: KtExpression,
     files: Collection<KtFile>,
-    themeTokens: ThemeTokensMap
+    themeTokens: ThemeTokensMap,
+    material3: Material3Defaults
 ): ComposeTextStyle? {
     findCallNamed(expression, "TextStyle")?.let { return ComposeTextStyle().withArguments(it, themeTokens, themeFiles = files) }
     val copy = KtPsiUtil.deparenthesize(expression) as? KtDotQualifiedExpression ?: return null
@@ -211,7 +219,7 @@ private fun parseTypographyRole(
     val baseRole = copy.receiverExpression as? KtDotQualifiedExpression ?: return null
     val material = resolveTypography(baseRole.receiverExpression, files) ?: return null
     if (material.valueArguments.isNotEmpty() || !isMaterial3Typography(material)) return null
-    val defaults = material3Defaults(baseRole.selectorExpression?.text) ?: return null
+    val defaults = baseRole.selectorExpression?.text?.let(material3.typography.styles::get) ?: return null
     return defaults.withArguments(overrides, themeTokens, themeFiles = files)
 }
 
@@ -223,11 +231,6 @@ private fun isMaterial3Typography(call: KtCallExpression): Boolean {
     return call.containingKtFile.importDirectives.any { it.importedFqName?.asString() == fqName && it.aliasName == null }
 }
 
-/**
- * Resolves the nominal weight and line height of a standard Material 3 typography role, e.g.
- * `bodyLarge`, from [Material3Defaults.Typography]. Returns `null` for other names.
- */
-private fun material3Defaults(role: String?): ComposeTextStyle? = role?.let(Material3Defaults.Typography.STYLES::get)
 
 /** Reads named text styles and preserves complete alternatives for conditional style arguments. */
 internal fun resolveTextStyle(expression: KtExpression?, context: TransformContext): ComposeTextStyle? {

@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractBackgroundPaint
@@ -23,8 +22,8 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
  * Call handler for the Material 3 `Snackbar` with a content lambda, e.g.
- * `Snackbar(action = { TextButton(...) }) { Text("Saved") }`, with the defaults of
- * Material 3 1.4.0 (see `docs/material3-defaults.md`).
+ * `Snackbar(action = { TextButton(...) }) { Text("Saved") }`, with the Material 3
+ * defaults (see `docs/material3-defaults.md`).
  *
  * The snackbar is read as `Row { content; action; dismissAction }` with 16dp at the start, 8dp at
  * the end (0dp with a dismiss button), at least 48dp tall, 4dp corners and an `inverseSurface`
@@ -45,25 +44,26 @@ class SnackbarHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
+        val snackbarDefaults = context.material3.snackbar
         val content = HandlerExtractionUtils.extractChildren(call, context).map(HandlerExtractionUtils::fillFreeWidth)
         val action = HandlerExtractionUtils.extractSlot(call, "action", context)
         val dismiss = HandlerExtractionUtils.extractSlot(call, "dismissAction", context)
-        val endPadding = if (PsiExpressionUtils.findArgument(call, "dismissAction") != null) 0f else Material3Defaults.Snackbar.END_PADDING_DP
-        val shape = HandlerExtractionUtils.extractShape(call, context.themeTokens, defaultRadius = CornerRadius.all(Material3Defaults.Snackbar.CORNER_RADIUS_DP))
+        val endPadding = if (PsiExpressionUtils.findArgument(call, "dismissAction") != null) 0f else snackbarDefaults.endPaddingDp
+        val shape = HandlerExtractionUtils.extractShape(call, context, defaultRadius = CornerRadius.all(snackbarDefaults.cornerRadiusDp))
         val background = PsiExpressionUtils.findArgumentExpression(call, "containerColor")
             ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
-            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(Material3Defaults.Snackbar.CONTAINER_COLOR)))
+            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(snackbarDefaults.containerColor)))
         return listOf(
             ContainerNode(
                 direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                 spacing = IrValue.Unknown("Snackbar spaces its text and buttons with paddings inside the component"),
-                padding = IrValue.Known(PaddingValues(startDp = Material3Defaults.Snackbar.START_PADDING_DP, endDp = endPadding)),
+                padding = IrValue.Known(PaddingValues(startDp = snackbarDefaults.startPaddingDp, endDp = endPadding)),
                 alignment = Alignment(counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = content + action + dismiss,
                 constraints = SizingConstraints(
                     horizontal = IrValue.Known(SizingRule.FILL()),
                     vertical = IrValue.Known(SizingRule.HUG),
-                    minHeight = IrValue.Known(DimensionValue.Literal(Material3Defaults.Snackbar.MIN_HEIGHT_DP))
+                    minHeight = IrValue.Known(DimensionValue.Literal(snackbarDefaults.minHeightDp))
                 ),
                 style = StyleProperties(background = background, cornerRadius = shape),
                 sourceLocation = location,

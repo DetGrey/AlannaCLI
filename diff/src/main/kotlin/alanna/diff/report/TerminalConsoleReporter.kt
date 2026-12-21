@@ -5,6 +5,7 @@ import alanna.core.ir.dump.SourceLocationFormatter
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.DiffReport
 import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.Material3Info
 import alanna.diff.engine.NotComparedValue
 import java.nio.file.Path
 
@@ -40,6 +41,7 @@ class TerminalConsoleReporter(
     override fun report(report: DiffReport, sink: Appendable) {
         val diagnostics = report.diagnostics
         val notCompared = report.notCompared
+        report.material3?.let(::formatMaterial3Line)?.let { sink.append(it).append("\n\n") }
         val lines = diagnostics.map(::formatDiagnosticLine) +
             if (listNotCompared) notCompared.map(::formatNotComparedLine) else emptyList()
         if (lines.isNotEmpty()) {
@@ -55,6 +57,20 @@ class TerminalConsoleReporter(
         val errorCount = diagnostics.count { it.severity == DiagnosticSeverity.ERROR }
         val warningCount = diagnostics.size - errorCount
         sink.append(formatSummaryLine(errorCount, warningCount, notCompared.size))
+    }
+
+    /**
+     * Formats a note when the Compose defaults are not those of the project's own Material 3 version,
+     * e.g. `[INFO] Material 3 1.2.1 is not supported. Using the defaults of 1.3.`
+     *
+     * @return The note, or `null` when the defaults of the found version were used.
+     */
+    private fun formatMaterial3Line(material3: Material3Info): String? {
+        if (material3.usesFoundVersion) return null
+        val tag = colorize("[INFO]", ANSI_CYAN)
+        val found = material3.found
+            ?: return "$tag No Material 3 version found in the Gradle files. Using the defaults of ${material3.used}. Set it with --material3."
+        return "$tag Material 3 $found is not supported. Using the defaults of ${material3.used}."
     }
 
     /**

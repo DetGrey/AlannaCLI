@@ -7,6 +7,7 @@ import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.ThemeFinder
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtFile
@@ -392,14 +393,14 @@ class MultiFileFeasibilityTest {
         for ((strategyName, targetFile) in scenarios) {
             repeat(WARMUP_ITERATIONS) {
                 val files = finder.findThemeFiles(targetFile, rootDir)
-                themeParser.parse(files)
+                themeParser.parse(files, TEST_MATERIAL3)
             }
 
             val measurements = ArrayList<Long>(MEASUREMENT_ITERATIONS)
             repeat(MEASUREMENT_ITERATIONS) {
                 val start = System.nanoTime()
                 val files = finder.findThemeFiles(targetFile, rootDir)
-                val tokens = themeParser.parse(files)
+                val tokens = themeParser.parse(files, TEST_MATERIAL3)
                 val duration = System.nanoTime() - start
                 measurements.add(duration)
                 assertTrue(tokens.light.isNotEmpty() || tokens.dark.isNotEmpty())
@@ -590,7 +591,7 @@ class MultiFileFeasibilityTest {
         repeat(WARMUP_ITERATIONS) {
             val parsed = psi.parser.parseFile(screenPath)
             val resolution = psi.resolver.resolve(parsed)
-            transformer.transform(parsed, resolution, projectRoot = projectRoot)
+            transformer.transform(parsed, resolution, projectRoot = projectRoot, material3 = TEST_MATERIAL3)
         }
 
         val measurements = ArrayList<Long>(MEASUREMENT_ITERATIONS)
@@ -598,7 +599,7 @@ class MultiFileFeasibilityTest {
             val start = System.nanoTime()
             val parsed = psi.parser.parseFile(screenPath)
             val resolution = psi.resolver.resolve(parsed)
-            val ir = transformer.transform(parsed, resolution, projectRoot = projectRoot)
+            val ir = transformer.transform(parsed, resolution, projectRoot = projectRoot, material3 = TEST_MATERIAL3)
             val duration = System.nanoTime() - start
             measurements.add(duration)
             assertTrue(ir.sourceLocation != null || ir is alanna.core.ir.ContainerNode)
@@ -650,7 +651,7 @@ class MultiFileFeasibilityTest {
                 psi.parser.parseFile(subFile)
             }
             val themeFiles = finder.findThemeFiles(parsedScreen, projectRoot)
-            themeParser.parse(themeFiles)
+            themeParser.parse(themeFiles, TEST_MATERIAL3)
         }
 
         // Measurement runs
@@ -665,7 +666,7 @@ class MultiFileFeasibilityTest {
                 psi.parser.parseFile(subFile)
             }
             val themeFiles = finder.findThemeFiles(parsedScreen, projectRoot)
-            val tokens = themeParser.parse(themeFiles)
+            val tokens = themeParser.parse(themeFiles, TEST_MATERIAL3)
             val duration = System.nanoTime() - start
             measurements.add(duration)
             assertTrue(tokens.light.isNotEmpty() || tokens.dark.isNotEmpty() || themeFiles.isNotEmpty())

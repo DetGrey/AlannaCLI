@@ -1,8 +1,11 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.Material3Defaults
+import alanna.compose.parser.Material3Version
 import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
@@ -43,9 +46,10 @@ class ButtonHandlerTest {
     private val dummyLocation = SourceLocation("Test.kt", 1, 1)
 
     /**
-     * Creates a context whose block extractor turns each `Text("...")` call into a [TextNode].
+     * Creates a context whose block extractor turns each `Text("...")` call into a [TextNode], with
+     * the Material 3 default values of [material3].
      */
-    private fun testContext(): TransformContext =
+    private fun testContext(material3: Material3Defaults = TEST_MATERIAL3): TransformContext =
         TransformContext(
             filePath = Path.of("Test.kt"),
             document = null,
@@ -60,12 +64,17 @@ class ButtonHandlerTest {
                 }
             },
             parseExpression = { _, _ -> emptyList() },
-            extractSourceLocation = { _, _ -> dummyLocation }
+            extractSourceLocation = { _, _ -> dummyLocation },
+            material3 = material3
         )
 
-    private fun handleButton(psi: PsiTestEnvironment, code: String): ContainerNode {
+    private fun handleButton(
+        psi: PsiTestEnvironment,
+        code: String,
+        material3: Material3Defaults = TEST_MATERIAL3
+    ): ContainerNode {
         val call = psi.parseCall(code)
-        val nodes = handler.handle(call, dummyLocation, testContext())
+        val nodes = handler.handle(call, dummyLocation, testContext(material3))
         return assertIs<ContainerNode>(nodes.single())
     }
 
@@ -120,16 +129,21 @@ class ButtonHandlerTest {
     }
 
     /**
-     * Checks that `OutlinedButton` supplies the Material 3 1.4.0 default border of 1dp `outlineVariant`.
+     * Checks that `OutlinedButton` supplies the 1dp default border of its Material 3 version:
+     * `outline` in 1.3 and `outlineVariant` from 1.4.
      */
-    @Test
-    fun `transforms OutlinedButton with default 1dp outlineVariant border`(psi: PsiTestEnvironment) {
-        val button = handleButton(psi, "OutlinedButton(onClick = {}) { Text(\"Cancel\") }")
+    @ParameterizedTest(name = "gives OutlinedButton a 1dp {1} border in Material 3 {0}")
+    @CsvSource("1.3, outline", "1.4, outlineVariant", "1.5, outlineVariant")
+    fun `transforms OutlinedButton with the default border of its Material 3 version`(
+        version: String,
+        expectedColor: String,
+        psi: PsiTestEnvironment
+    ) {
+        val material3 = Material3Defaults.forVersion(Material3Version.parse(version))
 
-        assertEquals(
-            IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outlineVariant"))),
-            button.style.border
-        )
+        val button = handleButton(psi, "OutlinedButton(onClick = {}) { Text(\"Cancel\") }", material3)
+
+        assertEquals(IrValue.Known(BorderStroke(1f, ColorValue.TokenRef(expectedColor))), button.style.border)
     }
 
     /**

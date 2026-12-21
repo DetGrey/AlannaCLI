@@ -12,6 +12,10 @@ import alanna.cli.profiler.PipelinePhase
 import alanna.cli.profiler.PipelineProfile
 import alanna.cli.update.PendingUpdateCheck
 import alanna.cli.watch.WatchSessionConfig
+import alanna.compose.parser.Material3Defaults
+import alanna.compose.parser.Material3Selection
+import alanna.compose.parser.Material3Version
+import alanna.compose.parser.Material3VersionSource
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -305,6 +309,65 @@ class CheckCommandTest {
         val result = command.test(listOf("Screen.kt", "figma.json", "--tolerance", invalidTolerance))
 
         assertEquals(AlannaCommand.EXIT_CODE_FATAL_ERROR, result.statusCode)
+    }
+
+    /**
+     * Verifies that `--material3` passes the given Material 3 version to the orchestrator.
+     */
+    @Test
+    fun `passes the --material3 version to the orchestrator`() {
+        var capturedOrchestrator: RecordingOrchestrator? = null
+        val command = CheckCommand(
+            orchestratorFactory = { RecordingOrchestrator().also { capturedOrchestrator = it } },
+            baseDir = baseDir,
+            ansiEnabled = false
+        )
+
+        command.test(listOf("Screen.kt", "figma.json", "--material3", "1.3.2"))
+
+        val request = assertNotNull(assertNotNull(capturedOrchestrator).recordedValidateRequest)
+        assertEquals(Material3Version(1, 3, 2), request.options.material3Version)
+    }
+
+    /**
+     * Verifies that `--material3` rejects text that is not a version with exit code 2.
+     */
+    @ParameterizedTest(name = "rejects invalid --material3 value {0} with exit code 2")
+    @ValueSource(strings = ["latest", "1", "v1.3"])
+    fun `rejects invalid Material 3 versions with exit code 2`(invalidVersion: String) {
+        val command = CheckCommand(
+            orchestratorFactory = { RecordingOrchestrator() },
+            baseDir = baseDir,
+            ansiEnabled = false
+        )
+
+        val result = command.test(listOf("Screen.kt", "figma.json", "--material3", invalidVersion))
+
+        assertEquals(AlannaCommand.EXIT_CODE_FATAL_ERROR, result.statusCode)
+        assertTrue(result.stderr.contains("is not a Material 3 version"), result.stderr)
+    }
+
+    /**
+     * Verifies that the terminal report notes an unsupported Material 3 version without changing the exit code.
+     */
+    @Test
+    fun `notes an unsupported Material 3 version in the terminal report`() {
+        val found = Material3Version(1, 2, 1)
+        val stub = ValidationResult.Success(
+            diagnostics = emptyList(),
+            composeIr = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL)),
+            figmaIr = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL)),
+            material3 = Material3Selection(found, Material3VersionSource.GRADLE, Material3Defaults.forVersion(found))
+        )
+        val command = CheckCommand(orchestratorFactory = { RecordingOrchestrator(validateStub = stub) }, baseDir = baseDir, ansiEnabled = false)
+
+        val result = command.test(listOf("Screen.kt", "figma.json", "--no-cache"))
+
+        assertEquals(AlannaCommand.EXIT_CODE_OK, result.statusCode)
+        assertEquals(
+            "[INFO] Material 3 1.2.1 is not supported. Using the defaults of 1.3.\n\n${TerminalConsoleReporter.CONFORMING_MESSAGE}",
+            result.stdout.trim()
+        )
     }
 
     /**

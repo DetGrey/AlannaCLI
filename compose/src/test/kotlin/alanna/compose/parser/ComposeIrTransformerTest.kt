@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
@@ -71,7 +72,7 @@ class ComposeIrTransformerTest {
             }
         """)
         val transformer = ComposeIrTransformer(externalComposableResolver = ExternalComposableResolver(psi.parser))
-        val width = transformer.transform(parsed, psi.resolver.resolve(parsed)).constraints.horizontal
+        val width = transformer.transform(parsed, psi.resolver.resolve(parsed), material3 = TEST_MATERIAL3).constraints.horizontal
 
         if (neutral) assertEquals(SizingRule.FIXED(120f), width.knownValue())
         else assertIs<IrValue.Unknown>(width)
@@ -137,7 +138,7 @@ class ComposeIrTransformerTest {
             """
         )
         val resolution = psi.resolver.resolve(parsed)
-        val root = psi.transformer.transform(parsed, resolution)
+        val root = psi.transformer.transform(parsed, resolution, material3 = TEST_MATERIAL3)
 
         val column = assertIs<ContainerNode>(root)
         val textNode = assertIs<TextNode>(column.children.first())
@@ -490,7 +491,7 @@ class ComposeIrTransformerTest {
             }
         """)
         val transformer = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
-        val root = transformer.transform(parsed, psi.resolver.resolve(parsed), projectRoot = tempDir)
+        val root = transformer.transform(parsed, psi.resolver.resolve(parsed), projectRoot = tempDir, material3 = TEST_MATERIAL3)
         val text = assertIs<TextNode>(root)
 
         assertEquals(Triple("displaySmall", fontSize.knownOrUnknown("Font size could not be read"), fontWeight.knownOrUnknown("Font weight could not be read")), Triple(text.typographyRole, text.fontSizeSp, text.fontWeight))
@@ -514,7 +515,7 @@ class ComposeIrTransformerTest {
                 MaterialTheme(typography = appType) { Text(value, style = MaterialTheme.typography.bodyMedium) }
             }
         """)
-        val roles = parseThemeTypography(listOf(parsed.ktFile), ThemeTokensMap())
+        val roles = parseThemeTypography(listOf(parsed.ktFile), ThemeTokensMap(), material3 = TEST_MATERIAL3)
 
         assertEquals(if (material) 400 else null, roles["bodyMedium"]?.fontWeight)
     }
@@ -604,7 +605,7 @@ class ComposeIrTransformerTest {
         val transformerWithFinder = ComposeIrTransformer(
             themeFinder = ThemeFinder(psi.parser)
         )
-        val root = transformerWithFinder.transform(parsed, resolution, projectRoot = tempDir)
+        val root = transformerWithFinder.transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val textNode = assertIs<TextNode>(root)
         val token = assertIs<ColorValue.TokenRef>((textNode.color as IrValue.Known).value)
@@ -665,7 +666,7 @@ class ComposeIrTransformerTest {
         val transformerWithFinder = ComposeIrTransformer(
             themeFinder = ThemeFinder(psi.parser)
         )
-        val root = transformerWithFinder.transform(parsed, resolution, projectRoot = tempDir)
+        val root = transformerWithFinder.transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val container = assertIs<ContainerNode>(root)
         assertEquals(IrValue.Known(CornerRadius.all(20f)), container.style.cornerRadius)
@@ -1106,7 +1107,7 @@ class ComposeIrTransformerTest {
         )
         val hints = ComposeMatchHintsBuilder()
 
-        val root = psi.transformer.transform(parsed, psi.resolver.resolve(parsed), matchHints = hints)
+        val root = psi.transformer.transform(parsed, psi.resolver.resolve(parsed), matchHints = hints, material3 = TEST_MATERIAL3)
 
         val bar = assertIs<ContainerNode>(assertIs<ContainerNode>(root).children.last())
         assertEquals(true to NavigationRegion.BOTTOM, bar.isOptional to hints.build().navigationRegion(bar))
@@ -1370,7 +1371,7 @@ class ComposeIrTransformerTest {
         val resolution = psi.resolver.resolve(parsed, overrideTargetName = "FamilyScreen")
 
         val transformer = ComposeIrTransformer()
-        val root = transformer.transform(parsed, resolution)
+        val root = transformer.transform(parsed, resolution, material3 = TEST_MATERIAL3)
 
         // Root is Scaffold container
         val scaffoldContainer = assertIs<ContainerNode>(root)
@@ -1427,7 +1428,7 @@ class ComposeIrTransformerTest {
         val resolution = psi.resolver.resolve(parsed, overrideTargetName = "SettingsScreen")
 
         val transformer = ComposeIrTransformer()
-        val root = transformer.transform(parsed, resolution)
+        val root = transformer.transform(parsed, resolution, material3 = TEST_MATERIAL3)
 
         // Root is synthetic vertical Container wrapping Scaffold and ActionSheet ChoiceNode
         val rootContainer = assertIs<ContainerNode>(root)
@@ -1498,7 +1499,7 @@ class ComposeIrTransformerTest {
         val resolution = psi.resolver.resolve(parsed, overrideTargetName = "SignupScreen")
 
         val transformer = ComposeIrTransformer()
-        val root = transformer.transform(parsed, resolution)
+        val root = transformer.transform(parsed, resolution, material3 = TEST_MATERIAL3)
 
         // Root is Scaffold
         val scaffold = assertIs<ContainerNode>(root)
@@ -1540,7 +1541,7 @@ class ComposeIrTransformerTest {
         val resolution = psi.resolver.resolve(parsed, overrideTargetName = "BookshelfScreen")
 
         val transformer = ComposeIrTransformer()
-        val root = transformer.transform(parsed, resolution)
+        val root = transformer.transform(parsed, resolution, material3 = TEST_MATERIAL3)
 
         // Root is synthetic vertical Container wrapping LazyColumn and BookshelfFilterSheet
         val rootContainer = assertIs<ContainerNode>(root)
@@ -1615,7 +1616,7 @@ class ComposeIrTransformerTest {
         val resolution = psi.resolver.resolve(parsed, overrideTargetName = "BookDetailScreen")
 
         val transformer = ComposeIrTransformer()
-        val root = transformer.transform(parsed, resolution)
+        val root = transformer.transform(parsed, resolution, material3 = TEST_MATERIAL3)
 
         fun findNodes(node: LayoutNode, predicate: (LayoutNode) -> Boolean): List<LayoutNode> {
             val result = mutableListOf<LayoutNode>()
@@ -1872,7 +1873,7 @@ class ComposeIrTransformerTest {
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = alanna.compose.psi.TargetComposableResolver().resolve(parsed)
         val transformer = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
-        val root = transformer.transform(parsed, resolution, projectRoot = tempDir)
+        val root = transformer.transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val column = assertIs<ContainerNode>(root)
         assertEquals(16f, column.padding.knownValue()?.effectiveDp(PaddingEdge.TOP)?.knownValue())
@@ -2013,7 +2014,7 @@ class ComposeIrTransformerTest {
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = alanna.compose.psi.TargetComposableResolver().resolve(parsed)
         val transformer = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
-        val root = transformer.transform(parsed, resolution, projectRoot = tempDir)
+        val root = transformer.transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val surface = assertIs<ContainerNode>(root)
         val surfaceBg = assertIs<BackgroundStyle.Solid>(surface.style.background.knownValue())
@@ -2081,7 +2082,7 @@ class ComposeIrTransformerTest {
 
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = alanna.compose.psi.TargetComposableResolver().resolve(parsed)
-        val root = ComposeIrTransformer().transform(parsed, resolution, projectRoot = tempDir)
+        val root = ComposeIrTransformer().transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val titleNode = assertIs<TextNode>(root)
         assertEquals("Choose Seats", titleNode.text)
@@ -2136,7 +2137,7 @@ class ComposeIrTransformerTest {
 
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = alanna.compose.psi.TargetComposableResolver().resolve(parsed)
-        val root = assertIs<ContainerNode>(ComposeIrTransformer().transform(parsed, resolution, projectRoot = tempDir))
+        val root = assertIs<ContainerNode>(ComposeIrTransformer().transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3))
 
         assertEquals(listOf("Feature Checkout", "OK"), root.children.map { assertIs<TextNode>(it).text })
     }
@@ -2194,7 +2195,7 @@ class ComposeIrTransformerTest {
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = alanna.compose.psi.TargetComposableResolver().resolve(parsed)
         val root = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
-            .transform(parsed, resolution, projectRoot = tempDir)
+            .transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val surface = assertIs<ContainerNode>(root)
         val bg = assertIs<BackgroundStyle.Solid>(surface.style.background.knownValue())
@@ -2795,7 +2796,7 @@ class ComposeIrTransformerTest {
         )
         val parsed = psi.parser.parseFile(screenFile)
         val root = ComposeIrTransformer(themeFinder = ThemeFinder(psi.parser))
-            .transform(parsed, psi.resolver.resolve(parsed), projectRoot = tempDir)
+            .transform(parsed, psi.resolver.resolve(parsed), projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val box = assertIs<ContainerNode>(assertIs<ContainerNode>(root).children.single())
         val paint = assertIs<BackgroundStyle.Solid>(box.style.background.knownValue())
@@ -3004,7 +3005,7 @@ class ComposeIrTransformerTest {
         )
 
         val parsed = psi.parser.parseFile(screenFile)
-        val root = psi.transformer.transform(parsed, psi.resolver.resolve(parsed))
+        val root = psi.transformer.transform(parsed, psi.resolver.resolve(parsed), material3 = TEST_MATERIAL3)
         val button = assertIs<ContainerNode>(root)
         val icon = assertIs<LeafNode>(button.children.single())
         assertEquals(IrValue.Known(SizingRule.FIXED(40f)), icon.constraints.horizontal)

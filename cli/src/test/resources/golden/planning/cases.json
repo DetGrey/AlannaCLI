@@ -8,7 +8,11 @@
       "errors": 0,
       "warnings": 0,
       "notCompared": 64,
-      "diagnostics": []
+      "diagnostics": [],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -25,7 +29,11 @@
       "errors": 0,
       "warnings": 0,
       "notCompared": 64,
-      "diagnostics": []
+      "diagnostics": [],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -76,7 +84,11 @@
           "figmaId": "1:340",
           "figmaName": "Section - Expected Total Price Header"
         }
-      ]
+      ],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -120,7 +132,11 @@
           "figmaId": "1:244",
           "figmaName": "Item 1: Apples"
         }
-      ]
+      ],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -152,7 +168,11 @@
           "figmaId": "1:340",
           "figmaName": "Section - Expected Total Price Header"
         }
-      ]
+      ],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -181,7 +201,11 @@
           "figmaId": "1:350",
           "figmaName": "Text"
         }
-      ]
+      ],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -210,7 +234,11 @@
           "figmaId": "1:642",
           "figmaName": "Start shopping"
         }
-      ]
+      ],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -240,7 +268,11 @@
           "col": 17,
           "message": "Redundant single-child wrapper container was flattened during IR normalization; consider removing the unnecessary wrapper."
         }
-      ]
+      ],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -257,7 +289,11 @@
       "errors": 0,
       "warnings": 0,
       "notCompared": 64,
-      "diagnostics": []
+      "diagnostics": [],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -286,7 +322,11 @@
           "figmaId": "1:244",
           "figmaName": "Item 1: Apples"
         }
-      ]
+      ],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -314,7 +354,11 @@
           "figmaId": "1:364",
           "figmaName": "Review"
         }
-      ]
+      ],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   },
   {
@@ -355,7 +399,11 @@
           "figmaId": "1:642",
           "figmaName": "Start shopping"
         }
-      ]
+      ],
+      "material3": {
+        "used": "1.4",
+        "source": "default"
+      }
     }
   }
 ]

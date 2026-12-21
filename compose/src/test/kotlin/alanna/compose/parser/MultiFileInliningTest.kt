@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
@@ -101,7 +102,7 @@ class MultiFileInliningTest {
 
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = psi.resolver.resolve(parsed)
-        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir)
+        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val column = assertIs<ContainerNode>(root)
         assertEquals(1, column.children.size)
@@ -164,7 +165,7 @@ class MultiFileInliningTest {
 
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = psi.resolver.resolve(parsed)
-        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir)
+        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val column = assertIs<ContainerNode>(root)
         val headerRow = assertIs<ContainerNode>(column.children.single())
@@ -241,7 +242,7 @@ class MultiFileInliningTest {
 
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = psi.resolver.resolve(parsed)
-        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir)
+        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val column = assertIs<ContainerNode>(root)
         assertEquals(2, column.children.size)
@@ -306,7 +307,7 @@ class MultiFileInliningTest {
 
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = psi.resolver.resolve(parsed)
-        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir)
+        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val card = assertIs<ContainerNode>(root)
         assertEquals("Card", card.name)
@@ -379,7 +380,7 @@ class MultiFileInliningTest {
 
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = psi.resolver.resolve(parsed)
-        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir)
+        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val choice = assertIs<ChoiceNode>(root)
         assertEquals(2, choice.branches.size)
@@ -467,7 +468,7 @@ class MultiFileInliningTest {
 
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = psi.resolver.resolve(parsed)
-        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir)
+        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val column = assertIs<ContainerNode>(root)
         assertEquals(2, column.children.size)
@@ -585,7 +586,7 @@ class MultiFileInliningTest {
 
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = psi.resolver.resolve(parsed)
-        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir)
+        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val column = assertIs<ContainerNode>(root)
         val depthOneBox = assertIs<ContainerNode>(column.children.single())
@@ -672,7 +673,7 @@ class MultiFileInliningTest {
 
         val parsed = psi.parser.parseFile(screenFile)
         val resolution = psi.resolver.resolve(parsed)
-        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir)
+        val root = multiFileTransformer(psi).transform(parsed, resolution, projectRoot = tempDir, material3 = TEST_MATERIAL3)
 
         val column = assertIs<ContainerNode>(root)
         assertEquals(4, column.children.size)
@@ -739,7 +740,8 @@ class MultiFileInliningTest {
             parsedFile = parsed,
             resolution = resolution,
             themeTokens = tokens,
-            projectRoot = tempDir
+            projectRoot = tempDir,
+            material3 = TEST_MATERIAL3
         )
 
         val pillBox = assertIs<ContainerNode>(root)

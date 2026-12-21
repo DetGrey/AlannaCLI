@@ -31,9 +31,11 @@ class ComposeThemeParser {
      * Parses the provided Kotlin AST files and returns a normalized [ThemeTokensMap].
      *
      * @param files Theme, color, shape, and dimension definition files.
+     * @param material3 Material 3 default values of the project's version, used when a theme shape
+     * refers to a default shape, e.g. `val CardShape = MaterialTheme.shapes.large`.
      * @return [ThemeTokensMap] containing light and dark token hex values, resolved shapes, and dimensions.
      */
-    fun parse(files: Collection<KtFile>): ThemeTokensMap {
+    fun parse(files: Collection<KtFile>, material3: Material3Defaults): ThemeTokensMap {
         if (files.isEmpty()) return ThemeTokensMap()
 
         val properties = ArrayList<KtProperty>()
@@ -86,16 +88,16 @@ class ComposeThemeParser {
 
         val palette = extractPalette(properties)
         val colorSchemes = parseColorSchemes(themeCalls, palette)
-        val shapes = extractShapes(properties, themeCalls)
+        val shapes = extractShapes(properties, themeCalls, material3)
         val dimensions = extractDimensions(properties, dimensionParams, dimensionCalls)
 
         return colorSchemes.copy(palette = palette, shapes = shapes, dimensions = dimensions)
     }
 
     /**
-     * Convenience overload for parsing a single theme file.
+     * Convenience overload for parsing a single theme file with the Material 3 values of [material3].
      */
-    fun parse(file: KtFile): ThemeTokensMap = parse(listOf(file))
+    fun parse(file: KtFile, material3: Material3Defaults): ThemeTokensMap = parse(listOf(file), material3)
 
     /**
      * Extracts top-level and companion color definitions into an in-memory palette map,
@@ -249,7 +251,8 @@ class ComposeThemeParser {
      */
     private fun extractShapes(
         properties: List<KtProperty>,
-        calls: List<KtCallExpression>
+        calls: List<KtCallExpression>,
+        material3: Material3Defaults
     ): Map<String, CornerRadius> {
         val shapeDefinitions = mutableMapOf<String, CornerRadius>()
 
@@ -257,7 +260,7 @@ class ComposeThemeParser {
         for (prop in properties) {
             val name = prop.name ?: continue
             val initializer = prop.initializer ?: continue
-            val radius = ComposeValueParser.extractCornerRadius(initializer)
+            val radius = ComposeValueParser.extractCornerRadius(initializer, material3 = material3)
             if (radius != null) {
                 shapeDefinitions[name] = radius
             }
@@ -285,7 +288,7 @@ class ComposeThemeParser {
                 val argExpr = arg.getArgumentExpression() ?: continue
 
                 // Check if argument is a direct shape expression: RoundedCornerShape(...) or CircleShape
-                val directRadius = ComposeValueParser.extractCornerRadius(argExpr)
+                val directRadius = ComposeValueParser.extractCornerRadius(argExpr, material3 = material3)
                 if (directRadius != null) {
                     resolvedShapes[paramName] = directRadius
                     continue

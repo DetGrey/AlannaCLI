@@ -102,6 +102,7 @@ class ComposeIrTransformer(
      */
     private data class CachedThemeSnapshot(
         val relevantFiles: List<KtFile>,
+        val material3: Material3Defaults,
         val themeTokens: ThemeTokensMap,
         val typographyStyles: Map<String, ComposeTextStyle>
     )
@@ -130,6 +131,8 @@ class ComposeIrTransformer(
      * @param nanoTimeProvider High-resolution clock provider used when [onThemeResolved] is set.
      * @param onThemeResolved Optional callback receiving elapsed nanoseconds spent on theme discovery and parsing.
      * @param matchHints Optional collector for information used to match the extracted layout.
+     * @param material3 Material 3 default values of the project's version, from
+     * [Material3Defaults.forVersion]. Handlers read them from [TransformContext.material3].
      * @return The root [LayoutNode] of the extracted layout tree.
      */
     fun transform(
@@ -140,15 +143,16 @@ class ComposeIrTransformer(
         nanoTimeProvider: () -> Long = System::nanoTime,
         onThemeResolved: ((Long) -> Unit)? = null,
         matchHints: ComposeMatchHintsBuilder? = null,
-        onResourceRead: ((Path) -> Unit)? = null
+        onResourceRead: ((Path) -> Unit)? = null,
+        material3: Material3Defaults
     ): LayoutNode {
         // Look for colors and text styles in discovered theme files, memoized by KtFile identity.
         val themeStart = if (onThemeResolved != null) nanoTimeProvider() else 0L
         val themeFiles = themeFinder?.findThemeFiles(parsedFile, projectRoot) ?: listOf(parsedFile.ktFile)
         val (effectiveTokens, effectiveTypography) = if (themeTokens != null) {
-            themeTokens to parseThemeTypography(themeFiles, themeTokens)
+            themeTokens to parseThemeTypography(themeFiles, themeTokens, material3)
         } else if (themeFinder != null) {
-            resolveThemeAndTypography(themeFiles)
+            resolveThemeAndTypography(themeFiles, material3)
         } else {
             ThemeTokensMap() to emptyMap()
         }
@@ -183,6 +187,7 @@ class ComposeIrTransformer(
             themeFiles = themeFiles,
             fontResources = AndroidFontResources(parsedFile.filePath),
             drawableResources = AndroidDrawableResources(parsedFile.filePath),
+            material3 = material3,
             fileDeclarations = extractFileDeclarations(resolution.target, parsedFile, externalLookupSession),
         )
 
@@ -1007,11 +1012,13 @@ class ComposeIrTransformer(
     }
 
     /**
-     * Reads theme tokens and text styles from the theme files that can hold them.
-     * Reuses the previous result when the same files are passed again.
+     * Reads theme tokens and text styles from the theme files that can hold them, with the default
+     * shapes and type scale of [material3] for what the theme does not define. Reuses the previous
+     * result when the same files and Material 3 version are passed again.
      */
     private fun resolveThemeAndTypography(
-        themeFiles: List<KtFile>
+        themeFiles: List<KtFile>,
+        material3: Material3Defaults
     ): Pair<ThemeTokensMap, Map<String, ComposeTextStyle>> {
         val relevantFiles = themeFiles.filter { ktFile ->
             val contents = ktFile.viewProvider.contents
@@ -1020,14 +1027,15 @@ class ComposeIrTransformer(
                 (contents.contains("MaterialTheme") && contents.contains("typography"))
         }
         val cached = lastThemeSnapshot
-        if (cached != null && matchesByIdentity(cached.relevantFiles, relevantFiles)) {
+        if (cached != null && cached.material3 == material3 && matchesByIdentity(cached.relevantFiles, relevantFiles)) {
             return cached.themeTokens to cached.typographyStyles
         }
 
-        val parsedTokens = themeParser.parse(relevantFiles)
-        val parsedTypography = parseThemeTypography(themeFiles, parsedTokens)
+        val parsedTokens = themeParser.parse(relevantFiles, material3)
+        val parsedTypography = parseThemeTypography(themeFiles, parsedTokens, material3)
         lastThemeSnapshot = CachedThemeSnapshot(
             relevantFiles = relevantFiles,
+            material3 = material3,
             themeTokens = parsedTokens,
             typographyStyles = parsedTypography
         )

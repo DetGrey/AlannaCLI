@@ -184,20 +184,22 @@ object HandlerExtractionUtils {
      * Resolves the `shape` parameter of a composable call into a [CornerRadius] [IrValue].
      *
      * @param call The composable call expression.
-     * @param themeTokens Active theme tokens map for resolving shape tokens.
+     * @param context Active transformation context, read for the theme tokens and the Material 3
+     * default shapes, e.g. for `shape = MaterialTheme.shapes.large`.
      * @param defaultRadius Default corner radius used when the parameter is omitted.
      * @param defaultUnknownReason Fallback reason when both argument and default radius are absent.
      * @return [IrValue] holding the resolved [CornerRadius].
      */
     fun extractShape(
         call: KtCallExpression,
-        themeTokens: ThemeTokensMap,
+        context: TransformContext,
         defaultRadius: CornerRadius? = null,
         defaultUnknownReason: String = "Shape comes from the component"
     ): IrValue<CornerRadius> {
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
         return if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr, themeTokens).knownOrUnknown("Shape could not be read")
+            ComposeValueParser.extractCornerRadius(shapeExpr, context.themeTokens, material3 = context.material3)
+                .knownOrUnknown("Shape could not be read")
         } else if (defaultRadius != null) {
             IrValue.Known(defaultRadius)
         } else {

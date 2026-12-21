@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -80,11 +79,12 @@ class SegmentedButtonHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
+        val segmentedButtonDefaults = context.material3.segmentedButton
         val iconNodes = HandlerExtractionUtils.extractSlot(call, "icon", context)
         val labelNodes = HandlerExtractionUtils.extractSlot(call, "label", context)
             .ifEmpty { HandlerExtractionUtils.extractChildren(call, context) }
         val spacing = if (iconNodes.isNotEmpty() && labelNodes.isNotEmpty()) {
-            IrValue.Known(Spacing.Uniform(Material3Defaults.SegmentedButton.ICON_SPACING_DP))
+            IrValue.Known(Spacing.Uniform(segmentedButtonDefaults.iconSpacingDp))
         } else {
             IrValue.Absent
         }
@@ -99,8 +99,8 @@ class SegmentedButtonHandler : ComposableCallHandler {
             children = iconNodes + labelNodes,
             constraints = SizingConstraints(
                 vertical = IrValue.Known(SizingRule.HUG),
-                minHeight = IrValue.Known(DimensionValue.Literal(Material3Defaults.SegmentedButton.MIN_HEIGHT_DP)),
-                minimumInteractiveSizeDp = IrValue.Known(Material3Defaults.MIN_INTERACTIVE_SIZE_DP)
+                minHeight = IrValue.Known(DimensionValue.Literal(segmentedButtonDefaults.minHeightDp)),
+                minimumInteractiveSizeDp = IrValue.Known(context.material3.minInteractiveSizeDp)
             ),
             style = StyleProperties(
                 background = IrValue.Unknown(SEGMENTED_BUTTON_STYLE_REASON),

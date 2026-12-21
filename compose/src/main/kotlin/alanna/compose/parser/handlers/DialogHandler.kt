@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractBackgroundPaint
@@ -59,6 +58,7 @@ class DialogHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
+        val dialogDefaults = context.material3.dialog
         val icon = HandlerExtractionUtils.extractSlot(call, "icon", context)
         val title = HandlerExtractionUtils.extractSlot(call, "title", context)
         val body = HandlerExtractionUtils.extractSlot(call, "text", context)
@@ -76,16 +76,16 @@ class DialogHandler : ComposableCallHandler {
             spacing = IrValue.Unknown(DIALOG_SPACING_REASON),
             padding = IrValue.Known(
                 PaddingValues(
-                    topDp = Material3Defaults.Dialog.PADDING_DP,
-                    startDp = Material3Defaults.Dialog.PADDING_DP,
-                    bottomDp = Material3Defaults.Dialog.PADDING_DP,
-                    endDp = Material3Defaults.Dialog.PADDING_DP
+                    topDp = dialogDefaults.paddingDp,
+                    startDp = dialogDefaults.paddingDp,
+                    bottomDp = dialogDefaults.paddingDp,
+                    endDp = dialogDefaults.paddingDp
                 )
             ),
             children = children,
             style = StyleProperties(
                 background = background,
-                cornerRadius = IrValue.Known(CornerRadius.all(Material3Defaults.Dialog.CORNER_RADIUS_DP))
+                cornerRadius = IrValue.Known(CornerRadius.all(dialogDefaults.cornerRadiusDp))
             ),
             name = "AlertDialog",
             sourceLocation = location,
@@ -150,7 +150,7 @@ class DialogHandler : ComposableCallHandler {
             children = children,
             style = StyleProperties(
                 background = background,
-                cornerRadius = IrValue.Known(CornerRadius.all(Material3Defaults.Dialog.CORNER_RADIUS_DP))
+                cornerRadius = IrValue.Known(CornerRadius.all(context.material3.dialog.cornerRadiusDp))
             ),
             name = calleeName,
             sourceLocation = location,
@@ -165,7 +165,7 @@ class DialogHandler : ComposableCallHandler {
     ): IrValue<BackgroundStyle> =
         PsiExpressionUtils.findArgumentExpression(call, "containerColor")
             ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
-            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(Material3Defaults.Dialog.CONTAINER_COLOR)))
+            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(context.material3.dialog.containerColor)))
 
     /** Builds a horizontal action row from `dismissButton` and `confirmButton` when either is present. */
     private fun buildActionRow(

@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -81,7 +80,7 @@ class SearchBarHandler : ComposableCallHandler {
             children = leading + textContent + trailing,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
-                vertical = IrValue.Known(SizingRule.FIXED(Material3Defaults.SearchBar.INPUT_FIELD_HEIGHT_DP))
+                vertical = IrValue.Known(SizingRule.FIXED(context.material3.searchBar.inputFieldHeightDp))
             ),
             style = defaultSearchBarStyle(call, context),
             sourceLocation = location,
@@ -124,7 +123,7 @@ class SearchBarHandler : ComposableCallHandler {
                 children = inputFieldNodes,
                 constraints = SizingConstraints(
                     horizontal = IrValue.Known(SizingRule.FILL()),
-                    vertical = IrValue.Known(SizingRule.FIXED(Material3Defaults.SearchBar.INPUT_FIELD_HEIGHT_DP))
+                    vertical = IrValue.Known(SizingRule.FIXED(context.material3.searchBar.inputFieldHeightDp))
                 ),
                 style = defaultSearchBarStyle(call, context),
                 sourceLocation = location,
@@ -185,8 +184,8 @@ class SearchBarHandler : ComposableCallHandler {
     private fun defaultSearchBarStyle(call: KtCallExpression, context: TransformContext): StyleProperties {
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
-            themeTokens = context.themeTokens,
-            defaultRadius = CornerRadius.all(Material3Defaults.SearchBar.CORNER_RADIUS_DP)
+            context = context,
+            defaultRadius = CornerRadius.all(context.material3.searchBar.cornerRadiusDp)
         )
         return StyleProperties(
             background = IrValue.Unknown(SEARCH_BAR_COLOR_REASON),

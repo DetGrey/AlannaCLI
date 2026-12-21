@@ -3,6 +3,7 @@ package alanna.compose.parser.handlers
 import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -52,7 +53,8 @@ class ScaffoldHandlerTest {
             },
             parseExpression = { _, _ -> emptyList() },
             extractSourceLocation = { _, _ -> location },
-            matchHints = hints
+            matchHints = hints,
+            material3 = TEST_MATERIAL3
         )
         val scaffold = assertIs<ContainerNode>(
             ScaffoldHandler().handle(call, location, context).single()

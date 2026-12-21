@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.SizingRule
@@ -88,7 +89,7 @@ class ComposeStaticValuesTest {
             fun Panel() { Tile() }
         """)
         val transformer = ComposeIrTransformer(externalComposableResolver = ExternalComposableResolver(psi.parser))
-        val root = transformer.transform(parsed, psi.resolver.resolve(parsed))
+        val root = transformer.transform(parsed, psi.resolver.resolve(parsed), material3 = TEST_MATERIAL3)
 
         assertEquals(SizingRule.FIXED(32f), root.constraints.horizontal.knownValue())
     }

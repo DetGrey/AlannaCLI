@@ -79,7 +79,9 @@ data class TransformContext(
     internal val fontResources: AndroidFontResources? = null,
     internal val drawableResources: AndroidDrawableResources? = null,
     internal val fileDeclarations: Map<String, KtExpression> = emptyMap(),
-    internal val boundValues: JsonObject = JsonObject(emptyMap())
+    internal val boundValues: JsonObject = JsonObject(emptyMap()),
+    /** Material 3 default values of the project's version, e.g. the `outline` border colour of 1.3. */
+    val material3: Material3Defaults
 ) {
     /**
      * Combined declaration map visible inside the current scope, merging inlined call-site

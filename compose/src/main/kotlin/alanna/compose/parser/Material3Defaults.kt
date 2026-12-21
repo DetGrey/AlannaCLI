@@ -1,43 +1,89 @@
 package alanna.compose.parser
 
+import alanna.compose.parser.Material3Defaults.Companion.DEFAULT
+import alanna.compose.parser.Material3Defaults.Companion.forVersion
+
+
+// Corner radii of the default theme shapes (`ShapeTokens`). Several components use them as their
+// default shape, e.g. `Card` with `shapes.medium`.
+private const val CORNER_EXTRA_SMALL_DP: Float = 4f
+private const val CORNER_SMALL_DP: Float = 8f
+private const val CORNER_MEDIUM_DP: Float = 12f
+private const val CORNER_LARGE_DP: Float = 16f
+private const val CORNER_EXTRA_LARGE_DP: Float = 28f
+
 /**
- * Default values of Material 3 1.4.0 that Alanna gives a component or theme role when the code
- * does not set them, e.g. the 40dp minimum height of `Button` or the 12dp corners of `Card`.
+ * Smallest layout size that `Modifier.minimumInteractiveComponentSize()` reserves around a clickable
+ * Material component, `LocalMinimumInteractiveComponentSize` (`InteractiveComponentSize.kt`).
+ */
+private const val MIN_INTERACTIVE_DP: Float = 48f
+
+/**
+ * Default values of one Material 3 version that Alanna gives a component or theme role when the
+ * code does not set them, e.g. the 40dp minimum height of `Button` or the 12dp corners of `Card`.
  *
- * All values come from the Material 3 source at androidx commit `5113b82a`. Each nested object
- * names the component, and `docs/material3-defaults.md` lists every value with its source. To
- * follow another Material 3 version, change the values here and in that table.
+ * The default arguments of this class are the values of Material 3 1.4.0, the template. Each
+ * supported version is a copy of the template that changes only the values that differ in that
+ * version, e.g. the `outline` border colour of 1.3. Get a set with [forVersion]. Handlers read it
+ * from `TransformContext.material3`, so one run uses one version throughout.
+ *
+ * All values come from the Material 3 source at the release commit of each version. Each nested
+ * class names the component, and `docs/material3-defaults.md` lists every value with its source.
+ * To add a version or change a value, change it here and in that table.
  *
  * Sizes are in dp, line heights in sp, and colours are colour role names of the theme's colour
  * scheme, e.g. `"surface"` for `MaterialTheme.colorScheme.surface`.
+ *
+ * @property version The Material 3 minor version these values belong to, e.g. `1.4`.
  */
-internal object Material3Defaults {
-
-    /**
-     * Smallest layout size that `Modifier.minimumInteractiveComponentSize()` reserves around a clickable
-     * Material component, `LocalMinimumInteractiveComponentSize` (`InteractiveComponentSize.kt`).
-     */
-    const val MIN_INTERACTIVE_SIZE_DP: Float = 48f
+@ConsistentCopyVisibility
+data class Material3Defaults private constructor(
+    val version: Material3Version = Material3Version(major = 1, minor = 4),
+    /** Smallest size reserved around a clickable component (`LocalMinimumInteractiveComponentSize`). */
+    internal val minInteractiveSizeDp: Float = MIN_INTERACTIVE_DP,
+    internal val shapes: Shapes = Shapes(),
+    internal val typography: Typography = Typography(),
+    internal val outline: Outline = Outline(),
+    internal val button: Button = Button(),
+    internal val iconButton: IconButton = IconButton(),
+    internal val fab: Fab = Fab(),
+    internal val card: Card = Card(),
+    internal val chip: Chip = Chip(),
+    internal val topAppBar: TopAppBar = TopAppBar(),
+    internal val icon: Icon = Icon(),
+    internal val checkbox: Checkbox = Checkbox(),
+    internal val radioButton: RadioButton = RadioButton(),
+    internal val switch: Switch = Switch(),
+    internal val divider: Divider = Divider(),
+    internal val listItem: ListItem = ListItem(),
+    internal val menuItem: MenuItem = MenuItem(),
+    internal val tab: Tab = Tab(),
+    internal val snackbar: Snackbar = Snackbar(),
+    internal val searchBar: SearchBar = SearchBar(),
+    internal val segmentedButton: SegmentedButton = SegmentedButton(),
+    internal val navigation: Navigation = Navigation(),
+    internal val dialog: Dialog = Dialog(),
+    internal val tooltip: Tooltip = Tooltip(),
+    internal val dragHandle: DragHandle = DragHandle()
+) {
 
     /** Corner radii of the default theme shapes, `MaterialTheme.shapes` (`ShapeTokens`). */
-    object Shapes {
-        const val EXTRA_SMALL_DP: Float = 4f
-        const val SMALL_DP: Float = 8f
-        const val MEDIUM_DP: Float = 12f
-        const val LARGE_DP: Float = 16f
-        const val EXTRA_LARGE_DP: Float = 28f
-    }
+    internal data class Shapes(
+        val extraSmallDp: Float = CORNER_EXTRA_SMALL_DP,
+        val smallDp: Float = CORNER_SMALL_DP,
+        val mediumDp: Float = CORNER_MEDIUM_DP,
+        val largeDp: Float = CORNER_LARGE_DP,
+        val extraLargeDp: Float = CORNER_EXTRA_LARGE_DP
+    )
 
     /**
      * Font weight and line height of each role in the default type scale, `MaterialTheme.typography`
      * (`TypeScaleTokens`), e.g. `bodyLarge` with weight 400 and a 24sp line height.
+     *
+     * @property styles The type scale roles by name.
      */
-    object Typography {
-        private const val REGULAR = 400
-        private const val MEDIUM = 500
-
-        /** The type scale roles by name. */
-        val STYLES: Map<String, ComposeTextStyle> = mapOf(
+    internal data class Typography(
+        val styles: Map<String, ComposeTextStyle> = mapOf(
             "displayLarge" to ComposeTextStyle(fontWeight = REGULAR, lineHeightSp = 64f),
             "displayMedium" to ComposeTextStyle(fontWeight = REGULAR, lineHeightSp = 52f),
             "displaySmall" to ComposeTextStyle(fontWeight = REGULAR, lineHeightSp = 44f),
@@ -54,238 +100,260 @@ internal object Material3Defaults {
             "labelMedium" to ComposeTextStyle(fontWeight = MEDIUM, lineHeightSp = 16f),
             "labelSmall" to ComposeTextStyle(fontWeight = MEDIUM, lineHeightSp = 16f)
         )
+    ) {
+        /** Font weights of the type scale (`TypefaceTokens`). */
+        private companion object {
+            const val REGULAR = 400
+            const val MEDIUM = 500
+        }
     }
 
     /**
-     * The outline that `OutlinedButton`, `OutlinedCard` and unselected chips draw by default:
-     * 1dp in `outlineVariant`.
+     * The outline that `OutlinedButton`, `OutlinedCard` and unselected chips draw by default.
+     *
+     * @property widthDp Width of the outline, also for `OutlinedCard`.
+     * @property color Colour role of the outline of `OutlinedButton` and unselected chips:
+     * `outlineVariant` from 1.4, and `outline` in 1.3 (`OutlinedButtonTokens.OutlineColor`,
+     * `AssistChipTokens.FlatOutlineColor`). `OutlinedCard` uses [Card.borderColor].
      */
-    object Outline {
-        const val WIDTH_DP: Float = 1f
-        const val COLOR: String = "outlineVariant"
-    }
+    internal data class Outline(
+        val widthDp: Float = 1f,
+        val color: String = "outlineVariant"
+    )
 
     /** Text buttons: `Button`, `ElevatedButton`, `FilledTonalButton`, `OutlinedButton` and `TextButton` (`ButtonDefaults`). */
-    object Button {
+    internal data class Button(
         /** Start and end padding of `ButtonDefaults.ContentPadding`. */
-        const val HORIZONTAL_PADDING_DP: Float = 24f
-
+        val horizontalPaddingDp: Float = 24f,
         /** Start and end padding of `ButtonDefaults.TextButtonContentPadding`. */
-        const val TEXT_BUTTON_HORIZONTAL_PADDING_DP: Float = 12f
-
+        val textButtonHorizontalPaddingDp: Float = 12f,
         /** Top and bottom padding of both content paddings. */
-        const val VERTICAL_PADDING_DP: Float = 8f
-
+        val verticalPaddingDp: Float = 8f,
         /** Minimum drawn height, `ButtonDefaults.MinHeight`. */
-        const val MIN_HEIGHT_DP: Float = 40f
-
+        val minHeightDp: Float = 40f,
         /** Touch target reserved around a button, `LocalMinimumInteractiveComponentSize`. */
-        const val TOUCH_TARGET_DP: Float = MIN_INTERACTIVE_SIZE_DP
-    }
+        val touchTargetDp: Float = MIN_INTERACTIVE_DP
+    )
 
     /** Icon buttons (`IconButton.kt`, `IconButtonDefaults`). */
-    object IconButton {
+    internal data class IconButton(
         /** Size of `IconButton` and `IconToggleButton`, which is their touch target. */
-        const val STANDARD_SIZE_DP: Float = 48f
-
+        val standardSizeDp: Float = 48f,
         /** Size of the filled, tonal and outlined icon buttons, `IconButtonDefaults.smallContainerSize()`. */
-        const val CONTAINER_SIZE_DP: Float = 40f
-    }
+        val containerSizeDp: Float = 40f
+    )
 
     /** Floating action buttons (`FabBaselineTokens`, `FabSmallTokens`, `FabLargeTokens`, `ExtendedFabPrimaryTokens`). */
-    object Fab {
-        const val SIZE_DP: Float = 56f
-        const val SMALL_SIZE_DP: Float = 40f
-        const val LARGE_SIZE_DP: Float = 96f
-        const val CORNER_RADIUS_DP: Float = Shapes.LARGE_DP
-        const val SMALL_CORNER_RADIUS_DP: Float = Shapes.MEDIUM_DP
-        const val LARGE_CORNER_RADIUS_DP: Float = Shapes.EXTRA_LARGE_DP
-
+    internal data class Fab(
+        val sizeDp: Float = 56f,
+        val smallSizeDp: Float = 40f,
+        val largeSizeDp: Float = 96f,
+        val cornerRadiusDp: Float = CORNER_LARGE_DP,
+        val smallCornerRadiusDp: Float = CORNER_MEDIUM_DP,
+        val largeCornerRadiusDp: Float = CORNER_EXTRA_LARGE_DP,
         /** Start and end padding of `ExtendedFloatingActionButton` with a content lambda. */
-        const val EXTENDED_CONTENT_PADDING_DP: Float = 20f
-
+        val extendedContentPaddingDp: Float = 20f,
         /** Start padding of `ExtendedFloatingActionButton` with `text` and `icon`, before the icon. */
-        const val EXTENDED_ICON_START_PADDING_DP: Float = 16f
-
+        val extendedIconStartPaddingDp: Float = 16f,
         /** End padding of `ExtendedFloatingActionButton` with `text` and `icon`, after the text. */
-        const val EXTENDED_TEXT_END_PADDING_DP: Float = 20f
-
+        val extendedTextEndPaddingDp: Float = 20f,
         /** Gap between the icon and label in `ExtendedFloatingActionButton` (`ExtendedFabIconPadding`). */
-        const val EXTENDED_ICON_SPACING_DP: Float = 12f
-    }
+        val extendedIconSpacingDp: Float = 12f
+    )
 
     /** `Card`, `ElevatedCard` and `OutlinedCard` (`CardDefaults.shape`). */
-    object Card {
-        const val CORNER_RADIUS_DP: Float = Shapes.MEDIUM_DP
-    }
+    internal data class Card(
+        val cornerRadiusDp: Float = CORNER_MEDIUM_DP,
+        /** Border colour of `OutlinedCard`, `outlineVariant` since 1.2 (`OutlinedCardTokens.OutlineColor`). */
+        val borderColor: String = "outlineVariant"
+    )
 
     /** `AssistChip`, `FilterChip`, `InputChip` and `SuggestionChip` (`Chip.kt`, `AssistChipTokens`). */
-    object Chip {
+    internal data class Chip(
         /** Start and end padding without a leading icon. */
-        const val HORIZONTAL_PADDING_DP: Float = 16f
-
+        val horizontalPaddingDp: Float = 16f,
         /** Start padding before a leading icon. */
-        const val LEADING_ICON_START_PADDING_DP: Float = 8f
-        const val CORNER_RADIUS_DP: Float = Shapes.SMALL_DP
-
+        val leadingIconStartPaddingDp: Float = 8f,
+        val cornerRadiusDp: Float = CORNER_SMALL_DP,
         /** Minimum height that the content is centred in (`AssistChipDefaults.Height`). */
-        const val MIN_HEIGHT_DP: Float = 32f
-    }
+        val minHeightDp: Float = 32f
+    )
 
     /** `TopAppBar`, `MediumTopAppBar`, and `LargeTopAppBar` (`AppBarSmallTokens`, `AppBarMediumTokens`, `AppBarLargeTokens`). */
-    object TopAppBar {
-        const val HEIGHT_DP: Float = 64f
-        const val MEDIUM_HEIGHT_DP: Float = 112f
-        const val LARGE_HEIGHT_DP: Float = 152f
-    }
+    internal data class TopAppBar(
+        val heightDp: Float = 64f,
+        val mediumHeightDp: Float = 112f,
+        val largeHeightDp: Float = 152f
+    )
 
     /** `Icon` without a size modifier whose painter has no size of its own (`SmallIconButtonTokens.IconSize`). */
-    object Icon {
-        const val SIZE_DP: Float = 24f
-    }
+    internal data class Icon(
+        val sizeDp: Float = 24f
+    )
 
     /** `Checkbox` and `TriStateCheckbox`: a 20dp box with 2dp padding on each side (`Checkbox.kt`). */
-    object Checkbox {
-        const val SIZE_DP: Float = 24f
-    }
+    internal data class Checkbox(
+        val sizeDp: Float = 24f
+    )
 
     /** `RadioButton`: a 20dp circle (`RadioButtonTokens.IconSize`) with 2dp padding on each side. */
-    object RadioButton {
-        const val SIZE_DP: Float = 24f
-    }
+    internal data class RadioButton(
+        val sizeDp: Float = 24f
+    )
 
     /** `Switch`: the size of its track (`SwitchTokens.TrackWidth`, `SwitchTokens.TrackHeight`). */
-    object Switch {
-        const val WIDTH_DP: Float = 52f
-        const val HEIGHT_DP: Float = 32f
-    }
+    internal data class Switch(
+        val widthDp: Float = 52f,
+        val heightDp: Float = 32f
+    )
 
     /** `HorizontalDivider` and `VerticalDivider` (`DividerDefaults.Thickness`, `DividerTokens`). */
-    object Divider {
-        const val THICKNESS_DP: Float = 1f
-    }
+    internal data class Divider(
+        val thicknessDp: Float = 1f
+    )
 
     /** `ListItem` (`ListItem.kt`). */
-    object ListItem {
-        const val SIDE_PADDING_DP: Float = 16f
-
+    internal data class ListItem(
+        val sidePaddingDp: Float = 16f,
         /** Top and bottom padding with one or two lines. */
-        const val VERTICAL_PADDING_DP: Float = 8f
-
+        val verticalPaddingDp: Float = 8f,
         /** Top and bottom padding with three lines. */
-        const val THREE_LINE_VERTICAL_PADDING_DP: Float = 12f
-
+        val threeLineVerticalPaddingDp: Float = 12f,
         /** Gap between the leading slot, the texts and the trailing slot. */
-        const val SLOT_GAP_DP: Float = 16f
-        const val ONE_LINE_MIN_HEIGHT_DP: Float = 56f
-        const val TWO_LINE_MIN_HEIGHT_DP: Float = 72f
-        const val THREE_LINE_MIN_HEIGHT_DP: Float = 88f
-        const val CONTAINER_COLOR: String = "surface"
-    }
+        val slotGapDp: Float = 16f,
+        val oneLineMinHeightDp: Float = 56f,
+        val twoLineMinHeightDp: Float = 72f,
+        val threeLineMinHeightDp: Float = 88f,
+        val containerColor: String = "surface"
+    )
 
     /** `DropdownMenu`, `ExposedDropdownMenu`, and `DropdownMenuItem` (`Menu.kt`, `MenuTokens`). */
-    object MenuItem {
-        const val SIDE_PADDING_DP: Float = 12f
-
+    internal data class MenuItem(
+        val sidePaddingDp: Float = 12f,
         /** Gap between the leading icon, the text and the trailing icon. */
-        const val SLOT_GAP_DP: Float = 12f
-        const val MIN_HEIGHT_DP: Float = 48f
-        const val MIN_WIDTH_DP: Float = 112f
-        const val MAX_WIDTH_DP: Float = 280f
-
+        val slotGapDp: Float = 12f,
+        val minHeightDp: Float = 48f,
+        val minWidthDp: Float = 112f,
+        val maxWidthDp: Float = 280f,
         /** Default container color of `DropdownMenu` and `ExposedDropdownMenu` (`MenuTokens.ContainerColor`). */
-        const val CONTAINER_COLOR: String = "surfaceContainer"
-    }
+        val containerColor: String = "surfaceContainer"
+    )
 
     /** `Tab` (`Tab.kt`). */
-    object Tab {
+    internal data class Tab(
         /** Start and end padding around the tab text. */
-        const val TEXT_SIDE_PADDING_DP: Float = 16f
-
+        val textSidePaddingDp: Float = 16f,
         /** Minimum height with a text or an icon. */
-        const val SINGLE_SLOT_MIN_HEIGHT_DP: Float = 48f
-
+        val singleSlotMinHeightDp: Float = 48f,
         /** Minimum height with both an icon and a text. */
-        const val ICON_AND_TEXT_MIN_HEIGHT_DP: Float = 72f
-
+        val iconAndTextMinHeightDp: Float = 72f,
         /** Default start and end edge padding of scrollable tab rows (`TabRowDefaults.ScrollableTabRowEdgeStartPadding`). */
-        const val SCROLLABLE_EDGE_PADDING_DP: Float = 52f
-    }
+        val scrollableEdgePaddingDp: Float = 52f
+    )
 
     /** `Snackbar` (`Snackbar.kt`, `SnackbarTokens`). */
-    object Snackbar {
-        const val START_PADDING_DP: Float = 16f
-
+    internal data class Snackbar(
+        val startPaddingDp: Float = 16f,
         /** End padding without a dismiss button. With one it is 0dp. */
-        const val END_PADDING_DP: Float = 8f
-        const val MIN_HEIGHT_DP: Float = 48f
-        const val CORNER_RADIUS_DP: Float = Shapes.EXTRA_SMALL_DP
-        const val CONTAINER_COLOR: String = "inverseSurface"
-    }
+        val endPaddingDp: Float = 8f,
+        val minHeightDp: Float = 48f,
+        val cornerRadiusDp: Float = CORNER_EXTRA_SMALL_DP,
+        val containerColor: String = "inverseSurface"
+    )
 
     /** `SearchBar`, `TopSearchBar`, `DockedSearchBar`, and `SearchBarDefaults.InputField` (`SearchBar.kt`). */
-    object SearchBar {
+    internal data class SearchBar(
         /** Height of the collapsed search bar input field (`SearchBarDefaults.InputFieldHeight`). */
-        const val INPUT_FIELD_HEIGHT_DP: Float = 56f
-
+        val inputFieldHeightDp: Float = 56f,
         /** Corner radius of the pill-shaped search bar (`SearchBarTokens.ContainerShape`). */
-        const val CORNER_RADIUS_DP: Float = Shapes.EXTRA_LARGE_DP
-    }
+        val cornerRadiusDp: Float = CORNER_EXTRA_LARGE_DP
+    )
 
     /** `SegmentedButton` (`SegmentedButton.kt`, `OutlinedSegmentedButtonTokens`). */
-    object SegmentedButton {
+    internal data class SegmentedButton(
         /** Minimum height of a segmented button (`OutlinedSegmentedButtonTokens.ContainerHeight`). */
-        const val MIN_HEIGHT_DP: Float = 40f
-
+        val minHeightDp: Float = 40f,
         /** Gap between icon and label inside a segmented button. */
-        const val ICON_SPACING_DP: Float = 8f
-    }
+        val iconSpacingDp: Float = 8f
+    )
 
     /** Navigation rails, short navigation bar, and navigation drawers (`NavigationRail.kt`, `NavigationDrawer.kt`, `ShortNavigationBar.kt`). */
-    object Navigation {
+    internal data class Navigation(
         /** Minimum width of a compact `NavigationRail` (`NavigationRailBaselineTokens.ContainerWidth`). */
-        const val RAIL_MIN_WIDTH_DP: Float = 80f
-
+        val railMinWidthDp: Float = 80f,
         /** Minimum height of `ShortNavigationBar`. */
-        const val SHORT_BAR_MIN_HEIGHT_DP: Float = 64f
-
+        val shortBarMinHeightDp: Float = 64f,
         /** Default width of `PermanentDrawerSheet`, `DismissibleDrawerSheet`, and `ModalDrawerSheet` (`NavigationDrawerTokens.ContainerWidth`). */
-        const val DRAWER_WIDTH_DP: Float = 360f
-
+        val drawerWidthDp: Float = 360f,
         /** Default height of `NavigationDrawerItem` (`NavigationDrawerTokens.ActiveIndicatorHeight`). */
-        const val DRAWER_ITEM_HEIGHT_DP: Float = 56f
-    }
+        val drawerItemHeightDp: Float = 56f
+    )
 
     /** `AlertDialog`, `DatePickerDialog`, and `TimePickerDialog` (`DialogTokens`). */
-    object Dialog {
+    internal data class Dialog(
         /** Outer padding of `AlertDialog` (`DialogPadding`). */
-        const val PADDING_DP: Float = 24f
-
+        val paddingDp: Float = 24f,
         /** Container corner radius of Material 3 dialogs (`DialogTokens.ContainerShape`). */
-        const val CORNER_RADIUS_DP: Float = Shapes.EXTRA_LARGE_DP
-
+        val cornerRadiusDp: Float = CORNER_EXTRA_LARGE_DP,
         /** Default container color of Material 3 dialogs (`DialogTokens.ContainerColor`). */
-        const val CONTAINER_COLOR: String = "surfaceContainerHigh"
-    }
+        val containerColor: String = "surfaceContainerHigh"
+    )
 
     /** `RichTooltip` and `PlainTooltip` (`RichTooltipTokens`, `PlainTooltipTokens`). */
-    object Tooltip {
+    internal data class Tooltip(
         /** Corner radius of `RichTooltip` (`RichTooltipTokens.ContainerShape`). */
-        const val RICH_CORNER_RADIUS_DP: Float = Shapes.MEDIUM_DP
-
+        val richCornerRadiusDp: Float = CORNER_MEDIUM_DP,
         /** Corner radius of `PlainTooltip` (`PlainTooltipTokens.ContainerShape`). */
-        const val PLAIN_CORNER_RADIUS_DP: Float = Shapes.EXTRA_SMALL_DP
-
+        val plainCornerRadiusDp: Float = CORNER_EXTRA_SMALL_DP,
         /** Default container color of `RichTooltip` (`RichTooltipTokens.ContainerColor`). */
-        const val RICH_CONTAINER_COLOR: String = "surfaceContainer"
-
+        val richContainerColor: String = "surfaceContainer",
         /** Default container color of `PlainTooltip` (`PlainTooltipTokens.ContainerColor`). */
-        const val PLAIN_CONTAINER_COLOR: String = "inverseSurface"
-    }
+        val plainContainerColor: String = "inverseSurface"
+    )
 
     /** `VerticalDragHandle` (`VerticalDragHandleDefaults.Sizes.defaultSize`). */
-    object DragHandle {
-        const val VERTICAL_WIDTH_DP: Float = 4f
-        const val VERTICAL_HEIGHT_DP: Float = 48f
+    internal data class DragHandle(
+        val verticalWidthDp: Float = 4f,
+        val verticalHeightDp: Float = 48f
+    )
+
+    /**
+     * The supported Material 3 versions and the only way to get a set of default values.
+     */
+    companion object {
+        /** Material 3 1.4.0 (androidx commit `5113b82a`), the template. */
+        private val V1_4 = Material3Defaults()
+
+        /**
+         * Material 3 1.3.0–1.3.2 (androidx commit `a8c757d3` for 1.3.2). `OutlinedButton` and the
+         * chips draw an `outline` border.
+         */
+        private val V1_3 = V1_4.copy(
+            version = Material3Version(major = 1, minor = 3),
+            outline = V1_4.outline.copy(color = "outline")
+        )
+
+        /** Material 3 1.5.0 (androidx commit `919e948e`). Same values as 1.4.0. */
+        private val V1_5 = V1_4.copy(version = Material3Version(major = 1, minor = 5))
+
+        /** The supported versions, oldest first. */
+        private val SUPPORTED: List<Material3Defaults> = listOf(V1_3, V1_4, V1_5)
+
+        /** The values used when the project's Material 3 version is not known: 1.4. */
+        private val DEFAULT: Material3Defaults = V1_4
+
+        /**
+         * Returns the default values for [version], matched by minor version, so `1.3.2` gets the
+         * values of 1.3. A version older than all supported ones gets the oldest, e.g. `1.2.1` gets
+         * 1.3, and a newer one gets the newest, e.g. `1.6.0` gets 1.5.
+         *
+         * @param version The project's Material 3 version, or `null` when it is not known.
+         * @return The values of the matching or nearest supported version, or [DEFAULT] for `null`.
+         */
+        fun forVersion(version: Material3Version?): Material3Defaults {
+            val minor = version?.minorVersion ?: return DEFAULT
+            return SUPPORTED.firstOrNull { it.version == minor }
+                ?: if (minor < SUPPORTED.first().version) SUPPORTED.first() else SUPPORTED.last()
+        }
     }
 }

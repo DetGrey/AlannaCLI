@@ -53,6 +53,7 @@ Source root [compose/src/main/kotlin/alanna/compose](compose/src/main/kotlin/ala
 | Follow how call-site modifiers such as `Modifier.padding(8.dp)` are applied to emitted nodes | `parser/CallSiteModifierApplier.kt`                                              | `ComposeIrTransformerTest.kt`                                |
 | Trace how children are extracted or how lazy items are represented                       | `parser/handlers/ChildExtractionUtils.kt`, `parser/handlers/LazyListHandler.kt`  | `ComposeIrTransformerTest.kt`                                |
 | Follow text and typography extraction                                                    | `parser/handlers/TextHandler.kt`, `parser/ComposeTypographyParser.kt`            | `ComposeIrTransformerTest.kt`                                |
+| Find the project's Material 3 version, or change a Material 3 default value             | `parser/Material3VersionResolver.kt`, `parser/Material3Defaults.kt`              | `Material3VersionResolverTest.kt`, `Material3VersionTest.kt` |
 
 ### Figma ingestion and mapping
 

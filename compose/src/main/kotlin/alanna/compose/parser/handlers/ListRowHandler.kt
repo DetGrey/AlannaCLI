@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -26,7 +25,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 /**
  * Call handler for Material 3 list rows: `ListItem` and `DropdownMenuItem`.
  *
- * Both are read as a row of their slots with the defaults of Material 3 1.4.0
+ * Both are read as a row of their slots with the Material 3 defaults
  * (see `docs/material3-defaults.md`):
  * - `ListItem` gives `Row { leading; Column { overline; headline; supporting }; trailing }` with 16dp
  *   at the sides, 16dp between the slots and a `surface` background. Its height depends on the
@@ -64,6 +63,7 @@ class ListRowHandler : ComposableCallHandler {
      *   supporting text wraps, which only shows when the app runs. Padding and height are then unknown.
      */
     private fun parseListItem(call: KtCallExpression, location: SourceLocation, context: TransformContext): ContainerNode {
+        val listItemDefaults = context.material3.listItem
         val overline = HandlerExtractionUtils.extractSlot(call, "overlineContent", context, positionalIndex = 2)
         val headline = HandlerExtractionUtils.extractSlot(call, "headlineContent", context, positionalIndex = 0)
         val supporting = HandlerExtractionUtils.extractSlot(call, "supportingContent", context, positionalIndex = 3)
@@ -84,33 +84,33 @@ class ListRowHandler : ComposableCallHandler {
         val isThreeLine = overline.isNotEmpty() && supporting.isNotEmpty()
         val isOneLine = overline.isEmpty() && supporting.isEmpty()
         val verticalPadding: IrValue<DimensionValue> = when {
-            isThreeLine -> IrValue.Known(DimensionValue.Literal(Material3Defaults.ListItem.THREE_LINE_VERTICAL_PADDING_DP))
-            isOneLine -> IrValue.Known(DimensionValue.Literal(Material3Defaults.ListItem.VERTICAL_PADDING_DP))
+            isThreeLine -> IrValue.Known(DimensionValue.Literal(listItemDefaults.threeLineVerticalPaddingDp))
+            isOneLine -> IrValue.Known(DimensionValue.Literal(listItemDefaults.verticalPaddingDp))
             else -> IrValue.Unknown(
-                "ListItem uses ${Material3Defaults.ListItem.THREE_LINE_VERTICAL_PADDING_DP.toInt()}dp instead of " +
-                    "${Material3Defaults.ListItem.VERTICAL_PADDING_DP.toInt()}dp when the supporting text wraps"
+                "ListItem uses ${listItemDefaults.threeLineVerticalPaddingDp.toInt()}dp instead of " +
+                    "${listItemDefaults.verticalPaddingDp.toInt()}dp when the supporting text wraps"
             )
         }
         val minHeight: IrValue<DimensionValue> = when {
-            isThreeLine -> IrValue.Known(DimensionValue.Literal(Material3Defaults.ListItem.THREE_LINE_MIN_HEIGHT_DP))
-            isOneLine -> IrValue.Known(DimensionValue.Literal(Material3Defaults.ListItem.ONE_LINE_MIN_HEIGHT_DP))
+            isThreeLine -> IrValue.Known(DimensionValue.Literal(listItemDefaults.threeLineMinHeightDp))
+            isOneLine -> IrValue.Known(DimensionValue.Literal(listItemDefaults.oneLineMinHeightDp))
             else -> IrValue.Unknown(
-                "ListItem is ${Material3Defaults.ListItem.THREE_LINE_MIN_HEIGHT_DP.toInt()}dp instead of " +
-                    "${Material3Defaults.ListItem.TWO_LINE_MIN_HEIGHT_DP.toInt()}dp tall when the supporting text wraps"
+                "ListItem is ${listItemDefaults.threeLineMinHeightDp.toInt()}dp instead of " +
+                    "${listItemDefaults.twoLineMinHeightDp.toInt()}dp tall when the supporting text wraps"
             )
         }
-        val padding = PaddingValues(startDp = Material3Defaults.ListItem.SIDE_PADDING_DP, endDp = Material3Defaults.ListItem.SIDE_PADDING_DP)
+        val padding = PaddingValues(startDp = listItemDefaults.sidePaddingDp, endDp = listItemDefaults.sidePaddingDp)
             .withContribution(PaddingEdge.TOP, verticalPadding)
             .withContribution(PaddingEdge.BOTTOM, verticalPadding)
         val background = if (PsiExpressionUtils.findArgument(call, "colors") == null) {
-            IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(Material3Defaults.ListItem.CONTAINER_COLOR)))
+            IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(listItemDefaults.containerColor)))
         } else {
             HandlerExtractionUtils.extractContainerColor(call, "ListItem color could not be read")
         }
 
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            spacing = IrValue.Known(Spacing.Uniform(Material3Defaults.ListItem.SLOT_GAP_DP)),
+            spacing = IrValue.Known(Spacing.Uniform(listItemDefaults.slotGapDp)),
             padding = IrValue.Known(padding),
             alignment = Alignment(counter = IrValue.Known(if (isThreeLine) CounterAlignment.START else CounterAlignment.CENTER)),
             children = leading + texts + trailing,
@@ -131,29 +131,30 @@ class ListRowHandler : ComposableCallHandler {
      * `contentPadding` argument replaces the 12dp side padding.
      */
     private fun parseMenuItem(call: KtCallExpression, location: SourceLocation, context: TransformContext): ContainerNode {
+        val menuItemDefaults = context.material3.menuItem
         val leading = HandlerExtractionUtils.extractSlot(call, "leadingIcon", context, positionalIndex = 3)
         val text = HandlerExtractionUtils.extractSlot(call, "text", context, positionalIndex = 0)
             .map(HandlerExtractionUtils::fillFreeWidth)
         val trailing = HandlerExtractionUtils.extractSlot(call, "trailingIcon", context, positionalIndex = 4)
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations, positionalIndex = 7)
         val padding = if (contentPadding == IrValue.Absent) {
-            IrValue.Known(PaddingValues(startDp = Material3Defaults.MenuItem.SIDE_PADDING_DP, endDp = Material3Defaults.MenuItem.SIDE_PADDING_DP))
+            IrValue.Known(PaddingValues(startDp = menuItemDefaults.sidePaddingDp, endDp = menuItemDefaults.sidePaddingDp))
         } else {
             contentPadding
         }
 
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            spacing = IrValue.Known(Spacing.Uniform(Material3Defaults.MenuItem.SLOT_GAP_DP)),
+            spacing = IrValue.Known(Spacing.Uniform(menuItemDefaults.slotGapDp)),
             padding = padding,
             alignment = Alignment(counter = IrValue.Known(CounterAlignment.CENTER)),
             children = leading + text + trailing,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.HUG),
                 vertical = IrValue.Known(SizingRule.HUG),
-                minHeight = IrValue.Known(DimensionValue.Literal(Material3Defaults.MenuItem.MIN_HEIGHT_DP)),
-                minWidth = IrValue.Known(DimensionValue.Literal(Material3Defaults.MenuItem.MIN_WIDTH_DP)),
-                maxWidth = IrValue.Known(DimensionValue.Literal(Material3Defaults.MenuItem.MAX_WIDTH_DP))
+                minHeight = IrValue.Known(DimensionValue.Literal(menuItemDefaults.minHeightDp)),
+                minWidth = IrValue.Known(DimensionValue.Literal(menuItemDefaults.minWidthDp)),
+                maxWidth = IrValue.Known(DimensionValue.Literal(menuItemDefaults.maxWidthDp))
             ),
             sourceLocation = location,
             name = "DropdownMenuItem"

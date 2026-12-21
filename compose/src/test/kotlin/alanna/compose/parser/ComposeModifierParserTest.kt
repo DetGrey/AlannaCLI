@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
@@ -48,7 +49,7 @@ class ComposeModifierParserTest {
     fun `reads conditional modifier heights`(condition: String, expected: Float?, psi: PsiTestEnvironment) {
         val call = psi.parseCall("Box(Modifier.height(if ($condition) 24.dp else 28.dp))")
         val sizing = assertIs<SizingRule.FIXED>(
-            assertIs<IrValue.Known<SizingRule>>(ComposeModifierParser.parse(call).verticalSizing).value
+            assertIs<IrValue.Known<SizingRule>>(ComposeModifierParser.parse(call, TEST_MATERIAL3).verticalSizing).value
         )
         val candidates = if (expected == null) setOf(24f, 28f) else emptySet()
 
@@ -62,7 +63,7 @@ class ComposeModifierParserTest {
         val call = psi.parseCall("Box(Modifier.padding(top = spacing.small + spacing.xSmall))")
         val dimensions = if (completeTheme) mapOf("small" to 9f, "xSmall" to 4f) else mapOf("small" to 9f)
 
-        val top = ComposeModifierParser.parse(call, themeTokens = ThemeTokensMap(dimensions = dimensions))
+        val top = ComposeModifierParser.parse(call, TEST_MATERIAL3, themeTokens = ThemeTokensMap(dimensions = dimensions))
             .padding.effectiveDp(PaddingEdge.TOP)
 
         if (completeTheme) assertEquals(IrValue.Known(13f), top)
@@ -132,7 +133,7 @@ class ComposeModifierParserTest {
     fun `keeps all directional padding contributions`(psi: PsiTestEnvironment) {
         val box = psi.parseCall(
             "Box(Modifier.padding(top = 4.dp).padding(top = Spacing.medium).padding(top = getExtra())) {}")
-        val padding = ComposeModifierParser.parse(box).padding
+        val padding = ComposeModifierParser.parse(box, TEST_MATERIAL3).padding
         val expected = PaddingValues(
             topDp = 4f,
             contributions = mapOf(PaddingEdge.TOP to listOf(
@@ -283,7 +284,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(
             PaddingValues(topDp = expectedTop, startDp = expectedStart, bottomDp = expectedBottom, endDp = expectedEnd),
             values.padding
@@ -319,7 +320,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         // start: 16 + 8 = 24; end: 16 + 8 = 24; top: 16 + 0 + 4 = 20; bottom: 16 + 0 + 0 = 16
         assertEquals(
             PaddingValues(topDp = 20f, startDp = 24f, bottomDp = 16f, endDp = 24f),
@@ -364,7 +365,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(SizingRule.FIXED(expectedWidthDp), values.horizontalSizing?.knownValue())
         assertEquals(SizingRule.FIXED(expectedHeightDp), values.verticalSizing?.knownValue())
     }
@@ -401,7 +402,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         if (dimension.endsWith("idth")) {
             assertEquals(SizingRule.FIXED(expectedDp), values.horizontalSizing?.knownValue())
             assertNull(values.verticalSizing?.knownValue())
@@ -417,7 +418,7 @@ class ComposeModifierParserTest {
         val call = parseFirstCall(psi, tempDir, "fun Screen() { Row(Modifier.horizontalScroll(state)) {} }")
         val row = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL))
 
-        val actual = ComposeModifierParser.parse(call).applyTo(row)
+        val actual = ComposeModifierParser.parse(call, TEST_MATERIAL3).applyTo(row)
 
         assertTrue(assertIs<ContainerNode>(actual).isScrollable)
     }
@@ -459,7 +460,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         val expectedHoriz = if (expectedHorizWeight > 0f) SizingRule.FILL(fraction = IrValue.Known(expectedHorizWeight)) else null
         val expectedVert = if (expectedVertWeight > 0f) SizingRule.FILL(fraction = IrValue.Known(expectedVertWeight)) else null
         assertEquals(expectedHoriz, values.horizontalSizing?.knownValue())
@@ -493,7 +494,7 @@ class ComposeModifierParserTest {
     ) {
         val call = psi.parseCall("Box(modifier = Modifier.$modifier)")
 
-        assertEquals(expectedWeight(weight, weightReason, fill), ComposeModifierParser.parse(call).weight)
+        assertEquals(expectedWeight(weight, weightReason, fill), ComposeModifierParser.parse(call, TEST_MATERIAL3).weight)
     }
 
     /**
@@ -537,7 +538,7 @@ class ComposeModifierParserTest {
         val row = screen.bodyBlockExpression!!.statements.filterIsInstance<KtCallExpression>().single()
         val box = PsiExpressionUtils.findLambda(row)!!.bodyExpression!!.statements.filterIsInstance<KtCallExpression>().single()
 
-        assertEquals(expectedWeight(weight, "Weight could not be read", fill), ComposeModifierParser.parse(box).weight)
+        assertEquals(expectedWeight(weight, "Weight could not be read", fill), ComposeModifierParser.parse(box, TEST_MATERIAL3).weight)
     }
 
     /**
@@ -554,7 +555,7 @@ class ComposeModifierParserTest {
         psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall("Box(modifier = Modifier.height(48.dp).weight(2f).fillMaxWidth(0.5f))")
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
 
         assertEquals(Triple(SizingRule.FILL(fraction = IrValue.Known(0.5f)), SizingRule.FIXED(48f), LayoutWeight(IrValue.Known(2f), IrValue.Known(true))),
             Triple(values.horizontalSizing?.knownValue(), values.verticalSizing?.knownValue(), values.weight))
@@ -570,7 +571,7 @@ class ComposeModifierParserTest {
         "'heightIn(40.dp, 56.dp)', 40, 56"
     )
     fun `reads heightIn as a hugging height with bounds`(modifier: String, min: Float?, max: Float?, psi: PsiTestEnvironment) {
-        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier)"))
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier)"), TEST_MATERIAL3)
 
         assertEquals(
             Triple(SizingRule.HUG, min, max),
@@ -585,7 +586,7 @@ class ComposeModifierParserTest {
     /** A bound that cannot be read stays unknown, so the height is not compared. */
     @Test
     fun `keeps an unreadable heightIn bound unknown`(psi: PsiTestEnvironment) {
-        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.heightIn(min = minHeight()))"))
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.heightIn(min = minHeight()))"), TEST_MATERIAL3)
 
         assertIs<IrValue.Unknown>(values.minHeight)
     }
@@ -593,7 +594,7 @@ class ComposeModifierParserTest {
     /** A theme token bound, e.g. `sizing.touchTarget`, is kept as a token so the theme pass can resolve it. */
     @Test
     fun `keeps a heightIn theme token for the theme pass`(psi: PsiTestEnvironment) {
-        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.heightIn(min = sizing.touchTarget))"))
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.heightIn(min = sizing.touchTarget))"), TEST_MATERIAL3)
 
         assertEquals("touchTarget", assertIs<DimensionValue.TokenRef>(values.minHeight.knownValue()).name)
     }
@@ -601,7 +602,7 @@ class ComposeModifierParserTest {
     /** An exact height before `heightIn` wins, as in Compose. */
     @Test
     fun `keeps an earlier exact height over heightIn`(psi: PsiTestEnvironment) {
-        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.height(40.dp).heightIn(min = 48.dp))"))
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.height(40.dp).heightIn(min = 48.dp))"), TEST_MATERIAL3)
 
         assertEquals(SizingRule.FIXED(40f) to IrValue.Absent, values.verticalSizing?.knownValue() to values.minHeight)
     }
@@ -624,7 +625,7 @@ class ComposeModifierParserTest {
         marginDp: Float,
         psi: PsiTestEnvironment
     ) {
-        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier)"))
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier)"), TEST_MATERIAL3)
 
         assertEquals(paddingDp to marginDp, values.padding.startDp to values.margin.startDp)
     }
@@ -660,7 +661,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(if (expectsHorizHug) SizingRule.HUG else null, values.horizontalSizing?.knownValue())
         assertEquals(if (expectsVertHug) SizingRule.HUG else null, values.verticalSizing?.knownValue())
     }
@@ -696,7 +697,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         val solid = assertIs<BackgroundStyle.Solid>((values.background as IrValue.Known).value)
         assertEquals(ColorValue.Literal("#FFFF0000"), solid.color)
         assertEquals(CornerRadius.all(12f), values.cornerRadius?.knownValue())
@@ -734,7 +735,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         val border = values.border?.knownValue()
         assertNotNull(border)
         assertEquals(2f, border.widthDp.knownValue())
@@ -766,7 +767,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(CornerRadius.Circular, values.cornerRadius?.knownValue())
     }
 
@@ -797,10 +798,10 @@ class ComposeModifierParserTest {
         val customTokens = ThemeTokensMap(
             shapes = mapOf("large" to CornerRadius.all(20f))
         )
-        val values = ComposeModifierParser.parse(call, themeTokens = customTokens)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3, themeTokens = customTokens)
         assertEquals(CornerRadius.all(20f), values.cornerRadius?.knownValue())
 
-        val defaultValues = ComposeModifierParser.parse(call)
+        val defaultValues = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(CornerRadius.all(16f), defaultValues.cornerRadius?.knownValue())
     }
 
@@ -833,7 +834,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(PaddingValues.all(16f), values.padding)
     }
 
@@ -861,7 +862,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(SizingRule.FIXED(24f), values.verticalSizing?.knownValue())
     }
 
@@ -888,7 +889,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(0f, values.padding.topDp)
         assertEquals(0f, values.padding.startDp)
         val token = assertIs<DimensionValue.TokenRef>(
@@ -923,7 +924,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(0f, values.padding.topDp)
         val token = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(PaddingEdge.TOP).single().knownValue())
@@ -962,7 +963,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(SizingRule.FIXED(200f), values.horizontalSizing?.knownValue())
     }
 
@@ -995,7 +996,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(PaddingValues.all(16f), values.padding)
     }
 
@@ -1040,7 +1041,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(expectedPaddingDp, values.padding.topDp)
         if (modifierExpression.contains("myCustomExtension")) {
             assertTrue(values.padding.effectiveDp(PaddingEdge.TOP) is IrValue.Unknown)
@@ -1093,7 +1094,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(
             PaddingValues(startDp = 8f, topDp = 4f, endDp = 16f, bottomDp = 20f),
             values.padding
@@ -1125,7 +1126,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertTrue(values.padding.effectiveDp(PaddingEdge.TOP) is IrValue.Unknown)
     }
 
@@ -1160,7 +1161,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(
             PaddingValues(startDp = 24f, topDp = 20f, endDp = 16f, bottomDp = 10f),
             values.padding
@@ -1194,7 +1195,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call, decls)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3, decls)
         assertEquals(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 8f), values.padding)
         assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), values.horizontalSizing?.knownValue())
     }
@@ -1234,7 +1235,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         val firstToken = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(firstEdge).single().knownValue())
         val secondToken = assertIs<DimensionValue.TokenRef>(
@@ -1275,7 +1276,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         assertEquals(4f, values.padding.topDp)
         assertEquals(0f, values.padding.startDp)
         assertEquals(0f, values.padding.endDp)
@@ -1322,7 +1323,7 @@ class ComposeModifierParserTest {
             """
         )
 
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         val bottomToken = assertIs<DimensionValue.TokenRef>(
             values.padding.contributions.getValue(PaddingEdge.BOTTOM).single().knownValue())
         assertEquals("bottomInsetMedium", bottomToken.name)
@@ -1723,7 +1724,7 @@ class ComposeModifierParserTest {
         psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall("Box(modifier = $modifierCode)")
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
 
         assertEquals(
             IrValue.Known(
@@ -1754,7 +1755,7 @@ class ComposeModifierParserTest {
         psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall("Box(modifier = $modifierCode)")
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
 
         assertEquals(IrValue.Unknown("Dynamic lambda offset"), values.offset)
     }
@@ -1768,7 +1769,7 @@ class ComposeModifierParserTest {
         psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall("Box(modifier = Modifier.offset(x = Spacing.medium, y = computeY()))")
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
 
         val offset = assertIs<LayoutOffset>(values.offset?.knownValue())
         val xToken = assertIs<DimensionValue.TokenRef>(offset.x.knownValue())
@@ -1786,7 +1787,7 @@ class ComposeModifierParserTest {
         psi: PsiTestEnvironment
     ) {
         val call = psi.parseCall("Box(modifier = Modifier.align(Alignment.CenterEnd)) {}")
-        val values = ComposeModifierParser.parse(call)
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
 
         assertTrue(values.hasSelfAlignment)
         val applied = values.applyTo(ContainerNode(direction = IrValue.Known(LayoutDirection.STACK)))
@@ -1826,7 +1827,7 @@ class ComposeModifierParserTest {
         "'defaultMinSize(minWidth = 64.dp)', 64, "
     )
     fun `reads width bounds as a hugging width`(modifier: String, min: Float?, max: Float?, psi: PsiTestEnvironment) {
-        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier)"))
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier)"), TEST_MATERIAL3)
 
         assertEquals(
             Triple(SizingRule.HUG, min, max),
@@ -1841,7 +1842,7 @@ class ComposeModifierParserTest {
     /** `sizeIn` also gives height bounds, e.g. `sizeIn(minHeight = 48.dp, maxHeight = 96.dp)`. */
     @Test
     fun `reads sizeIn height bounds`(psi: PsiTestEnvironment) {
-        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.sizeIn(minHeight = 48.dp, maxHeight = 96.dp))"))
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.sizeIn(minHeight = 48.dp, maxHeight = 96.dp))"), TEST_MATERIAL3)
 
         assertEquals(48f to 96f, values.minHeight.knownValue()?.valueDp?.knownValue() to values.maxHeight.knownValue()?.valueDp?.knownValue())
     }
@@ -1851,7 +1852,7 @@ class ComposeModifierParserTest {
     fun `keeps the width readable next to a window insets height`(psi: PsiTestEnvironment) {
         val values = ComposeModifierParser.parse(
             psi.parseCall("Box(modifier = Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars))")
-        )
+        , TEST_MATERIAL3)
 
         assertEquals(
             SizingRule.FILL(fraction = IrValue.Known(1f)) to true,

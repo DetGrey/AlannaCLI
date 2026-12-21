@@ -64,13 +64,13 @@ class StyledContainerHandler : ComposableCallHandler {
     private fun extractStyleProperties(call: KtCallExpression, calleeName: String, context: TransformContext): StyleProperties {
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
-            themeTokens = context.themeTokens,
-            defaultRadius = defaultCornerRadiusForContainer(calleeName)
+            context = context,
+            defaultRadius = defaultCornerRadiusForContainer(calleeName, context.material3)
         )
 
-        // Material 3 1.4.0 `CardDefaults.outlinedCardBorder()`: 1dp `outlineVariant` (see docs/material3-defaults.md).
+        // `CardDefaults.outlinedCardBorder()`: 1dp `outlineVariant` (see docs/material3-defaults.md).
         val defaultBorder = if (calleeName == "OutlinedCard") {
-            IrValue.Known(BorderStroke(Material3Defaults.Outline.WIDTH_DP, ColorValue.TokenRef(Material3Defaults.Outline.COLOR)))
+            IrValue.Known(BorderStroke(context.material3.outline.widthDp, ColorValue.TokenRef(context.material3.card.borderColor)))
         } else {
             IrValue.Absent
         }
@@ -130,9 +130,9 @@ class StyledContainerHandler : ComposableCallHandler {
         return IrValue.Unknown("Card elevation comes from component state")
     }
 
-    private fun defaultCornerRadiusForContainer(calleeName: String): CornerRadius {
+    private fun defaultCornerRadiusForContainer(calleeName: String, defaults: Material3Defaults): CornerRadius {
         return when (calleeName) {
-            "Card", "ElevatedCard", "OutlinedCard" -> CornerRadius.all(Material3Defaults.Card.CORNER_RADIUS_DP)
+            "Card", "ElevatedCard", "OutlinedCard" -> CornerRadius.all(defaults.card.cornerRadiusDp)
             "Surface" -> CornerRadius.all(0f)
             else -> CornerRadius.all(0f)
         }

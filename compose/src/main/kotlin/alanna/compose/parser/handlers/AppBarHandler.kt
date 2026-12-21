@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -68,6 +67,7 @@ class AppBarHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
+        val topAppBarDefaults = context.material3.topAppBar
         val navIcons = HandlerExtractionUtils.extractSlot(call, "navigationIcon", context)
         val actions = HandlerExtractionUtils.extractSlot(call, "actions", context)
         val title = HandlerExtractionUtils.extractSlot(call, "title", context)
@@ -93,9 +93,9 @@ class AppBarHandler : ComposableCallHandler {
         }
 
         val heightDp = if (calleeName == "MediumTopAppBar") {
-            Material3Defaults.TopAppBar.MEDIUM_HEIGHT_DP
+            topAppBarDefaults.mediumHeightDp
         } else {
-            Material3Defaults.TopAppBar.LARGE_HEIGHT_DP
+            topAppBarDefaults.largeHeightDp
         }
         return listOf(
             ContainerNode(
@@ -143,7 +143,10 @@ class AppBarHandler : ComposableCallHandler {
             PrimaryAlignment.START
         }
         val constraints = if (calleeName == "TopAppBar" || calleeName == "CenterAlignedTopAppBar") {
-            SMALL_TOP_APP_BAR_CONSTRAINTS
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                vertical = IrValue.Known(SizingRule.FIXED(context.material3.topAppBar.heightDp))
+            )
         } else {
             FULL_WIDTH_DEFAULT_CONSTRAINTS
         }
@@ -229,10 +232,6 @@ class AppBarHandler : ComposableCallHandler {
     private companion object {
         val TWO_ROW_TOP_APP_BARS: Set<String> = setOf("MediumTopAppBar", "LargeTopAppBar")
         val FULL_WIDTH_DEFAULT_CONSTRAINTS = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
-        val SMALL_TOP_APP_BAR_CONSTRAINTS = SizingConstraints(
-            horizontal = IrValue.Known(SizingRule.FILL()),
-            vertical = IrValue.Known(SizingRule.FIXED(Material3Defaults.TopAppBar.HEIGHT_DP))
-        )
         // Material 3 distributes top bar horizontal edge insets across bar padding, IconButton touch targets, and title inset.
         val MATERIAL_HORIZONTAL_INSET_UNKNOWN: IrValue<DimensionValue> =
             IrValue.Unknown("Material TopAppBar horizontal inset is managed by Material 3")

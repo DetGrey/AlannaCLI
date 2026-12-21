@@ -4,6 +4,7 @@ import alanna.cli.orchestrator.PipelineFailure
 import alanna.cli.orchestrator.PipelineOrchestrator
 import alanna.cli.orchestrator.ValidateRequest
 import alanna.cli.orchestrator.ValidationResult
+import alanna.cli.orchestrator.toReportInfo
 import alanna.cli.profiler.PipelineProfile
 import alanna.cli.profiler.ProfileTableFormatter
 import alanna.diff.engine.DiffReport
@@ -189,7 +190,7 @@ class WatchRunner(
         watcher.updateWatchedFiles(result.watchedSourceFiles)
 
         val reportStart = nanoTimeProvider()
-        val formatted = reporter.format(DiffReport(result.diagnostics, result.notCompared))
+        val formatted = reporter.format(DiffReport(result.diagnostics, result.notCompared, result.material3?.toReportInfo()))
         val reportingNanos = (nanoTimeProvider() - reportStart).coerceAtLeast(0L)
         val profile = result.profile
         val renderReport = {

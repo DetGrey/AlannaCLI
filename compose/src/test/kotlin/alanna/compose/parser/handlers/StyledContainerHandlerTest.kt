@@ -1,5 +1,7 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.Material3Defaults
+import alanna.compose.parser.Material3Version
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle
@@ -57,13 +59,18 @@ class StyledContainerHandlerTest {
     }
 
     /**
-     * Checks that the handler transforms OutlinedCard with the Material 3 1.4.0 default border of 1dp `outlineVariant`.
+     * Checks that the handler transforms OutlinedCard with the default border of 1dp `outlineVariant`,
+     * also in Material 3 1.3, where outlined buttons and chips use `outline`.
      */
-    @Test
+    @ParameterizedTest(name = "transforms OutlinedCard with default 1dp outlineVariant border in Material 3 {0}")
+    @ValueSource(strings = ["1.3", "1.4", "1.5"])
     fun `transforms OutlinedCard with default 1dp BorderStroke`(
+        version: String,
         psi: PsiTestEnvironment
     ) {
-        val root = psi.handleCall(handler, "OutlinedCard {}").single()
+        val material3 = Material3Defaults.forVersion(Material3Version.parse(version))
+
+        val root = psi.handleCall(handler, "OutlinedCard {}", material3 = material3).single()
 
         val card = assertIs<ContainerNode>(root)
         assertEquals("OutlinedCard", card.name)

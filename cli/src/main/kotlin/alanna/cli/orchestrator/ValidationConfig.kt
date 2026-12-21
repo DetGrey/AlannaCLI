@@ -1,5 +1,6 @@
 package alanna.cli.orchestrator
 
+import alanna.compose.parser.Material3Version
 import alanna.diff.engine.ValidationContext
 import alanna.figma.target.FigmaTarget
 import java.nio.file.Path
@@ -49,13 +50,16 @@ enum class DumpTarget {
  * @property noCache Whether to enforce ephemeral zero-disk caching (RAM-only mode).
  * @property token Optional per-call Figma API access token override.
  * @property profile Whether to collect per-phase execution timing metrics (`--profile`).
+ * @property material3Version Material 3 version given with `--material3`, e.g. `1.3`. When `null`,
+ * the version is read from the project's Gradle files.
  */
 data class IngestionOptions(
     val composableName: String? = null,
     val refresh: Boolean = false,
     val noCache: Boolean = false,
     val token: String? = null,
-    val profile: Boolean = false
+    val profile: Boolean = false,
+    val material3Version: Material3Version? = null
 )
 
 /**

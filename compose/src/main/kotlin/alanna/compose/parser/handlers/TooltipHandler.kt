@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractBackgroundPaint
@@ -65,11 +64,12 @@ class TooltipHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
+        val tooltipDefaults = context.material3.tooltip
         val title = HandlerExtractionUtils.extractSlot(call, "title", context)
         val body = HandlerExtractionUtils.extractChildren(call, context)
         val action = HandlerExtractionUtils.extractSlot(call, "action", context)
         val background = if (PsiExpressionUtils.findArgument(call, "colors") == null) {
-            IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(Material3Defaults.Tooltip.RICH_CONTAINER_COLOR)))
+            IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(tooltipDefaults.richContainerColor)))
         } else {
             HandlerExtractionUtils.extractContainerColor(call, "RichTooltip color could not be read")
         }
@@ -80,7 +80,7 @@ class TooltipHandler : ComposableCallHandler {
             children = title + body + action,
             style = StyleProperties(
                 background = background,
-                cornerRadius = IrValue.Known(CornerRadius.all(Material3Defaults.Tooltip.RICH_CORNER_RADIUS_DP))
+                cornerRadius = IrValue.Known(CornerRadius.all(tooltipDefaults.richCornerRadiusDp))
             ),
             name = "RichTooltip",
             sourceLocation = location,
@@ -97,9 +97,10 @@ class TooltipHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
+        val tooltipDefaults = context.material3.tooltip
         val background = PsiExpressionUtils.findArgumentExpression(call, "containerColor")
             ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
-            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(Material3Defaults.Tooltip.PLAIN_CONTAINER_COLOR)))
+            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(tooltipDefaults.plainContainerColor)))
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = IrValue.Unknown(TOOLTIP_SPACING_REASON),
@@ -107,7 +108,7 @@ class TooltipHandler : ComposableCallHandler {
             children = HandlerExtractionUtils.extractChildren(call, context),
             style = StyleProperties(
                 background = background,
-                cornerRadius = IrValue.Known(CornerRadius.all(Material3Defaults.Tooltip.PLAIN_CORNER_RADIUS_DP))
+                cornerRadius = IrValue.Known(CornerRadius.all(tooltipDefaults.plainCornerRadiusDp))
             ),
             name = "PlainTooltip",
             sourceLocation = location,

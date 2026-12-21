@@ -1,10 +1,11 @@
 package alanna.diff.report
 
-import alanna.diff.engine.NotComparedValue
-import alanna.diff.engine.DiffReport
 import alanna.core.ir.SourceLocation
 import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.DiffReport
 import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.Material3Info
+import alanna.diff.engine.NotComparedValue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -278,5 +279,32 @@ class JsonAgentReporterTest {
             ),
             entry.mapValues { it.value.jsonPrimitive.content }
         )
+    }
+
+    /**
+     * Verifies the `material3` object with the found version, the version used and the source.
+     */
+    @Test
+    fun `adds the Material 3 version of the run`() {
+        val material3 = Material3Info(found = "1.3.2", used = "1.3", source = "gradle", usesFoundVersion = true)
+
+        val output = reporter.format(DiffReport(emptyList(), material3 = material3))
+
+        assertEquals(
+            """{"status":"ok","errors":0,"warnings":0,"notCompared":0,"diagnostics":[],"material3":{"found":"1.3.2","used":"1.3","source":"gradle"}}""",
+            output
+        )
+    }
+
+    /**
+     * Verifies that `found` is left out when no Material 3 version was found.
+     */
+    @Test
+    fun `leaves out the found version when none was found`() {
+        val material3 = Material3Info(found = null, used = "1.4", source = "default", usesFoundVersion = false)
+
+        val json = Json.parseToJsonElement(reporter.format(DiffReport(emptyList(), material3 = material3))).jsonObject
+
+        assertEquals(setOf("used", "source"), json.getValue("material3").jsonObject.keys)
     }
 }

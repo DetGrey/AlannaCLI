@@ -1,8 +1,11 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.Material3Defaults
+import alanna.compose.parser.Material3Version
 import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.Alignment
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
@@ -22,7 +25,9 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
@@ -43,7 +48,11 @@ class ChipHandlerTest {
      * Creates a context whose block extractor turns `Text` calls into [TextNode]s and `Icon` calls
      * into icon leaves. Other calls are ignored.
      */
-    private fun testContext(): TransformContext =
+    /**
+     * Creates a context whose block extractor reads `Text("...")` and `Icon(...)` children, with the
+     * Material 3 default values of [material3].
+     */
+    private fun testContext(material3: Material3Defaults = TEST_MATERIAL3): TransformContext =
         TransformContext(
             filePath = Path.of("Test.kt"),
             document = null,
@@ -61,12 +70,17 @@ class ChipHandlerTest {
                 }
             },
             parseExpression = { _, _ -> emptyList() },
-            extractSourceLocation = { _, _ -> dummyLocation }
+            extractSourceLocation = { _, _ -> dummyLocation },
+            material3 = material3
         )
 
-    private fun handleChip(psi: PsiTestEnvironment, code: String): ContainerNode {
+    private fun handleChip(
+        psi: PsiTestEnvironment,
+        code: String,
+        material3: Material3Defaults = TEST_MATERIAL3
+    ): ContainerNode {
         val call = psi.parseCall(code)
-        val nodes = handler.handle(call, dummyLocation, testContext())
+        val nodes = handler.handle(call, dummyLocation, testContext(material3))
         return assertIs<ContainerNode>(nodes.single())
     }
 
@@ -142,21 +156,22 @@ class ChipHandlerTest {
     }
 
     /**
-     * Checks that unselected chips get the Material 3 1.4.0 default border of 1dp `outlineVariant`.
+     * Checks that unselected chips get the 1dp default border of their Material 3 version:
+     * `outline` in 1.3 and `outlineVariant` from 1.4.
      */
-    @ParameterizedTest(name = "applies default 1dp outlineVariant border to {0}")
-    @ValueSource(
-        strings = [
-            "AssistChip(onClick = {}, label = { Text(\"Chip\") })",
-            "SuggestionChip(onClick = {}, label = { Text(\"Chip\") })",
-            "FilterChip(selected = false, onClick = {}, label = { Text(\"Chip\") })",
-            "InputChip(selected = false, onClick = {}, label = { Text(\"Chip\") })"
-        ]
-    )
-    fun `applies default 1dp outlineVariant border to unselected chips`(code: String, psi: PsiTestEnvironment) {
-        val chip = handleChip(psi, code)
+    @ParameterizedTest(name = "applies a 1dp {2} border in Material 3 {1} to {0}")
+    @MethodSource("unselectedChipBorders")
+    fun `applies the default border of the Material 3 version to unselected chips`(
+        code: String,
+        version: String,
+        expectedColor: String,
+        psi: PsiTestEnvironment
+    ) {
+        val material3 = Material3Defaults.forVersion(Material3Version.parse(version))
 
-        assertEquals(IrValue.Known(BorderStroke(1f, ColorValue.TokenRef("outlineVariant"))), chip.style.border)
+        val chip = handleChip(psi, code, material3)
+
+        assertEquals(IrValue.Known(BorderStroke(1f, ColorValue.TokenRef(expectedColor))), chip.style.border)
     }
 
     /**
@@ -237,5 +252,25 @@ class ChipHandlerTest {
         val chip = handleChip(psi, code)
 
         assertEquals(IrValue.Absent, chip.style.border)
+    }
+
+    companion object {
+        private val UNSELECTED_CHIPS = listOf(
+            "AssistChip(onClick = {}, label = { Text(\"Chip\") })",
+            "SuggestionChip(onClick = {}, label = { Text(\"Chip\") })",
+            "FilterChip(selected = false, onClick = {}, label = { Text(\"Chip\") })",
+            "InputChip(selected = false, onClick = {}, label = { Text(\"Chip\") })"
+        )
+
+        // Default outline colour of unselected chips per Material 3 version.
+        private val OUTLINE_COLORS = listOf("1.3" to "outline", "1.4" to "outlineVariant", "1.5" to "outlineVariant")
+
+        /**
+         * Gives each unselected chip with each Material 3 version and its expected outline colour.
+         */
+        @JvmStatic
+        fun unselectedChipBorders(): List<Arguments> = UNSELECTED_CHIPS.flatMap { code ->
+            OUTLINE_COLORS.map { (version, color) -> Arguments.of(code, version, color) }
+        }
     }
 }

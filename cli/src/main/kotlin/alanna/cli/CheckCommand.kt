@@ -12,12 +12,14 @@ import alanna.cli.orchestrator.PipelineOrchestrator
 import alanna.cli.orchestrator.ValidateRequest
 import alanna.cli.orchestrator.ValidationPipelineOrchestrator
 import alanna.cli.orchestrator.ValidationResult
+import alanna.cli.orchestrator.toReportInfo
 import alanna.cli.profiler.PipelineProfile
 import alanna.cli.profiler.ProfileTableFormatter
 import alanna.cli.update.PendingUpdateCheck
 import alanna.cli.update.UpdateNotifier
 import alanna.cli.watch.WatchRunner
 import alanna.cli.watch.WatchSessionConfig
+import alanna.compose.parser.Material3Version
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
 import alanna.diff.engine.DiagnosticSeverity
@@ -32,8 +34,8 @@ import alanna.figma.target.FigmaTargetParser
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.parameters.arguments.argument
-import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.arguments.optional
+import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.optionalValue
@@ -169,6 +171,11 @@ class CheckCommand(
         help = "Measure and print a per-phase millisecond benchmark table to stderr"
     ).flag(default = false)
 
+    val material3Option by option(
+        "--material3",
+        help = "Material 3 version of the project, e.g. 1.3 or 1.3.2 (default: read from the Gradle files, else 1.4)"
+    )
+
     val watchOption by option(
         "--watch",
         help = "Watch source files for changes and revalidate on save with 150 ms debouncing"
@@ -221,7 +228,8 @@ class CheckCommand(
             refresh = refresh,
             noCache = noCache,
             token = figmaOptions.token,
-            profile = profileOption
+            profile = profileOption,
+            material3Version = resolveMaterial3Version()
         )
 
         if (dumpTarget != null) {
@@ -350,6 +358,17 @@ class CheckCommand(
         return parsed
     }
 
+    /**
+     * Reads `--material3`, e.g. `1.3` or `1.3.2`, and stops with a usage error for other text.
+     *
+     * @return The given version, or `null` when the flag is not set.
+     */
+    private fun resolveMaterial3Version(): Material3Version? {
+        val raw = material3Option ?: return null
+        return Material3Version.parse(raw)
+            ?: usageError("Invalid --material3 '$raw'. '$raw' is not a Material 3 version such as 1.3 or 1.3.2.")
+    }
+
     private fun resolveSourcePathOrNull(): Path? {
         val rawSource = sourceOption ?: sourceArg ?: return null
         return Path.of(rawSource)
@@ -458,7 +477,7 @@ class CheckCommand(
                     )
                 }
                 val formatted = ReporterFactory.create(reporterConfig)
-                    .format(DiffReport(result.diagnostics, result.notCompared))
+                    .format(DiffReport(result.diagnostics, result.notCompared, result.material3?.toReportInfo()))
                 val reportingNanos = (nanoTimeProvider() - reportStart).coerceAtLeast(0L)
                 echo(formatted)
                 emitProfileIfEnabled(result.profile, reportingNanos)

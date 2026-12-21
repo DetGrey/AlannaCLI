@@ -71,9 +71,9 @@ class ButtonHandler : ComposableCallHandler {
 
         val style = extractStyleProperties(call, calleeName, context)
         val (rawChildren, buttonSpacing) = extractButtonChildrenAndSpacing(calleeName, call, context)
-        val children = constrainIconButtonChildren(calleeName, rawChildren)
+        val children = constrainIconButtonChildren(calleeName, rawChildren, context.material3)
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations)
-        val buttonPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForButton(calleeName, call)) else contentPadding
+        val buttonPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForButton(calleeName, call, context.material3)) else contentPadding
 
         return listOf(
             ContainerNode(
@@ -89,7 +89,7 @@ class ButtonHandler : ComposableCallHandler {
                 style = style,
                 name = calleeName,
                 role = if (calleeName in TRANSPARENT_ICON_BUTTONS) ContainerRole.ICON_BUTTON else null,
-                constraints = defaultConstraintsForButton(calleeName, children)
+                constraints = defaultConstraintsForButton(calleeName, children, context.material3)
             )
         )
     }
@@ -107,7 +107,7 @@ class ButtonHandler : ComposableCallHandler {
             val iconNodes = HandlerExtractionUtils.extractSlot(call, "icon", context)
             val textNodes = HandlerExtractionUtils.extractSlot(call, "text", context)
             val spacing = if (iconNodes.isNotEmpty() && textNodes.isNotEmpty()) {
-                IrValue.Known(Spacing.Uniform(Material3Defaults.Fab.EXTENDED_ICON_SPACING_DP))
+                IrValue.Known(Spacing.Uniform(context.material3.fab.extendedIconSpacingDp))
             } else {
                 IrValue.Absent
             }
@@ -117,8 +117,8 @@ class ButtonHandler : ComposableCallHandler {
     }
 
     /**
-     * Returns the default size of a button before call-site modifiers are applied, following
-     * Material 3 1.4.0 (see `docs/material3-defaults.md`). The default only applies when the content
+     * Returns the default size of a button before call-site modifiers are applied (see
+     * `docs/material3-defaults.md`). The default only applies when the content
      * is a single icon, such as `IconButton(onClick) { Icon(...) }`:
      * - `IconButton` and `IconToggleButton` reserve a transparent 48dp x 48dp touch target.
      * - Icon buttons with a visible container, such as `FilledIconButton` or `OutlinedIconButton`,
@@ -137,16 +137,18 @@ class ButtonHandler : ComposableCallHandler {
      *
      * @param calleeName Name of the button composable.
      * @param children Nodes read from the button's content slot.
+     * @param defaults Material 3 default values of the project's version.
      * @return Fixed constraints for a single-icon button with a known default size, or empty constraints otherwise.
      */
-    private fun defaultConstraintsForButton(calleeName: String, children: List<LayoutNode>): SizingConstraints {
+    private fun defaultConstraintsForButton(calleeName: String, children: List<LayoutNode>, defaults: Material3Defaults): SizingConstraints {
         val singleIcon = (children.singleOrNull() as? LeafNode)?.kind == LeafKind.ICON
-        val sizeDp = SINGLE_ICON_BUTTON_SIZES_DP[calleeName]
+        val sizeDp = singleIconButtonSizeDp(calleeName, defaults)
         return when {
             singleIcon && sizeDp != null -> fixedSquare(sizeDp)
             calleeName in TEXT_BUTTONS -> SizingConstraints(
-                minHeight = IrValue.Known(DimensionValue.Literal(BUTTON_MIN_HEIGHT_DP)),
-                minimumInteractiveSizeDp = BUTTON_TOUCH_TARGET
+                minHeight = IrValue.Known(DimensionValue.Literal(defaults.button.minHeightDp)),
+                // The touch target only adds to the height of the row or column around the button.
+                minimumInteractiveSizeDp = IrValue.Known(defaults.button.touchTargetDp)
             )
             else -> SizingConstraints()
         }
@@ -156,9 +158,9 @@ class ButtonHandler : ComposableCallHandler {
      * Caps direct icon children of Material 3 icon buttons to the 40dp visual surface when the
      * icon's intrinsic drawable size exceeds it (e.g. a 48dp vector inside `IconButton`).
      */
-    private fun constrainIconButtonChildren(calleeName: String, children: List<LayoutNode>): List<LayoutNode> {
+    private fun constrainIconButtonChildren(calleeName: String, children: List<LayoutNode>, defaults: Material3Defaults): List<LayoutNode> {
         if (calleeName !in ICON_BUTTON_SURFACES) return children
-        val maxDp = Material3Defaults.IconButton.CONTAINER_SIZE_DP
+        val maxDp = defaults.iconButton.containerSizeDp
         return children.map { child ->
             if (child !is LeafNode || child.kind != LeafKind.ICON) return@map child
             val cappedHorizontal = capFixedSizing(child.constraints.horizontal, maxDp)
@@ -178,8 +180,8 @@ class ButtonHandler : ComposableCallHandler {
     }
 
     /**
-     * Returns the content padding a button uses when the call has no `contentPadding` argument,
-     * following Material 3 1.4.0 (see `docs/material3-defaults.md`).
+     * Returns the content padding a button uses when the call has no `contentPadding` argument
+     * (see `docs/material3-defaults.md`).
      * - Text buttons such as `Button` and `TextButton` keep their horizontal default (24dp or 12dp),
      *   but the vertical inset is unknown: Material centres the label in a 40dp minimum height, so
      *   a 20sp label ends up with 10dp above and below instead of the 8dp in `ButtonDefaults.ContentPadding`.
@@ -192,19 +194,20 @@ class ButtonHandler : ComposableCallHandler {
      *
      * @param calleeName Name of the button composable.
      * @param call The button call, read for the arguments that change the default.
+     * @param defaults Material 3 default values of the project's version.
      * @return Default [PaddingValues] for [calleeName].
      */
-    private fun defaultPaddingForButton(calleeName: String, call: KtCallExpression): PaddingValues = when (calleeName) {
+    private fun defaultPaddingForButton(calleeName: String, call: KtCallExpression, defaults: Material3Defaults): PaddingValues = when (calleeName) {
         "Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton" ->
-            minHeightCenteredPadding(horizontalDp = Material3Defaults.Button.HORIZONTAL_PADDING_DP)
+            minHeightCenteredPadding(horizontalDp = defaults.button.horizontalPaddingDp, defaults = defaults)
         "FloatingActionButton", "SmallFloatingActionButton", "LargeFloatingActionButton" ->
             withUnknownEdges(PaddingValues(), PaddingEdge.entries, CENTERED_CONTENT_REASON)
         "ExtendedFloatingActionButton" ->
-            extendedFabPadding(call)
+            extendedFabPadding(call, defaults)
         in SURFACE_ICON_BUTTONS ->
             withUnknownEdges(PaddingValues(), PaddingEdge.entries, CENTERED_CONTENT_REASON)
         "TextButton" ->
-            minHeightCenteredPadding(horizontalDp = Material3Defaults.Button.TEXT_BUTTON_HORIZONTAL_PADDING_DP)
+            minHeightCenteredPadding(horizontalDp = defaults.button.textButtonHorizontalPaddingDp, defaults = defaults)
         else -> PaddingValues()
     }
 
@@ -217,16 +220,18 @@ class ButtonHandler : ComposableCallHandler {
      *   When `expanded` is a variable, the start and end insets are unknown as well.
      *
      * @param call The `ExtendedFloatingActionButton` call.
+     * @param defaults Material 3 default values of the project's version.
      * @return Default [PaddingValues] for the overload and `expanded` state the call uses.
      */
-    private fun extendedFabPadding(call: KtCallExpression): PaddingValues {
+    private fun extendedFabPadding(call: KtCallExpression, defaults: Material3Defaults): PaddingValues {
+        val fabDefaults = defaults.fab
         val verticalEdges = listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM)
         // The content overload has no `text` argument.
         if (PsiExpressionUtils.findArgumentExpression(call, "text") == null) {
-            return withUnknownEdges(PaddingValues.symmetric(horizontalDp = Material3Defaults.Fab.EXTENDED_CONTENT_PADDING_DP), verticalEdges, CENTERED_CONTENT_REASON)
+            return withUnknownEdges(PaddingValues.symmetric(horizontalDp = fabDefaults.extendedContentPaddingDp), verticalEdges, CENTERED_CONTENT_REASON)
         }
         return when (PsiExpressionUtils.findArgumentExpression(call, "expanded")?.text) {
-            null, "true" -> withUnknownEdges(PaddingValues(startDp = Material3Defaults.Fab.EXTENDED_ICON_START_PADDING_DP, endDp = Material3Defaults.Fab.EXTENDED_TEXT_END_PADDING_DP), verticalEdges, CENTERED_CONTENT_REASON)
+            null, "true" -> withUnknownEdges(PaddingValues(startDp = fabDefaults.extendedIconStartPaddingDp, endDp = fabDefaults.extendedTextEndPaddingDp), verticalEdges, CENTERED_CONTENT_REASON)
             "false" -> withUnknownEdges(PaddingValues(), verticalEdges, CENTERED_CONTENT_REASON)
             else -> withUnknownEdges(PaddingValues(), PaddingEdge.entries, "Padding depends on the expanded state")
         }
@@ -256,10 +261,11 @@ class ButtonHandler : ComposableCallHandler {
      * label is centred in the 40dp minimum height instead.
      *
      * @param horizontalDp Default start and end inset in dp.
+     * @param defaults Material 3 default values of the project's version.
      * @return Padding with known start/end, an 8dp top/bottom base and unknown top/bottom contributions.
      */
-    private fun minHeightCenteredPadding(horizontalDp: Float): PaddingValues =
-        PaddingValues.symmetric(horizontalDp = horizontalDp, verticalDp = BUTTON_VERTICAL_PADDING_DP)
+    private fun minHeightCenteredPadding(horizontalDp: Float, defaults: Material3Defaults): PaddingValues =
+        PaddingValues.symmetric(horizontalDp = horizontalDp, verticalDp = defaults.button.verticalPaddingDp)
             .withContribution(PaddingEdge.TOP, PaddingValues.CENTERED_IN_MIN_HEIGHT)
             .withContribution(PaddingEdge.BOTTOM, PaddingValues.CENTERED_IN_MIN_HEIGHT)
 
@@ -269,11 +275,11 @@ class ButtonHandler : ComposableCallHandler {
     private fun extractStyleProperties(call: KtCallExpression, calleeName: String, context: TransformContext): StyleProperties {
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
-            themeTokens = context.themeTokens,
-            defaultRadius = defaultCornerRadiusForButton(calleeName)
+            context = context,
+            defaultRadius = defaultCornerRadiusForButton(calleeName, context.material3)
         )
 
-        val border = HandlerExtractionUtils.extractBorder(call, defaultBorderForButton(calleeName, call))
+        val border = HandlerExtractionUtils.extractBorder(call, defaultBorderForButton(calleeName, call, context.material3))
 
         val background = if (calleeName in TRANSPARENT_ICON_BUTTONS &&
             PsiExpressionUtils.findArgumentExpression(call, "colors") == null
@@ -295,26 +301,28 @@ class ButtonHandler : ComposableCallHandler {
     }
 
     /**
-     * Returns the default corner radius of a button in Material 3 1.4.0 (see `docs/material3-defaults.md`).
+     * Returns the default corner radius of a button (see `docs/material3-defaults.md`).
      * Text buttons and icon buttons are fully rounded (`CircleShape`). The FAB variants use the
      * default theme shapes: `FloatingActionButton` and `ExtendedFloatingActionButton` 16dp
      * (`shapes.large`), `SmallFloatingActionButton` 12dp (`shapes.medium`) and
      * `LargeFloatingActionButton` 28dp (`shapes.extraLarge`).
      *
      * @param calleeName Name of the button composable.
+     * @param defaults Material 3 default values of the project's version.
      * @return The default [CornerRadius] for [calleeName].
      */
-    private fun defaultCornerRadiusForButton(calleeName: String): CornerRadius = when (calleeName) {
-        "FloatingActionButton", "ExtendedFloatingActionButton" -> CornerRadius.all(Material3Defaults.Fab.CORNER_RADIUS_DP)
-        "SmallFloatingActionButton" -> CornerRadius.all(Material3Defaults.Fab.SMALL_CORNER_RADIUS_DP)
-        "LargeFloatingActionButton" -> CornerRadius.all(Material3Defaults.Fab.LARGE_CORNER_RADIUS_DP)
+    private fun defaultCornerRadiusForButton(calleeName: String, defaults: Material3Defaults): CornerRadius = when (calleeName) {
+        "FloatingActionButton", "ExtendedFloatingActionButton" -> CornerRadius.all(defaults.fab.cornerRadiusDp)
+        "SmallFloatingActionButton" -> CornerRadius.all(defaults.fab.smallCornerRadiusDp)
+        "LargeFloatingActionButton" -> CornerRadius.all(defaults.fab.largeCornerRadiusDp)
         else -> CornerRadius.Circular
     }
 
     /**
-     * Returns the border a button draws when the call has no `border` argument, following
-     * Material 3 1.4.0 (see `docs/material3-defaults.md`).
-     * - `OutlinedButton`: 1dp `outlineVariant` (`ButtonDefaults.outlinedButtonBorder`).
+     * Returns the border a button draws when the call has no `border` argument (see
+     * `docs/material3-defaults.md`).
+     * - `OutlinedButton`: 1dp in the outline colour of the project's Material 3 version,
+     *   `outlineVariant` from 1.4 and `outline` in 1.3 (`ButtonDefaults.outlinedButtonBorder`).
      * - `OutlinedIconButton`: 1dp in the inherited `LocalContentColor`, so the colour is unknown
      *   (`IconButtonDefaults.outlinedIconButtonBorder`).
      * - `OutlinedIconToggleButton`: the same border while unchecked and no border while checked
@@ -323,36 +331,51 @@ class ButtonHandler : ComposableCallHandler {
      *
      * @param calleeName Name of the button composable.
      * @param call The button call, read for the `checked` argument.
+     * @param defaults Material 3 default values of the project's version.
      * @return The default border, or [IrValue.Absent] for buttons without a border.
      */
-    private fun defaultBorderForButton(calleeName: String, call: KtCallExpression): IrValue<BorderStroke> =
+    private fun defaultBorderForButton(calleeName: String, call: KtCallExpression, defaults: Material3Defaults): IrValue<BorderStroke> =
         when (calleeName) {
-            "OutlinedButton" -> IrValue.Known(BorderStroke(Material3Defaults.Outline.WIDTH_DP, ColorValue.TokenRef(Material3Defaults.Outline.COLOR)))
-            "OutlinedIconButton" -> IrValue.Known(OUTLINED_ICON_BUTTON_BORDER)
+            "OutlinedButton" -> IrValue.Known(BorderStroke(defaults.outline.widthDp, ColorValue.TokenRef(defaults.outline.color)))
+            "OutlinedIconButton" -> IrValue.Known(outlinedIconButtonBorder(defaults))
             "OutlinedIconToggleButton" -> when (PsiExpressionUtils.findArgumentExpression(call, "checked")?.text) {
                 "true" -> IrValue.Absent
-                "false" -> IrValue.Known(OUTLINED_ICON_BUTTON_BORDER)
+                "false" -> IrValue.Known(outlinedIconButtonBorder(defaults))
                 else -> IrValue.Unknown("Border depends on the checked state")
             }
             else -> IrValue.Absent
         }
 
+    /**
+     * Returns the default width and height in dp of a button whose content is a single icon:
+     * 48dp for `IconButton` and `IconToggleButton`, 40dp for icon buttons with a visible container,
+     * and the minimum size of the three FABs. Other buttons have no default size.
+     *
+     * @param calleeName Name of the button composable.
+     * @param defaults Material 3 default values of the project's version.
+     * @return The default size in dp, or `null` when [calleeName] has none.
+     */
+    private fun singleIconButtonSizeDp(calleeName: String, defaults: Material3Defaults): Float? = when (calleeName) {
+        "IconButton", "IconToggleButton" -> defaults.iconButton.standardSizeDp
+        in SURFACE_ICON_BUTTONS -> defaults.iconButton.containerSizeDp
+        "FloatingActionButton" -> defaults.fab.sizeDp
+        "SmallFloatingActionButton" -> defaults.fab.smallSizeDp
+        "LargeFloatingActionButton" -> defaults.fab.largeSizeDp
+        else -> null
+    }
+
+    /**
+     * Returns the 1dp border of `OutlinedIconButton`, whose colour is the inherited
+     * `LocalContentColor` and therefore unknown (`IconButtonDefaults.outlinedIconButtonBorder`).
+     */
+    private fun outlinedIconButtonBorder(defaults: Material3Defaults): BorderStroke = BorderStroke(
+        widthDp = IrValue.Known(defaults.outline.widthDp),
+        color = IrValue.Unknown("Border color comes from the inherited LocalContentColor")
+    )
+
     private companion object {
         /** Buttons that centre a label in a 40dp minimum height, such as `Button(onClick) { Text("Save") }`. */
         val TEXT_BUTTONS: Set<String> = setOf("Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton", "TextButton")
-
-        /** Minimum drawn height of a Material 3 text button (`ButtonDefaults.MinHeight`). */
-        const val BUTTON_MIN_HEIGHT_DP = Material3Defaults.Button.MIN_HEIGHT_DP
-
-        /** Top and bottom padding of `ButtonDefaults.ContentPadding` and `TextButtonContentPadding`. */
-        const val BUTTON_VERTICAL_PADDING_DP = Material3Defaults.Button.VERTICAL_PADDING_DP
-
-        /**
-         * Touch target a Material button reserves around its drawn container, 48dp by default
-         * (`LocalMinimumInteractiveComponentSize`). The button is compared on its drawn height; the
-         * touch target only adds to the height of the row or column around it.
-         */
-        val BUTTON_TOUCH_TARGET: IrValue<Float> = IrValue.Known(Material3Defaults.Button.TOUCH_TARGET_DP)
 
         /** Icon buttons drawn as a visible 40dp container, such as `FilledIconButton(onClick) { Icon(...) }`. */
         val SURFACE_ICON_BUTTONS: Set<String> = setOf(
@@ -364,20 +387,7 @@ class ButtonHandler : ComposableCallHandler {
             "OutlinedIconToggleButton"
         )
 
-        /** Default width and height in dp of a button whose content is a single icon (Material 3 1.4.0). */
-        val SINGLE_ICON_BUTTON_SIZES_DP: Map<String, Float> =
-            mapOf("IconButton" to Material3Defaults.IconButton.STANDARD_SIZE_DP, "IconToggleButton" to Material3Defaults.IconButton.STANDARD_SIZE_DP) +
-                SURFACE_ICON_BUTTONS.associateWith { Material3Defaults.IconButton.CONTAINER_SIZE_DP } +
-                mapOf(
-                    "FloatingActionButton" to Material3Defaults.Fab.SIZE_DP,
-                    "SmallFloatingActionButton" to Material3Defaults.Fab.SMALL_SIZE_DP,
-                    "LargeFloatingActionButton" to Material3Defaults.Fab.LARGE_SIZE_DP
-                )
         const val CENTERED_CONTENT_REASON = "Material centres the content in the button's fixed or minimum size"
-        val OUTLINED_ICON_BUTTON_BORDER = BorderStroke(
-            widthDp = IrValue.Known(Material3Defaults.Outline.WIDTH_DP),
-            color = IrValue.Unknown("Border color comes from the inherited LocalContentColor")
-        )
         val TRANSPARENT_ICON_BUTTONS: Set<String> = setOf(
             "IconButton",
             "IconToggleButton"

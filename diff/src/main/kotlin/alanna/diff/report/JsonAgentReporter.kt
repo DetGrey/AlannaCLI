@@ -17,7 +17,8 @@ import java.nio.file.Path
  * Uses fixed field types with `encodeDefaults = false` to omit absent optional fields cleanly while
  * always preserving top-level summary fields (`status`, `errors`, `warnings`, `notCompared`, `diagnostics`).
  * `notCompared` counts the values of matched pairs that were not compared. With [listNotCompared], the
- * `notComparedValues` list says which values and why.
+ * `notComparedValues` list says which values and why. The optional `material3` object names the
+ * Material 3 version whose Compose defaults were used.
  * Natural-language `message` text is omitted whenever structured `expected` or `actual` values
  * already capture the discrepancy, and included only when both are `null` (for example
  * `REDUNDANT_BOX_WARNING`). Source paths are normalized relative to [baseDir] with forward slashes
@@ -58,7 +59,8 @@ class JsonAgentReporter(
             warnings = warningCount,
             notCompared = report.notCompared.size,
             diagnostics = entries,
-            notComparedValues = if (listNotCompared) report.notCompared.map(::toNotComparedEntry) else null
+            notComparedValues = if (listNotCompared) report.notCompared.map(::toNotComparedEntry) else null,
+            material3 = report.material3?.let { JsonMaterial3Entry(found = it.found, used = it.used, source = it.source) }
         )
         val serializer = if (prettyPrint) PRETTY_JSON else COMPACT_JSON
         sink.append(serializer.encodeToString(payload))
@@ -116,7 +118,19 @@ class JsonAgentReporter(
         val warnings: Int,
         val notCompared: Int,
         val diagnostics: List<JsonDiagnosticEntry>,
-        val notComparedValues: List<JsonNotComparedEntry>? = null
+        val notComparedValues: List<JsonNotComparedEntry>? = null,
+        val material3: JsonMaterial3Entry? = null
+    )
+
+    /**
+     * JSON shape of the Material 3 version of the run, e.g.
+     * `{"found":"1.3.2","used":"1.3","source":"gradle"}`. `found` is left out when no version was found.
+     */
+    @Serializable
+    private data class JsonMaterial3Entry(
+        val found: String? = null,
+        val used: String,
+        val source: String
     )
 
     /**

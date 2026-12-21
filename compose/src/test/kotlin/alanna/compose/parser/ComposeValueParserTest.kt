@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
@@ -32,7 +33,7 @@ class ComposeValueParserTest {
     @Test
     fun `keeps known corners beside unknown corners`(psi: PsiTestEnvironment) {
         val call = psi.parseCall("Box(shape = RoundedCornerShape(topStart = 12.dp, topEnd = getRadius()))")
-        val radius = ComposeValueParser.extractCornerRadius(call.valueArguments.single().getArgumentExpression())
+        val radius = ComposeValueParser.extractCornerRadius(call.valueArguments.single().getArgumentExpression(), material3 = TEST_MATERIAL3)
         assertEquals(CornerRadius(topStartDp = IrValue.Known(12f),
             topEndDp = IrValue.Unknown("Dimension could not be read")), radius)
     }
@@ -138,7 +139,7 @@ class ComposeValueParserTest {
             "Card(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) {}"
         )
         val shapeArg = call.valueArguments.first().getArgumentExpression()
-        val radius = ComposeValueParser.extractCornerRadius(shapeArg)
+        val radius = ComposeValueParser.extractCornerRadius(shapeArg, material3 = TEST_MATERIAL3)
 
         assertNotNull(radius)
         assertEquals(CornerRadius.all(20f), radius)
@@ -155,7 +156,7 @@ class ComposeValueParserTest {
             "Surface(shape = CircleShape) {}"
         )
         val shapeArg = call.valueArguments.first().getArgumentExpression()
-        val radius = ComposeValueParser.extractCornerRadius(shapeArg)
+        val radius = ComposeValueParser.extractCornerRadius(shapeArg, material3 = TEST_MATERIAL3)
 
         assertNotNull(radius)
         assertEquals(CornerRadius.Circular, radius)
@@ -176,7 +177,7 @@ class ComposeValueParserTest {
         val customTokens = ThemeTokensMap(
             shapes = mapOf("large" to CornerRadius.all(20f))
         )
-        val radius = ComposeValueParser.extractCornerRadius(shapeArg, customTokens)
+        val radius = ComposeValueParser.extractCornerRadius(shapeArg, customTokens, material3 = TEST_MATERIAL3)
 
         assertEquals(CornerRadius.all(20f), radius)
     }
@@ -201,7 +202,7 @@ class ComposeValueParserTest {
             "Box(shape = MaterialTheme.shapes.$tokenName)"
         )
         val shapeArg = call.valueArguments.first().getArgumentExpression()
-        val radius = ComposeValueParser.extractCornerRadius(shapeArg)
+        val radius = ComposeValueParser.extractCornerRadius(shapeArg, material3 = TEST_MATERIAL3)
 
         assertEquals(CornerRadius.all(expectedDp), radius)
     }
@@ -217,7 +218,7 @@ class ComposeValueParserTest {
             "Box(shape = MaterialTheme.shapes.full)"
         )
         val shapeArg = call.valueArguments.first().getArgumentExpression()
-        val radius = ComposeValueParser.extractCornerRadius(shapeArg)
+        val radius = ComposeValueParser.extractCornerRadius(shapeArg, material3 = TEST_MATERIAL3)
 
         assertEquals(CornerRadius.Circular, radius)
     }
@@ -280,11 +281,11 @@ class ComposeValueParserTest {
     fun `extractCornerRadius safely returns null for null or unsupported shape expressions`(
         psi: PsiTestEnvironment
     ) {
-        assertNull(ComposeValueParser.extractCornerRadius(null))
+        assertNull(ComposeValueParser.extractCornerRadius(null, material3 = TEST_MATERIAL3))
 
         val call = psi.parseCall("Surface(shape = CutCornerShape(8.dp)) {}")
         val arg = call.valueArguments.first().getArgumentExpression()
-        assertNull(ComposeValueParser.extractCornerRadius(arg))
+        assertNull(ComposeValueParser.extractCornerRadius(arg, material3 = TEST_MATERIAL3))
     }
 
     /**

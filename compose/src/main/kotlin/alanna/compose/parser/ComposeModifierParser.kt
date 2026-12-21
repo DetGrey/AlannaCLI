@@ -45,37 +45,46 @@ object ComposeModifierParser {
 
     /**
      * Parses the modifier chain from the given composable [call], if present.
+     *
+     * @param material3 Material 3 default values of the project's version, e.g. for
+     * `Modifier.clip(MaterialTheme.shapes.large)`.
      */
-    fun parse(call: KtCallExpression): ModifierValues {
+    fun parse(call: KtCallExpression, material3: Material3Defaults): ModifierValues {
         val modifierExpr = findModifierExpression(call) ?: return ModifierValues()
-        return parseExpression(modifierExpr)
+        return parseExpression(modifierExpr, material3)
     }
 
     /**
      * Parses a modifier expression (e.g. `Modifier.padding(16.dp).fillMaxWidth()`).
+     *
+     * @param material3 Material 3 default values of the project's version.
      */
     fun parse(
         call: KtCallExpression,
+        material3: Material3Defaults,
         localDeclarations: Map<String, KtExpression> = emptyMap(),
         themeTokens: ThemeTokensMap = ThemeTokensMap()
     ): ModifierValues {
         val modifierExpr = findModifierExpression(call, localDeclarations)
-        return parseExpression(modifierExpr, localDeclarations, themeTokens)
+        return parseExpression(modifierExpr, material3, localDeclarations, themeTokens)
     }
 
     /**
      * Parses a modifier expression chain directly.
+     *
+     * @param material3 Material 3 default values of the project's version.
      */
     fun parseExpression(
         modifierExpr: KtExpression?,
+        material3: Material3Defaults,
         localDeclarations: Map<String, KtExpression> = emptyMap(),
         themeTokens: ThemeTokensMap = ThemeTokensMap()
-    ): ModifierValues = parseExpression(modifierExpr, localDeclarations, themeTokens, null)
+    ): ModifierValues = parseExpression(modifierExpr, localDeclarations, themeTokens, material3, null)
 
     /** Parses a composable's modifier using the active project's source lookup, when available. */
     internal fun parse(call: KtCallExpression, context: TransformContext): ModifierValues {
         val declarations = context.effectiveDeclarations
-        return parseExpression(findModifierExpression(call, declarations), declarations, context.themeTokens, context)
+        return parseExpression(findModifierExpression(call, declarations), declarations, context.themeTokens, context.material3, context)
     }
 
     /** Reads built-in operations and preserves constraints through verified neutral extensions. */
@@ -83,6 +92,7 @@ object ComposeModifierParser {
         modifierExpr: KtExpression?,
         localDeclarations: Map<String, KtExpression>,
         themeTokens: ThemeTokensMap,
+        material3: Material3Defaults,
         context: TransformContext?
     ): ModifierValues {
         if (modifierExpr == null) return ModifierValues()
@@ -100,7 +110,7 @@ object ComposeModifierParser {
                 if (state.verticalSizing !== verticalBefore) state.heightLocation = state.currentLocation
                 continue
             }
-            if (applyStyleCall(state, name, call, localDeclarations, themeTokens)) continue
+            if (applyStyleCall(state, name, call, localDeclarations, themeTokens, material3)) continue
             applyPlacementCall(state, name, call, localDeclarations, themeTokens)
         }
         deriveAspectRatioSizes(state)
@@ -279,6 +289,7 @@ object ComposeModifierParser {
 
     /**
      * Applies a paint or shape modifier, e.g. `Modifier.background(Color.Red, CircleShape)` or `clip(shape)`.
+     * [material3] gives the theme shapes the theme does not define, e.g. `MaterialTheme.shapes.large`.
      *
      * @return True when [name] is a paint or shape modifier.
      */
@@ -287,23 +298,24 @@ object ComposeModifierParser {
         name: String,
         call: KtCallExpression,
         localDeclarations: Map<String, KtExpression>,
-        themeTokens: ThemeTokensMap
+        themeTokens: ThemeTokensMap,
+        material3: Material3Defaults
     ): Boolean {
         if (name in PAINT_MODIFIERS) state.hasPaint = true
         when (name) {
             "background" -> {
-                val (background, shapeRadius) = parseBackground(call, themeTokens, localDeclarations)
+                val (background, shapeRadius) = parseBackground(call, themeTokens, localDeclarations, material3)
                 // Two background calls paint on top of each other, which one IR paint cannot describe.
                 state.background = if (state.background == null) background else IrValue.Unknown("Multiple background paints")
                 if (shapeRadius != null) state.cornerRadius = shapeRadius
             }
             "border" -> {
-                val (border, shapeRadius) = parseBorder(call, themeTokens, localDeclarations)
+                val (border, shapeRadius) = parseBorder(call, themeTokens, localDeclarations, material3)
                 state.border = border
                 if (shapeRadius != null) state.cornerRadius = shapeRadius
             }
             "clipToBounds" -> state.clipsContent = true
-            "clip", "maskClip" -> state.cornerRadius = parseClip(call, themeTokens)
+            "clip", "maskClip" -> state.cornerRadius = parseClip(call, themeTokens, material3)
             "shadow" -> {
                 val value = PsiExpressionUtils.findArgumentExpression(call, "elevation", 0)
                 state.elevation = ComposeValueParser.extractDp(value, localDeclarations)
@@ -670,8 +682,9 @@ object ComposeModifierParser {
      */
     private fun parseBackground(
         call: KtCallExpression,
-        themeTokens: ThemeTokensMap = ThemeTokensMap(),
-        localDeclarations: Map<String, KtExpression> = emptyMap()
+        themeTokens: ThemeTokensMap,
+        localDeclarations: Map<String, KtExpression>,
+        material3: Material3Defaults
     ): Pair<IrValue<BackgroundStyle>, IrValue<CornerRadius>?> {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 0)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
@@ -692,7 +705,7 @@ object ComposeModifierParser {
             }
         }
         val shapeRadius = shapeExpr?.let {
-            ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations).knownOrUnknown("Shape could not be read")
+            ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations, material3 = material3).knownOrUnknown("Shape could not be read")
         }
         return Pair(bg, shapeRadius)
     }
@@ -755,8 +768,9 @@ object ComposeModifierParser {
      */
     private fun parseBorder(
         call: KtCallExpression,
-        themeTokens: ThemeTokensMap = ThemeTokensMap(),
-        localDeclarations: Map<String, KtExpression> = emptyMap()
+        themeTokens: ThemeTokensMap,
+        localDeclarations: Map<String, KtExpression>,
+        material3: Material3Defaults
     ): Pair<IrValue<BorderStroke>, IrValue<CornerRadius>?> {
         // 1. Direct BorderStroke call or argument: border(border = BorderStroke(...))
         val borderArg = PsiExpressionUtils.findArgumentExpression(call, "border", positionalIndex = 0)
@@ -764,7 +778,7 @@ object ComposeModifierParser {
         if (directBorder != null) {
             val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
             val shapeRadius = shapeExpr?.let {
-                ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations).knownOrUnknown("Shape could not be read")
+                ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations, material3 = material3).knownOrUnknown("Shape could not be read")
             }
             return Pair(IrValue.Known(directBorder), shapeRadius)
         }
@@ -780,17 +794,21 @@ object ComposeModifierParser {
         val border = if (colorExpr != null) IrValue.Known(BorderStroke(widthDp, color))
         else IrValue.Unknown("Border could not be read")
         val shapeRadius = shapeExpr?.let {
-            ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations).knownOrUnknown("Shape could not be read")
+            ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations, material3 = material3).knownOrUnknown("Shape could not be read")
         }
         return Pair(border, shapeRadius)
     }
 
+    /**
+     * Reads the corner radius of `Modifier.clip(shape)`, e.g. `clip(MaterialTheme.shapes.large)`.
+     */
     private fun parseClip(
         call: KtCallExpression,
-        themeTokens: ThemeTokensMap = ThemeTokensMap()
+        themeTokens: ThemeTokensMap,
+        material3: Material3Defaults
     ): IrValue<CornerRadius> {
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 0)
-        return ComposeValueParser.extractCornerRadius(shapeExpr, themeTokens).knownOrUnknown("Clip shape could not be read")
+        return ComposeValueParser.extractCornerRadius(shapeExpr, themeTokens, material3 = material3).knownOrUnknown("Clip shape could not be read")
     }
 
     /**

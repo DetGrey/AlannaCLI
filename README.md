@@ -107,6 +107,7 @@ Options for `alanna check`:
 | `--watch`                         | Re-check when the screen or a file it uses is saved                               |
 | `-c, --composable <name>`         | Choose the composable when a file has several screen-level composables            |
 | `--tolerance <dp>`                | Allowed difference for spacing, padding, sizing and corner radius (default `0.9`) |
+| `--material3 <version>`           | Material 3 version, e.g. `1.3` (default: from Gradle, else `1.4`)                 |
 | `--json`, `--format json`         | Compact JSON output for tools and AI agents                                       |
 | `--fail-on-warning`               | Exit with `1` when there are warnings                                             |
 | `--dump-ir[=all\|compose\|figma]` | Print the intermediate representation instead of comparing                        |
@@ -186,7 +187,7 @@ The screen matches the design, so Alanna reports no differences. Change a paddin
 
 Composables used by the screen are followed into other files in the same project.
 
-When a Material 3 component leaves a value at its default, such as the border of an `OutlinedCard`, Alanna uses the default from Material 3 1.4.0. A project on another Material 3 version can get findings for these defaults. [Material 3 default values](docs/material3-defaults.md) lists the values and links to where they are defined.
+When a Material 3 component leaves a value at its default, such as the border of an `OutlinedButton`, Alanna uses the default of the project's Material 3 version. It supports 1.3, 1.4 and 1.5 and reads the version from the Gradle files (`material3` or the Compose BOM), or from `--material3`. Without a version it uses 1.4, and another version uses the nearest supported one. The terminal then writes an `[INFO]` line, and the JSON output names the version in `material3`. [Material 3 default values](docs/material3-defaults.md) lists the values per version and links to where they are defined.
 
 Alanna compares explicit text alignment and checks the axes, colours and stops of supported full-span linear gradients. Texts are paired by their text, size and position, so text that comes from data is compared too. The wording itself is not compared.
 

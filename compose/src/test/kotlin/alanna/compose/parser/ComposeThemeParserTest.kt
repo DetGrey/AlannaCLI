@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.ColorValue
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
@@ -58,7 +59,7 @@ class ComposeThemeParserTest {
             """
         )
 
-        val tokens = themeParser.parse(file.ktFile)
+        val tokens = themeParser.parse(file.ktFile, TEST_MATERIAL3)
 
         if (isLight) {
             assertEquals("#FF6650A4", tokens.light["primary"])
@@ -122,7 +123,7 @@ class ComposeThemeParserTest {
             """
         )
 
-        val tokens = themeParser.parse(listOf(colorFile.ktFile, themeFile.ktFile))
+        val tokens = themeParser.parse(listOf(colorFile.ktFile, themeFile.ktFile), TEST_MATERIAL3)
         assertEquals(expectedHex, tokens.light[expectedTokenName])
     }
 
@@ -155,7 +156,7 @@ class ComposeThemeParserTest {
             """
         )
 
-        val tokens = themeParser.parse(themeFile.ktFile)
+        val tokens = themeParser.parse(themeFile.ktFile, TEST_MATERIAL3)
 
         assertEquals("#FF6650A4", tokens.light["primary"])
         assertEquals("#FF625B71", tokens.light["secondary"])
@@ -186,7 +187,7 @@ class ComposeThemeParserTest {
             """
         )
 
-        val tokens = themeParser.parse(themeFile.ktFile)
+        val tokens = themeParser.parse(themeFile.ktFile, TEST_MATERIAL3)
 
         assertEquals("#FF6650A4", tokens.light["primary"])
         assertEquals("#FFFFFFFF", tokens.light["onPrimary"])
@@ -197,7 +198,7 @@ class ComposeThemeParserTest {
      */
     @Test
     fun `safely returns empty ThemeTokensMap when file collection is empty`() {
-        val emptyTokens = themeParser.parse(emptyList())
+        val emptyTokens = themeParser.parse(emptyList(), TEST_MATERIAL3)
         assertTrue(emptyTokens.light.isEmpty())
         assertTrue(emptyTokens.dark.isEmpty())
     }
@@ -218,7 +219,7 @@ class ComposeThemeParserTest {
             fun PlainFunction() {}
             """
         )
-        val plainTokens = themeParser.parse(plainFile.ktFile)
+        val plainTokens = themeParser.parse(plainFile.ktFile, TEST_MATERIAL3)
         assertTrue(plainTokens.light.isEmpty())
         assertTrue(plainTokens.dark.isEmpty())
     }
@@ -242,7 +243,7 @@ class ComposeThemeParserTest {
             val BrokenScheme = lightColorScheme(primary = BrokenColor)
             """
         )
-        val brokenTokens = themeParser.parse(brokenFile.ktFile)
+        val brokenTokens = themeParser.parse(brokenFile.ktFile, TEST_MATERIAL3)
         assertTrue(brokenTokens.light.isEmpty())
     }
 
@@ -349,7 +350,7 @@ class ComposeThemeParserTest {
             """
         )
 
-        val tokens = themeParser.parse(file.ktFile)
+        val tokens = themeParser.parse(file.ktFile, TEST_MATERIAL3)
 
         assertEquals(CornerRadius.all(12f), tokens.shapes["small"])
         assertEquals(CornerRadius.all(16f), tokens.shapes["medium"])
@@ -381,7 +382,7 @@ class ComposeThemeParserTest {
             """
         )
 
-        val tokens = themeParser.parse(file.ktFile)
+        val tokens = themeParser.parse(file.ktFile, TEST_MATERIAL3)
 
         assertEquals(CornerRadius.all(20f), tokens.shapes["large"])
     }
@@ -407,7 +408,7 @@ class ComposeThemeParserTest {
             """
         )
 
-        val tokens = themeParser.parse(file.ktFile)
+        val tokens = themeParser.parse(file.ktFile, TEST_MATERIAL3)
 
         assertEquals(8f, tokens.dimensions["SpacingSmall"])
         assertEquals(16f, tokens.dimensions["SpacingMedium"])
@@ -453,7 +454,7 @@ class ComposeThemeParserTest {
             """
         )
 
-        val tokens = themeParser.parse(listOf(colorFile.ktFile, themeFile.ktFile))
+        val tokens = themeParser.parse(listOf(colorFile.ktFile, themeFile.ktFile), TEST_MATERIAL3)
 
         assertTrue(tokens.light.isEmpty())
         assertEquals("#FF3C9EEA", tokens.dark["primary"])
@@ -498,7 +499,7 @@ class ComposeThemeParserTest {
             """
         )
 
-        val tokens = themeParser.parse(file.ktFile)
+        val tokens = themeParser.parse(file.ktFile, TEST_MATERIAL3)
 
         assertEquals("#803C9EEA", tokens.palette["BrandMuted"])
         assertEquals("#333C9EEA", tokens.dark["secondary"])
@@ -533,7 +534,7 @@ class ComposeThemeParserTest {
             """
         )
 
-        val tokens = themeParser.parse(spacingFile.ktFile)
+        val tokens = themeParser.parse(spacingFile.ktFile, TEST_MATERIAL3)
 
         assertEquals(8f, tokens.dimensions["small"])
         assertEquals(16f, tokens.dimensions["medium"])

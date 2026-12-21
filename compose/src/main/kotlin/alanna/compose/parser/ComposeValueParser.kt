@@ -85,17 +85,22 @@ object ComposeValueParser {
     )
 
     /**
-     * Standard Material 3 ShapeDefaults corner radius tokens used as fallback approximation
-     * when theme shape definitions are not explicitly parsed (FR-15, Rule 3).
+     * Returns the corner radius of a standard Material 3 shape token such as `large`, used as fallback
+     * when the theme does not define the shape (FR-15, Rule 3).
+     *
+     * @param name Shape token name, e.g. `large` from `MaterialTheme.shapes.large`.
+     * @param shapes Default theme shapes of the project's Material 3 version.
+     * @return The token's corner radius, or null when [name] is not a standard shape token.
      */
-    private val STANDARD_SHAPE_TOKENS: Map<String, CornerRadius> = mapOf(
-        "extraSmall" to CornerRadius.all(Material3Defaults.Shapes.EXTRA_SMALL_DP),
-        "small" to CornerRadius.all(Material3Defaults.Shapes.SMALL_DP),
-        "medium" to CornerRadius.all(Material3Defaults.Shapes.MEDIUM_DP),
-        "large" to CornerRadius.all(Material3Defaults.Shapes.LARGE_DP),
-        "extraLarge" to CornerRadius.all(Material3Defaults.Shapes.EXTRA_LARGE_DP),
-        "full" to CornerRadius.Circular
-    )
+    private fun standardShapeToken(name: String, shapes: Material3Defaults.Shapes): CornerRadius? = when (name) {
+        "extraSmall" -> CornerRadius.all(shapes.extraSmallDp)
+        "small" -> CornerRadius.all(shapes.smallDp)
+        "medium" -> CornerRadius.all(shapes.mediumDp)
+        "large" -> CornerRadius.all(shapes.largeDp)
+        "extraLarge" -> CornerRadius.all(shapes.extraLargeDp)
+        "full" -> CornerRadius.Circular
+        else -> null
+    }
 
     /**
      * Extracts a [DimensionValue] from PSI expressions:
@@ -427,13 +432,16 @@ object ComposeValueParser {
      * @param themeTokens In-scope theme tokens for resolving project-specific shape tokens.
      * @param localDeclarations In-scope local `val`s and parameters bound to call-site arguments.
      * @param followReference Whether a named shape may be followed once to its value.
+     * @param material3 Material 3 default values of the project's version, used for theme shapes the
+     * theme does not define, e.g. `MaterialTheme.shapes.large`.
      * @return Resolved [CornerRadius], or null if unsupported.
      */
     fun extractCornerRadius(
         expr: KtExpression?,
         themeTokens: ThemeTokensMap = ThemeTokensMap(),
         localDeclarations: Map<String, KtExpression> = emptyMap(),
-        followReference: Boolean = true
+        followReference: Boolean = true,
+        material3: Material3Defaults
     ): CornerRadius? {
         val unwrapped = if (expr != null) KtPsiUtil.deparenthesize(expr) ?: expr else return null
 
@@ -451,14 +459,14 @@ object ComposeValueParser {
         }
 
         // Case 3 and 4: Shape token, e.g. MaterialTheme.shapes.large, AppShapes.large or CardShape
-        val token = resolveShapeToken(unwrapped, themeTokens)
+        val token = resolveShapeToken(unwrapped, themeTokens, material3.shapes)
         if (token != null) return token
 
         // Case 5: A named shape in the same file, e.g. `private val IconShape = RoundedCornerShape(7.dp)`,
         // or a shape parameter bound to its call-site argument. Followed once.
         if (unwrapped is KtNameReferenceExpression && followReference) {
             val value = namedShapeValue(unwrapped, localDeclarations) ?: return null
-            return extractCornerRadius(value, themeTokens, localDeclarations, followReference = false)
+            return extractCornerRadius(value, themeTokens, localDeclarations, followReference = false, material3 = material3)
         }
 
         return null
@@ -519,9 +527,10 @@ object ComposeValueParser {
      * Looks up a shape token in the theme or the Material defaults: a member of a shapes holder such as
      * `MaterialTheme.shapes.large` or `AppShapes.large`, or a plain name such as `CardShape`.
      *
+     * @param shapes Default theme shapes of the project's Material 3 version.
      * @return The token's corner radius, or null when the expression is not a known shape token.
      */
-    private fun resolveShapeToken(unwrapped: KtExpression, themeTokens: ThemeTokensMap): CornerRadius? {
+    private fun resolveShapeToken(unwrapped: KtExpression, themeTokens: ThemeTokensMap, shapes: Material3Defaults.Shapes): CornerRadius? {
         // Case 3: Shape token reference, e.g. MaterialTheme.shapes.large or AppShapes.large
         if (unwrapped is KtDotQualifiedExpression) {
             val selectorName = (unwrapped.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
@@ -533,7 +542,7 @@ object ComposeValueParser {
                     receiverText.contains("shapes.", ignoreCase = true) ||
                     receiverText.endsWith("Shapes")
                 if (isShapeReceiver) {
-                    val resolved = themeTokens.shapes[selectorName] ?: STANDARD_SHAPE_TOKENS[selectorName]
+                    val resolved = themeTokens.shapes[selectorName] ?: standardShapeToken(selectorName, shapes)
                     if (resolved != null) return resolved
                 }
             }
@@ -542,7 +551,7 @@ object ComposeValueParser {
         // Case 4: Direct reference to a named shape token or shape property (e.g. CardShape)
         if (unwrapped is KtNameReferenceExpression) {
             val tokenName = unwrapped.getReferencedName()
-            return themeTokens.shapes[tokenName] ?: STANDARD_SHAPE_TOKENS[tokenName]
+            return themeTokens.shapes[tokenName] ?: standardShapeToken(tokenName, shapes)
         }
         return null
     }

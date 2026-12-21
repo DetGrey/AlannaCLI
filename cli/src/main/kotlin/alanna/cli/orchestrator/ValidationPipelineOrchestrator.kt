@@ -4,6 +4,9 @@ import alanna.cli.profiler.PipelinePhase
 import alanna.cli.profiler.PipelineProfiler
 import alanna.compose.parser.ComposeIrTransformer
 import alanna.compose.parser.ExternalComposableResolver
+import alanna.compose.parser.Material3Defaults
+import alanna.compose.parser.Material3Selection
+import alanna.compose.parser.Material3VersionResolver
 import alanna.compose.parser.ThemeFinder
 import alanna.compose.psi.ComposableResolutionException
 import alanna.compose.psi.KotlinFileParser
@@ -139,7 +142,8 @@ open class ValidationPipelineOrchestrator(
             warnings = composeResult.warnings,
             profile = profiler?.build(),
             watchedSourceFiles = watchedSourceFiles,
-            notCompared = report.notCompared
+            notCompared = report.notCompared,
+            material3 = composeResult.material3
         )
     }
 
@@ -234,9 +238,11 @@ open class ValidationPipelineOrchestrator(
         }
 
         return try {
+            // Read on every run, so `--watch` picks up a changed version in the Gradle files.
+            val material3 = Material3VersionResolver.resolve(sourcePath, options.material3Version)
             val hints = if (collectMatchHints) ComposeMatchHintsBuilder() else null
             val resourceFiles = linkedSetOf<Path>()
-            val rawIr = transformComposeAst(parsedFile, resolution, profiler, hints, resourceFiles)
+            val rawIr = transformComposeAst(parsedFile, resolution, profiler, hints, resourceFiles, material3.defaults)
             val (ir, warnings) = measurePhase(profiler, PipelinePhase.COMPOSE_PASSES) {
                 normalizeComposeIr(rawIr, includeSuggestedTokenWarnings, hints?.let { it::replaceNode })
             }
@@ -244,7 +250,8 @@ open class ValidationPipelineOrchestrator(
                 ir = ir,
                 warnings = warnings,
                 composeHints = hints?.build() ?: ComposeMatchHints.EMPTY,
-                resourceFiles = resourceFiles
+                resourceFiles = resourceFiles,
+                material3 = material3
             )
         } catch (e: Exception) {
             IrResult.Failure(
@@ -346,6 +353,7 @@ open class ValidationPipelineOrchestrator(
      * @param matchHints Collector for information used to match the extracted layout.
      * @param resourceFiles Receives each resource file read during extraction, e.g. `res/values/strings.xml`,
      * so `--watch` reruns when it changes.
+     * @param material3 Material 3 default values of the project's version.
      * @return Unnormalized [LayoutNode] root produced by [composeTransformer].
      */
     private fun transformComposeAst(
@@ -353,14 +361,16 @@ open class ValidationPipelineOrchestrator(
         resolution: TargetComposableResolution,
         profiler: PipelineProfiler?,
         matchHints: ComposeMatchHintsBuilder?,
-        resourceFiles: MutableSet<Path>
+        resourceFiles: MutableSet<Path>,
+        material3: Material3Defaults
     ): LayoutNode {
         if (profiler == null) {
             return composeTransformer.transform(
                 parsedFile = parsedFile,
                 resolution = resolution,
                 matchHints = matchHints,
-                onResourceRead = { resourceFiles.add(it) }
+                onResourceRead = { resourceFiles.add(it) },
+                material3 = material3
             )
         }
 
@@ -372,7 +382,8 @@ open class ValidationPipelineOrchestrator(
             nanoTimeProvider = nanoTimeProvider,
             onThemeResolved = { themeDurationNanos = it },
             matchHints = matchHints,
-            onResourceRead = { resourceFiles.add(it) }
+            onResourceRead = { resourceFiles.add(it) },
+            material3 = material3
         )
         val totalTransformNanos = (nanoTimeProvider() - transformStart).coerceAtLeast(0L)
         // Clamp theme lookup time to the total transform duration to avoid negative COMPOSE_IR remainder on clock jitter.
@@ -566,7 +577,8 @@ open class ValidationPipelineOrchestrator(
             val composeHints: ComposeMatchHints = ComposeMatchHints.EMPTY,
             val designHints: Map<String, DesignSectionHints> = emptyMap(),
             val designBounds: Map<String, DesignBounds> = emptyMap(),
-            val resourceFiles: Set<Path> = emptySet()
+            val resourceFiles: Set<Path> = emptySet(),
+            val material3: Material3Selection? = null
         ) : IrResult
 
         /**

@@ -100,11 +100,11 @@ class VisualLeafHandler : ComposableCallHandler {
             )
             // Material `Icon` defaults to 24dp for `Icons.*`, or the vector drawable's intrinsic size for `painterResource`.
             "Icon" -> extractIconConstraints(call, context)
-            in SELECTION_CONTROL_SIZES_DP -> selectionControlConstraints(call, calleeName, context)
+            in SELECTION_CONTROLS -> selectionControlConstraints(call, calleeName, context)
             "VerticalDragHandle" -> SizingConstraints(
-                horizontal = IrValue.Known(SizingRule.FIXED(Material3Defaults.DragHandle.VERTICAL_WIDTH_DP)),
-                vertical = IrValue.Known(SizingRule.FIXED(Material3Defaults.DragHandle.VERTICAL_HEIGHT_DP)),
-                minimumInteractiveSizeDp = IrValue.Known(Material3Defaults.MIN_INTERACTIVE_SIZE_DP)
+                horizontal = IrValue.Known(SizingRule.FIXED(context.material3.dragHandle.verticalWidthDp)),
+                vertical = IrValue.Known(SizingRule.FIXED(context.material3.dragHandle.verticalHeightDp)),
+                minimumInteractiveSizeDp = IrValue.Known(context.material3.minInteractiveSizeDp)
             )
             in OPAQUE_PICKER_CONTROLS -> SizingConstraints(
                 horizontal = IrValue.Unknown(PICKER_SIZE_REASON),
@@ -137,7 +137,7 @@ class VisualLeafHandler : ComposableCallHandler {
     private fun extractDividerThickness(call: KtCallExpression, context: TransformContext): IrValue<SizingRule> {
         val arg = PsiExpressionUtils.findArgumentExpression(call, "thickness", positionalIndex = 1)
         if (arg == null || arg.text == "DividerDefaults.Thickness") {
-            return IrValue.Known(SizingRule.FIXED(DEFAULT_DIVIDER_THICKNESS_DP))
+            return IrValue.Known(SizingRule.FIXED(context.material3.divider.thicknessDp))
         }
         val dimension = ComposeValueParser.extractDimension(arg, context.effectiveDeclarations)
             ?: return IrValue.Unknown("Divider thickness could not be read")
@@ -160,7 +160,13 @@ class VisualLeafHandler : ComposableCallHandler {
         calleeName: String,
         context: TransformContext
     ): SizingConstraints {
-        val (widthDp, heightDp) = SELECTION_CONTROL_SIZES_DP.getValue(calleeName)
+        // Drawn width and height of the control without a size modifier.
+        val defaults = context.material3
+        val (widthDp, heightDp) = when (calleeName) {
+            "RadioButton" -> defaults.radioButton.sizeDp to defaults.radioButton.sizeDp
+            "Switch" -> defaults.switch.widthDp to defaults.switch.heightDp
+            else -> defaults.checkbox.sizeDp to defaults.checkbox.sizeDp
+        }
         return SizingConstraints(
             horizontal = IrValue.Known(SizingRule.FIXED(widthDp)),
             vertical = IrValue.Known(SizingRule.FIXED(heightDp)),
@@ -186,7 +192,7 @@ class VisualLeafHandler : ComposableCallHandler {
         return when {
             handler.text == "null" -> IrValue.Absent
             handler is KtLambdaExpression || handler is KtCallableReferenceExpression ->
-                IrValue.Known(Material3Defaults.MIN_INTERACTIVE_SIZE_DP)
+                IrValue.Known(context.material3.minInteractiveSizeDp)
             else -> IrValue.Unknown("$calleeName click handler may be null")
         }
     }
@@ -212,13 +218,13 @@ class VisualLeafHandler : ComposableCallHandler {
             if (isDrawableResourceCall(resolved)) {
                 return extractDrawableIconConstraints(resolved, context)
             }
-            return DEFAULT_ICON_CONSTRAINTS
+            return defaultIconConstraints(context.material3)
         }
 
         val positionalArg = PsiExpressionUtils.findArgumentExpression(call, "imageVector", positionalIndex = 0)
-            ?: return DEFAULT_ICON_CONSTRAINTS
+            ?: return defaultIconConstraints(context.material3)
         val resolved = resolveLocalValue(positionalArg, context)
-        if (isMaterialIconsReference(resolved)) return DEFAULT_ICON_CONSTRAINTS
+        if (isMaterialIconsReference(resolved)) return defaultIconConstraints(context.material3)
         if (isDrawableResourceCall(resolved)) return extractDrawableIconConstraints(resolved, context)
         return unknownIconConstraints("Icon intrinsic size could not be read")
     }
@@ -303,27 +309,21 @@ class VisualLeafHandler : ComposableCallHandler {
         return KtPsiUtil.deparenthesize(resolved) ?: resolved
     }
 
-    private companion object {
-        // Material 3 `DividerDefaults.Thickness`.
-        const val DEFAULT_DIVIDER_THICKNESS_DP: Float = Material3Defaults.Divider.THICKNESS_DP
+    /**
+     * Returns the size of a Material 3 icon, 24dp, for example `Icon(Icons.Default.Info, null)` without
+     * `Modifier.size(...)`. Vector drawables in the Material icon set use the same size.
+     */
+    private fun defaultIconConstraints(defaults: Material3Defaults): SizingConstraints = SizingConstraints(
+        horizontal = IrValue.Known(SizingRule.FIXED(defaults.icon.sizeDp)),
+        vertical = IrValue.Known(SizingRule.FIXED(defaults.icon.sizeDp))
+    )
 
+    private companion object {
         // Matches `R.drawable.ic_back`, `CoreR.drawable.ic_back`, or `com.example.R.drawable.ic_back`.
         val DRAWABLE_RESOURCE_REGEX = Regex("""(?:[A-Za-z_][A-Za-z0-9_.]*\.)?drawable\.([A-Za-z_][A-Za-z0-9_]*)""")
 
-        // Material 3 icons are 24dp, for example `Icon(painterResource(R.drawable.ic_info), null)` without
-        // `Modifier.size(...)`. Vector drawables in the Material icon set use the same size.
-        val DEFAULT_ICON_CONSTRAINTS = SizingConstraints(
-            horizontal = IrValue.Known(SizingRule.FIXED(Material3Defaults.Icon.SIZE_DP)),
-            vertical = IrValue.Known(SizingRule.FIXED(Material3Defaults.Icon.SIZE_DP))
-        )
-
-        // Drawn width and height of each selection control without a size modifier.
-        val SELECTION_CONTROL_SIZES_DP: Map<String, Pair<Float, Float>> = mapOf(
-            "Checkbox" to (Material3Defaults.Checkbox.SIZE_DP to Material3Defaults.Checkbox.SIZE_DP),
-            "TriStateCheckbox" to (Material3Defaults.Checkbox.SIZE_DP to Material3Defaults.Checkbox.SIZE_DP),
-            "RadioButton" to (Material3Defaults.RadioButton.SIZE_DP to Material3Defaults.RadioButton.SIZE_DP),
-            "Switch" to (Material3Defaults.Switch.WIDTH_DP to Material3Defaults.Switch.HEIGHT_DP)
-        )
+        // Selection controls with a fixed Material 3 size, e.g. `Checkbox(checked, onCheckedChange)`.
+        val SELECTION_CONTROLS: Set<String> = setOf("Checkbox", "TriStateCheckbox", "RadioButton", "Switch")
         const val SELECTION_CONTROL_STYLE_REASON = "Selection control visual styling is managed by Material 3"
         const val PICKER_SIZE_REASON = "Picker control dimensions are managed by Material 3"
         val OPAQUE_PICKER_CONTROLS: Set<String> = setOf("TimeInput", "TimePicker", "DatePicker", "DateRangePicker")

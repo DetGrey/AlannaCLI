@@ -4,6 +4,7 @@ import alanna.compose.parser.ComposeTextStyle
 import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.IrValue
@@ -371,6 +372,7 @@ class TextHandlerTest {
             typographyStyles = mapOf("bodyMedium" to ComposeTextStyle(fontSizeSp = 14f, fontWeight = 400)),
             localDeclarations = localDeclarations,
             boundParameters = boundParameters,
-            stringResources = stringResources
+            stringResources = stringResources,
+            material3 = TEST_MATERIAL3
         )
 }

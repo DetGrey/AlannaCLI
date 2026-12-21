@@ -1,6 +1,5 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -93,7 +92,7 @@ class NavigationHandler : ComposableCallHandler {
         val constraints = if (calleeName == "NavigationRail") {
             SizingConstraints(
                 vertical = IrValue.Known(SizingRule.FILL()),
-                minWidth = IrValue.Known(DimensionValue.Literal(Material3Defaults.Navigation.RAIL_MIN_WIDTH_DP))
+                minWidth = IrValue.Known(DimensionValue.Literal(context.material3.navigation.railMinWidthDp))
             )
         } else {
             SizingConstraints(vertical = IrValue.Known(SizingRule.FILL()))
@@ -132,7 +131,7 @@ class NavigationHandler : ComposableCallHandler {
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
                 vertical = IrValue.Known(SizingRule.HUG),
-                minHeight = IrValue.Known(DimensionValue.Literal(Material3Defaults.Navigation.SHORT_BAR_MIN_HEIGHT_DP))
+                minHeight = IrValue.Known(DimensionValue.Literal(context.material3.navigation.shortBarMinHeightDp))
             ),
             style = StyleProperties(background = IrValue.Unknown(NAV_COLOR_REASON)),
             sourceLocation = location,
@@ -233,7 +232,7 @@ class NavigationHandler : ComposableCallHandler {
             padding = IrValue.Unknown(NAV_PADDING_REASON),
             children = children,
             constraints = SizingConstraints(
-                horizontal = IrValue.Known(SizingRule.FIXED(Material3Defaults.Navigation.DRAWER_WIDTH_DP)),
+                horizontal = IrValue.Known(SizingRule.FIXED(context.material3.navigation.drawerWidthDp)),
                 vertical = IrValue.Known(SizingRule.FILL())
             ),
             style = StyleProperties(background = IrValue.Unknown(NAV_COLOR_REASON)),
@@ -264,7 +263,7 @@ class NavigationHandler : ComposableCallHandler {
             children = iconNodes + labelNodes + badgeNodes,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
-                vertical = IrValue.Known(SizingRule.FIXED(Material3Defaults.Navigation.DRAWER_ITEM_HEIGHT_DP))
+                vertical = IrValue.Known(SizingRule.FIXED(context.material3.navigation.drawerItemHeightDp))
             ),
             style = StyleProperties(background = IrValue.Unknown(NAV_COLOR_REASON)),
             sourceLocation = location,
