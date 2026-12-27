@@ -351,4 +351,40 @@ class FigmaGroupingWrapperFoldingTest {
 
         assertSame(figma, separateTrailingGroup(figma, compose, hints))
     }
+
+    /**
+     * An unpadded horizontal row whose leading child is a padded, undecorated horizontal group
+     * (`Ingredient > [Completable list item (padded), trailing icon]`) flattens against a flat
+     * Compose `ListItem`, promoting the inner padding while keeping the trailing icon for MISSING reporting.
+     */
+    @Test
+    fun `flattens padded leading same-direction group with outer trailing icon`() {
+        val box = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(30f)),
+                vertical = IrValue.Known(SizingRule.FIXED(30f))
+            )
+        )
+        val label = text("600 g Chicken breast")
+        val innerPadding = PaddingValues(startDp = 16f, topDp = 8f, endDp = 24f, bottomDp = 8f)
+        val innerRow = row(box, label, spacing = 16f).copy(
+            id = "ing:inner",
+            padding = IrValue.Known(innerPadding)
+        )
+        val trailingIcon = LeafNode(LeafKind.ICON, name = "icon/add_grocery")
+        val figma = row(innerRow, trailingIcon, spacing = 8f)
+        val compose = row(
+            box.copy(direction = IrValue.Known(LayoutDirection.STACK)),
+            label,
+            spacing = 16f
+        ).copy(padding = IrValue.Known(PaddingValues(startDp = 16f, topDp = 8f, endDp = 16f, bottomDp = 8f)))
+        val hints = LayoutMatchHints(mapOf("ing:inner" to DesignSectionHints(null, isUndecoratedFrame = true)))
+
+        val folded = foldFigmaGroupingWrappers(figma, compose, hints).container
+
+        assertEquals(listOf<LayoutNode>(box, label, trailingIcon), folded.children)
+        assertEquals(IrValue.Known(innerPadding), folded.padding)
+        assertEquals(IrValue.Known(Spacing.Variable(listOf(16f, 8f))), folded.spacing)
+    }
 }

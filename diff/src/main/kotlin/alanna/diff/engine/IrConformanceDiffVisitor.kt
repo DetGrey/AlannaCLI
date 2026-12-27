@@ -493,8 +493,7 @@ class IrConformanceDiffVisitor(
             is TextNode -> true
             is ContainerNode -> maxDepth > 0 &&
                 !node.isOverlay &&
-                node.style == StyleProperties() &&
-                (matchHints.findDesignSection(node)?.isUndecoratedFrame ?: true) &&
+                isUndecoratedInnerContainer(node, matchHints) &&
                 node.children.isNotEmpty() &&
                 node.children.all { isTextOnlyAuxiliaryLayer(it, matchHints, maxDepth - 1) }
             else -> false

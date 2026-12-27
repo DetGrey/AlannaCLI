@@ -523,7 +523,9 @@ internal fun foldSingleChildFigmaContainer(
         val inner = stripDesignShadowLayers(rawInner, matchHints)
         val outerHasNoPadding = current.padding.isAbsentOrZero() || outerHadNoOwnPadding
         val isNeutralInner = isNeutralInnerContainer(inner, matchHints)
-        val isPaddedStateLayer = !isNeutralInner && outerHasNoPadding && isUndecoratedInnerContainer(inner, matchHints)
+        val isPaddedStateLayer = !isNeutralInner &&
+            isUndecoratedInnerContainer(inner, matchHints) &&
+            (outerHasNoPadding || (foldedPaddedInner && hasOrthogonalPadding(current.padding, inner.padding)))
         current = when {
             (isNeutralInner || isPaddedStateLayer) && inner.direction is IrValue.Known -> {
                 if (isPaddedStateLayer) {
@@ -589,6 +591,22 @@ internal fun foldSingleChildFigmaContainer(
         visualCompose.single() !is ContainerNode
     // Never unfold a design section whose outer frame differs from compose and whose folded children also disagree cleanly.
     return if (directionImproved || childrenExpanded || leafChildExposed) current else figma
+}
+
+/**
+ * Returns true when two known [PaddingValues] occupy disjoint edges (for example horizontal-only
+ * padding on a state-layer and vertical-only padding on its inner contents frame), so combining
+ * them does not double-count any edge.
+ */
+private fun hasOrthogonalPadding(
+    first: IrValue<PaddingValues>,
+    second: IrValue<PaddingValues>
+): Boolean {
+    val a = first.knownValue() ?: return false
+    val b = second.knownValue() ?: return false
+    val aEdges = listOf(a.startDp, a.endDp, a.topDp, a.bottomDp)
+    val bEdges = listOf(b.startDp, b.endDp, b.topDp, b.bottomDp)
+    return aEdges.zip(bEdges).none { (x, y) -> x > 0f && y > 0f }
 }
 
 /**
@@ -1198,7 +1216,7 @@ internal fun isNeutralInnerContainer(
  * scrollability — even if it carries edge padding (for example a Design Kit `State-layer` or
  * `Content` frame inside a styled component).
  */
-private fun isUndecoratedInnerContainer(
+internal fun isUndecoratedInnerContainer(
     container: ContainerNode,
     matchHints: LayoutMatchHints
 ): Boolean {

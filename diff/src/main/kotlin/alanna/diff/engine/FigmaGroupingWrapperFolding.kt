@@ -12,6 +12,7 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
+import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.knownValue
 import kotlin.math.abs
 
@@ -73,8 +74,10 @@ internal fun foldFigmaGroupingWrappers(
             fitsChildSequence(candidate, composeChildren, figma, matchHints) -> candidate
         else -> null
     }
-    val result = flattened ?: run(false) ?: return original
-    if (!result.changed) return original
+    val result = flattened ?: run(false)
+    if (result == null || !result.changed) {
+        return foldPaddedFirstGroupWithOuterExtras(figma, composeChildren, matchHints) ?: original
+    }
 
     val gaps = result.gaps
     val firstGap = gaps.firstOrNull()
@@ -158,6 +161,47 @@ private fun fitsFlattenedWithOuterExtras(
         }
     }
     return matchedCount == composeChildren.count { !it.isOptional } && hasOuterMissing
+}
+
+/**
+ * Flattens an unpadded Figma container whose leading child is a padded, undecorated same-direction
+ * group (such as `Ingredient > [Completable list item (padded), trailing icon]`) when every
+ * required Compose child pairs cleanly with the flattened children and remaining unmatched nodes
+ * belong to the outer layer (so trailing icons are still reported as missing).
+ *
+ * Promotes the inner group's padding onto the flattened container and preserves both inner and
+ * outer gap values via [Spacing.Variable] (or [Spacing.Uniform] when equal).
+ */
+private fun foldPaddedFirstGroupWithOuterExtras(
+    figma: ContainerNode,
+    composeChildren: List<LayoutNode>,
+    matchHints: LayoutMatchHints
+): FigmaGroupingFold? {
+    if (!figma.padding.isAbsentOrZero() || figma.children.size < 2 || composeChildren.size < 2) return null
+    val first = figma.children.first() as? ContainerNode ?: return null
+    if (first.direction != figma.direction || first.children.size < 2) return null
+    if (first.padding.isAbsentOrZero() || !isUndecoratedInnerContainer(first, matchHints)) return null
+    val flattenedChildren = first.children + figma.children.drop(1)
+    val dummyPieces = flattenedChildren.map { Piece(it, 0f, 0f) }
+    val innerGaps = (first.spacing.knownValue() as? Spacing.Uniform)?.let { s ->
+        List(first.children.size - 1) { s.valueDp }
+    } ?: List(first.children.size - 1) { null }
+    val outerGaps = (figma.spacing.knownValue() as? Spacing.Uniform)?.let { s ->
+        List(figma.children.size - 1) { s.valueDp }
+    } ?: List(figma.children.size - 1) { null }
+    val allGaps = innerGaps + outerGaps
+    val candidate = FlatResult(dummyPieces, allGaps, changed = true)
+    if (!fitsFlattenedWithOuterExtras(candidate, composeChildren, figma, matchHints)) return null
+    val firstGap = allGaps.firstOrNull()
+    val spacing: IrValue<Spacing> = when {
+        allGaps.isEmpty() -> figma.spacing
+        firstGap != null && allGaps.all { it != null && abs(it - firstGap) < GAP_EQUALITY_EPSILON_DP } ->
+            IrValue.Known(Spacing.Uniform(firstGap))
+        else -> IrValue.Known(Spacing.Variable(allGaps))
+    }
+    return FigmaGroupingFold(
+        figma.copy(children = flattenedChildren, padding = first.padding, spacing = spacing)
+    )
 }
 
 /** Accepts a shorter sequence when only optional Compose nodes or untouched design siblings remain. */

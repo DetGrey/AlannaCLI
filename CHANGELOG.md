@@ -40,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WrapperFolding` now unwraps redundant undecorated, unpadded same-direction Compose `LAYOUT` wrappers around a `RepeatNode` when their spacing matches the parent and Figma does not already model a matching neutral list container.
 - `SequentialChildAligner` now skips an optional `TextNode` or `LeafNode` when the remaining Figma children are already reserved for following required Compose siblings and the next sibling matches at least as well.
 - `NodeSimilarityScorer` now excludes generic layer names (`text`, `icon`, `image`, `box`, `row`, `column`, `frame`, `group`) from `hasContainerMatchEvidence` and semantic subtree name overlap, preventing unrelated optional bars or dialogs from claiming a match on generic child names.
+- `IrConformanceDiffVisitor` now uses `isUndecoratedInnerContainer` in `isTextOnlyAuxiliaryLayer` so Design Kit text fields (`[Container, Supporting text container]`) unwrap directly onto Compose `TextField`/`OutlinedTextField` and report missing supporting text cleanly.
+- `FigmaGroupingWrapperFolding` now flattens an unpadded container whose leading child is a padded, undecorated same-direction group with outer trailing extras (such as `Ingredient > [Completable list item, icon]`), promoting the inner padding while keeping outer extras for missing-node reporting.
+- `NodeSimilarityScorer` now recognizes matching fixed-size container pairs (e.g. `30dp x 30dp` checkbox boxes) as match evidence and treats 0–1 child `STACK` vs. Auto Layout containers with matching fixed size or an optional single-child `ChoiceNode` as direction-equivalent.
+- `WrapperFolding` now allows a second padded state-layer hop in `foldSingleChildFigmaContainer` when the outer and inner paddings occupy disjoint edges (e.g. horizontal-only + vertical-only).
 
 ## [0.9.0] - 2026-12-21
 

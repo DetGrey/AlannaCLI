@@ -149,7 +149,8 @@ object NodeSimilarityScorer {
         val dir = compareIrValue(figma.direction, compose.direction)
         if (dir is IrValueComparison.BothKnown &&
             dir.figma != dir.compose &&
-            !isSingleChildStackEquivalent(figma, compose)
+            !isSingleChildStackEquivalent(figma, compose) &&
+            !hasMatchingFixedSize(figma, compose)
         ) {
             return SiblingMatchEvidence.INCOMPATIBLE_TYPES
         }
@@ -176,12 +177,21 @@ object NodeSimilarityScorer {
         val composeDir = compose.direction.knownValue() ?: return false
         val isStackPair = (figmaDir == LayoutDirection.STACK && composeDir != LayoutDirection.STACK) ||
             (composeDir == LayoutDirection.STACK && figmaDir != LayoutDirection.STACK)
-        if (!isStackPair || figma.children.size != 1) return false
+        if (!isStackPair || figma.children.size > 1) return false
 
         val visualCompose = filterVisualComposeNodes(compose.children)
-        if (visualCompose.size != 1) return false
-        val singleCompose = visualCompose.single()
-        return singleCompose !is RepeatNode && singleCompose !is ChoiceNode
+        if (visualCompose.isEmpty()) {
+            return figma.children.isEmpty() && hasMatchingFixedSize(figma, compose)
+        }
+        if (visualCompose.size > 1) return false
+        return when (val singleCompose = visualCompose.single()) {
+            is RepeatNode -> false
+            is ChoiceNode -> singleCompose.branches.all { branch ->
+                val branchVisual = filterVisualComposeNodes(branch.nodes)
+                branchVisual.size <= 1 && branchVisual.none { it is RepeatNode || it is ChoiceNode }
+            } && (figma.children.size == 1 || singleCompose.hasEmptyAlternative)
+            else -> figma.children.size == 1 || hasMatchingFixedSize(figma, compose)
+        }
     }
 
     /**
@@ -342,12 +352,25 @@ object NodeSimilarityScorer {
     internal fun hasContainerMatchEvidence(figma: ContainerNode, compose: ContainerNode): Boolean {
         if (!isGenericLayerName(figma.name) && hasMatchingLabel(figma.name, compose.name)) return true
         if (isFloatingActionButtonPair(figma, compose)) return true
+        if (hasMatchingFixedSize(figma, compose)) return true
         if (countSharedKnownTexts(figma, compose) > 0) return true
         return figma.children.any { fChild ->
             !isGenericLayerName(fChild.name) && compose.children.any { cChild ->
                 hasMatchingLabel(fChild.name, cChild.name)
             }
         }
+    }
+
+    private fun hasMatchingFixedSize(figma: ContainerNode, compose: ContainerNode): Boolean {
+        val fw = (figma.constraints.horizontal.knownValue() as? SizingRule.FIXED)
+            ?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+        val fh = (figma.constraints.vertical.knownValue() as? SizingRule.FIXED)
+            ?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+        val cw = (compose.constraints.horizontal.knownValue() as? SizingRule.FIXED)
+            ?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+        val ch = (compose.constraints.vertical.knownValue() as? SizingRule.FIXED)
+            ?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+        return abs(fw - cw) <= FAB_SIZE_TOLERANCE_DP && abs(fh - ch) <= FAB_SIZE_TOLERANCE_DP
     }
 
     private fun isGenericLayerName(rawName: String?): Boolean =
