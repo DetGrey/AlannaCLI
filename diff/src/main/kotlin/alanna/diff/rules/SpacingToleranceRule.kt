@@ -24,7 +24,7 @@ import java.util.Locale
  * Rule 2: Spacing, Padding, and Scroll Content Insets Tolerance Evaluator (FR-08, NFR-03, NFR-07).
  *
  * Validates matched `(figma, compose)` [ContainerNode] pairs using the configurable dp tolerance
- * from [ValidationContext.toleranceDp] (default 0.9 dp):
+ * from `ValidationContext.toleranceDp` (default 0.9 dp):
  * 1. **Child spacing:** Compares container gaps via [Spacing.gapDp] across `Uniform`, `Variable`,
  *    `Token`, and `WithSpacers`, skipping non-scrollable 0–1 child containers when both sides use
  *    uniform/token spacing and attributing mismatches to `SpacerContribution` or `spacingLocations`.
@@ -110,7 +110,7 @@ class SpacingToleranceRule : LayoutValidationRule {
     }
 
     /**
-     * Evaluates a single spacing gap at [gapIndex] against [ValidationContext.toleranceDp].
+     * Evaluates a single spacing gap at [gapIndex] against `ValidationContext.toleranceDp`.
      */
     private fun compareSpacingGap(
         figma: ContainerNode,
@@ -233,7 +233,7 @@ class SpacingToleranceRule : LayoutValidationRule {
 
     /**
      * Compares all four [PaddingEdge]s in deterministic order via [PaddingValues.effectiveDp],
-     * ignoring edge deltas within [ValidationContext.toleranceDp] and skipping [IrValue.Unknown] edges.
+     * ignoring edge deltas within `ValidationContext.toleranceDp` and skipping [IrValue.Unknown] edges.
      */
     private fun validatePaddingEdges(
         figma: ContainerNode,
@@ -257,7 +257,7 @@ class SpacingToleranceRule : LayoutValidationRule {
                 continue
             }
             val actualPadding = composeKnownPadding.effectiveDp(edge)
-            val projectedSpacing = context.sectionSpacing
+            val projectedSpacing = context.pair.sectionSpacing
             // The section gap replaces the top padding only when the Compose container pads the top edge alone.
             val usesSectionGap = !isScrollInset && edge == PaddingEdge.TOP &&
                 PaddingEdge.entries.all { it == edge || composeKnownPadding.effectiveDp(it).knownValue() == 0f }
@@ -297,9 +297,9 @@ class SpacingToleranceRule : LayoutValidationRule {
         val content = figma.children.singleOrNull() as? ContainerNode ?: return false
         if (content.isOverlay || content.isScrollable) return false
         if (content.direction is IrValue.Unknown) return true
-        val contentHints = context.matchHints.findDesignSection(content) ?: return false
+        val contentHints = context.run.matchHints.findDesignSection(content) ?: return false
         if (!contentHints.isUndecoratedFrame) return false
-        val outerWidth = context.matchHints.findDesignSection(figma)?.widthDp ?: return false
+        val outerWidth = context.run.matchHints.findDesignSection(figma)?.widthDp ?: return false
         val innerWidth = contentHints.widthDp ?: return false
         return isWithinDesignRounding(outerWidth, innerWidth)
     }

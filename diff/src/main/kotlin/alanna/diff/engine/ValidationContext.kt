@@ -17,83 +17,28 @@ import alanna.core.ir.transform.PreDiffWarning
 import kotlin.math.abs
 
 /**
- * Immutable execution context threaded through [IrConformanceDiffVisitor] and validation rules
- * during a conformance diff run (FR-08, FR-13, NFR-07).
- *
- * Carries configurable numerical tolerance thresholds, pre-diff warnings emitted by normalization
- * passes (e.g. redundant Box wrappers and suggested dimension tokens), and hierarchical parent
- * context needed by child-level rules.
+ * Run-wide configuration and shared collectors that stay constant throughout a single conformance diff run.
  *
  * @property toleranceDp Maximum allowed dp delta for reported spacing, padding, sizing, and corner radius checks
- *   (default 0.9 dp). It does not change how the design is read, see [DESIGN_ROUNDING_DP].
+ *   (default 0.9 dp). It does not change how the design is read, see [ValidationContext.DESIGN_ROUNDING_DP].
  * @property preDiffWarnings Non-fatal warnings collected during pre-diff IR normalization passes.
- * @property parentDirection Layout direction of the enclosing parent container, or [IrValue.Absent] at the tree root.
- * @property nodePath Ordered ancestor path labels from the tree root to the current node for diagnostic context.
- * @property parentSiblingCount Visible child count of the enclosing parent container, or `null` at the tree root.
- * @property skipChildCountCheck Suppresses `CHILD_COUNT_MISMATCH` on the current non-AutoLayout parent when Compose wrappers were unwrapped (automatically reset on [withParent]).
  * @property matchHints Optional information used to find corresponding sections in the two layouts.
  * @property rootWidthDp Fixed screen root width in dp from Figma, or `null` when unavailable.
  * @property rootHeightDp Fixed screen root height in dp from Figma, or `null` when unavailable.
- * @property sectionSpacing Sibling gaps carried through an opened design group.
- * @property composeMaxWidthDp The proven upper width bound at the current Compose node.
- * @property parentIsVerticalLazyList Whether the node is an item in a vertical single-column lazy list.
- * @property freePositionParent Parents of the current pair when the design parent is a frame without Auto Layout,
- *   so the design child's position can be compared with Compose padding.
- * @property parentDesignBounds Measured bounds of the enclosing design layer minus its padding, when the design
- *   file has them, e.g. to see that a 44dp tall child fills a 44dp tall row.
- * @property parentDesignHeightOwnerId ID of the one design child that alone sets the height of the enclosing
- *   hugging row, e.g. a 40dp button in a row that is 40dp only because of that button.
- * @property parentComposeTextPlacement Horizontal placement of the text when the enclosing Compose container is a
- *   box holding only that text, e.g. CENTER for `Box(contentAlignment = Alignment.Center) { Text(...) }`.
- * @property sectionBounds Bounds of the design node when it is a section built from loose layers, which has
- *   no ID of its own in the design bounds.
- * @property loopItemSurface Bounds of the painted design card behind a loop, set on each loop item, e.g. a
- *   white rectangle behind four row groups while Compose paints each item with `Modifier.background(...)`.
- * @property parentSurfaceBounds The [loopItemSurface] of the enclosing loop item, passed one level down to the
- *   item's children. A row inside the item is placed from the card's edges, see
- *   [FreePositionPlacement.withSurfaceInset].
- * @property parentComposeCentersTextVertically Whether the enclosing Compose container is a row that centres its
- *   children vertically, e.g. `Row(verticalAlignment = Alignment.CenterVertically)`.
- * @property parentIsTopAppBar True when the enclosing container is a Material 3 top app bar, or a container marked
- *   as a top or bottom navigation region, whose direct children represent bar slots.
  * @property notCompared Collects the values that were not compared during the run. Copies of a context share
  *   one collector; [ConformanceDiffEngine.check] gives each run a new one.
  */
-data class ValidationContext(
-    val toleranceDp: Float = DEFAULT_TOLERANCE_DP,
+data class RunScope(
+    val toleranceDp: Float = ValidationContext.DEFAULT_TOLERANCE_DP,
     val preDiffWarnings: List<PreDiffWarning> = emptyList(),
-    val parentDirection: IrValue<LayoutDirection> = IrValue.Absent,
-    val nodePath: List<String> = emptyList(),
-    val parentSiblingCount: Int? = null,
-    val skipChildCountCheck: Boolean = false,
     val matchHints: LayoutMatchHints = LayoutMatchHints(),
     val rootWidthDp: Float? = null,
     val rootHeightDp: Float? = null,
-    val parentIsTopAppBar: Boolean = false,
-    val sectionSpacing: ProjectedSectionSpacing? = null,
-    val composeMaxWidthDp: Float? = null,
-    val parentIsVerticalLazyList: Boolean = false,
-    val parentComposeCentersTextVertically: Boolean = false,
-    val compareTextInSharedSlot: Boolean = false,
-    val parentFigmaPrimaryAlignment: IrValue<PrimaryAlignment> = IrValue.Absent,
-    val freePositionParent: FreePositionParent? = null,
-    val parentDesignBounds: DesignBounds? = null,
-    val parentDesignHeightOwnerId: String? = null,
-    val parentComposeTextPlacement: TextAlign? = null,
-    val sectionBounds: DesignBounds? = null,
-    val loopItemSurface: DesignBounds? = null,
-    val parentSurfaceBounds: DesignBounds? = null,
-    val parentFigmaWeightCount: Int = 0,
-    val isLastFlowChild: Boolean = false,
-    val parentIsScaffold: Boolean = false,
     val notCompared: NotComparedCollector = NotComparedCollector()
 ) {
     init {
         require(toleranceDp.isFinite() && toleranceDp >= 0f) {
             "Tolerance must be a finite non-negative dp value, but was $toleranceDp."
-        }
-        require(parentSiblingCount == null || parentSiblingCount >= 0) {
-            "Parent sibling count must be non-negative, but was $parentSiblingCount."
         }
         require(rootWidthDp == null || (rootWidthDp.isFinite() && rootWidthDp >= 0f)) {
             "Root width must be a finite non-negative dp value, but was $rootWidthDp."
@@ -102,10 +47,98 @@ data class ValidationContext(
             "Root height must be a finite non-negative dp value, but was $rootHeightDp."
         }
     }
+}
 
+/**
+ * Enclosing container metadata shared by all direct children of the current parent node.
+ * Replaced wholesale by [ValidationContext.withParent] so parent state never leaks into grandchildren.
+ *
+ * @property direction Layout direction of the enclosing parent container, or [IrValue.Absent] at the tree root.
+ * @property nodePath Ordered ancestor path labels from the tree root to the current node for diagnostic context.
+ * @property siblingCount Visible child count of the enclosing parent container, or `null` at the tree root.
+ * @property isTopAppBar True when the enclosing container is a Material 3 top app bar, or a container marked
+ *   as a top or bottom navigation region, whose direct children represent bar slots.
+ * @property isScaffold True when the enclosing Compose container has [ContainerRole.SCAFFOLD].
+ * @property isVerticalLazyList Whether the node is an item in a vertical single-column lazy list.
+ * @property composeMaxWidthDp The proven upper width bound at the current Compose node.
+ * @property composeCentersTextVertically Whether the enclosing Compose container is a row that centres its
+ *   children vertically, e.g. `Row(verticalAlignment = Alignment.CenterVertically)`.
+ * @property figmaPrimaryAlignment Primary alignment of the enclosing Figma container.
+ * @property figmaWeightCount Number of direct Figma children in the enclosing container that carry a known weight.
+ * @property freePositionParent Parents of the current pair when the design parent is a frame without Auto Layout,
+ *   so the design child's position can be compared with Compose padding.
+ * @property designBounds Measured bounds of the enclosing design layer minus its padding, when the design
+ *   file has them, e.g. to see that a 44dp tall child fills a 44dp tall row.
+ * @property designHeightOwnerId ID of the one design child that alone sets the height of the enclosing
+ *   hugging row, e.g. a 40dp button in a row that is 40dp only because of that button.
+ * @property composeTextPlacement Horizontal placement of the text when the enclosing Compose container is a
+ *   box holding only that text, e.g. CENTER for `Box(contentAlignment = Alignment.Center) { Text(...) }`.
+ * @property surfaceBounds The [PairScope.loopItemSurface] of the enclosing loop item, passed one level down to
+ *   the item's children. A row inside the item is placed from the card's edges.
+ */
+data class ParentScope(
+    val direction: IrValue<LayoutDirection> = IrValue.Absent,
+    val nodePath: List<String> = emptyList(),
+    val siblingCount: Int? = null,
+    val isTopAppBar: Boolean = false,
+    val isScaffold: Boolean = false,
+    val isVerticalLazyList: Boolean = false,
+    val composeMaxWidthDp: Float? = null,
+    val composeCentersTextVertically: Boolean = false,
+    val figmaPrimaryAlignment: IrValue<PrimaryAlignment> = IrValue.Absent,
+    val figmaWeightCount: Int = 0,
+    val freePositionParent: FreePositionParent? = null,
+    val designBounds: DesignBounds? = null,
+    val designHeightOwnerId: String? = null,
+    val composeTextPlacement: TextAlign? = null,
+    val surfaceBounds: DesignBounds? = null
+) {
+    init {
+        require(siblingCount == null || siblingCount >= 0) {
+            "Parent sibling count must be non-negative, but was $siblingCount."
+        }
+    }
+}
+
+/**
+ * Per-pair metadata scoped strictly to the currently evaluated `(figma, compose)` node pair.
+ * Automatically reset to defaults on every [ValidationContext.withParent] call.
+ *
+ * @property skipChildCountCheck Suppresses `CHILD_COUNT_MISMATCH` on the current non-AutoLayout parent when Compose wrappers were unwrapped.
+ * @property isLastFlowChild True when the Compose node is the last non-overlay flow child in its parent container.
+ * @property compareTextInSharedSlot True when the pair sits inside a shared centered text slot.
+ * @property sectionSpacing Sibling gaps carried through an opened design group.
+ * @property sectionBounds Bounds of the design node when it is a section built from loose layers, which has no ID of its own.
+ * @property loopItemSurface Bounds of the painted design card behind a loop, set on each loop item.
+ */
+data class PairScope(
+    val skipChildCountCheck: Boolean = false,
+    val isLastFlowChild: Boolean = false,
+    val compareTextInSharedSlot: Boolean = false,
+    val sectionSpacing: ProjectedSectionSpacing? = null,
+    val sectionBounds: DesignBounds? = null,
+    val loopItemSurface: DesignBounds? = null
+)
+
+/**
+ * Immutable execution context threaded through [IrConformanceDiffVisitor] and validation rules
+ * during a conformance diff run (FR-08, FR-13, NFR-07).
+ *
+ * Groups state by lifetime into [run] (constant per run), [parent] (replaced on each container descent),
+ * and [pair] (scoped to the current node pair and reset automatically on descent).
+ *
+ * @property run Constant run-wide configuration and shared collectors.
+ * @property parent Enclosing parent container metadata.
+ * @property pair Metadata scoped strictly to the current `(figma, compose)` pair.
+ */
+data class ValidationContext(
+    val run: RunScope = RunScope(),
+    val parent: ParentScope = ParentScope(),
+    val pair: PairScope = PairScope()
+) {
     /**
      * Compares [figmaValue] with [composeValue] like [compareKnown]. When one side is unknown, the value
-     * is recorded in [notCompared] with the unknown value's reason, e.g. a text colour whose theme token
+     * is recorded in [RunScope.notCompared] with the unknown value's reason, e.g. a text colour whose theme token
      * could not be read. A value that is absent on one side is not recorded, because the rules decide
      * what absence means.
      *
@@ -125,7 +158,7 @@ data class ValidationContext(
     ): IrValueComparison.BothKnown<T>? = when (val comparison = compareIrValue(figmaValue, composeValue)) {
         is IrValueComparison.BothKnown -> comparison
         is IrValueComparison.Skipped -> {
-            notCompared.add(property, comparison.reason, figma, compose)
+            run.notCompared.add(property, comparison.reason, figma, compose)
             null
         }
         else -> null
@@ -141,19 +174,21 @@ data class ValidationContext(
      * @param compose Compose node of the pair.
      */
     fun noteNotCompared(property: String, reason: String, figma: LayoutNode, compose: LayoutNode) {
-        notCompared.add(property, reason, figma, compose)
+        run.notCompared.add(property, reason, figma, compose)
     }
 
     /**
      * Derives a child context for descending into a container with [direction] and optional [containerLabel].
      *
-     * Appends [containerLabel] to the end of [nodePath] so ancestor names remain ordered from
-     * outermost root to innermost parent (e.g. `["Screen", "HeaderRow", "SearchButton"]`).
+     * Appends [containerLabel] to the end of [ParentScope.nodePath] so ancestor names remain ordered from
+     * outermost root to innermost parent (e.g. `["Screen", "HeaderRow", "SearchButton"]`), replaces the
+     * entire [ParentScope], and resets [PairScope] to defaults.
      *
      * @param direction Layout direction of the container being entered.
-     * @param containerLabel Optional container label (for example the Figma layer name or Compose node name)
-     *                       appended to [nodePath] when non-blank.
+     * @param containerLabel Optional container label appended to [ParentScope.nodePath] when non-blank.
      * @param siblingCount Visible child count of the container being entered, or `null` when unavailable.
+     * @param isTopAppBar True when the entered container is a top app bar or marked navigation bar.
+     * @param parentFigmaPrimaryAlignment Primary alignment of the entered Figma container.
      * @return A new [ValidationContext] reflecting the child container scope.
      */
     fun withParent(
@@ -164,29 +199,22 @@ data class ValidationContext(
         parentFigmaPrimaryAlignment: IrValue<PrimaryAlignment> = IrValue.Absent
     ): ValidationContext {
         val nextPath = if (!containerLabel.isNullOrBlank()) {
-            val parent = nodePath as? AncestorPath ?: nodePath.toList()
-            AncestorPath(parent, containerLabel)
+            val base = parent.nodePath as? AncestorPath ?: parent.nodePath.toList()
+            AncestorPath(base, containerLabel)
         } else {
-            nodePath
+            parent.nodePath
         }
         return copy(
-            parentDirection = direction,
-            nodePath = nextPath,
-            parentSiblingCount = siblingCount,
-            skipChildCountCheck = false,
-            parentIsTopAppBar = isTopAppBar,
-            compareTextInSharedSlot = false,
-            parentFigmaPrimaryAlignment = parentFigmaPrimaryAlignment,
-            freePositionParent = null,
-            parentDesignBounds = null,
-            parentDesignHeightOwnerId = null,
-            sectionBounds = null,
-            parentComposeTextPlacement = null,
-            loopItemSurface = null,
-            parentSurfaceBounds = null,
-            parentFigmaWeightCount = 0,
-            isLastFlowChild = false,
-            parentIsScaffold = false
+            parent = ParentScope(
+                direction = direction,
+                nodePath = nextPath,
+                siblingCount = siblingCount,
+                isTopAppBar = isTopAppBar,
+                isVerticalLazyList = parent.isVerticalLazyList,
+                composeMaxWidthDp = parent.composeMaxWidthDp,
+                figmaPrimaryAlignment = parentFigmaPrimaryAlignment
+            ),
+            pair = PairScope(sectionSpacing = pair.sectionSpacing)
         )
     }
 
@@ -202,7 +230,7 @@ data class ValidationContext(
         val width = if (canPassWidth) {
             resolveInnerWidth(container)
         } else null
-        return copy(composeMaxWidthDp = width, parentIsVerticalLazyList = isVerticalList)
+        return copy(parent = parent.copy(composeMaxWidthDp = width, isVerticalLazyList = isVerticalList))
     }
 
     /** Resolves the width available to children after explicit sizing and horizontal insets. */
@@ -212,13 +240,13 @@ data class ValidationContext(
         val width = when (val rule = sizing.knownValue()) {
             is SizingRule.FIXED -> {
                 val fixed = rule.measure.knownValue()?.valueDp?.knownValue() ?: return null
-                composeMaxWidthDp?.let { minOf(it, fixed) } ?: fixed
+                parent.composeMaxWidthDp?.let { minOf(it, fixed) } ?: fixed
             }
             is SizingRule.FILL -> {
                 val fraction = if (rule.fraction == IrValue.Absent) 1f else rule.fraction.knownValue() ?: return null
-                composeMaxWidthDp?.times(fraction)
+                parent.composeMaxWidthDp?.times(fraction)
             }
-            else -> composeMaxWidthDp
+            else -> parent.composeMaxWidthDp
         } ?: return null
         val padding = horizontalInsets(container.padding) ?: return null
         val scrollInsets = horizontalInsets(container.scrollContentInsets) ?: return null
@@ -233,6 +261,7 @@ data class ValidationContext(
         val end = padding.effectiveDp(PaddingEdge.END).knownValue() ?: return null
         return start + end
     }
+
     /**
      * Evaluates the local numerical tolerance predicate `|actualDp - expectedDp| <= toleranceDp` (FR-08).
      *
@@ -240,7 +269,7 @@ data class ValidationContext(
      *
      * @param expectedDp Expected measurement in dp from Figma.
      * @param actualDp Observed measurement in dp from Compose.
-     * @return `true` if the absolute difference is within [toleranceDp].
+     * @return `true` if the absolute difference is within [RunScope.toleranceDp].
      */
     fun isWithinTolerance(
         expectedDp: Float,
@@ -249,7 +278,7 @@ data class ValidationContext(
         if (!expectedDp.isFinite() || !actualDp.isFinite()) {
             return false
         }
-        return abs(actualDp - expectedDp) <= toleranceDp
+        return abs(actualDp - expectedDp) <= run.toleranceDp
     }
 
     /**

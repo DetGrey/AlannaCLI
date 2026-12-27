@@ -37,7 +37,7 @@ internal object SiblingMarginAlignment {
         if (parent.direction != vertical) return null
         val candidates = steps.mapIndexedNotNull { index, step ->
             val pair = step as? ChildAlignmentStep.MatchedPair ?: return@mapIndexedNotNull null
-            resolveWrappedSection(pair, context.matchHints)?.let { IndexedValue(index, it) }
+            resolveWrappedSection(pair, context.run.matchHints)?.let { IndexedValue(index, it) }
         }
         if (candidates.isEmpty()) return null
 
@@ -169,8 +169,8 @@ internal object SiblingMarginAlignment {
         val spacing = parent.spacing.knownValue() ?: return null
         if (spacing !is Spacing.Uniform && spacing !is Spacing.Token) return null
         val composeGap = spacing.gapDp(0).knownValue()?.plus(margin) ?: return null
-        val previousBounds = context.matchHints.findDesignSection(designPrevious)?.verticalBounds ?: return null
-        val formBounds = context.matchHints.findDesignSection(section.figma)?.verticalBounds ?: return null
+        val previousBounds = context.run.matchHints.findDesignSection(designPrevious)?.verticalBounds ?: return null
+        val formBounds = context.run.matchHints.findDesignSection(section.figma)?.verticalBounds ?: return null
         val designGap = formBounds.top - previousBounds.bottom
         if (designGap < 0f || context.isWithinTolerance(designGap, composeGap)) return null
         val expected = formatDp(designGap)

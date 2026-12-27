@@ -86,6 +86,6 @@ class DrawnBackdropTest {
 
         DrawnBackdrop.withoutSurfacePaint(design, button(), context)
 
-        assertEquals(listOf("background"), context.notCompared.values().map { it.property })
+        assertEquals(listOf("background"), context.run.notCompared.values().map { it.property })
     }
 }

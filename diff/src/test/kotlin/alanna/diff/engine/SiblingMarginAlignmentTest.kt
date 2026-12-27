@@ -197,7 +197,7 @@ class SiblingMarginAlignmentTest {
             emptyList()
         })
 
-        engine.diff(column("screen", listOf(main)), scaffold, ValidationContext(matchHints = hints))
+        engine.diff(column("screen", listOf(main)), scaffold, ValidationContext(run = RunScope(matchHints = hints)))
         assertEquals("Add row", pairs["upper"])
         assertEquals("Price row", pairs["lower"])
     }
@@ -236,7 +236,7 @@ class SiblingMarginAlignmentTest {
         )
 
         val diagnostics = ConformanceDiffEngine(nodePairEvaluator = NodePairEvaluator.NO_OP)
-            .diff(design, compose, ValidationContext(matchHints = hints))
+            .diff(design, compose, ValidationContext(run = RunScope(matchHints = hints)))
 
         assertTrue(diagnostics.any {
             it.ruleId == SpacingToleranceRule.SPACING_MISMATCH && it.expected == "12dp" && it.actual == "8dp"
@@ -297,7 +297,7 @@ class SiblingMarginAlignmentTest {
             expected.id?.let { pairs[it] = actual.name }
             emptyList()
         })
-        val diagnostics = engine.diff(design, footer, ValidationContext(matchHints = hints))
+        val diagnostics = engine.diff(design, footer, ValidationContext(run = RunScope(matchHints = hints)))
         return Comparison(pairs, diagnostics)
     }
 

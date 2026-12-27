@@ -429,7 +429,7 @@ class ConformanceDiffEngineTest {
         }
         var leafPath: List<String> = emptyList()
         val engine = ConformanceDiffEngine { figma, _, context ->
-            if (figma is TextNode) leafPath = context.nodePath
+            if (figma is TextNode) leafPath = context.parent.nodePath
             emptyList()
         }
 
@@ -480,9 +480,11 @@ class ConformanceDiffEngineTest {
         val boxLoc = SourceLocation("Screen.kt", 7, 5)
         val tokenLoc = SourceLocation("Screen.kt", 12, 17)
         val context = ValidationContext(
-            preDiffWarnings = listOf(
-                PreDiffWarning.RedundantBoxWrapper(boxLoc),
-                PreDiffWarning.SuggestedDimensionToken("Spacing.medium", 16f, tokenLoc)
+            run = RunScope(
+                preDiffWarnings = listOf(
+                    PreDiffWarning.RedundantBoxWrapper(boxLoc),
+                    PreDiffWarning.SuggestedDimensionToken("Spacing.medium", 16f, tokenLoc)
+                )
             )
         )
 
@@ -535,9 +537,11 @@ class ConformanceDiffEngineTest {
             }
         }
         val context = ValidationContext(
-            preDiffWarnings = listOf(
-                PreDiffWarning.RedundantBoxWrapper(middleBoxLoc),
-                PreDiffWarning.SuggestedDimensionToken("Spacing.medium", 16f, tokenLoc)
+            run = RunScope(
+                preDiffWarnings = listOf(
+                    PreDiffWarning.RedundantBoxWrapper(middleBoxLoc),
+                    PreDiffWarning.SuggestedDimensionToken("Spacing.medium", 16f, tokenLoc)
+                )
             )
         )
 
@@ -1482,12 +1486,12 @@ class ConformanceDiffEngineTest {
             )
         )
 
-        assertTrue(engine.diff(figmaRow, composeRow, ValidationContext(matchHints = confirmedHints)).isEmpty())
+        assertTrue(engine.diff(figmaRow, composeRow, ValidationContext(run = RunScope(matchHints = confirmedHints))).isEmpty())
 
         val unconfirmedHints = LayoutMatchHints(
             designSections = mapOf("1:379" to DesignSectionHints(null, isUndecoratedFrame = true))
         )
-        val unconfirmedDiagnostics = engine.diff(figmaButton, composeBox, ValidationContext(matchHints = unconfirmedHints))
+        val unconfirmedDiagnostics = engine.diff(figmaButton, composeBox, ValidationContext(run = RunScope(matchHints = unconfirmedHints)))
         assertTrue(unconfirmedDiagnostics.any {
             it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "1:378"
         })
@@ -1761,7 +1765,7 @@ class ConformanceDiffEngineTest {
             )
         )
 
-        assertTrue(engine.diff(figmaTopBar, composeTopBar, ValidationContext(matchHints = hints)).isEmpty())
+        assertTrue(engine.diff(figmaTopBar, composeTopBar, ValidationContext(run = RunScope(matchHints = hints))).isEmpty())
 
         val wrongColorComposeBar = composeTopBar.copy(
             children = listOf(
@@ -1769,7 +1773,7 @@ class ConformanceDiffEngineTest {
                 TextNode(text = "Grocery List", fontSizeSp = IrValue.Known(22f), color = wrongColor)
             )
         )
-        val colorErrors = engine.diff(figmaTopBar, wrongColorComposeBar, ValidationContext(matchHints = hints))
+        val colorErrors = engine.diff(figmaTopBar, wrongColorComposeBar, ValidationContext(run = RunScope(matchHints = hints)))
         assertTrue(colorErrors.any { it.ruleId == StyleTokenRule.TEXT_COLOR_MISMATCH })
 
         val styledOverlay = titleOverlay.copy(
@@ -1777,7 +1781,7 @@ class ConformanceDiffEngineTest {
             style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFEEDDFF"))))
         )
         val styledFigmaBar = figmaTopBar.copy(children = listOf(LeafNode(LeafKind.ICON), styledOverlay))
-        val styledErrors = engine.diff(styledFigmaBar, composeTopBar, ValidationContext(matchHints = hints))
+        val styledErrors = engine.diff(styledFigmaBar, composeTopBar, ValidationContext(run = RunScope(matchHints = hints)))
         assertTrue(styledErrors.any { it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR || it.ruleId == IrConformanceDiffVisitor.RULE_NODE_TYPE_MISMATCH })
     }
 
@@ -1832,7 +1836,7 @@ class ConformanceDiffEngineTest {
             designSections = mapOf("1:231" to DesignSectionHints(null, false, widthDp = 390f, heightDp = 844f))
         )
 
-        assertTrue(engine.diff(figmaRoot, composeRoot, ValidationContext(matchHints = hints)).isEmpty())
+        assertTrue(engine.diff(figmaRoot, composeRoot, ValidationContext(run = RunScope(matchHints = hints))).isEmpty())
     }
 
     /**
@@ -2095,7 +2099,7 @@ class ConformanceDiffEngineTest {
         val hints = ComposeMatchHintsBuilder().apply { markNavigationRegion(bar, NavigationRegion.TOP) }.build()
         val engine = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule(), StyleTokenRule()))
 
-        val diagnostics = engine.diff(figma, bar, ValidationContext(matchHints = LayoutMatchHints(compose = hints)))
+        val diagnostics = engine.diff(figma, bar, ValidationContext(run = RunScope(matchHints = LayoutMatchHints(compose = hints))))
 
         assertEquals(emptyList(), diagnostics.filter { it.ruleId == "MISSING_NODE_ERROR" }.map { it.figmaNodeName })
     }
@@ -2146,7 +2150,7 @@ class ConformanceDiffEngineTest {
         val (figma, compose) = centredAccessoryPair(false, composeStartDp = 17f, designHeight = SizingRule.FIXED(heightDp))
         val hints = LayoutMatchHints(designBounds = mapOf("bar" to DesignBounds(0f, 0f, 200f, 56f)))
 
-        val diagnostics = centredAccessoryEngine.diff(figma, compose, ValidationContext(matchHints = hints))
+        val diagnostics = centredAccessoryEngine.diff(figma, compose, ValidationContext(run = RunScope(matchHints = hints)))
 
         assertEquals(
             expectedRules.split(" ").filter { it.isNotEmpty() },
@@ -2168,7 +2172,7 @@ class ConformanceDiffEngineTest {
             designBounds = mapOf("bar" to DesignBounds(0f, 0f, 200f, 56f), "accessory" to DesignBounds(0f, 0f, 80f, 56f))
         )
 
-        val diagnostics = centredAccessoryEngine.diff(figma, compose, ValidationContext(matchHints = hints))
+        val diagnostics = centredAccessoryEngine.diff(figma, compose, ValidationContext(run = RunScope(matchHints = hints)))
 
         assertEquals(
             listOf("PADDING_TOP_MISMATCH", "PADDING_BOTTOM_MISMATCH", "SIZING_VERTICAL_MISMATCH"),
@@ -2588,7 +2592,7 @@ class ConformanceDiffEngineTest {
         val hints = LayoutMatchHints(designBounds = mapOf("card" to DesignBounds(0f, 0f, 337f, 112f)) + rowBounds)
 
         val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(SpacingToleranceRule()))
-            .diff(figma, compose, ValidationContext(matchHints = hints))
+            .diff(figma, compose, ValidationContext(run = RunScope(matchHints = hints)))
 
         assertEquals(
             expectedRules.split(' ').filter { it.isNotEmpty() },

@@ -28,6 +28,7 @@ import alanna.core.ir.transform.desugarSpacers
 import alanna.core.ir.transform.flattenRedundantBoxes
 import alanna.core.ir.transform.pruneSystemUiNodes
 import alanna.diff.engine.ConformanceDiffEngine
+import alanna.diff.engine.RunScope
 import alanna.diff.engine.ValidationContext
 import alanna.diff.rules.CompositeRuleEngine
 import alanna.diff.rules.SizingConstraintRule
@@ -123,9 +124,11 @@ open class ValidationPipelineOrchestrator(
         }
 
         val context = ValidationContext(
-            toleranceDp = request.toleranceDp,
-            preDiffWarnings = composeResult.warnings,
-            matchHints = LayoutMatchHints(figmaResult.designHints, composeResult.composeHints, figmaResult.designBounds)
+            run = RunScope(
+                toleranceDp = request.toleranceDp,
+                preDiffWarnings = composeResult.warnings,
+                matchHints = LayoutMatchHints(figmaResult.designHints, composeResult.composeHints, figmaResult.designBounds)
+            )
         )
         val report = measurePhase(profiler, PipelinePhase.DIFFING) {
             diffEngine.check(

@@ -9,6 +9,7 @@ import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.engine.RunScope
 import alanna.diff.engine.ValidationContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -180,7 +181,7 @@ class CompositeRuleEngineTest {
     fun `integrates directly with ConformanceDiffEngine and forwards nested ValidationContext`() {
         val observedScopes = mutableListOf<Triple<String?, IrValue<LayoutDirection>, List<String>>>()
         val scopeRule = stubRule("SCOPE_INSPECTOR") { figma, compose, context ->
-            observedScopes.add(Triple(figma.name, context.parentDirection, context.nodePath))
+            observedScopes.add(Triple(figma.name, context.parent.direction, context.parent.nodePath))
             if (figma is TextNode && compose is TextNode && !context.isWithinTolerance(16f, 20f)) {
                 listOf(
                     LayoutDiagnostic(
@@ -211,7 +212,7 @@ class CompositeRuleEngineTest {
 
         val ruleEngine = CompositeRuleEngine(scopeRule)
         val diffEngine = ConformanceDiffEngine(ruleEngine)
-        val diagnostics = diffEngine.diff(figmaRoot, composeRoot, ValidationContext(toleranceDp = 1.0f))
+        val diagnostics = diffEngine.diff(figmaRoot, composeRoot, ValidationContext(run = RunScope(toleranceDp = 1.0f)))
 
         assertEquals(2, observedScopes.size)
         assertEquals(Triple("ScreenRoot", IrValue.Absent, emptyList()), observedScopes[0])

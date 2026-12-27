@@ -78,7 +78,7 @@ class FreePositionPlacementTest {
     @ParameterizedTest
     @CsvSource("24, ''", "16, PADDING_START_MISMATCH")
     fun `compares the position in the frame with compose padding`(startDp: Float, expectedRules: String) {
-        val diagnostics = engine.diff(design, compose(startDp), ValidationContext(matchHints = hints))
+        val diagnostics = engine.diff(design, compose(startDp), ValidationContext(run = RunScope(matchHints = hints)))
 
         assertEquals(expectedRules.split(" ").filter { it.isNotEmpty() }, diagnostics.map { it.ruleId }.filter { it.startsWith("PADDING_") })
     }
@@ -89,7 +89,7 @@ class FreePositionPlacementTest {
     fun `leaves the top edge unmeasured after a weighted sibling`(weightedImage: Boolean) {
         val shifted = LayoutMatchHints(designBounds = bounds + ("content" to DesignBounds(24f, 400f, 351f, 442f)))
 
-        val diagnostics = engine.diff(design, compose(24f, weightedImage), ValidationContext(matchHints = shifted))
+        val diagnostics = engine.diff(design, compose(24f, weightedImage), ValidationContext(run = RunScope(matchHints = shifted)))
 
         assertEquals(if (weightedImage) emptyList() else listOf("PADDING_TOP_MISMATCH"), diagnostics.map { it.ruleId }.filter { it.startsWith("PADDING_") })
     }
@@ -149,7 +149,7 @@ class FreePositionPlacementTest {
     @ParameterizedTest
     @CsvSource("51, false, ''", "60, false, PADDING_TOP_MISMATCH", "60, true, PADDING_TOP_MISMATCH")
     fun `compares the top of a section of loose layers with compose padding`(topDp: Float, insideWhen: Boolean, expectedRules: String) {
-        val diagnostics = engine.diff(resultDesign, resultCompose(topDp, insideWhen), ValidationContext(matchHints = resultHints))
+        val diagnostics = engine.diff(resultDesign, resultCompose(topDp, insideWhen), ValidationContext(run = RunScope(matchHints = resultHints)))
 
         assertEquals(expectedRules.split(" ").filter { it.isNotEmpty() }, diagnostics.map { it.ruleId }.filter { it.startsWith("PADDING_") })
     }
@@ -163,7 +163,7 @@ class FreePositionPlacementTest {
     fun `leaves the top of a section unmeasured under a covering layer`(barBottom: Float, expectedRules: String) {
         val hints = resultHints.copy(designBounds = resultHints.designBounds + ("bar" to DesignBounds(0f, 0f, 375f, barBottom)))
 
-        val diagnostics = engine.diff(resultDesign, resultCompose(60f, insideWhen = false), ValidationContext(matchHints = hints))
+        val diagnostics = engine.diff(resultDesign, resultCompose(60f, insideWhen = false), ValidationContext(run = RunScope(matchHints = hints)))
 
         assertEquals(expectedRules.split(" ").filter { it.isNotEmpty() }, diagnostics.map { it.ruleId }.filter { it.startsWith("PADDING_") })
     }

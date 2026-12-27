@@ -24,6 +24,8 @@ import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.ProjectedSectionSpacing
+import alanna.diff.engine.PairScope
+import alanna.diff.engine.RunScope
 import alanna.diff.engine.ValidationContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -100,7 +102,7 @@ class SpacingToleranceRuleTest {
     fun `checks the projected gap before a section`(composeTop: Float) {
         val figma = figmaContainer(id = "5:1", padding = IrValue.Known(PaddingValues(topDp = 16f)))
         val compose = composeContainer(padding = IrValue.Known(PaddingValues(topDp = composeTop)))
-        val context = ValidationContext(sectionSpacing = ProjectedSectionSpacing(mapOf("5:1" to 24f), 4f))
+        val context = ValidationContext(pair = PairScope(sectionSpacing = ProjectedSectionSpacing(mapOf("5:1" to 24f), 4f)))
 
         val diagnostics = rule.evaluate(figma, compose, context)
 
@@ -120,7 +122,7 @@ class SpacingToleranceRuleTest {
     }
 
     /**
-     * Verifies that uniform container spacing respects configurable [ValidationContext.toleranceDp]
+     * Verifies that uniform container spacing respects configurable `ValidationContext.toleranceDp`
      * across exact matches, inclusive boundaries, and exceeding discrepancies (FR-08).
      */
     @ParameterizedTest(name = "uniform spacing expected={0}dp actual={1}dp tol={2}dp -> expectError={3}")
@@ -141,7 +143,7 @@ class SpacingToleranceRuleTest {
         val figma = figmaContainer(spacing = IrValue.Known(Spacing.Uniform(expectedDp)))
         val compose = composeContainer(spacing = IrValue.Known(Spacing.Uniform(actualDp)))
 
-        val diagnostics = rule.evaluate(figma, compose, ValidationContext(toleranceDp = toleranceDp))
+        val diagnostics = rule.evaluate(figma, compose, ValidationContext(run = RunScope(toleranceDp = toleranceDp)))
 
         if (expectError) {
             assertEquals(1, diagnostics.size)
@@ -377,7 +379,7 @@ class SpacingToleranceRuleTest {
     }
 
     /**
-     * Verifies that padding edge comparison respects [ValidationContext.toleranceDp] (FR-08).
+     * Verifies that padding edge comparison respects `ValidationContext.toleranceDp` (FR-08).
      */
     @ParameterizedTest(name = "padding expected={0}dp actual={1}dp tol={2}dp -> expectError={3}")
     @CsvSource(
@@ -396,7 +398,7 @@ class SpacingToleranceRuleTest {
         val figma = figmaContainer(padding = IrValue.Known(PaddingValues(topDp = expectedDp)))
         val compose = composeContainer(padding = IrValue.Known(PaddingValues(topDp = actualDp)))
 
-        val diagnostics = rule.evaluate(figma, compose, ValidationContext(toleranceDp = toleranceDp))
+        val diagnostics = rule.evaluate(figma, compose, ValidationContext(run = RunScope(toleranceDp = toleranceDp)))
 
         if (expectError) {
             assertEquals(1, diagnostics.size)
@@ -487,10 +489,10 @@ class SpacingToleranceRuleTest {
             scrollContentInsets = IrValue.Known(PaddingValues.symmetric(horizontalDp = 16f)),
             isScrollable = true
         )
-        val context = ValidationContext(matchHints = LayoutMatchHints(designSections = mapOf(
+        val context = ValidationContext(run = RunScope(matchHints = LayoutMatchHints(designSections = mapOf(
             "viewport" to DesignSectionHints(null, false, widthDp = 390f),
             "content" to DesignSectionHints(null, true, widthDp = 390f)
-        )))
+        ))))
 
         assertEquals(emptyList(), rule.evaluate(figma, compose, context))
     }

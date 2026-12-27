@@ -25,6 +25,8 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.PairScope
+import alanna.diff.engine.RunScope
 import alanna.diff.engine.ValidationContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -413,7 +415,7 @@ class TopologyRuleTest {
             name = "FlowRow"
         )
 
-        val diagnostics = rule.evaluate(figma, compose, ValidationContext(toleranceDp = toleranceDp))
+        val diagnostics = rule.evaluate(figma, compose, ValidationContext(run = RunScope(toleranceDp = toleranceDp)))
 
         if (expectError) {
             assertEquals(1, diagnostics.size)
@@ -598,8 +600,8 @@ class TopologyRuleTest {
             children = listOf(text("OnlyOne"))
         )
 
-        val skippedDiagnostics = rule.evaluate(figma, compose, defaultContext.copy(skipChildCountCheck = true))
-        val childContext = defaultContext.copy(skipChildCountCheck = true).withParent(
+        val skippedDiagnostics = rule.evaluate(figma, compose, defaultContext.copy(pair = PairScope(skipChildCountCheck = true)))
+        val childContext = defaultContext.copy(pair = PairScope(skipChildCountCheck = true)).withParent(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             containerLabel = "Child",
             siblingCount = 1
@@ -935,7 +937,9 @@ class TopologyRuleTest {
         )
         val childBounds = if (axis == "counter") DesignBounds(0f, 0f, 281f, childSize) else DesignBounds(0f, 0f, childSize, 44f)
         val context = ValidationContext(
-            matchHints = LayoutMatchHints(designBounds = mapOf("1:42" to DesignBounds(0f, 0f, 281f, 44f), "child" to childBounds))
+            run = RunScope(
+                matchHints = LayoutMatchHints(designBounds = mapOf("1:42" to DesignBounds(0f, 0f, 281f, 44f), "child" to childBounds))
+            )
         )
 
         val actualRules = rule.evaluate(figma, compose, context).map { it.ruleId }
@@ -961,11 +965,13 @@ class TopologyRuleTest {
             children = listOf(text("New"), text("Edit"))
         )
         val context = ValidationContext(
-            matchHints = LayoutMatchHints(
-                designBounds = mapOf(
-                    "1:42" to DesignBounds(0f, 0f, 290f, 40f),
-                    "first" to DesignBounds(0f, 0f, 139f, 40f),
-                    "second" to DesignBounds(147f, 0f, 290f, secondHeight)
+            run = RunScope(
+                matchHints = LayoutMatchHints(
+                    designBounds = mapOf(
+                        "1:42" to DesignBounds(0f, 0f, 290f, 40f),
+                        "first" to DesignBounds(0f, 0f, 139f, 40f),
+                        "second" to DesignBounds(147f, 0f, 290f, secondHeight)
+                    )
                 )
             )
         )
@@ -1021,7 +1027,7 @@ class TopologyRuleTest {
         ).copy(spacingLocations = listOf(SourceLocation("Screen.kt", 7, 9)))
         val bounds = mapOf("1:42" to DesignBounds(0f, 0f, 300f, 40f)) +
             ids.zip(starts).associate { (id, start) -> id to DesignBounds(start, 0f, start + 60f, 40f) }
-        return Triple(figma, compose, ValidationContext(matchHints = LayoutMatchHints(designBounds = bounds)))
+        return Triple(figma, compose, ValidationContext(run = RunScope(matchHints = LayoutMatchHints(designBounds = bounds))))
     }
 
     /**
@@ -1064,6 +1070,6 @@ class TopologyRuleTest {
 
         rule.evaluate(figma, compose, context)
 
-        assertEquals(listOf("primary alignment"), context.notCompared.values().map { it.property })
+        assertEquals(listOf("primary alignment"), context.run.notCompared.values().map { it.property })
     }
 }

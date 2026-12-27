@@ -89,7 +89,9 @@ class IrConformanceDiffVisitor(
             rootCompose = effectiveCompose
             collectNestedOverlays(effectiveCompose)
             val viewport = withRootViewportDimensions(figma, context)
-            val rootContext = viewport.copy(composeMaxWidthDp = context.composeMaxWidthDp ?: viewport.rootWidthDp)
+            val rootContext = viewport.copy(
+                parent = viewport.parent.copy(composeMaxWidthDp = context.parent.composeMaxWidthDp ?: viewport.run.rootWidthDp)
+            )
             schedulePair(figma, effectiveCompose, rootContext, collector)
             while (pending.isNotEmpty()) {
                 pending.removeLast().invoke()
@@ -179,17 +181,17 @@ class IrConformanceDiffVisitor(
             figma: LayoutNode,
             context: ValidationContext
         ): ValidationContext {
-            val sectionHints = context.matchHints.findDesignSection(figma)
-            val widthDp = context.rootWidthDp
+            val sectionHints = context.run.matchHints.findDesignSection(figma)
+            val widthDp = context.run.rootWidthDp
                 ?: extractKnownFixedDp(figma.constraints.horizontal)
                 ?: validViewportDpOrNull(sectionHints?.widthDp)
-            val heightDp = context.rootHeightDp
+            val heightDp = context.run.rootHeightDp
                 ?: extractKnownFixedDp(figma.constraints.vertical)
                 ?: validViewportDpOrNull(sectionHints?.heightDp)
-            return if (widthDp == context.rootWidthDp && heightDp == context.rootHeightDp) {
+            return if (widthDp == context.run.rootWidthDp && heightDp == context.run.rootHeightDp) {
                 context
             } else {
-                context.copy(rootWidthDp = widthDp, rootHeightDp = heightDp)
+                context.copy(run = context.run.copy(rootWidthDp = widthDp, rootHeightDp = heightDp))
             }
         }
 
@@ -339,14 +341,14 @@ class IrConformanceDiffVisitor(
                 schedulePair(figma, branch.first(), context, collector)
                 return
             }
-            scheduleAlignedChildren(stripDesignShadowLayers(figma, context.matchHints), choice, branch, context, collector)
+            scheduleAlignedChildren(stripDesignShadowLayers(figma, context.run.matchHints), choice, branch, context, collector)
         }
 
         /**
          * Resolves a [RepeatNode] when it appears directly as the target (e.g. a top-level loop).
          * Match the template against the container's children or use its first node for a single Figma node.
          * The container's fill is compared with the fill of each loop item, see [surfaceShells]. Each item
-         * then knows the bounds of that painted card, see [ValidationContext.loopItemSurface].
+         * then knows the bounds of that painted card, see `ValidationContext.loopItemSurface`.
          */
         private fun visitSingleRepeat(
             figma: LayoutNode,
@@ -355,19 +357,19 @@ class IrConformanceDiffVisitor(
             collector: DiagnosticCollector
         ) {
             if (figma is ContainerNode) {
-                val contentFigma = stripDesignShadowLayers(figma, context.matchHints)
+                val contentFigma = stripDesignShadowLayers(figma, context.run.matchHints)
                 val shells = surfaceShells(contentFigma, repeat)
                 shells?.let { (design, item) ->
                     collector.addAll(nodePairEvaluator.evaluate(design, item, context))
                 }
-                val alignableChildren = stripChildDesignShadowLayers(contentFigma.children, context.matchHints)
-                val match = repeatNodeMatcher.match(repeat, alignableChildren, 0L, null, context.matchHints)
+                val alignableChildren = stripChildDesignShadowLayers(contentFigma.children, context.run.matchHints)
+                val match = repeatNodeMatcher.match(repeat, alignableChildren, 0L, null, context.run.matchHints)
                 val childContext = context.withParent(
                     direction = contentFigma.direction,
                     containerLabel = contentFigma.name ?: repeat.name,
                     siblingCount = contentFigma.children.size,
                     parentFigmaPrimaryAlignment = contentFigma.alignment.primary
-                ).copy(loopItemSurface = shells?.let { context.matchHints.findDesignBounds(contentFigma) })
+                ).copy(pair = PairScope(loopItemSurface = shells?.let { context.run.matchHints.findDesignBounds(contentFigma) }))
                 scheduleMatchedRepeat(contentFigma, repeat, match.matchedGroups, childContext, collector)
             } else {
                 val head = repeat.nodes.firstOrNull() ?: return
@@ -409,19 +411,19 @@ class IrConformanceDiffVisitor(
             val effectiveCompose = prepared.compose
             val contentFigma = prepared.contentFigma
             val alignment = childAlignmentStrategy.alignWithMetadata(
-                figmaChildren = stripChildDesignShadowLayers(contentFigma.children, context.matchHints),
+                figmaChildren = stripChildDesignShadowLayers(contentFigma.children, context.run.matchHints),
                 composeChildren = adjustComposeChildrenForHoistedOverlays(compose, effectiveCompose, effectiveCompose.children),
                 figmaDirection = contentFigma.direction,
-                matchHints = context.matchHints,
+                matchHints = context.run.matchHints,
                 // A custom bar such as `AppTopBar { Row { Box(weight) ... } }` needs slot folding while
                 // its children are paired, not only after, or a changed label breaks the slot pairing.
-                isTopAppBarParent = isBarContainer(compose, context.matchHints) ||
-                    isBarContainer(effectiveCompose, context.matchHints),
+                isTopAppBarParent = isBarContainer(compose, context.run.matchHints) ||
+                    isBarContainer(effectiveCompose, context.run.matchHints),
                 composeDirection = effectiveCompose.direction
             )
             val siblingMargins = SiblingMarginAlignment.align(effectiveCompose, alignment.steps, context)
             val steps = siblingMargins?.steps ?: if (effectiveCompose.role == ContainerRole.SCAFFOLD)
-                ScaffoldContentAlignment.align(alignment.steps, effectiveCompose, context.matchHints)
+                ScaffoldContentAlignment.align(alignment.steps, effectiveCompose, context.run.matchHints)
                 else alignment.steps
             val reportsMissingLabel = prepared.missingLabel != null && steps.any {
                 it is ChildAlignmentStep.UnmatchedFigma && it.figma === prepared.missingLabel
@@ -432,9 +434,9 @@ class IrConformanceDiffVisitor(
                 it is ChildAlignmentStep.UnmatchedFigma && mayBeDrawnByUnreadModifier(it.figma, effectiveCompose)
             }
             val evaluationContext = if (alignment.unwrappedComposeWrappers || reportsMissingLabel || drawnByModifier ||
-                hasNestedBottomBar(contentFigma, steps, alignment, context.matchHints.compose)
+                hasNestedBottomBar(contentFigma, steps, alignment, context.run.matchHints.compose)
             ) {
-                context.copy(skipChildCountCheck = true)
+                context.copy(pair = context.pair.copy(skipChildCountCheck = true))
             } else {
                 context
             }
@@ -457,11 +459,11 @@ class IrConformanceDiffVisitor(
             compose: ContainerNode,
             context: ValidationContext
         ): PreparedContainerPair {
-            val strippedOuter = stripDesignShadowLayers(figma, context.matchHints)
-            val strippedChildren = stripChildDesignShadowLayers(strippedOuter.children, context.matchHints)
+            val strippedOuter = stripDesignShadowLayers(figma, context.run.matchHints)
+            val strippedChildren = stripChildDesignShadowLayers(strippedOuter.children, context.run.matchHints)
             // A round button drawn as `Box { Image(circle); Image(icon) }` has its circle in the code as a
             // picture, so both the picture and the paint of the design shape are left out.
-            val composeContent = DrawnBackdrop.withoutPicture(figma, compose, context.matchHints)
+            val composeContent = DrawnBackdrop.withoutPicture(figma, compose, context.run.matchHints)
             val surface = strippedOuter.copy(children = strippedChildren)
             val preparedFigma = if (composeContent === compose) surface
                 else DrawnBackdrop.withoutSurfacePaint(surface, compose, context)
@@ -470,31 +472,31 @@ class IrConformanceDiffVisitor(
                 // compared as the column with a border, so the row pairs with the frame's child.
                 compose = foldEdgeDividerIntoBorder(composeContent, preparedFigma),
                 figma = preparedFigma,
-                matchHints = context.matchHints,
-                isTopAppBarSlot = context.parentIsTopAppBar
+                matchHints = context.run.matchHints,
+                isTopAppBarSlot = context.parent.isTopAppBar
             ) as ContainerNode
             val unfoldedFigma = foldSingleChildFigmaContainer(
                 figma = preparedFigma,
                 compose = effectiveCompose,
-                matchHints = context.matchHints
+                matchHints = context.run.matchHints
             ) as ContainerNode
             val keepWrappedMargin = SiblingMarginAlignment.hasMatchingWrappedSection(
                 unfoldedFigma,
                 effectiveCompose,
-                context.matchHints
+                context.run.matchHints
             )
             val groupedFigma = if (keepWrappedMargin) FigmaGroupingFold(unfoldedFigma)
-                else foldFigmaGroupingWrappers(unfoldedFigma, effectiveCompose, context.matchHints)
+                else foldFigmaGroupingWrappers(unfoldedFigma, effectiveCompose, context.run.matchHints)
             val foldedFigma = normalizeFigmaIconBoxContainer(
                 figma = groupedFigma.container,
                 compose = effectiveCompose,
-                matchHints = context.matchHints
+                matchHints = context.run.matchHints
             )
-            val groupedPrices = separateTrailingGroup(foldedFigma, effectiveCompose, context.matchHints)
+            val groupedPrices = separateTrailingGroup(foldedFigma, effectiveCompose, context.run.matchHints)
             // `Row(Modifier.padding(end = 16.dp)) { ...; Row { ... } }` against a design row whose last
             // child holds the 16dp end inset: the inset is moved onto the design row before pairing.
             val contentFigma = moveEdgeChildInsetToParent(
-                stripDesignShadowLayers(groupedPrices, context.matchHints), effectiveCompose, ValidationContext.DESIGN_ROUNDING_DP
+                stripDesignShadowLayers(groupedPrices, context.run.matchHints), effectiveCompose, ValidationContext.DESIGN_ROUNDING_DP
             )
             return PreparedContainerPair(effectiveCompose, contentFigma, groupedFigma.missingLabel)
         }
@@ -521,19 +523,19 @@ class IrConformanceDiffVisitor(
                 else -> contentFigma
             }.let { CentredInset.remove(it, effectiveCompose, context) }
             // A frame without Auto Layout places this child by position, not by padding.
-            val freeParent = context.freePositionParent
-            val sectionBounds = context.sectionBounds
+            val freeParent = context.parent.freePositionParent
+            val sectionBounds = context.pair.sectionBounds
             return when {
-                context.matchHints.compose.navigationRegion(compose) != null -> design
+                context.run.matchHints.compose.navigationRegion(compose) != null -> design
                 // A row of loose layers, e.g. `Icon, Text, Icon` for a padded `Row`, is placed from the
                 // edges of the painted card, not from the design group that hugs its layers.
                 sectionBounds != null && design.direction.knownValue() == LayoutDirection.HORIZONTAL ->
                     FreePositionPlacement.withSurfaceInset(
-                        design, effectiveCompose, sectionBounds, context.parentSurfaceBounds, context.matchHints
+                        design, effectiveCompose, sectionBounds, context.parent.surfaceBounds, context.run.matchHints
                     )
                 freeParent == null -> design
                 else -> FreePositionPlacement.withPositionInset(
-                    design, compose, effectiveCompose, freeParent, context.matchHints, ValidationContext.DESIGN_ROUNDING_DP,
+                    design, compose, effectiveCompose, freeParent, context.run.matchHints, ValidationContext.DESIGN_ROUNDING_DP,
                     sectionBounds
                 )
             }
@@ -556,10 +558,10 @@ class IrConformanceDiffVisitor(
             steps: List<ChildAlignmentStep>,
             context: ValidationContext
         ): Boolean {
-            if (!context.parentComposeCentersTextVertically || !compose.isPlainStack ||
+            if (!context.parent.composeCentersTextVertically || !compose.isPlainStack ||
                 compose.constraints.weight.knownValue()?.fill?.knownValue() != true ||
                 compose.constraints.vertical != IrValue.Absent ||
-                context.matchHints.findDesignSection(figma)?.isUndecoratedFrame != true
+                context.run.matchHints.findDesignSection(figma)?.isUndecoratedFrame != true
             ) return false
             val pair = steps.singleOrNull() as? ChildAlignmentStep.MatchedPair ?: return false
             val design = pair.figma as? TextNode ?: return false
@@ -599,8 +601,8 @@ class IrConformanceDiffVisitor(
             compose: ContainerNode,
             context: ValidationContext
         ): Boolean {
-            if (!context.parentComposeCentersTextVertically ||
-                context.parentDirection.knownValue() != LayoutDirection.HORIZONTAL
+            if (!context.parent.composeCentersTextVertically ||
+                context.parent.direction.knownValue() != LayoutDirection.HORIZONTAL
             ) return false
             if (!fillsParentHeight(figma, context)) return false
             if (figma.style.background != IrValue.Absent || figma.style.border != IrValue.Absent) return false
@@ -634,10 +636,10 @@ class IrConformanceDiffVisitor(
         private fun designHeightOwnerId(parentFigma: ContainerNode, context: ValidationContext): String? {
             if (parentFigma.direction.knownValue() != LayoutDirection.HORIZONTAL) return null
             if (parentFigma.constraints.vertical.knownValue() != SizingRule.HUG) return null
-            val inner = innerDesignBounds(parentFigma, context.matchHints) ?: return null
+            val inner = innerDesignBounds(parentFigma, context.run.matchHints) ?: return null
             val rowHeight = inner.bottom - inner.top
             val tallest = parentFigma.children.filter { child ->
-                val bounds = context.matchHints.findDesignBounds(child) ?: return@filter false
+                val bounds = context.run.matchHints.findDesignBounds(child) ?: return@filter false
                 isWithinDesignRounding(bounds.bottom - bounds.top, rowHeight)
             }
             return tallest.singleOrNull()?.id
@@ -696,8 +698,8 @@ class IrConformanceDiffVisitor(
             val vertical = figma.constraints.vertical.knownValue()
             if (vertical is SizingRule.FILL) return true
             val fixedDp = (vertical as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
-            if (figma.id != null && figma.id == context.parentDesignHeightOwnerId) return false
-            val parent = context.parentDesignBounds ?: return false
+            if (figma.id != null && figma.id == context.parent.designHeightOwnerId) return false
+            val parent = context.parent.designBounds ?: return false
             return isWithinDesignRounding(fixedDp, parent.bottom - parent.top)
         }
 
@@ -759,19 +761,19 @@ class IrConformanceDiffVisitor(
             collector: DiagnosticCollector
         ) {
             emitActiveSuggestedTokenWarnings(step.compose, context, collector)
-            val contentFigma = stripDesignShadowLayers(step.figma, context.matchHints)
+            val contentFigma = stripDesignShadowLayers(step.figma, context.run.matchHints)
             val alignableStep = step.copy(
                 figma = contentFigma,
-                figmaChildren = stripChildDesignShadowLayers(step.figmaChildren, context.matchHints)
+                figmaChildren = stripChildDesignShadowLayers(step.figmaChildren, context.run.matchHints)
             )
-            val children = alignGroupedChildren(alignableStep, context.matchHints)
+            val children = alignGroupedChildren(alignableStep, context.run.matchHints)
             // The original frame's direct child count is unrelated to the number of visible list items.
-            collector.addAll(nodePairEvaluator.evaluate(contentFigma, alignableStep.compose, context.copy(skipChildCountCheck = true)))
+            collector.addAll(nodePairEvaluator.evaluate(contentFigma, alignableStep.compose, context.copy(pair = context.pair.copy(skipChildCountCheck = true))))
             alignableStep.orderMismatch?.let(collector::add)
             val missing = alignableStep.unpairedSections.map { ChildAlignmentStep.UnmatchedFigma(it) }
             scheduleAlignedSteps(
                 contentFigma, alignableStep.compose, children + missing,
-                context.copy(sectionSpacing = alignableStep.sectionSpacing), collector
+                context.copy(pair = context.pair.copy(sectionSpacing = alignableStep.sectionSpacing)), collector
             )
         }
 
@@ -834,7 +836,7 @@ class IrConformanceDiffVisitor(
         ) {
             val warnings = compose.collectDirectSuggestedTokenWarnings()
             if (warnings.isEmpty()) return
-            val existingPreDiffWarnings = context.preDiffWarnings
+            val existingPreDiffWarnings = context.run.preDiffWarnings
                 .filterIsInstance<PreDiffWarning.SuggestedDimensionToken>()
                 .toSet()
             for (warning in warnings) {
@@ -854,12 +856,12 @@ class IrConformanceDiffVisitor(
             context: ValidationContext,
             collector: DiagnosticCollector
         ) {
-            val alignableChildren = stripChildDesignShadowLayers(parentFigma.children, context.matchHints)
+            val alignableChildren = stripChildDesignShadowLayers(parentFigma.children, context.run.matchHints)
             val steps = childAlignmentStrategy.alignWithMetadata(
                 figmaChildren = alignableChildren,
                 composeChildren = adjustComposeChildrenForHoistedOverlays(parentCompose, parentCompose, composeChildren),
                 figmaDirection = parentFigma.direction,
-                matchHints = context.matchHints
+                matchHints = context.run.matchHints
             ).steps
             scheduleAlignedSteps(parentFigma, parentCompose, steps, context, collector)
         }
@@ -880,31 +882,37 @@ class IrConformanceDiffVisitor(
                 containerLabel = parentFigma.name ?: parentCompose.name,
                 siblingCount = parentFigma.children.size,
                 // A custom bar marked as navigation, e.g. `AppTopBar { Row { Box(weight) ... } }`, has slots too.
-                isTopAppBar = isBarContainer(parentCompose, context.matchHints),
+                isTopAppBar = isBarContainer(parentCompose, context.run.matchHints),
                 parentFigmaPrimaryAlignment = parentFigma.alignment.primary
             )
             val childContext = (if (parentCompose is ContainerNode) {
                 parentContext.withComposeWidthForChildren(parentCompose)
-            } else parentContext.copy(composeMaxWidthDp = null, parentIsVerticalLazyList = false))
-                .copy(
-                    parentDesignBounds = innerDesignBounds(parentFigma, context.matchHints),
-                    parentDesignHeightOwnerId = designHeightOwnerId(parentFigma, context)
-                )
+            } else parentContext.copy(parent = parentContext.parent.copy(composeMaxWidthDp = null, isVerticalLazyList = false)))
+                .let { ctx ->
+                    ctx.copy(
+                        parent = ctx.parent.copy(
+                            designBounds = innerDesignBounds(parentFigma, context.run.matchHints),
+                            designHeightOwnerId = designHeightOwnerId(parentFigma, context)
+                        )
+                    )
+                }
             val figmaWeightCount = parentFigma.children.count { it.constraints.weight is IrValue.Known }
             val parentIsScaffold = (parentCompose as? ContainerNode)?.role == ContainerRole.SCAFFOLD
             val lastFlowStep = steps.lastOrNull { step ->
                 step is ChildAlignmentStep.MatchedPair && !step.compose.isOverlay && !step.figma.isOverlay
             }
             val slotContext = childContext.copy(
-                parentComposeCentersTextVertically = parentCompose is ContainerNode &&
-                    parentCompose.direction.knownValue() == LayoutDirection.HORIZONTAL &&
-                    parentCompose.alignment.counter.knownValue() == CounterAlignment.CENTER,
-                compareTextInSharedSlot = centeredTextSlot,
-                freePositionParent = FreePositionPlacement.parentFor(parentFigma, parentCompose, context.matchHints),
-                parentComposeTextPlacement = soleTextPlacement(parentCompose),
-                parentSurfaceBounds = context.loopItemSurface,
-                parentFigmaWeightCount = figmaWeightCount,
-                parentIsScaffold = parentIsScaffold
+                parent = childContext.parent.copy(
+                    composeCentersTextVertically = parentCompose is ContainerNode &&
+                        parentCompose.direction.knownValue() == LayoutDirection.HORIZONTAL &&
+                        parentCompose.alignment.counter.knownValue() == CounterAlignment.CENTER,
+                    freePositionParent = FreePositionPlacement.parentFor(parentFigma, parentCompose, context.run.matchHints),
+                    composeTextPlacement = soleTextPlacement(parentCompose),
+                    surfaceBounds = context.pair.loopItemSurface,
+                    figmaWeightCount = figmaWeightCount,
+                    isScaffold = parentIsScaffold
+                ),
+                pair = childContext.pair.copy(compareTextInSharedSlot = centeredTextSlot)
             )
             val iterator = steps.listIterator(steps.size)
             while (iterator.hasPrevious()) {
@@ -912,8 +920,10 @@ class IrConformanceDiffVisitor(
                     is ChildAlignmentStep.MatchedPair -> {
                         // A section of loose design layers carries its own bounds.
                         val pairContext = slotContext.copy(
-                            sectionBounds = step.designBounds ?: slotContext.sectionBounds,
-                            isLastFlowChild = step === lastFlowStep
+                            pair = slotContext.pair.copy(
+                                sectionBounds = step.designBounds ?: slotContext.pair.sectionBounds,
+                                isLastFlowChild = step === lastFlowStep
+                            )
                         )
                         schedulePair(step.figma, step.compose, pairContext, collector)
                     }

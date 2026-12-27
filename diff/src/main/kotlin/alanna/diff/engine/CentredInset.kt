@@ -79,7 +79,7 @@ internal object CentredInset {
             val composePadding = compose.padding.knownValue() ?: PaddingValues().takeIf { compose.padding == IrValue.Absent }
             if (composePadding == null || !isZero(composePadding, axis)) continue
             if (!centres(compose, axis) || !keepsOwnSize(content, axis)) continue
-            val frame = context.matchHints.findDesignBounds(design) ?: return result
+            val frame = context.run.matchHints.findDesignBounds(design) ?: return result
             if (!isContentCentred(design, frame, axis, context)) continue
 
             when (outerSize(compose, frame, axis, context)) {
@@ -133,7 +133,7 @@ internal object CentredInset {
         context: ValidationContext
     ): Boolean {
         if (design.children.isEmpty()) return false
-        val bounds = design.children.map { context.matchHints.findDesignBounds(it) ?: return false }
+        val bounds = design.children.map { context.run.matchHints.findDesignBounds(it) ?: return false }
         val before = bounds.minOf(axis::near) - axis.near(frame)
         val after = axis.far(frame) - bounds.maxOf(axis::far)
         return before >= 0f && after >= 0f && isWithinDesignRounding(before, after)
@@ -151,14 +151,14 @@ internal object CentredInset {
                 if (known.possibleDp.isNotEmpty()) return OuterSize.NOT_KNOWN
                 val sizeDp = known.measure.resolveDp().knownValue() ?: return OuterSize.NOT_KNOWN
                 val designDp = axis.far(frame) - axis.near(frame)
-                if (abs(sizeDp - designDp) <= context.toleranceDp) OuterSize.SAME else OuterSize.DIFFERENT
+                if (abs(sizeDp - designDp) <= context.run.toleranceDp) OuterSize.SAME else OuterSize.DIFFERENT
             }
             is SizingRule.FILL -> OuterSize.NOT_KNOWN
             SizingRule.HUG -> OuterSize.DIFFERENT
             null -> {
                 // `Modifier.weight(1f)` shares out the parent's main axis, so the size is set at runtime.
                 val isWeighted = compose.constraints.weight != IrValue.Absent &&
-                    context.parentDirection.knownValue() == axis.direction
+                    context.parent.direction.knownValue() == axis.direction
                 if (rule is IrValue.Unknown || isWeighted) OuterSize.NOT_KNOWN else OuterSize.DIFFERENT
             }
         }

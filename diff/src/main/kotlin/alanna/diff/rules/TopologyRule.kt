@@ -40,7 +40,7 @@ import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
  * 3. **Container alignment:** Compares `primary` and `counter` axes independently when both sides
  *    are [IrValue.Known] and container directions do not disagree (preventing swapped-axis noise).
  * 4. **Flow layout:** Verifies wrapping flow presence when specified by Figma and compares
- *    `flow.lineSpacing` within [ValidationContext.toleranceDp].
+ *    `flow.lineSpacing` within `ValidationContext.toleranceDp`.
  */
 class TopologyRule : LayoutValidationRule {
 
@@ -300,14 +300,14 @@ class TopologyRule : LayoutValidationRule {
         }
         val children = figma.children.filterNot { it.isOverlay }
         if (children.size < 2) return null
-        val parent = context.matchHints.findDesignBounds(figma) ?: return null
+        val parent = context.run.matchHints.findDesignBounds(figma) ?: return null
         val padding = when (val value = figma.padding) {
             IrValue.Absent -> PaddingValues()
             else -> value.knownValue()?.takeIf { it.contributions.isEmpty() } ?: return null
         }
         // Each child's start and end on the primary axis, in order of position.
         val spans = children.map { child ->
-            val bounds = context.matchHints.findDesignBounds(child) ?: return null
+            val bounds = context.run.matchHints.findDesignBounds(child) ?: return null
             if (horizontal) bounds.left to bounds.right else bounds.top to bounds.bottom
         }.sortedBy { it.first }
         val start = if (horizontal) parent.left + padding.startDp else parent.top + padding.topDp
@@ -353,7 +353,7 @@ class TopologyRule : LayoutValidationRule {
             figma.children.filterNot { it.isOverlay }
         }
         if (children.isEmpty()) return false
-        val parentBounds = context.matchHints.findDesignBounds(figma) ?: return false
+        val parentBounds = context.run.matchHints.findDesignBounds(figma) ?: return false
         val padding = when (val value = figma.padding) {
             IrValue.Absent -> PaddingValues()
             else -> value.knownValue()?.takeIf { it.contributions.isEmpty() } ?: return false
@@ -364,7 +364,7 @@ class TopologyRule : LayoutValidationRule {
             parentBounds.bottom - parentBounds.top - padding.topDp - padding.bottomDp
         }
         return children.all { child ->
-            val childBounds = context.matchHints.findDesignBounds(child) ?: return false
+            val childBounds = context.run.matchHints.findDesignBounds(child) ?: return false
             val childSize = if (horizontal) childBounds.right - childBounds.left else childBounds.bottom - childBounds.top
             isWithinDesignRounding(space, childSize)
         }
@@ -565,7 +565,7 @@ class TopologyRule : LayoutValidationRule {
 
     /**
      * Validates wrapping [FlowLayout] presence and cross-line spacing (`lineSpacing`) within
-     * [ValidationContext.toleranceDp] when [directionsCompatible] holds.
+     * `ValidationContext.toleranceDp` when [directionsCompatible] holds.
      */
     private fun validateFlow(
         figma: ContainerNode,
@@ -605,7 +605,7 @@ class TopologyRule : LayoutValidationRule {
 
     /**
      * Compares `flow.lineSpacing` when both sides provide a known dp distance, ignoring deltas
-     * within [ValidationContext.toleranceDp] (FR-08, NFR-07).
+     * within `ValidationContext.toleranceDp` (FR-08, NFR-07).
      */
     private fun validateFlowLineSpacing(
         figma: ContainerNode,
@@ -650,7 +650,7 @@ class TopologyRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        if (context.skipChildCountCheck) {
+        if (context.pair.skipChildCountCheck) {
             return
         }
         val figmaCount = figma.children.size.toLong()

@@ -29,7 +29,7 @@ class ConformanceDiffEngine(
      * Compares [figmaTree] against [composeTree] under [context] and returns an immutable,
      * deterministic list of [LayoutDiagnostic] findings.
      *
-     * Any pre-diff warnings in [ValidationContext.preDiffWarnings] are mapped once per diff run
+     * Any pre-diff warnings in `ValidationContext.preDiffWarnings` are mapped once per diff run
      * via [PreDiffDiagnosticMapper] and interleaved into matching same-file source positions
      * without disrupting tree-traversal order.
      *
@@ -62,14 +62,14 @@ class ConformanceDiffEngine(
         context: ValidationContext = ValidationContext()
     ): DiffReport {
         val collector = DiagnosticCollector()
-        val runContext = context.copy(notCompared = NotComparedCollector())
+        val runContext = context.copy(run = context.run.copy(notCompared = NotComparedCollector()))
         visitor.visit(
             figma = figmaTree,
             compose = composeTree,
             context = runContext,
             collector = collector
         )
-        collector.addAllInterleaved(PreDiffDiagnosticMapper.mapAll(context.preDiffWarnings))
-        return DiffReport(collector.diagnostics(), runContext.notCompared.values())
+        collector.addAllInterleaved(PreDiffDiagnosticMapper.mapAll(context.run.preDiffWarnings))
+        return DiffReport(collector.diagnostics(), runContext.run.notCompared.values())
     }
 }

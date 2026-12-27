@@ -140,7 +140,7 @@ class ScaffoldContentAlignmentTest {
                 emptyList()
             })
         )
-        return Comparison(pairs, engine.diff(fixture.figma, fixture.compose, ValidationContext(matchHints = fixture.hints)))
+        return Comparison(pairs, engine.diff(fixture.figma, fixture.compose, ValidationContext(run = RunScope(matchHints = fixture.hints))))
     }
 
     /**

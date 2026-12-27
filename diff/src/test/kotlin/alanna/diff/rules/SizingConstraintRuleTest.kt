@@ -25,6 +25,9 @@ import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.DiagnosticSeverity
+import alanna.diff.engine.RunScope
+import alanna.diff.engine.PairScope
+import alanna.diff.engine.ParentScope
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.formatDp
 import org.junit.jupiter.api.Test
@@ -115,7 +118,10 @@ class SizingConstraintRuleTest {
     fun `compares a fixed design height inside the bounds with the content height`(designDp: Float, actual: String?) {
         val figma = designButton(IrValue.Known(SizingRule.FIXED(designDp)), lineHeightSp = 20f)
         val compose = composeButton(touchTarget = IrValue.Absent)
-        val context = ValidationContext(parentDirection = IrValue.Known(LayoutDirection.HORIZONTAL), matchHints = designHints(labelHeightDp = 20f))
+        val context = ValidationContext(
+            run = RunScope(matchHints = designHints(labelHeightDp = 20f)),
+            parent = ParentScope(direction = IrValue.Known(LayoutDirection.HORIZONTAL))
+        )
 
         val diagnostics = rule.evaluate(figma, compose, context)
 
@@ -126,11 +132,14 @@ class SizingConstraintRuleTest {
     @Test
     fun `does not compare the content height when a design text wraps`() {
         val figma = designButton(IrValue.Known(SizingRule.FIXED(44f)), lineHeightSp = 20f)
-        val context = ValidationContext(parentDirection = IrValue.Known(LayoutDirection.HORIZONTAL), matchHints = designHints(labelHeightDp = 40f))
+        val context = ValidationContext(
+            run = RunScope(matchHints = designHints(labelHeightDp = 40f)),
+            parent = ParentScope(direction = IrValue.Known(LayoutDirection.HORIZONTAL))
+        )
 
         rule.evaluate(figma, composeButton(touchTarget = IrValue.Absent), context)
 
-        assertEquals(listOf("vertical sizing"), context.notCompared.values().map { it.property })
+        assertEquals(listOf("vertical sizing"), context.run.notCompared.values().map { it.property })
     }
 
     /**
@@ -155,7 +164,7 @@ class SizingConstraintRuleTest {
             designBounds = designHints(labelHeightDp = 16f).designBounds + ("row" to DesignBounds(0f, 0f, 320f, 40f))
         )
 
-        val diagnostics = rule.evaluate(designRow, composeRow, ValidationContext(matchHints = hints))
+        val diagnostics = rule.evaluate(designRow, composeRow, ValidationContext(run = RunScope(matchHints = hints)))
 
         assertEquals(actual?.let(::listOf).orEmpty(), diagnostics.map { it.actual })
     }
@@ -216,7 +225,7 @@ class SizingConstraintRuleTest {
         val actual = expected.copy(
             name = "Row", role = ContainerRole.LAYOUT, constraints = SizingConstraints(), children = listOf(weighted), isScrollable = scrollable
         )
-        val context = ValidationContext(composeMaxWidthDp = if (bounded) 320f else null)
+        val context = ValidationContext(parent = ParentScope(composeMaxWidthDp = if (bounded) 320f else null))
 
         assertEquals(findings, rule.evaluate(expected, actual, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
     }
@@ -227,7 +236,7 @@ class SizingConstraintRuleTest {
     fun `compares a fixed design width to the available list item width`(designWidth: Float, findings: Int) {
         val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(designWidth))))
         val compose = composeLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
-        val context = ValidationContext(composeMaxWidthDp = 358f, parentIsVerticalLazyList = true)
+        val context = ValidationContext(parent = ParentScope(composeMaxWidthDp = 358f, isVerticalLazyList = true))
 
         assertEquals(findings, rule.evaluate(figma, compose, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
     }
@@ -265,14 +274,16 @@ class SizingConstraintRuleTest {
             )
         )
         val context = ValidationContext(
-            matchHints = LayoutMatchHints(
-                designSections = mapOf(
-                    "vector" to DesignSectionHints(
-                        verticalBounds = null,
-                        isUndecoratedFrame = false,
-                        widthDp = designWidth,
-                        heightDp = designHeight,
-                        isVectorDrawing = true
+            run = RunScope(
+                matchHints = LayoutMatchHints(
+                    designSections = mapOf(
+                        "vector" to DesignSectionHints(
+                            verticalBounds = null,
+                            isUndecoratedFrame = false,
+                            widthDp = designWidth,
+                            heightDp = designHeight,
+                            isVectorDrawing = true
+                        )
                     )
                 )
             )
@@ -306,14 +317,16 @@ class SizingConstraintRuleTest {
             )
         )
         val context = ValidationContext(
-            matchHints = LayoutMatchHints(
-                designSections = mapOf(
-                    "vector-unsized" to DesignSectionHints(
-                        verticalBounds = null,
-                        isUndecoratedFrame = false,
-                        widthDp = designWidth,
-                        heightDp = designHeight,
-                        isVectorDrawing = true
+            run = RunScope(
+                matchHints = LayoutMatchHints(
+                    designSections = mapOf(
+                        "vector-unsized" to DesignSectionHints(
+                            verticalBounds = null,
+                            isUndecoratedFrame = false,
+                            widthDp = designWidth,
+                            heightDp = designHeight,
+                            isVectorDrawing = true
+                        )
                     )
                 )
             )
@@ -354,14 +367,16 @@ class SizingConstraintRuleTest {
             )
         )
         val context = ValidationContext(
-            matchHints = LayoutMatchHints(
-                designSections = mapOf(
-                    "framed-vector" to DesignSectionHints(
-                        verticalBounds = null,
-                        isUndecoratedFrame = false,
-                        widthDp = glyphDp,
-                        heightDp = glyphDp,
-                        isVectorDrawing = true
+            run = RunScope(
+                matchHints = LayoutMatchHints(
+                    designSections = mapOf(
+                        "framed-vector" to DesignSectionHints(
+                            verticalBounds = null,
+                            isUndecoratedFrame = false,
+                            widthDp = glyphDp,
+                            heightDp = glyphDp,
+                            isVectorDrawing = true
+                        )
                     )
                 )
             )
@@ -471,7 +486,7 @@ class SizingConstraintRuleTest {
     }
 
     /**
-     * Verifies that FIXED dp dimensions respect configurable [ValidationContext.toleranceDp]
+     * Verifies that FIXED dp dimensions respect configurable `ValidationContext.toleranceDp`
      * on horizontal and vertical axes (FR-07, FR-08).
      */
     @ParameterizedTest(name = "FIXED expected={0}dp actual={1}dp tol={2}dp -> expectError={3}")
@@ -491,7 +506,7 @@ class SizingConstraintRuleTest {
         val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(expectedDp))))
         val compose = composeLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(actualDp))))
 
-        val diagnostics = rule.evaluate(figma, compose, ValidationContext(toleranceDp = toleranceDp))
+        val diagnostics = rule.evaluate(figma, compose, ValidationContext(run = RunScope(toleranceDp = toleranceDp)))
 
         if (expectError) {
             assertEquals(1, diagnostics.size)
@@ -1062,7 +1077,7 @@ class SizingConstraintRuleTest {
                 vertical = parseViewportSizingRule(composeVKind)
             )
         )
-        val context = ValidationContext(rootWidthDp = 390f, rootHeightDp = 844f)
+        val context = ValidationContext(run = RunScope(rootWidthDp = 390f, rootHeightDp = 844f))
             .withParent(IrValue.Known(LayoutDirection.VERTICAL))
 
         val diagnostics = rule.evaluate(figma, compose, context).filter {
@@ -1299,7 +1314,7 @@ class SizingConstraintRuleTest {
     fun `accepts a fixed Compose size equal to the measured size of a hugging design layer`(composeHeight: Float, findings: Int) {
         val figma = figmaLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.HUG)), id = "row")
         val compose = composeLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(composeHeight))))
-        val context = ValidationContext(matchHints = LayoutMatchHints(designBounds = mapOf("row" to DesignBounds(0f, 0f, 281f, 44f))))
+        val context = ValidationContext(run = RunScope(matchHints = LayoutMatchHints(designBounds = mapOf("row" to DesignBounds(0f, 0f, 281f, 44f)))))
 
         assertEquals(findings, rule.evaluate(figma, compose, context).size)
     }
@@ -1324,7 +1339,7 @@ class SizingConstraintRuleTest {
             maxLines = IrValue.Known(1),
             constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG))
         )
-        val context = ValidationContext(parentComposeTextPlacement = placement)
+        val context = ValidationContext(parent = ParentScope(composeTextPlacement = placement))
 
         assertEquals(findings, rule.evaluate(figma, compose, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
     }
@@ -1338,7 +1353,7 @@ class SizingConstraintRuleTest {
     fun `accepts a full Compose fill against a fixed design size equal to the parent space`(designWidth: Float, findings: Int) {
         val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(designWidth))))
         val compose = composeLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
-        val context = ValidationContext(parentDesignBounds = DesignBounds(24f, 501f, 351f, 771f))
+        val context = ValidationContext(parent = ParentScope(designBounds = DesignBounds(24f, 501f, 351f, 771f)))
 
         assertEquals(findings, rule.evaluate(figma, compose, context).size)
     }
@@ -1352,7 +1367,7 @@ class SizingConstraintRuleTest {
     fun `accepts a full Compose fill against a fixed design size equal to the Compose width`(designWidth: Float, findings: Int) {
         val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(designWidth))))
         val compose = composeLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
-        val context = ValidationContext(composeMaxWidthDp = 343f)
+        val context = ValidationContext(parent = ParentScope(composeMaxWidthDp = 343f))
 
         assertEquals(findings, rule.evaluate(figma, compose, context).size)
     }
@@ -1381,7 +1396,7 @@ class SizingConstraintRuleTest {
             constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.HUG))
         )
 
-        val diagnostics = rule.evaluate(figma, compose, ValidationContext(composeMaxWidthDp = 327f))
+        val diagnostics = rule.evaluate(figma, compose, ValidationContext(parent = ParentScope(composeMaxWidthDp = 327f)))
 
         assertEquals(findings, diagnostics.count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
     }
@@ -1404,9 +1419,11 @@ class SizingConstraintRuleTest {
             )
         )
         val context = ValidationContext(
-            parentDirection = IrValue.Known(LayoutDirection.HORIZONTAL),
-            parentDesignBounds = DesignBounds(771f, 43f, 1056f, 68f),
-            matchHints = LayoutMatchHints(designBounds = mapOf("3:10" to DesignBounds(814f, 44f, rightEdge, 66f)))
+            run = RunScope(matchHints = LayoutMatchHints(designBounds = mapOf("3:10" to DesignBounds(814f, 44f, rightEdge, 66f)))),
+            parent = ParentScope(
+                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                designBounds = DesignBounds(771f, 43f, 1056f, 68f)
+            )
         )
 
         assertEquals(findings, rule.evaluate(figma, compose, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
@@ -1474,7 +1491,7 @@ class SizingConstraintRuleTest {
     )
 
     private fun homeContext() = ValidationContext(
-        matchHints = LayoutMatchHints(designBounds = mapOf("home" to DesignBounds(2.5f, 2f, 21.5f, 22f)))
+        run = RunScope(matchHints = LayoutMatchHints(designBounds = mapOf("home" to DesignBounds(2.5f, 2f, 21.5f, 22f))))
     )
 
     /**
@@ -1500,7 +1517,7 @@ class SizingConstraintRuleTest {
 
         rule.evaluate(homeIcon, leafOfSize(LeafKind.IMAGE, width, height), context)
 
-        assertEquals(count, context.notCompared.values().size)
+        assertEquals(count, context.run.notCompared.values().size)
     }
 
     /**
@@ -1530,11 +1547,13 @@ class SizingConstraintRuleTest {
         )
         val compose = composeLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.FILL())))
         val context = ValidationContext(
-            parentDirection = IrValue.Known(LayoutDirection.VERTICAL),
-            parentSiblingCount = 2,
-            parentFigmaWeightCount = weightCount,
-            isLastFlowChild = isLastFlowChild,
-            parentIsScaffold = parentIsScaffold
+            parent = ParentScope(
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
+                siblingCount = 2,
+                figmaWeightCount = weightCount,
+                isScaffold = parentIsScaffold
+            ),
+            pair = PairScope(isLastFlowChild = isLastFlowChild)
         )
 
         val warnings = rule.evaluate(figma, compose, context).filter { it.ruleId == SizingConstraintRule.LAYOUT_WEIGHT_MISMATCH }

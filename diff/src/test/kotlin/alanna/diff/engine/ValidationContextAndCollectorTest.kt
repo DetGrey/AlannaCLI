@@ -26,12 +26,12 @@ class ValidationContextAndCollectorTest {
     @Test
     fun `ValidationContext uses 0_9dp default tolerance and preserves pre-diff warnings`() {
         val warning = PreDiffWarning.RedundantBoxWrapper(SourceLocation("Screen.kt", 12, 5))
-        val context = ValidationContext(preDiffWarnings = listOf(warning))
+        val context = ValidationContext(run = RunScope(preDiffWarnings = listOf(warning)))
 
-        assertEquals(0.9f, context.toleranceDp)
-        assertEquals(listOf(warning), context.preDiffWarnings)
-        assertEquals(IrValue.Absent, context.parentDirection)
-        assertTrue(context.nodePath.isEmpty())
+        assertEquals(0.9f, context.run.toleranceDp)
+        assertEquals(listOf(warning), context.run.preDiffWarnings)
+        assertEquals(IrValue.Absent, context.parent.direction)
+        assertTrue(context.parent.nodePath.isEmpty())
     }
 
     /**
@@ -41,7 +41,7 @@ class ValidationContextAndCollectorTest {
     @ValueSource(floats = [-0.1f, -5.0f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY])
     fun `ValidationContext rejects negative or non-finite toleranceDp`(invalidTolerance: Float) {
         assertFailsWith<IllegalArgumentException> {
-            ValidationContext(toleranceDp = invalidTolerance)
+            ValidationContext(run = RunScope(toleranceDp = invalidTolerance))
         }
     }
 
@@ -51,19 +51,19 @@ class ValidationContextAndCollectorTest {
      */
     @Test
     fun `withParent updates parentDirection and appends non-blank container labels`() {
-        val root = ValidationContext(toleranceDp = 0.5f)
+        val root = ValidationContext(run = RunScope(toleranceDp = 0.5f))
         val child = root.withParent(IrValue.Known(LayoutDirection.VERTICAL), "HeaderColumn", siblingCount = 3)
         val nested = child.withParent(IrValue.Unknown("No Auto Layout"), null)
 
-        assertEquals(IrValue.Absent, root.parentDirection)
-        assertEquals(null, root.parentSiblingCount)
-        assertEquals(IrValue.Known(LayoutDirection.VERTICAL), child.parentDirection)
-        assertEquals(listOf("HeaderColumn"), child.nodePath)
-        assertEquals(3, child.parentSiblingCount)
-        assertEquals(IrValue.Unknown("No Auto Layout"), nested.parentDirection)
-        assertEquals(listOf("HeaderColumn"), nested.nodePath)
-        assertEquals(null, nested.parentSiblingCount)
-        assertEquals(0.5f, nested.toleranceDp)
+        assertEquals(IrValue.Absent, root.parent.direction)
+        assertEquals(null, root.parent.siblingCount)
+        assertEquals(IrValue.Known(LayoutDirection.VERTICAL), child.parent.direction)
+        assertEquals(listOf("HeaderColumn"), child.parent.nodePath)
+        assertEquals(3, child.parent.siblingCount)
+        assertEquals(IrValue.Unknown("No Auto Layout"), nested.parent.direction)
+        assertEquals(listOf("HeaderColumn"), nested.parent.nodePath)
+        assertEquals(null, nested.parent.siblingCount)
+        assertEquals(0.5f, nested.run.toleranceDp)
     }
 
     /**
@@ -72,7 +72,7 @@ class ValidationContextAndCollectorTest {
     @Test
     fun `ValidationContext rejects negative parentSiblingCount`() {
         assertFailsWith<IllegalArgumentException> {
-            ValidationContext(parentSiblingCount = -1)
+            ValidationContext(parent = ParentScope(siblingCount = -1))
         }
     }
 
@@ -96,7 +96,7 @@ class ValidationContextAndCollectorTest {
         toleranceDp: Float,
         expectedWithin: Boolean
     ) {
-        val context = ValidationContext(toleranceDp = toleranceDp)
+        val context = ValidationContext(run = RunScope(toleranceDp = toleranceDp))
         assertEquals(expectedWithin, context.isWithinTolerance(expectedDp, actualDp))
     }
 
@@ -105,10 +105,10 @@ class ValidationContextAndCollectorTest {
      */
     @Test
     fun `isWithinTolerance returns false for non-finite measurements`() {
-        val context = ValidationContext(toleranceDp = 1.0f)
+        val context = ValidationContext(run = RunScope(toleranceDp = 1.0f))
         assertFalse(context.isWithinTolerance(Float.NaN, 16f))
         assertFalse(context.isWithinTolerance(16f, Float.POSITIVE_INFINITY))
-        assertTrue(ValidationContext(toleranceDp = 0f).isWithinTolerance(0f, 0f))
+        assertTrue(ValidationContext(run = RunScope(toleranceDp = 0f)).isWithinTolerance(0f, 0f))
     }
 
     /**
@@ -290,7 +290,7 @@ class ValidationContextAndCollectorTest {
         assertEquals(null, comparison)
         assertEquals(
             listOf(NotComparedValue("spacing", "Spacing comes from a parameter", SourceLocation("Card.kt", 8, 5), "1:1", "Card")),
-            context.notCompared.values()
+            context.run.notCompared.values()
         )
     }
 
@@ -306,6 +306,6 @@ class ValidationContextAndCollectorTest {
 
         context.compareOrNote("spacing", node, node, IrValue.Known(8f), composeValue)
 
-        assertTrue(context.notCompared.values().isEmpty())
+        assertTrue(context.run.notCompared.values().isEmpty())
     }
 }

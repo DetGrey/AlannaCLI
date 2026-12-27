@@ -713,7 +713,7 @@ class StyleTokenRuleTest {
         assertTrue(diagnostics.isEmpty())
         assertEquals(
             listOf("Theme color 'primary' could not be resolved"),
-            context.notCompared.values().filter { it.property == "text color" }.map { it.reason }
+            context.run.notCompared.values().filter { it.property == "text color" }.map { it.reason }
         )
     }
 
@@ -742,6 +742,6 @@ class StyleTokenRuleTest {
         val diagnostics = rule.evaluate(figma, composeContainer(), context)
 
         assertTrue(diagnostics.isEmpty())
-        assertTrue(context.notCompared.values().none { it.property == "corner radius" })
+        assertTrue(context.run.notCompared.values().none { it.property == "corner radius" })
     }
 }

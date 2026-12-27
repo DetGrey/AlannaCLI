@@ -49,13 +49,15 @@ class CentredInsetTest {
 
     /** Context with the 24dp icon placed [iconStart] from the left edge of the 44dp frame. */
     private fun context(iconStart: Float = INSET_DP) = ValidationContext(
-        parentDirection = IrValue.Known(LayoutDirection.HORIZONTAL),
-        matchHints = LayoutMatchHints(
-            designBounds = mapOf(
-                "frame" to DesignBounds(0f, 0f, FRAME_DP, FRAME_DP),
-                "icon" to DesignBounds(iconStart, INSET_DP, iconStart + ICON_DP, INSET_DP + ICON_DP)
+        run = RunScope(
+            matchHints = LayoutMatchHints(
+                designBounds = mapOf(
+                    "frame" to DesignBounds(0f, 0f, FRAME_DP, FRAME_DP),
+                    "icon" to DesignBounds(iconStart, INSET_DP, iconStart + ICON_DP, INSET_DP + ICON_DP)
+                )
             )
-        )
+        ),
+        parent = ParentScope(direction = IrValue.Known(LayoutDirection.HORIZONTAL))
     )
 
     private fun paddingAfter(compose: ContainerNode, context: ValidationContext = context()): PaddingValues? =
@@ -94,7 +96,7 @@ class CentredInsetTest {
 
         CentredInset.remove(design, weighted, context)
 
-        assertEquals(listOf("start and end padding"), context.notCompared.values().map { it.property })
+        assertEquals(listOf("start and end padding"), context.run.notCompared.values().map { it.property })
     }
 
     /** The icon lies 2dp from the start and 18dp from the end, so it is not centred in the design. */
