@@ -733,4 +733,54 @@ class WrapperFoldingTest {
         val edgeColumn = column.copy(children = listOf(paddedBio, email))
         assertSame(edgeColumn, foldComposeTextMainAxisMargins(edgeColumn))
     }
+
+    /**
+     * A vertical Figma tab row containing `[Tab group, Divider]` unwraps to the tabs inside the
+     * group when paired with a Material 3 tab row, which draws the bottom divider automatically.
+     */
+    @Test
+    fun `folds vertical tab row group and trailing divider for Material 3 tab rows`() {
+        val tab1 = linear(LayoutDirection.VERTICAL, null, TextNode("All", IrValue.Known(14f)))
+        val tab2 = linear(LayoutDirection.VERTICAL, null, TextNode("Saved", IrValue.Known(14f)))
+        val tabGroup = ContainerNode(
+            direction = IrValue.Unknown("No Auto Layout"),
+            children = listOf(tab1, tab2)
+        )
+        val divider = linear(LayoutDirection.VERTICAL, null, LeafNode(LeafKind.DIVIDER))
+        val figmaTabRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            style = StyleProperties(background = shellPaint),
+            children = listOf(tabGroup, divider)
+        )
+        val composeTabRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            role = ContainerRole.TAB_ROW,
+            children = listOf(tab1, tab2)
+        )
+
+        val folded = assertIs<ContainerNode>(unwrapOrFoldFigmaWrapper(figmaTabRow, composeTabRow))
+
+        assertEquals(listOf<LayoutNode>(tab1, tab2), folded.children)
+        assertEquals(shellPaint, folded.style.background)
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), folded.direction)
+    }
+
+    /**
+     * A regular horizontal `Row` must not drop a trailing divider in Figma, so a forgotten
+     * `HorizontalDivider` is still reported.
+     */
+    @Test
+    fun `keeps group and divider intact for non-TabRow containers`() {
+        val item = linear(LayoutDirection.VERTICAL, null, TextNode("Item", IrValue.Known(14f)))
+        val group = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(item))
+        val divider = LeafNode(LeafKind.DIVIDER)
+        val figmaColumn = linear(LayoutDirection.VERTICAL, null, group, divider)
+        val composeRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            children = listOf(item)
+        )
+
+        assertSame(figmaColumn, unwrapOrFoldFigmaWrapper(figmaColumn, composeRow))
+    }
 }

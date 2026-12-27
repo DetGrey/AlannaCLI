@@ -3,6 +3,7 @@ package alanna.compose.parser.handlers
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.knownValue
@@ -91,6 +92,7 @@ class TabHandlerTest {
         """)
 
         assertEquals(calleeName, row.name)
+        assertEquals(ContainerRole.TAB_ROW, row.role)
         assertEquals(listOf(1f, 1f), row.children.map { it.constraints.weight.knownValue()?.value?.knownValue() })
     }
 
@@ -112,6 +114,7 @@ class TabHandlerTest {
         """)
 
         assertEquals(calleeName, row.name)
+        assertEquals(ContainerRole.TAB_ROW, row.role)
         assertEquals(listOf<Float?>(null, null), row.children.map { it.constraints.weight.knownValue()?.value?.knownValue() })
         assertEquals(16f to 16f, row.padding.knownValue()?.let { it.startDp to it.endDp })
     }

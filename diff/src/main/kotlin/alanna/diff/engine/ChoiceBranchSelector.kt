@@ -259,10 +259,16 @@ class ChoiceBranchSelector(
         remainingFigma: List<LayoutNode>,
         hasEmptyAlternative: Boolean
     ): Int {
-        // Prevent an unrelated optional container branch (e.g. a closed modal or selection-mode bar)
-        // from stealing remainingFigma[0] when it lacks match evidence, or when it has no semantic
-        // overlap with remainingFigma[0] and the next required Compose sibling fits better.
+        // Prevent an unrelated optional container branch (e.g. a closed modal, padded divider, or
+        // selection-mode bar) from stealing remainingFigma[0] when it lacks match evidence, or when
+        // it has no semantic overlap with remainingFigma[0] and the next required Compose sibling fits.
         if (hasEmptyAlternative && branch.nodes.isNotEmpty() && branch.nodes.all { it is ContainerNode }) {
+            if (remainingFigma.isNotEmpty() &&
+                branch.nodes.all { isPureDividerWrapper(it) } &&
+                !isDividerNode(remainingFigma.first())
+            ) {
+                return UNRELATED_OPTIONAL_CONTAINER_SCORE
+            }
             if (!hasContainerBranchSemanticEvidence(branch.nodes, remainingFigma)) {
                 return UNRELATED_OPTIONAL_CONTAINER_SCORE
             }
@@ -286,7 +292,15 @@ class ChoiceBranchSelector(
         val spliced = branch.nodes.take(MAX_COMPARISON_WINDOW) + lookaheadSiblings
         val windowSize = maxOf(spliced.size, remainingFigma.size)
             .coerceAtMost(MAX_COMPARISON_WINDOW)
-        return scorer.scoreSequence(remainingFigma, spliced, maxWindow = windowSize)
+        val sequenceScore = scorer.scoreSequence(remainingFigma, spliced, maxWindow = windowSize)
+        if (!hasEmptyAlternative && branch.nodes.isNotEmpty() && remainingFigma.isNotEmpty()) {
+            val figmaSignals = scorer.collectSubtreeSignals(remainingFigma.take(MAX_COMPARISON_WINDOW))
+            if (figmaSignals.hasAnySignal) {
+                return sequenceScore +
+                    scorer.scoreSemanticSubtreeOverlap(branch.nodes, figmaSignals) * COMPETING_BRANCH_SEMANTIC_MULTIPLIER
+            }
+        }
+        return sequenceScore
     }
 
     /**
@@ -335,5 +349,6 @@ class ChoiceBranchSelector(
         private const val LOADING_BRANCH_PENALTY: Int = -500
         private const val CONTENTLESS_SKELETON_PENALTY: Int = -250
         private const val UNRELATED_OPTIONAL_CONTAINER_SCORE: Int = -1000
+        private const val COMPETING_BRANCH_SEMANTIC_MULTIPLIER: Int = 2
     }
 }

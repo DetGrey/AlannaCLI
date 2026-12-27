@@ -84,25 +84,38 @@ class RepeatNodeMatcher(
             return RepeatMatchResult(matchedGroups = emptyList(), consumedFigmaCount = 0)
         }
 
-        val templateSize = template.size
+        val baseTemplate = if (template.size >= 2 && template.last().isOptional && isDividerNode(template.last())) {
+            template.dropLast(1)
+        } else {
+            null
+        }
 
         val matchedGroups = mutableListOf<List<LayoutNode>>()
         var cursor = 0
 
         while (matchedGroups.size < maxIterations) {
             val remainingCount = remainingFigma.size - cursor
-            // Ensure enough Figma nodes remain for one full template iteration plus required trailing siblings
-            if (remainingCount < templateSize + requiredTrailingSlots) break
-
-            val candidateGroup = remainingFigma.subList(cursor, cursor + templateSize)
-            if (!isCompatibleGroup(candidateGroup, template, matchHints)) break
-            if (isMarginWrappedOptionalSection(candidateGroup.first(), template.first(), nextOptionalSibling, matchHints)) break
+            // Ensure enough Figma nodes remain for one template iteration (with or without an optional
+            // trailing divider) plus required trailing siblings.
+            val activeTemplate = when {
+                remainingCount >= template.size + requiredTrailingSlots &&
+                    isCompatibleGroup(remainingFigma.subList(cursor, cursor + template.size), template, matchHints) ->
+                    template
+                baseTemplate != null &&
+                    remainingCount >= baseTemplate.size + requiredTrailingSlots &&
+                    isCompatibleGroup(remainingFigma.subList(cursor, cursor + baseTemplate.size), baseTemplate, matchHints) ->
+                    baseTemplate
+                else -> break
+            }
+            val activeSize = activeTemplate.size
+            val candidateGroup = remainingFigma.subList(cursor, cursor + activeSize)
+            if (isMarginWrappedOptionalSection(candidateGroup.first(), activeTemplate.first(), nextOptionalSibling, matchHints)) break
 
             // Stop when the next trailing sibling matches this position strictly better than the loop template
             if (nextRequiredSibling != null
                 && matchesFollowingSiblingBetter(
                     candidateGroup.first(),
-                    template.first(),
+                    activeTemplate.first(),
                     nextRequiredSibling,
                     matchHints
                 )
@@ -112,18 +125,18 @@ class RepeatNodeMatcher(
             // An optional section right after the loop, e.g. `if (staples.isNotEmpty()) item { Staples() }`,
             // reserves no design slot. It can still own the last design node the loop could take.
             if (nextRequiredSibling == null && nextOptionalSibling != null &&
-                isLastCompatibleGroup(remainingFigma, cursor + templateSize, template, matchHints) &&
-                fitsOptionalSiblingBetter(candidateGroup.first(), template.first(), nextOptionalSibling, matchHints)
+                isLastCompatibleGroup(remainingFigma, cursor + activeSize, baseTemplate ?: template, matchHints) &&
+                fitsOptionalSiblingBetter(candidateGroup.first(), activeTemplate.first(), nextOptionalSibling, matchHints)
             ) {
                 break
             }
 
             val normalizedGroup = candidateGroup.mapIndexed { index, figmaNode ->
-                val effectiveTemplate = foldSingleChildComposeContainer(template[index], figmaNode, matchHints)
+                val effectiveTemplate = foldSingleChildComposeContainer(activeTemplate[index], figmaNode, matchHints)
                 unwrapOrFoldFigmaWrapper(figmaNode, effectiveTemplate, matchHints)
             }
             matchedGroups.add(normalizedGroup)
-            cursor += templateSize
+            cursor += activeSize
         }
 
         return RepeatMatchResult(
@@ -227,21 +240,24 @@ class RepeatNodeMatcher(
             if (region != null && region != matchHints.compose.navigationRegion(templateNode)) return false
             val effectiveTemplate = foldSingleChildComposeContainer(templateNode, figmaGroup[i], matchHints)
             val effectiveFigma = unwrapOrFoldFigmaWrapper(figmaGroup[i], effectiveTemplate, matchHints)
-            if (!scorer.isStructurallyCompatible(effectiveFigma, effectiveTemplate)) {
+            if (isDividerNode(effectiveTemplate) && isDividerNode(effectiveFigma)) {
+                continue
+            }
+            if (isPureDividerWrapper(effectiveFigma) && !isDividerNode(effectiveTemplate)) {
                 return false
             }
-            if (isPureDividerWrapper(effectiveFigma) && !isPureDividerWrapper(effectiveTemplate)) {
+            if (isDividerNode(effectiveTemplate) &&
+                effectiveFigma is ContainerNode &&
+                !isPureDividerWrapper(effectiveFigma) &&
+                (effectiveFigma.children.singleOrNull() as? LeafNode)?.kind != LeafKind.GENERIC
+            ) {
+                return false
+            }
+            if (!scorer.isStructurallyCompatible(effectiveFigma, effectiveTemplate)) {
                 return false
             }
         }
         return true
-    }
-
-    /** Returns true when [node] is a container whose only child is a divider leaf. */
-    private fun isPureDividerWrapper(node: LayoutNode): Boolean {
-        val container = node as? ContainerNode ?: return false
-        val sole = container.children.singleOrNull() as? LeafNode ?: return false
-        return sole.kind == LeafKind.DIVIDER
     }
 
     /**

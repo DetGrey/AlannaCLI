@@ -230,4 +230,33 @@ class RepeatNodeMatcherTest {
 
         assertEquals(expectedConsumed, result.consumedFigmaCount)
     }
+
+    /**
+     * A loop whose template ends with an optional divider matches `[item, divider]` when a divider
+     * is present and `item` when the divider is omitted (such as on the final item or when Figma
+     * omits dividers between rows).
+     */
+    @Test
+    fun `matches repeat iterations when optional trailing divider is omitted on final item`() {
+        val row = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(TextNode("Meal", IrValue.Known(16f)))
+        )
+        val dividerWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            isOptional = true,
+            children = listOf(LeafNode(kind = LeafKind.DIVIDER))
+        )
+        val figmaDivider = LeafNode(kind = LeafKind.DIVIDER)
+
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(row, dividerWrapper)),
+            remainingFigma = listOf(row, figmaDivider, row, row),
+            followingCompose = emptyList()
+        )
+
+        assertEquals(3, result.matchedGroups.size)
+        assertEquals(listOf(2, 1, 1), result.matchedGroups.map { it.size })
+        assertEquals(4, result.consumedFigmaCount)
+    }
 }

@@ -813,7 +813,12 @@ object NodeSimilarityScorer {
                 total += UNMATCHED_NODE_PENALTY
             }
         }
-        total += (figmaWindow - pairedCount) * UNMATCHED_NODE_PENALTY
+        // A RepeatNode can consume multiple Figma siblings, so leftover Figma nodes are not penalized
+        // as unmatched when a repeat is present in the Compose window.
+        val hasRepeatInCompose = (0 until composeWindow).any { composeNodes[it] is RepeatNode }
+        if (!hasRepeatInCompose) {
+            total += (figmaWindow - pairedCount) * UNMATCHED_NODE_PENALTY
+        }
         return total
     }
 

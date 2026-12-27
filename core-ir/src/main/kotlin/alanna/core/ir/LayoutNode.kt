@@ -101,7 +101,10 @@ enum class ContainerRole {
     TOP_APP_BAR,
 
     /** A screen scaffold that places the top bar, content and bottom bar. */
-    SCAFFOLD
+    SCAFFOLD,
+
+    /** A horizontal tab bar that draws its own indicator and bottom divider. */
+    TAB_ROW
 }
 
 /**

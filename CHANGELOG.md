@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The gap between text and icons in an empty text field is now unknown instead of 0dp.
 - The text of a text field with a trailing icon now fills the free width, so a `SPACE_BETWEEN` design is accepted.
 - `TopologyRule` no longer compares the vertical alignment of a weighted `Column` in a `Row` when both design and code are only as tall as their content.
+- Material 3 tab rows (`ContainerRole.TAB_ROW`) now unwrap a vertical Figma shell containing `[group, divider]` so the tabs inside the group align directly with Compose tabs and loops without false `TOPOLOGY_DIRECTION_MISMATCH` or missing-divider errors.
+- `RepeatNodeMatcher` now supports loops whose template ends with an optional divider (`if (i < lastIndex) HorizontalDivider()`), matching `[item, divider]` when a divider is present and `[item]` when omitted (still reporting one `EXTRA_NODE_WARNING` when a divider is absent across all 2+ iterations).
+- `NodeSimilarityScorer.scoreSequence` no longer penalizes trailing Figma siblings as unmatched when a `RepeatNode` is present in the Compose lookahead window, and `ChoiceBranchSelector` weights semantic text overlap directly when ranking competing non-empty branches in a container.
 
 ## [0.9.0] - 2026-12-21
 

@@ -506,4 +506,97 @@ class ChoiceBranchSelectorTest {
 
         assertEquals(contentBranch, selected)
     }
+
+    /**
+     * An optional padded divider wrapper must not steal a non-divider content row in Figma.
+     */
+    @Test
+    fun `skips optional padded divider wrapper when leading Figma node is a content row`() {
+        val dividerWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            children = listOf(LeafNode(kind = LeafKind.DIVIDER))
+        )
+        val mealRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(text("Lunch"), text("12:00"))
+        )
+        val choice = ChoiceNode(
+            branches = listOf(ChoiceBranch(listOf(dividerWrapper)), ChoiceBranch(emptyList())),
+            isOptional = true
+        )
+
+        val selected = selector.selectInContainer(
+            choice = choice,
+            followingCompose = listOf(mealRow),
+            remainingFigma = listOf(mealRow)
+        )
+
+        assertTrue(selected.nodes.isEmpty())
+    }
+
+    /**
+     * An optional selection-mode bar with static labels that do not match the leading design item
+     * yields to the empty branch when followed by a RepeatNode matching the design items.
+     */
+    @Test
+    fun `skips optional static-label bar before a RepeatNode matching Figma rows`() {
+        val selectionBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(text("All"), text("Cancel"))
+        )
+        val repeatRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(text("dynamicItem"))
+        )
+        val figmaRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(text("Water plants"), LeafNode(kind = LeafKind.IMAGE))
+        )
+        val choice = ChoiceNode(
+            branches = listOf(ChoiceBranch(listOf(selectionBar)), ChoiceBranch(emptyList())),
+            isOptional = true
+        )
+
+        val selected = selector.selectInContainer(
+            choice = choice,
+            followingCompose = listOf(RepeatNode(nodes = listOf(repeatRow))),
+            remainingFigma = listOf(figmaRow, figmaRow, figmaRow)
+        )
+
+        assertTrue(selected.nodes.isEmpty())
+    }
+
+    /**
+     * Between two non-empty branches in a container, semantic text overlap inside the branch
+     * picks the matching branch even when the other branch has more direct nodes.
+     */
+    @Test
+    fun `prefers non-empty branch with matching text over longer competing branch in container`() {
+        val emptyDayBranch = ChoiceBranch(
+            nodes = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                    children = listOf(text("dynamicDay"), text("No meal planned"))
+                )
+            )
+        )
+        val plannedDayBranch = ChoiceBranch(
+            nodes = listOf(
+                text("dynamicDay"),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    children = listOf(RepeatNode(nodes = listOf(text("dynamicMeal"))))
+                )
+            )
+        )
+        val figmaChildren = listOf(text("WED 16"), text("No meal planned"))
+
+        val selected = selector.selectInContainer(
+            choice = ChoiceNode(branches = listOf(emptyDayBranch, plannedDayBranch)),
+            followingCompose = emptyList(),
+            remainingFigma = figmaChildren
+        )
+
+        assertEquals(emptyDayBranch, selected)
+    }
 }

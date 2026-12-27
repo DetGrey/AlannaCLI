@@ -33,6 +33,17 @@ private const val MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH: Int = 2
 private const val MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH: Int = 2
 private const val MAX_OPTICAL_ICON_PADDING_DP: Float = 6f
 
+/** Returns true when [node] is a container whose only child is a divider leaf. */
+internal fun isPureDividerWrapper(node: LayoutNode): Boolean {
+    val container = node as? ContainerNode ?: return false
+    val sole = container.children.singleOrNull() as? LeafNode ?: return false
+    return sole.kind == LeafKind.DIVIDER
+}
+
+/** Returns true when [node] is a divider leaf or a container wrapping only a divider leaf. */
+internal fun isDividerNode(node: LayoutNode): Boolean =
+    (node is LeafNode && node.kind == LeafKind.DIVIDER) || isPureDividerWrapper(node)
+
 /**
  * Folds single-child undecorated Compose `STACK` wrappers that only add main-axis padding around a
  * [TextNode] (for example `Text(Modifier.padding(top = 4.dp))` inside a `Column`) into the parent
@@ -111,8 +122,45 @@ internal fun unwrapOrFoldFigmaWrapper(
 ): LayoutNode = when (compose) {
     is TextNode, is LeafNode -> unwrapUnstyledFigmaLeafWrapper(figma, compose, matchHints)
     is ContainerNode -> projectNavigationRow(figma, compose, matchHints)
+        ?: foldTabRowGroupAndDivider(figma, compose)
         ?: foldSingleChildFigmaContainer(figma, compose, matchHints)
     else -> figma
+}
+
+/**
+ * Unwraps a vertical Figma tab-row shell whose children are `[group, divider]` when compared
+ * against a Material 3 tab row (`TabRow`, `PrimaryTabRow`, `ScrollableTabRow`, etc.), because
+ * Material 3 draws the bottom divider automatically via its default `divider` slot.
+ *
+ * Keeps the outer shell's visual style, padding, and constraints while exposing the tab items
+ * inside the undecorated group container so loops and tabs align directly.
+ */
+private fun foldTabRowGroupAndDivider(
+    figma: LayoutNode,
+    compose: ContainerNode
+): ContainerNode? {
+    if (compose.role != ContainerRole.TAB_ROW) return null
+    val shell = figma as? ContainerNode ?: return null
+    if (shell.direction.knownValue() != LayoutDirection.VERTICAL) return null
+    if (shell.children.size != 2) return null
+    val group = shell.children[0] as? ContainerNode ?: return null
+    if (!isDividerNode(shell.children[1])) return null
+    if (group.children.isEmpty() || group.style != StyleProperties() || !group.padding.isAbsentOrZero()) return null
+    val groupDirection = group.direction.knownValue()
+    if (groupDirection != null && groupDirection != LayoutDirection.HORIZONTAL) return null
+    val effectiveAlignment = if (groupDirection == LayoutDirection.HORIZONTAL) {
+        group.alignment
+    } else {
+        Alignment(
+            primary = IrValue.Unknown("Tab group has no Auto Layout alignment"),
+            counter = IrValue.Unknown("Tab group has no Auto Layout alignment")
+        )
+    }
+    return shell.copy(
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        alignment = effectiveAlignment,
+        children = group.children
+    )
 }
 
 /**

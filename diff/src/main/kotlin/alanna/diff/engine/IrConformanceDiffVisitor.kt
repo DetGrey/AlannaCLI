@@ -1057,6 +1057,17 @@ class IrConformanceDiffVisitor(
                 )
             }
 
+            if (repeat.nodes.size >= 2 &&
+                repeat.nodes.last().isOptional &&
+                isDividerNode(repeat.nodes.last()) &&
+                matchedGroups.size >= 2 &&
+                matchedGroups.all { it.size < repeat.nodes.size }
+            ) {
+                val extraDivider = repeat.nodes.last()
+                val leaf = (extraDivider as? ContainerNode)?.children?.singleOrNull() ?: extraDivider
+                collector.add(buildExtraNode(parentFigma, leaf))
+            }
+
             val seenKeys = LinkedHashSet<DiagnosticCollector.DiagnosticKey>()
             for (groupIndex in matchedGroups.indices.reversed()) {
                 val group = matchedGroups[groupIndex]
@@ -1066,10 +1077,9 @@ class IrConformanceDiffVisitor(
                     pending.addLast {
                         collector.addAllDeduplicated(iterationCollector.diagnostics(), seenKeys)
                     }
-                    val template = repeat.nodes.listIterator(repeat.nodes.size)
-                    while (template.hasPrevious()) {
-                        val node = template.previous()
-                        schedulePair(group[template.nextIndex()], node, context, iterationCollector)
+                    val pairCount = minOf(group.size, repeat.nodes.size)
+                    for (index in (pairCount - 1) downTo 0) {
+                        schedulePair(group[index], repeat.nodes[index], context, iterationCollector)
                     }
                 }
             }
