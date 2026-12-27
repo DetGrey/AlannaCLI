@@ -1004,6 +1004,11 @@ class SizingConstraintRule(
         if (siblingCount <= 1 || figmaWeightValue !is IrValue.Known || composeWeightValue != IrValue.Absent) {
             return
         }
+        // In Compose, unconditional FILL on the sole filling child at the end of a linear container
+        // (or inside a Scaffold content slot) fills the remaining space just like Modifier.weight(1f).
+        if (context.parentFigmaWeightCount <= 1 && (context.isLastFlowChild || context.parentIsScaffold)) {
+            return
+        }
 
         val primaryAxis = primaryAxisFor(context.parentDirection) ?: return
         val explicitPrimarySizing = primaryAxis.select(compose).knownValue() as? SizingRule.FILL ?: return

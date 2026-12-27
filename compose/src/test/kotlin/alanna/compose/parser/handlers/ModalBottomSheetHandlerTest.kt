@@ -8,6 +8,8 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import org.jetbrains.kotlin.psi.KtBlockExpression
@@ -38,18 +40,30 @@ class ModalBottomSheetHandlerTest {
         assertEquals(IrValue.Known(LayoutDirection.VERTICAL), sheet.direction)
     }
 
-    /** The trailing lambda's content becomes the sheet's children. */
+    /** The default drag handle precedes the trailing lambda's content as an optional control leaf. */
     @Test
-    fun `keeps the sheet content as children`(psi: PsiTestEnvironment) {
+    fun `emits optional default drag handle before sheet content`(psi: PsiTestEnvironment) {
         val sheet = handle(psi, "ModalBottomSheet(onDismissRequest = {}) { Text(\"Edit\") }")
+
+        assertEquals(2, sheet.children.size)
+        val dragHandle = assertIs<LeafNode>(sheet.children[0])
+        assertEquals(LeafKind.CONTROL, dragHandle.kind)
+        assertTrue(dragHandle.isOptional)
+        assertEquals(content, sheet.children[1])
+    }
+
+    /** Passing `dragHandle = null` omits the default drag handle leaf. */
+    @Test
+    fun `omits drag handle when dragHandle is explicitly null`(psi: PsiTestEnvironment) {
+        val sheet = handle(psi, "ModalBottomSheet(onDismissRequest = {}, dragHandle = null) { Text(\"Edit\") }")
 
         assertEquals(listOf<LayoutNode>(content), sheet.children)
     }
 
-    /** A sheet with no content gives an empty overlay instead of failing. */
+    /** A sheet with no content and `dragHandle = null` gives an empty overlay instead of failing. */
     @Test
-    fun `gives an empty overlay when the sheet has no content`(psi: PsiTestEnvironment) {
-        val sheet = handle(psi, "ModalBottomSheet(onDismissRequest = {})")
+    fun `gives an empty overlay when the sheet has no content and null dragHandle`(psi: PsiTestEnvironment) {
+        val sheet = handle(psi, "ModalBottomSheet(onDismissRequest = {}, dragHandle = null)")
 
         assertTrue(sheet.children.isEmpty())
     }

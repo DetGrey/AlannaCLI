@@ -529,4 +529,175 @@ class WrapperFoldingTest {
 
         assertEquals(if (imageFills) body.children else listOf(image, body), folded.children)
     }
+
+    /**
+     * An undecorated padded outer Figma wrapper around a styled horizontal component (such as
+     * `SearchBarWrapper(VERTICAL, padding=16dp) -> SearchBar(HORIZONTAL)`) folds onto the inner
+     * component with combined padding, while still letting differing padding be reported.
+     */
+    @Test
+    fun `folds undecorated padded outer Figma wrapper onto inner styled container with combined padding`() {
+        val innerBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = IrValue.Known(PaddingValues(startDp = 12f, endDp = 12f)),
+            style = StyleProperties(background = shellPaint),
+            children = listOf(LeafNode(LeafKind.ICON), TextNode("Search", IrValue.Known(16f)))
+        )
+        val outerWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            padding = IrValue.Known(PaddingValues(startDp = 16f, endDp = 16f, topDp = 8f, bottomDp = 8f)),
+            children = listOf(innerBar)
+        )
+        val composeBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = IrValue.Known(PaddingValues(startDp = 16f, endDp = 16f, topDp = 8f, bottomDp = 8f)),
+            style = StyleProperties(background = shellPaint),
+            children = listOf(LeafNode(LeafKind.ICON), TextNode("Search", IrValue.Known(16f)))
+        )
+
+        val folded = assertIs<ContainerNode>(foldSingleChildFigmaContainer(outerWrapper, composeBar))
+
+        assertEquals(IrValue.Known(LayoutDirection.HORIZONTAL), folded.direction)
+        assertEquals(shellPaint, folded.style.background)
+        val combined = assertIs<PaddingValues>(folded.padding.knownValue())
+        assertEquals(IrValue.Known(28f), combined.effectiveDp(PaddingEdge.START))
+        assertEquals(IrValue.Known(28f), combined.effectiveDp(PaddingEdge.END))
+        assertEquals(IrValue.Known(8f), combined.effectiveDp(PaddingEdge.TOP))
+        assertEquals(IrValue.Known(8f), combined.effectiveDp(PaddingEdge.BOTTOM))
+    }
+
+    /**
+     * A padded outer Figma wrapper is NOT folded when the inner component does not improve the
+     * direction match against Compose, e.g. `Frame(VERTICAL, padding=16) -> Field(HORIZONTAL)`
+     * paired with `ExposedDropdownMenuBox(STACK, padding=16) -> [Field, Menu]`.
+     */
+    @Test
+    fun `keeps padded outer Figma wrapper when folding does not improve direction match`() {
+        val figmaField = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = IrValue.Known(PaddingValues(startDp = 16f, endDp = 16f, topDp = 12f, bottomDp = 12f)),
+            style = StyleProperties(background = shellPaint),
+            children = listOf(TextNode("English", IrValue.Known(16f)), LeafNode(LeafKind.ICON))
+        )
+        val figmaWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            padding = IrValue.Known(PaddingValues(startDp = 16f, endDp = 16f)),
+            children = listOf(figmaField)
+        )
+        val composeField = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            style = StyleProperties(background = shellPaint),
+            children = listOf(TextNode("English", IrValue.Known(16f)), LeafNode(LeafKind.ICON))
+        )
+        val composeMenu = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            isOverlay = true,
+            isOptional = true,
+            children = listOf(TextNode("Danish", IrValue.Known(16f)))
+        )
+        val exposedDropdownBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            padding = IrValue.Known(PaddingValues(startDp = 16f, endDp = 16f)),
+            children = listOf(composeField, composeMenu)
+        )
+
+        assertSame(figmaWrapper, foldSingleChildFigmaContainer(figmaWrapper, exposedDropdownBox))
+    }
+
+    /**
+     * A styled plain layout container (such as `Box(Modifier.background(...))`) wrapping a single
+     * unstyled `Column(Modifier.padding(16.dp))` folds into one container with combined padding and
+     * the outer style, while preserving genuine two-layer Figma designs.
+     */
+    @Test
+    fun `folds styled Box wrapping unstyled padded Column into a single container`() {
+        val innerColumn = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            role = ContainerRole.LAYOUT,
+            padding = IrValue.Known(PaddingValues(topDp = 16f, bottomDp = 16f, startDp = 16f, endDp = 16f)),
+            children = listOf(TextNode("Title", IrValue.Known(16f)), TextNode("Subtitle", IrValue.Known(14f)))
+        )
+        val styledBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            role = ContainerRole.LAYOUT,
+            style = StyleProperties(background = shellPaint),
+            children = listOf(innerColumn)
+        )
+        val singleLayerDesign = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            style = StyleProperties(background = shellPaint),
+            padding = IrValue.Known(PaddingValues(topDp = 16f, bottomDp = 16f, startDp = 16f, endDp = 16f)),
+            children = listOf(TextNode("Title", IrValue.Known(16f)), TextNode("Subtitle", IrValue.Known(14f)))
+        )
+
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(styledBox, singleLayerDesign))
+
+        assertEquals(IrValue.Known(LayoutDirection.VERTICAL), folded.direction)
+        assertEquals(shellPaint, folded.style.background)
+        assertEquals(innerColumn.padding, folded.padding)
+        assertEquals(innerColumn.children, folded.children)
+    }
+
+    /**
+     * A 3-layer Design Kit structure (`SearchBarWrapper(pad=16/8) -> SearchBar(bg, pad=0) -> state-layer(pad=16)`)
+     * folds all the way through the `state-layer` even after inheriting wrapper padding on hop 1.
+     */
+    @Test
+    fun `folds state-layer inside styled component after folding padded outer Figma wrapper`() {
+        val stateLayer = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = IrValue.Known(PaddingValues(startDp = 16f, endDp = 16f)),
+            children = listOf(LeafNode(LeafKind.ICON), TextNode("Search", IrValue.Known(16f)))
+        )
+        val searchBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            style = StyleProperties(background = shellPaint),
+            children = listOf(stateLayer)
+        )
+        val wrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            padding = IrValue.Known(PaddingValues(startDp = 16f, endDp = 16f, topDp = 8f, bottomDp = 8f)),
+            children = listOf(searchBar)
+        )
+        val composeBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = IrValue.Known(PaddingValues(startDp = 16f, endDp = 16f, topDp = 8f, bottomDp = 8f)),
+            style = StyleProperties(background = shellPaint),
+            children = listOf(LeafNode(LeafKind.ICON), TextNode("Search", IrValue.Known(16f)))
+        )
+
+        val folded = assertIs<ContainerNode>(foldSingleChildFigmaContainer(wrapper, composeBar))
+
+        assertEquals(2, folded.children.size)
+        assertEquals(shellPaint, folded.style.background)
+    }
+
+    /**
+     * A styled `Box` wrapping a `Column` is NOT folded when the paired Figma container has a
+     * different direction (e.g. `HORIZONTAL`), avoiding mispaired inner rows.
+     */
+    @Test
+    fun `keeps styled Box wrapping Column unfolded when paired Figma container is HORIZONTAL`() {
+        val innerColumn = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            role = ContainerRole.LAYOUT,
+            children = listOf(TextNode("Title", IrValue.Known(16f)), TextNode("Subtitle", IrValue.Known(14f)))
+        )
+        val styledBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            role = ContainerRole.LAYOUT,
+            style = StyleProperties(background = shellPaint),
+            children = listOf(innerColumn)
+        )
+        val horizontalDesign = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(TextNode("Title", IrValue.Known(16f)), TextNode("Subtitle", IrValue.Known(14f)))
+        )
+
+        assertSame(styledBox, foldSingleChildComposeContainer(styledBox, horizontalDesign))
+    }
 }

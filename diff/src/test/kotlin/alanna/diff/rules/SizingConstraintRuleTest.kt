@@ -1502,6 +1502,44 @@ class SizingConstraintRuleTest {
 
         assertEquals(count, context.notCompared.values().size)
     }
+
+    /**
+     * Verifies that unconditional primary-axis `FILL` without `Modifier.weight(...)` is accepted
+     * when the node is the sole weighted Figma child and sits at the end of its parent or inside
+     * a `Scaffold`, while still warning when followed by other flow children or sharing weight.
+     */
+    @ParameterizedTest(name = "weightCount={0}, lastFlow={1}, scaffold={2} -> {3} warnings")
+    @CsvSource(
+        "1, true, false, 0",
+        "1, false, true, 0",
+        "1, false, false, 1",
+        "2, true, false, 1",
+        "2, true, true, 1"
+    )
+    fun `accepts primary-axis FILL without weight only for sole weighted last child or Scaffold`(
+        weightCount: Int,
+        isLastFlowChild: Boolean,
+        parentIsScaffold: Boolean,
+        expectedWarnings: Int
+    ) {
+        val figma = figmaLeaf(
+            SizingConstraints(
+                vertical = IrValue.Known(SizingRule.FILL()),
+                weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
+            )
+        )
+        val compose = composeLeaf(SizingConstraints(vertical = IrValue.Known(SizingRule.FILL())))
+        val context = ValidationContext(
+            parentDirection = IrValue.Known(LayoutDirection.VERTICAL),
+            parentSiblingCount = 2,
+            parentFigmaWeightCount = weightCount,
+            isLastFlowChild = isLastFlowChild,
+            parentIsScaffold = parentIsScaffold
+        )
+
+        val warnings = rule.evaluate(figma, compose, context).filter { it.ruleId == SizingConstraintRule.LAYOUT_WEIGHT_MISMATCH }
+        assertEquals(expectedWarnings, warnings.size)
+    }
 }
 
 private const val ICON_BOX_DP: Float = 24f

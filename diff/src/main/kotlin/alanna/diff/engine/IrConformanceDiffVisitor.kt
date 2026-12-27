@@ -890,6 +890,11 @@ class IrConformanceDiffVisitor(
                     parentDesignBounds = innerDesignBounds(parentFigma, context.matchHints),
                     parentDesignHeightOwnerId = designHeightOwnerId(parentFigma, context)
                 )
+            val figmaWeightCount = parentFigma.children.count { it.constraints.weight is IrValue.Known }
+            val parentIsScaffold = (parentCompose as? ContainerNode)?.role == ContainerRole.SCAFFOLD
+            val lastFlowStep = steps.lastOrNull { step ->
+                step is ChildAlignmentStep.MatchedPair && !step.compose.isOverlay && !step.figma.isOverlay
+            }
             val slotContext = childContext.copy(
                 parentComposeCentersTextVertically = parentCompose is ContainerNode &&
                     parentCompose.direction.knownValue() == LayoutDirection.HORIZONTAL &&
@@ -897,14 +902,19 @@ class IrConformanceDiffVisitor(
                 compareTextInSharedSlot = centeredTextSlot,
                 freePositionParent = FreePositionPlacement.parentFor(parentFigma, parentCompose, context.matchHints),
                 parentComposeTextPlacement = soleTextPlacement(parentCompose),
-                parentSurfaceBounds = context.loopItemSurface
+                parentSurfaceBounds = context.loopItemSurface,
+                parentFigmaWeightCount = figmaWeightCount,
+                parentIsScaffold = parentIsScaffold
             )
             val iterator = steps.listIterator(steps.size)
             while (iterator.hasPrevious()) {
                 when (val step = iterator.previous()) {
                     is ChildAlignmentStep.MatchedPair -> {
                         // A section of loose design layers carries its own bounds.
-                        val pairContext = step.designBounds?.let { slotContext.copy(sectionBounds = it) } ?: slotContext
+                        val pairContext = slotContext.copy(
+                            sectionBounds = step.designBounds ?: slotContext.sectionBounds,
+                            isLastFlowChild = step === lastFlowStep
+                        )
                         schedulePair(step.figma, step.compose, pairContext, collector)
                     }
                     is ChildAlignmentStep.GroupedContent -> pending.addLast {

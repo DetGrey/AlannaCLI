@@ -83,6 +83,9 @@ data class ValidationContext(
     val sectionBounds: DesignBounds? = null,
     val loopItemSurface: DesignBounds? = null,
     val parentSurfaceBounds: DesignBounds? = null,
+    val parentFigmaWeightCount: Int = 0,
+    val isLastFlowChild: Boolean = false,
+    val parentIsScaffold: Boolean = false,
     val notCompared: NotComparedCollector = NotComparedCollector()
 ) {
     init {
@@ -180,7 +183,10 @@ data class ValidationContext(
             sectionBounds = null,
             parentComposeTextPlacement = null,
             loopItemSurface = null,
-            parentSurfaceBounds = null
+            parentSurfaceBounds = null,
+            parentFigmaWeightCount = 0,
+            isLastFlowChild = false,
+            parentIsScaffold = false
         )
     }
 

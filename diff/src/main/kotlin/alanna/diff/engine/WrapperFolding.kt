@@ -338,15 +338,20 @@ internal fun foldSingleChildFigmaContainer(
     var current: ContainerNode = figma
     var depth = 0
     var foldedPaddedInner = false
+    var foldedPaddedOuter = false
+    var outerHadNoOwnPadding = false
     while (depth < MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH && current.children.size == 1) {
         val rawInner = current.children.single() as? ContainerNode ?: break
         val inner = stripDesignShadowLayers(rawInner, matchHints)
-        val outerHasNoPadding = current.padding.isAbsentOrZero()
+        val outerHasNoPadding = current.padding.isAbsentOrZero() || outerHadNoOwnPadding
         val isNeutralInner = isNeutralInnerContainer(inner, matchHints)
         val isPaddedStateLayer = !isNeutralInner && outerHasNoPadding && isUndecoratedInnerContainer(inner, matchHints)
         current = when {
             (isNeutralInner || isPaddedStateLayer) && inner.direction is IrValue.Known -> {
-                if (isPaddedStateLayer) foldedPaddedInner = true
+                if (isPaddedStateLayer) {
+                    foldedPaddedInner = true
+                    outerHadNoOwnPadding = false
+                }
                 // Keep outer styling and constraints while combining padding and promoting inner flow/children.
                 current.copy(
                     direction = inner.direction,
@@ -362,10 +367,21 @@ internal fun foldSingleChildFigmaContainer(
                     flow = inner.flow
                 )
             }
-            isNeutralInnerContainer(current, matchHints) && !current.isOverlay &&
+            (isNeutralInnerContainer(current, matchHints) ||
+                isPaddedOuterAroundStyledComponent(current, inner, effectiveCompose, matchHints)) &&
+                !current.isOverlay &&
                 !inner.isOverlay && !inner.isScrollable && inner.direction is IrValue.Known -> {
-                // Promote a styled/padded inner container through a purely structural outer wrapper.
+                // Promote a styled/padded inner container through a structural outer wrapper,
+                // combining any outer wrapper padding onto the promoted inner container.
+                val combinedPadding = if (current.padding.isAbsentOrZero()) {
+                    inner.padding
+                } else {
+                    foldedPaddedOuter = true
+                    outerHadNoOwnPadding = inner.padding.isAbsentOrZero()
+                    current.padding.mergeWith(inner.padding, "Folded wrapper padding is unknown")
+                }
                 inner.copy(
+                    padding = combinedPadding,
                     children = stripChildDesignShadowLayers(inner.children, matchHints),
                     constraints = mergeFoldedWrapperConstraints(outer = current.constraints, inner = inner.constraints)
                 )
@@ -380,6 +396,10 @@ internal fun foldSingleChildFigmaContainer(
     val directionImproved = composeDir != null &&
         figma.direction.knownValue() != composeDir &&
         current.direction.knownValue() == composeDir
+    // A padded outer wrapper only folds when the promoted inner container actually improves the
+    // direction match (e.g. VERTICAL SearchBarWrapper -> HORIZONTAL SearchBar), so two-layer
+    // containers such as ExposedDropdownMenuBox (STACK) stay intact.
+    if (foldedPaddedOuter) return if (directionImproved) current else figma
     val childrenExpanded = current.children.size > 1 &&
         (visualCompose.size > 1 || visualCompose.any { it is RepeatNode })
     // Only expose a single leaf/text child when folding a padded state-layer (e.g. Button -> State-layer -> Text);
@@ -444,7 +464,7 @@ internal fun foldSingleChildComposeContainer(
             ?: break
         val inner = slotContent(current, sole, figma, isTopAppBarSlot) ?: break
         val folded = when {
-            isMaterialSurfaceWithLayoutBody(current, inner) -> {
+            isStyledContainerWithLayoutBody(current, inner, figma) -> {
                 current.copy(
                     direction = inner.direction,
                     spacing = inner.spacing,
@@ -781,24 +801,32 @@ private fun ContainerNode.withSlotPlacement(slot: ContainerNode): ContainerNode 
 }
 
 /**
- * Returns `true` when [outer] has the [ContainerRole.SURFACE] role (for example `Card` or `Surface`)
- * and wraps an unstyled plain layout body (for example `Column`, `Row`, or `Box`) with a known layout direction.
+ * Returns `true` when [outer] is either a Material [ContainerRole.SURFACE] (such as `Card` or `Surface`)
+ * or a styled plain `Box` (with background, border, or corner radius) wrapping an unstyled plain layout
+ * body (such as `Column`, `Row`, or `Box`) with a known layout direction.
  *
- * @param outer Outer Material surface container.
+ * @param outer Outer Material surface or styled `Box` container.
  * @param inner Sole visual child container inside [outer].
  * @return `true` when both layers represent a single logical surface + layout container.
  */
-private fun isMaterialSurfaceWithLayoutBody(
+private fun isStyledContainerWithLayoutBody(
     outer: ContainerNode,
-    inner: ContainerNode
-): Boolean = outer.role == ContainerRole.SURFACE &&
-    !outer.isOverlay &&
-    !outer.isScrollable &&
-    inner.isPlainLayout &&
-    !inner.isOverlay &&
-    !inner.isScrollable &&
-    inner.style == StyleProperties() &&
-    inner.direction is IrValue.Known
+    inner: ContainerNode,
+    figma: LayoutNode?
+): Boolean {
+    val isSurface = outer.role == ContainerRole.SURFACE
+    val isStyledBoxMatchingDesignDirection = outer.isPlainStack &&
+        outer.style != StyleProperties() &&
+        (figma == null || (figma is ContainerNode && figma.direction == inner.direction))
+    return (isSurface || isStyledBoxMatchingDesignDirection) &&
+        !outer.isOverlay &&
+        !outer.isScrollable &&
+        inner.isPlainLayout &&
+        !inner.isOverlay &&
+        !inner.isScrollable &&
+        inner.style == StyleProperties() &&
+        inner.direction is IrValue.Known
+}
 
 /**
  * Returns `true` when [outer] is an unstyled, zero-padded, unsized [ContainerRole.ICON_BUTTON] touch target
@@ -1000,6 +1028,30 @@ private fun isUndecoratedInnerContainer(
     val sectionHint = matchHints.findDesignSection(container)
     if (sectionHint != null) return sectionHint.isUndecoratedFrame
     return container.style == StyleProperties()
+}
+
+/**
+ * Returns `true` when [outer] is an undecorated padded wrapper frame (such as a `SearchBarWrapper`
+ * with horizontal/all-side insets) around a styled inner component [inner], paired with a Compose
+ * component carrying padding itself. Pure one-sided main-axis margin frames (such as `paddingTop`
+ * alone) are excluded so sibling gap folding handles them instead.
+ */
+private fun isPaddedOuterAroundStyledComponent(
+    outer: ContainerNode,
+    inner: ContainerNode,
+    compose: ContainerNode,
+    matchHints: LayoutMatchHints
+): Boolean {
+    if (!isUndecoratedInnerContainer(outer, matchHints)) return false
+    if (inner.style == StyleProperties()) return false
+    if (compose.padding.isAbsentOrZero()) return false
+    val padding = outer.padding.knownValue() ?: return false
+    val crossEdges = when (outer.direction.knownValue()) {
+        LayoutDirection.VERTICAL -> listOf(PaddingEdge.START, PaddingEdge.END)
+        LayoutDirection.HORIZONTAL -> listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM)
+        else -> PaddingEdge.entries
+    }
+    return crossEdges.any { (padding.effectiveDp(it).knownValue() ?: 0f) > 0f }
 }
 
 /**

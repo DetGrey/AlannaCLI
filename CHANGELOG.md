@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Badge` now gets its Material 3 default size (`6dp x 6dp` when empty, `16dp` minimum width and height with content) and `error` container color (overridable via `containerColor`).
 - `LinearProgressIndicator`, `CircularProgressIndicator`, `Slider`, and `RangeSlider` are now emitted as opaque `LeafKind.CONTROL` leaves so they pair cleanly against composite Figma component frames without `NODE_TYPE_MISMATCH`.
 - `TextField`, `OutlinedTextField`, `SecureTextField`, and `OutlinedSecureTextField` now extract `prefix`, `suffix`, and `supportingText` slots (wrapping the full-width input box and `supportingText` in an undecorated vertical container when `supportingText` is provided).
+- `ModalBottomSheet` now emits an optional `LeafKind.CONTROL` drag handle before its content by default (or extracts a custom `dragHandle` slot), and omits it when `dragHandle = null`.
+
+### Fixed
+
+- `SizingConstraintRule` now accepts unconditional primary-axis `FILL(1)` without `Modifier.weight(...)` when the node is the sole weighted child in Figma and either sits at the end of its parent flow container or inside a `Scaffold` content slot, while still warning when followed by other flow children or sharing weight with siblings.
+- `WrapperFolding` now folds an undecorated outer Figma wrapper carrying cross-axis padding around a styled inner component (such as a padded `SearchBarWrapper`) onto the inner component with combined padding, and folds a styled `Box` wrapping a single unstyled layout container (`Column`/`Row`/`Box`) into one container with combined padding and style.
 
 ## [0.9.0] - 2026-12-21
 
