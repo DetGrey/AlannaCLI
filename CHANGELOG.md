@@ -17,12 +17,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `LinearProgressIndicator`, `CircularProgressIndicator`, `Slider`, and `RangeSlider` are now emitted as opaque `LeafKind.CONTROL` leaves so they pair cleanly against composite Figma component frames without `NODE_TYPE_MISMATCH`.
 - `TextField`, `OutlinedTextField`, `SecureTextField`, and `OutlinedSecureTextField` now extract `prefix`, `suffix`, and `supportingText` slots (wrapping the full-width input box and `supportingText` in an undecorated vertical container when `supportingText` is provided).
 - `ModalBottomSheet` now emits an optional `LeafKind.CONTROL` drag handle before its content by default (or extracts a custom `dragHandle` slot), and omits it when `dragHandle = null`.
+- `AppBarHandler` now registers `NavigationBarItem` as a top-level callee (with Material 3 equal weight and managed spacing/padding) so items inside `forEach`/`for`/`repeat` loops parse identically to direct children of `NavigationBar`.
+- `TabHandler` now supports `LeadingIconTab` (`HORIZONTAL` row with `icon` before `text`, 16dp horizontal padding, and 48dp minimum height).
 - `TextField`, `OutlinedTextField`, `SecureTextField` and `OutlinedSecureTextField` now get their Material 3 minimum size of 280dp x 56dp on the input box, unless `modifier` sets another size.
 
 ### Fixed
 
 - `SizingConstraintRule` now accepts unconditional primary-axis `FILL(1)` without `Modifier.weight(...)` when the node is the sole weighted child in Figma and either sits at the end of its parent flow container or inside a `Scaffold` content slot, while still warning when followed by other flow children or sharing weight with siblings.
 - `WrapperFolding` now folds an undecorated outer Figma wrapper carrying cross-axis padding around a styled inner component (such as a padded `SearchBarWrapper`) onto the inner component with combined padding, and folds a styled `Box` wrapping a single unstyled layout container (`Column`/`Row`/`Box`) into one container with combined padding and style.
+- `WrapperFolding` now folds single-child undecorated Compose `STACK` wrappers that only add main-axis padding around a `TextNode` (e.g. `Text(Modifier.padding(top = 4.dp))`) into the parent container's spacing while exposing the bare `TextNode` for direct comparison.
+- `ChoiceBranchSelector` now includes semantic subtree text overlap directly in single-node branch scoring and lets the empty branch win over an optional container branch when the next required Compose sibling has semantic overlap with the leading design node.
+- `FigmaGroupingWrapperFolding` now flattens same-direction nested Figma groups when every required Compose child pairs cleanly and remaining unmatched nodes belong to the outer layer (still reporting those outer nodes as missing).
 - `ListItem` with one headline text no longer adds a column around that text, and `ListItem` with several texts and no leading or trailing content is read as one column. A `Column` without arguments in one of its slots is left out.
 - `ExposedDropdownMenuDefaults.TrailingIcon` is now read as a 24dp icon instead of an unknown leaf. A project's own `TrailingIcon` is not affected.
 - The gap between text and icons in an empty text field is now unknown instead of 0dp.

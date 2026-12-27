@@ -6,6 +6,8 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
 import alanna.core.ir.NavigationRegion
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.knownValue
@@ -228,8 +230,18 @@ class RepeatNodeMatcher(
             if (!scorer.isStructurallyCompatible(effectiveFigma, effectiveTemplate)) {
                 return false
             }
+            if (isPureDividerWrapper(effectiveFigma) && !isPureDividerWrapper(effectiveTemplate)) {
+                return false
+            }
         }
         return true
+    }
+
+    /** Returns true when [node] is a container whose only child is a divider leaf. */
+    private fun isPureDividerWrapper(node: LayoutNode): Boolean {
+        val container = node as? ContainerNode ?: return false
+        val sole = container.children.singleOrNull() as? LeafNode ?: return false
+        return sole.kind == LeafKind.DIVIDER
     }
 
     /**

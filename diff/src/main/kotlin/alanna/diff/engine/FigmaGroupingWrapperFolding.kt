@@ -65,6 +65,10 @@ internal fun foldFigmaGroupingWrappers(
         hasRepeat -> candidate
         candidate.pieces.size == composeChildren.size + 1 ->
             exposeSingleMissingText(candidate, composeChildren, figma, matchHints)
+                ?: candidate.takeIf { fitsFlattenedWithOuterExtras(it, composeChildren, figma, matchHints) }
+        candidate.pieces.size > composeChildren.size &&
+            candidate.pieces.size > figma.children.size &&
+            fitsFlattenedWithOuterExtras(candidate, composeChildren, figma, matchHints) -> candidate
         composeChildren.size > figma.children.size &&
             fitsChildSequence(candidate, composeChildren, figma, matchHints) -> candidate
         else -> null
@@ -120,6 +124,40 @@ private fun singleWrappedText(node: LayoutNode, hints: LayoutMatchHints): TextNo
     repeat(2) { child = (child as? ContainerNode)?.children?.singleOrNull() ?: child }
     val text = child as? TextNode ?: return null
     return unwrapUnstyledFigmaLeafWrapper(node, text, hints) as? TextNode
+}
+
+/**
+ * Accepts a flattened same-direction group when every required Compose child pairs cleanly with the
+ * flattened pieces and any remaining unmatched Figma nodes are original outer siblings (such as
+ * trailing icons on an outer row that the Compose row omits), which will still be reported as missing.
+ */
+private fun fitsFlattenedWithOuterExtras(
+    candidate: FlatResult,
+    composeChildren: List<LayoutNode>,
+    figma: ContainerNode,
+    matchHints: LayoutMatchHints
+): Boolean {
+    if (candidate.pieces.size <= figma.children.size) return false
+    val alignment = SequentialChildAlignmentStrategy().alignWithMetadata(
+        figmaChildren = candidate.pieces.map { it.node },
+        composeChildren = composeChildren,
+        figmaDirection = figma.direction,
+        matchHints = matchHints
+    )
+    var matchedCount = 0
+    var hasOuterMissing = false
+    for (step in alignment.steps) {
+        when (step) {
+            is ChildAlignmentStep.MatchedPair -> matchedCount++
+            is ChildAlignmentStep.SkippedOptionalCompose -> Unit
+            is ChildAlignmentStep.UnmatchedFigma -> {
+                if (figma.children.none { it === step.figma }) return false
+                hasOuterMissing = true
+            }
+            else -> return false
+        }
+    }
+    return matchedCount == composeChildren.count { !it.isOptional } && hasOuterMissing
 }
 
 /** Accepts a shorter sequence when only optional Compose nodes or untouched design siblings remain. */

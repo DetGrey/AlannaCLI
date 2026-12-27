@@ -387,4 +387,51 @@ class AppBarHandlerTest {
             bar.style.background.knownValue()
         )
     }
+
+    /**
+     * Checks that `NavigationBarItem` inside a `forEach` loop is still parsed as a `NavigationBarItem`
+     * container inside a `RepeatNode`.
+     */
+    @Test
+    fun `parses NavigationBarItem inside a forEach loop`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "LoopedNavBarScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Icon
+            import androidx.compose.material3.NavigationBar
+            import androidx.compose.material3.NavigationBarItem
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            enum class TabItem { Home, Profile }
+
+            @Composable
+            fun LoopedNavBarScreen() {
+                NavigationBar {
+                    TabItem.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = true,
+                            onClick = {},
+                            icon = { Icon() },
+                            label = { Text("Tab") }
+                        )
+                    }
+                }
+            }
+            """
+        )
+
+        val navBar = assertIs<ContainerNode>(root)
+        val repeat = assertIs<alanna.core.ir.RepeatNode>(navBar.children.single())
+        assertEquals(IrValue.Known(2), repeat.count)
+        val item = assertIs<ContainerNode>(repeat.nodes.single())
+        assertEquals("NavigationBarItem", item.name)
+        assertEquals(LayoutDirection.VERTICAL, item.direction.knownValue())
+        assertEquals(2, item.children.size)
+    }
 }

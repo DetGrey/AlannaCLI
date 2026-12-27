@@ -13,6 +13,7 @@ import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutWeight
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
@@ -39,7 +40,8 @@ class AppBarHandler : ComposableCallHandler {
         "MediumTopAppBar",
         "LargeTopAppBar",
         "BottomAppBar",
-        "NavigationBar"
+        "NavigationBar",
+        "NavigationBarItem"
     )
 
     /**
@@ -54,10 +56,42 @@ class AppBarHandler : ComposableCallHandler {
         if (calleeName !in supportedCallees) return emptyList()
 
         return when {
+            calleeName == "NavigationBarItem" -> listOf(parseNavigationBarItem(call, location, context))
             calleeName in TWO_ROW_TOP_APP_BARS -> handleTwoRowTopAppBar(calleeName, call, location, context)
             isTopAppBar(calleeName) -> handleTopAppBar(calleeName, call, location, context)
             else -> handleBottomBar(calleeName, call, location, context)
         }
+    }
+
+    /**
+     * Reads a single `NavigationBarItem` (`icon` followed by `label`) into a centered vertical container.
+     * Registered as a top-level callee so items inside `forEach`/`for`/`repeat` loops parse identically
+     * to direct children of `NavigationBar`.
+     */
+    private fun parseNavigationBarItem(
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): ContainerNode {
+        val iconNodes = HandlerExtractionUtils.extractSlot(call, "icon", context)
+        val labelNodes = HandlerExtractionUtils.extractSlot(call, "label", context)
+        return ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            spacing = IrValue.Unknown("Material NavigationBarItem internal spacing is managed by Material 3"),
+            padding = IrValue.Unknown("Material NavigationBarItem internal padding is managed by Material 3"),
+            alignment = Alignment(
+                primary = IrValue.Known(PrimaryAlignment.CENTER),
+                counter = IrValue.Known(CounterAlignment.CENTER)
+            ),
+            children = iconNodes + labelNodes,
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                vertical = IrValue.Known(SizingRule.FILL()),
+                weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
+            ),
+            sourceLocation = location,
+            name = "NavigationBarItem"
+        )
     }
 
     /**
@@ -199,25 +233,7 @@ class AppBarHandler : ComposableCallHandler {
 
         if (block != null) {
             for (statement in block.statements) {
-                val itemCall = PsiExpressionUtils.extractCallExpression(statement)
-                val callee = PsiExpressionUtils.extractIdentifierName(itemCall)
-                if (itemCall != null && callee == "NavigationBarItem") {
-                    val itemLoc = blockContext.extractSourceLocation(itemCall, blockContext)
-                    val iconNodes = HandlerExtractionUtils.extractSlot(itemCall, "icon", blockContext)
-                    val labelNodes = HandlerExtractionUtils.extractSlot(itemCall, "label", blockContext)
-
-                    children.add(
-                        ContainerNode(
-                            direction = IrValue.Known(LayoutDirection.VERTICAL),
-                            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER), counter = IrValue.Known(CounterAlignment.CENTER)),
-                            children = iconNodes + labelNodes,
-                            sourceLocation = itemLoc,
-                            name = "NavigationBarItem"
-                        )
-                    )
-                } else {
-                    children.addAll(blockContext.parseExpression(statement, blockContext))
-                }
+                children.addAll(blockContext.parseExpression(statement, blockContext))
             }
         }
 

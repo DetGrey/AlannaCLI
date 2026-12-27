@@ -35,6 +35,7 @@ class TabHandler : ComposableCallHandler {
 
     override val supportedCallees: Set<String> = setOf(
         "Tab",
+        "LeadingIconTab",
         "TabRow",
         "PrimaryTabRow",
         "SecondaryTabRow",
@@ -54,10 +55,44 @@ class TabHandler : ComposableCallHandler {
         val callee = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         return when (callee) {
             "Tab" -> listOf(parseTab(call, location, context))
+            "LeadingIconTab" -> listOf(parseLeadingIconTab(call, location, context))
             in FIXED_TAB_ROWS -> listOf(parseTabRow(callee, call, location, context, scrollable = false))
             in SCROLLABLE_TAB_ROWS -> listOf(parseTabRow(callee, call, location, context, scrollable = true))
             else -> emptyList()
         }
+    }
+
+    /**
+     * Reads `LeadingIconTab` as a centered horizontal row (`icon` followed by `text`) with Material 3's
+     * 16dp horizontal padding and 48dp minimum height.
+     */
+    private fun parseLeadingIconTab(
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): ContainerNode {
+        val tabDefaults = context.material3.tab
+        val icon = HandlerExtractionUtils.extractSlot(call, "icon", context)
+        val text = HandlerExtractionUtils.extractSlot(call, "text", context)
+        return ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            spacing = IrValue.Unknown("LeadingIconTab icon-to-text spacing is managed by Material 3"),
+            padding = IrValue.Known(
+                PaddingValues(startDp = tabDefaults.textSidePaddingDp, endDp = tabDefaults.textSidePaddingDp)
+            ),
+            alignment = Alignment(
+                primary = IrValue.Known(PrimaryAlignment.CENTER),
+                counter = IrValue.Known(CounterAlignment.CENTER)
+            ),
+            children = icon + text,
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                vertical = IrValue.Known(SizingRule.HUG),
+                minHeight = IrValue.Known(DimensionValue.Literal(tabDefaults.singleSlotMinHeightDp))
+            ),
+            sourceLocation = location,
+            name = "LeadingIconTab"
+        )
     }
 
     /**

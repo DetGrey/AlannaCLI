@@ -407,6 +407,14 @@ class IrConformanceDiffVisitor(
             context: ValidationContext,
             collector: DiagnosticCollector
         ) {
+            // Design Kit fields wrap [styled input box, supporting text container] in an undecorated
+            // vertical frame; when Compose renders a flat styled field without supportingText, pair
+            // the styled box directly and report the supporting text as one MISSING finding.
+            unwrapStyledChildWithMissingTextSlot(figma, compose, context.run.matchHints)?.let { (primaryBox, missingAux) ->
+                collector.add(buildMissingNode(missingAux, compose))
+                visitContainerPair(primaryBox, compose, context, collector)
+                return
+            }
             val prepared = prepareContainerPair(figma, compose, context)
             val effectiveCompose = prepared.compose
             val contentFigma = prepared.contentFigma
@@ -448,6 +456,51 @@ class IrConformanceDiffVisitor(
         }
 
         /**
+         * Detects an undecorated vertical 2-child Figma container `[styledBox, textOnlyAuxiliary]`
+         * paired with a flat styled Compose container (e.g. a Design Kit text field with supporting
+         * text against a Compose `TextField` without `supportingText`), without relying on layer names.
+         */
+        private fun unwrapStyledChildWithMissingTextSlot(
+            figma: ContainerNode,
+            compose: ContainerNode,
+            matchHints: LayoutMatchHints
+        ): Pair<ContainerNode, LayoutNode>? {
+            if (figma.direction.knownValue() != LayoutDirection.VERTICAL) return null
+            if (!isNeutralInnerContainer(figma, matchHints)) return null
+            val stripped = stripChildDesignShadowLayers(figma.children, matchHints)
+            if (stripped.size != 2) return null
+            val primary = stripped[0] as? ContainerNode ?: return null
+            val auxiliary = stripped[1]
+            if (primary.style == StyleProperties()) return null
+            if (!isTextOnlyAuxiliaryLayer(auxiliary, matchHints, maxDepth = 2)) return null
+            if (compose.style == StyleProperties() || compose.isOverlay || compose.isScrollable) return null
+            // Keep items like NavigationRailItem (`[Icon, Text]`) paired with `[ActivePill, Label]`
+            // rather than treating the label as a missing supporting-text slot.
+            val composeVisual = filterVisualComposeNodes(compose.children)
+            if (auxiliary is TextNode && composeVisual.lastOrNull() is TextNode) return null
+            // Keep 2-layer Compose containers that already model [inputBox, supportingText].
+            if (composeVisual.size == 2 && composeVisual[0] is ContainerNode && (composeVisual[0] as ContainerNode).style != StyleProperties()) {
+                return null
+            }
+            return primary to auxiliary
+        }
+
+        private fun isTextOnlyAuxiliaryLayer(
+            node: LayoutNode,
+            matchHints: LayoutMatchHints,
+            maxDepth: Int
+        ): Boolean = when (node) {
+            is TextNode -> true
+            is ContainerNode -> maxDepth > 0 &&
+                !node.isOverlay &&
+                node.style == StyleProperties() &&
+                (matchHints.findDesignSection(node)?.isUndecoratedFrame ?: true) &&
+                node.children.isNotEmpty() &&
+                node.children.all { isTextOnlyAuxiliaryLayer(it, matchHints, maxDepth - 1) }
+            else -> false
+        }
+
+        /**
          * Folds the wrappers of both containers so their children can be paired: design shadow layers,
          * single-child wrappers, design grouping frames, icon boxes and edge insets.
          *
@@ -467,7 +520,7 @@ class IrConformanceDiffVisitor(
             val surface = strippedOuter.copy(children = strippedChildren)
             val preparedFigma = if (composeContent === compose) surface
                 else DrawnBackdrop.withoutSurfacePaint(surface, compose, context)
-            val effectiveCompose = foldSingleChildComposeContainer(
+            val foldedCompose = foldSingleChildComposeContainer(
                 // `Column { Row(); HorizontalDivider() }` against a design frame with a stroke is
                 // compared as the column with a border, so the row pairs with the frame's child.
                 compose = foldEdgeDividerIntoBorder(composeContent, preparedFigma),
@@ -477,14 +530,16 @@ class IrConformanceDiffVisitor(
             ) as ContainerNode
             val unfoldedFigma = foldSingleChildFigmaContainer(
                 figma = preparedFigma,
-                compose = effectiveCompose,
+                compose = foldedCompose,
                 matchHints = context.run.matchHints
             ) as ContainerNode
             val keepWrappedMargin = SiblingMarginAlignment.hasMatchingWrappedSection(
                 unfoldedFigma,
-                effectiveCompose,
+                foldedCompose,
                 context.run.matchHints
             )
+            val effectiveCompose = if (keepWrappedMargin) foldedCompose
+                else foldComposeTextMainAxisMargins(foldedCompose)
             val groupedFigma = if (keepWrappedMargin) FigmaGroupingFold(unfoldedFigma)
                 else foldFigmaGroupingWrappers(unfoldedFigma, effectiveCompose, context.run.matchHints)
             val foldedFigma = normalizeFigmaIconBoxContainer(

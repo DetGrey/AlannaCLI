@@ -700,4 +700,37 @@ class WrapperFoldingTest {
 
         assertSame(styledBox, foldSingleChildComposeContainer(styledBox, horizontalDesign))
     }
+
+    /**
+     * `Text(Modifier.padding(top = 4.dp))` inside a `Column` unwraps to the bare [TextNode] and
+     * adds its 4dp inset to the gap after the preceding sibling, while leaving outer edge padding
+     * on the first child intact.
+     */
+    @Test
+    fun `folds main-axis padding around a Text child into parent spacing while keeping edge margins`() {
+        val email = TextNode("alex@example.com", IrValue.Known(14f))
+        val bio = TextNode("Bio text", IrValue.Known(14f))
+        val paddedBio = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            role = ContainerRole.LAYOUT,
+            padding = IrValue.Known(PaddingValues(topDp = 4f)),
+            children = listOf(bio)
+        )
+        val column = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Column",
+            role = ContainerRole.LAYOUT,
+            children = listOf(email, paddedBio)
+        )
+
+        val folded = foldComposeTextMainAxisMargins(column)
+
+        assertEquals(listOf<LayoutNode>(email, bio), folded.children)
+        assertEquals(IrValue.Known(Spacing.Uniform(4f)), folded.spacing)
+
+        // Counter-test: top padding on the first child has no preceding sibling and must stay wrapped.
+        val edgeColumn = column.copy(children = listOf(paddedBio, email))
+        assertSame(edgeColumn, foldComposeTextMainAxisMargins(edgeColumn))
+    }
 }

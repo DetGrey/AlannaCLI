@@ -115,4 +115,29 @@ class TabHandlerTest {
         assertEquals(listOf<Float?>(null, null), row.children.map { it.constraints.weight.knownValue()?.value?.knownValue() })
         assertEquals(16f to 16f, row.padding.knownValue()?.let { it.startDp to it.endDp })
     }
+
+    /**
+     * Verifies that `LeadingIconTab` emits a centered horizontal row with icon before text,
+     * 16dp horizontal padding, and 48dp minimum height.
+     */
+    @Test
+    fun `parses LeadingIconTab as horizontal row with icon before text`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val tab = transform(psi, tempDir, """
+            LeadingIconTab(
+                selected = true,
+                onClick = {},
+                icon = { Icon() },
+                text = { Text("Dinner") }
+            )
+        """)
+
+        assertEquals("LeadingIconTab", tab.name)
+        assertEquals(LayoutDirection.HORIZONTAL, tab.direction.knownValue())
+        assertEquals(16f to 16f, tab.padding.knownValue()?.let { it.startDp to it.endDp })
+        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(48f)), tab.constraints.minHeight)
+        assertEquals(2, tab.children.size)
+    }
 }

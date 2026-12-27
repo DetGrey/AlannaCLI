@@ -27,10 +27,72 @@ import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
+import kotlin.math.abs
 
 private const val MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH: Int = 2
 private const val MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH: Int = 2
 private const val MAX_OPTICAL_ICON_PADDING_DP: Float = 6f
+
+/**
+ * Folds single-child undecorated Compose `STACK` wrappers that only add main-axis padding around a
+ * [TextNode] (for example `Text(Modifier.padding(top = 4.dp))` inside a `Column`) into the parent
+ * container's [Spacing], exposing the bare [TextNode] for direct text-to-text pairing while still
+ * validating the effective gap between siblings.
+ *
+ * Outer edge margins (such as `top` on the first child or `bottom` on the last child) are left
+ * untouched so they are not silently dropped.
+ */
+internal fun foldComposeTextMainAxisMargins(container: ContainerNode): ContainerNode {
+    val direction = container.direction.knownValue() ?: return container
+    if (direction != LayoutDirection.VERTICAL && direction != LayoutDirection.HORIZONTAL) return container
+    if (container.children.size < 2 || container.spacing is IrValue.Unknown) return container
+    if (container.children.any { it is RepeatNode }) return container
+    val baseGaps: MutableList<Float?> = when (val spacing = container.spacing) {
+        IrValue.Absent -> MutableList(container.children.size - 1) { null }
+        is IrValue.Known -> when (val s = spacing.value) {
+            is Spacing.Uniform -> MutableList(container.children.size - 1) { s.valueDp }
+            is Spacing.Variable -> {
+                if (s.valuesDp.size != container.children.size - 1) return container
+                s.valuesDp.toMutableList()
+            }
+            else -> return container
+        }
+        is IrValue.Unknown -> return container
+    }
+    val (leadEdge, trailEdge, crossEdges) = if (direction == LayoutDirection.VERTICAL) {
+        Triple(PaddingEdge.TOP, PaddingEdge.BOTTOM, listOf(PaddingEdge.START, PaddingEdge.END))
+    } else {
+        Triple(PaddingEdge.START, PaddingEdge.END, listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM))
+    }
+    var changed = false
+    val newChildren = container.children.toMutableList()
+    for ((index, child) in container.children.withIndex()) {
+        val wrapper = child as? ContainerNode ?: continue
+        if (wrapper.direction.knownValue() != LayoutDirection.STACK) continue
+        if (wrapper.role != null && wrapper.role != ContainerRole.LAYOUT) continue
+        if (wrapper.isOverlay || wrapper.isScrollable || wrapper.style != StyleProperties()) continue
+        if (wrapper.constraints != SizingConstraints()) continue
+        val text = wrapper.children.singleOrNull() as? TextNode ?: continue
+        val padding = wrapper.padding.knownValue() ?: continue
+        if (crossEdges.any { (padding.effectiveDp(it).knownValue() ?: return container) != 0f }) continue
+        val leadDp = padding.effectiveDp(leadEdge).knownValue() ?: continue
+        val trailDp = padding.effectiveDp(trailEdge).knownValue() ?: continue
+        if (leadDp == 0f && trailDp == 0f) continue
+        if ((leadDp > 0f && index == 0) || (trailDp > 0f && index == container.children.lastIndex)) continue
+        if (leadDp > 0f) baseGaps[index - 1] = (baseGaps[index - 1] ?: 0f) + leadDp
+        if (trailDp > 0f) baseGaps[index] = (baseGaps[index] ?: 0f) + trailDp
+        newChildren[index] = text
+        changed = true
+    }
+    if (!changed) return container
+    val firstGap = baseGaps.first()
+    val newSpacing: Spacing = if (firstGap != null && baseGaps.all { it != null && abs(it - firstGap) < 0.001f }) {
+        Spacing.Uniform(firstGap)
+    } else {
+        Spacing.Variable(baseGaps)
+    }
+    return container.copy(children = newChildren, spacing = IrValue.Known(newSpacing))
+}
 
 /**
  * Normalizes a candidate Figma wrapper against a target Compose sibling during diffing:
@@ -677,7 +739,7 @@ private fun moveInset(
     }
     if (parentPadding.plainDp(edge) != 0f) return design
     val composeInset = compose.padding.knownValue()?.effectiveDp(edge)?.knownValue() ?: return design
-    if (kotlin.math.abs(composeInset - inset) > roundingDp) return design
+    if (abs(composeInset - inset) > roundingDp) return design
     // The Compose edge child must not hold the inset as well, e.g. `Row(Modifier.padding(end = 16.dp))`.
     val composeChildInset = when (composeChild) {
         is ContainerNode -> when (val value = composeChild.padding) {
