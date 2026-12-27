@@ -599,4 +599,34 @@ class ChoiceBranchSelectorTest {
 
         assertEquals(emptyDayBranch, selected)
     }
+
+    /**
+     * A branch containing only a non-visual `Spacer` leaf (e.g. `if (selectionMode) Bar() else Spacer(16.dp)`)
+     * behaves as an empty visual alternative so the following content aligns directly with Figma.
+     */
+    @Test
+    fun `treats spacer-only fallback branch as empty visual alternative`() {
+        val selectionBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(text("All"), text("Cancel"))
+        )
+        val spacerBranch = ChoiceBranch(listOf(LeafNode(kind = LeafKind.SPACER)))
+        val contentCard = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("Morning routine"))
+        )
+        val lazyList = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            role = ContainerRole.LAZY_LIST,
+            children = listOf(RepeatNode(nodes = listOf(contentCard)))
+        )
+
+        val selected = selector.selectInContainer(
+            choice = ChoiceNode(branches = listOf(ChoiceBranch(listOf(selectionBar)), spacerBranch)),
+            followingCompose = listOf(lazyList),
+            remainingFigma = listOf(contentCard, contentCard)
+        )
+
+        assertTrue(selected.nodes.isEmpty())
+    }
 }

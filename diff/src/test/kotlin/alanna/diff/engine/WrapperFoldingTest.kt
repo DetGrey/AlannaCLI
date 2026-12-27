@@ -22,6 +22,7 @@ import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
@@ -782,5 +783,45 @@ class WrapperFoldingTest {
         )
 
         assertSame(figmaColumn, unwrapOrFoldFigmaWrapper(figmaColumn, composeRow))
+    }
+
+    /**
+     * An undecorated, unpadded same-direction `Column` with matching spacing wrapping a `RepeatNode`
+     * unwraps directly into the parent `Column` (including inside a `ChoiceBranch`), while a wrapper
+     * with different spacing stays intact.
+     */
+    @Test
+    fun `unwraps redundant same-direction RepeatNode wrapper with matching spacing`() {
+        val repeat = RepeatNode(nodes = listOf(linear(LayoutDirection.VERTICAL, null, label)))
+        val matchingWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            role = ContainerRole.LAYOUT,
+            spacing = IrValue.Known(Spacing.Uniform(8f)),
+            children = listOf(repeat)
+        )
+        val parent = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            role = ContainerRole.LAYOUT,
+            spacing = IrValue.Known(Spacing.Uniform(8f)),
+            children = listOf(label, matchingWrapper)
+        )
+
+        val flatFigma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(label, ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), style = StyleProperties(background = shellPaint)))
+        )
+        val folded = foldComposeSameDirectionRepeatWrappers(parent, flatFigma)
+        assertEquals(listOf<LayoutNode>(label, repeat), folded.children)
+
+        // Counter-test: different spacing must not be unwrapped.
+        val differentSpacing = parent.copy(children = listOf(label, matchingWrapper.copy(spacing = IrValue.Known(Spacing.Uniform(4f)))))
+        assertSame(differentSpacing, foldComposeSameDirectionRepeatWrappers(differentSpacing, flatFigma))
+
+        // Counter-test: keep the wrapper when Figma also has an undecorated same-direction list container.
+        val wrappedFigma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(label, linear(LayoutDirection.VERTICAL, null, label))
+        )
+        assertSame(parent, foldComposeSameDirectionRepeatWrappers(parent, wrappedFigma))
     }
 }

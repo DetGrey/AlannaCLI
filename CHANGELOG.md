@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Material 3 tab rows (`ContainerRole.TAB_ROW`) now unwrap a vertical Figma shell containing `[group, divider]` so the tabs inside the group align directly with Compose tabs and loops without false `TOPOLOGY_DIRECTION_MISMATCH` or missing-divider errors.
 - `RepeatNodeMatcher` now supports loops whose template ends with an optional divider (`if (i < lastIndex) HorizontalDivider()`), matching `[item, divider]` when a divider is present and `[item]` when omitted (still reporting one `EXTRA_NODE_WARNING` when a divider is absent across all 2+ iterations).
 - `NodeSimilarityScorer.scoreSequence` no longer penalizes trailing Figma siblings as unmatched when a `RepeatNode` is present in the Compose lookahead window, and `ChoiceBranchSelector` weights semantic text overlap directly when ranking competing non-empty branches in a container.
+- `ChoiceBranchSelector` now strips non-visual `Spacer` leaves from candidate branches before selection, so a spacer-only fallback branch (e.g. `if (selectionMode) SelectionModeBar() else Spacer(...)`) acts as an empty visual alternative.
+- `WrapperFolding` now unwraps redundant undecorated, unpadded same-direction Compose `LAYOUT` wrappers around a `RepeatNode` when their spacing matches the parent and Figma does not already model a matching neutral list container.
+- `SequentialChildAligner` now skips an optional `TextNode` or `LeafNode` when the remaining Figma children are already reserved for following required Compose siblings and the next sibling matches at least as well.
+- `NodeSimilarityScorer` now excludes generic layer names (`text`, `icon`, `image`, `box`, `row`, `column`, `frame`, `group`) from `hasContainerMatchEvidence` and semantic subtree name overlap, preventing unrelated optional bars or dialogs from claiming a match on generic child names.
 
 ## [0.9.0] - 2026-12-21
 

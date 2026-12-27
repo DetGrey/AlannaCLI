@@ -597,8 +597,16 @@ internal class SequentialChildAligner(
         }
 
         compose.removeFirst()
-        // If skipping composeNode creates a uniquely stronger match—or an optional node conflicts—advance Compose only.
+        val remainingFigmaCount = (figma.size - figmaIndex).toLong()
+        val yieldsSlotToRequiredSibling = effectiveCompose.isOptional &&
+            (effectiveCompose is TextNode || effectiveCompose is LeafNode) &&
+            remainingFigmaCount <= compose.reservedFigmaSlots &&
+            matchAfterSkippingCompose.isCompatibleWithoutConflict &&
+            matchAfterSkippingCompose >= currentMatch
+        // If skipping composeNode creates a uniquely stronger match—or an optional node conflicts or
+        // would starve following required siblings—advance Compose only.
         if (isBetterNeighbor(matchAfterSkippingCompose, currentMatch, matchAfterSkippingFigma) ||
+            yieldsSlotToRequiredSibling ||
             (effectiveCompose.isOptional && !currentMatch.isCompatibleWithoutConflict &&
                 !isCompatibleGenericOptionalContainer(effectiveFigma, effectiveCompose, currentMatch, matchHints))
         ) {

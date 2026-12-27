@@ -538,8 +538,13 @@ class IrConformanceDiffVisitor(
                 foldedCompose,
                 context.run.matchHints
             )
-            val effectiveCompose = if (keepWrappedMargin) foldedCompose
-                else foldComposeTextMainAxisMargins(foldedCompose)
+            val repeatUnwrappedCompose = foldComposeSameDirectionRepeatWrappers(
+                foldedCompose,
+                unfoldedFigma,
+                context.run.matchHints
+            )
+            val effectiveCompose = if (keepWrappedMargin) repeatUnwrappedCompose
+                else foldComposeTextMainAxisMargins(repeatUnwrappedCompose)
             val groupedFigma = if (keepWrappedMargin) FigmaGroupingFold(unfoldedFigma)
                 else foldFigmaGroupingWrappers(unfoldedFigma, effectiveCompose, context.run.matchHints)
             val foldedFigma = normalizeFigmaIconBoxContainer(

@@ -97,7 +97,9 @@ object NodeSimilarityScorer {
     private const val REPEAT_NESTED_CONTAINER_BONUS: Int = 4
     private const val REPEAT_CHILD_COUNT_CLOSE_BONUS: Int = 6
     private const val REPEAT_HEAD_MISMATCH_PENALTY: Int = -4
-    private val GENERIC_CONTAINER_NAMES: Set<String> = setOf("box", "row", "column", "frame", "group")
+    private val GENERIC_LAYER_NAMES: Set<String> = setOf(
+        "box", "row", "column", "frame", "group", "text", "icon", "image"
+    )
     private val GRAPHIC_LEAF_KINDS: Set<LeafKind> = setOf(LeafKind.ICON, LeafKind.IMAGE, LeafKind.GENERIC)
 
     /** Minimum unordered score required to pair two containers without forced fallback. */
@@ -338,15 +340,18 @@ object NodeSimilarityScorer {
      * text, or shared descendant labels) justifying a container pairing even under conflicting names.
      */
     internal fun hasContainerMatchEvidence(figma: ContainerNode, compose: ContainerNode): Boolean {
-        if (hasMatchingLabel(figma.name, compose.name)) return true
+        if (!isGenericLayerName(figma.name) && hasMatchingLabel(figma.name, compose.name)) return true
         if (isFloatingActionButtonPair(figma, compose)) return true
         if (countSharedKnownTexts(figma, compose) > 0) return true
         return figma.children.any { fChild ->
-            !fChild.name.isNullOrBlank() && compose.children.any { cChild ->
+            !isGenericLayerName(fChild.name) && compose.children.any { cChild ->
                 hasMatchingLabel(fChild.name, cChild.name)
             }
         }
     }
+
+    private fun isGenericLayerName(rawName: String?): Boolean =
+        rawName.isNullOrBlank() || rawName.trim().lowercase(Locale.ROOT) in GENERIC_LAYER_NAMES
 
     /**
      * Collects bounded semantic texts, non-generic layer names, repeat presence, and multi-child
@@ -489,7 +494,7 @@ object NodeSimilarityScorer {
     private fun recordNonGenericName(rawName: String?, target: MutableSet<String>) {
         if (target.size >= MAX_OVERLAP_NAMES || rawName.isNullOrBlank()) return
         val normalized = rawName.trim().lowercase(Locale.ROOT)
-        if (normalized !in GENERIC_CONTAINER_NAMES) {
+        if (normalized !in GENERIC_LAYER_NAMES) {
             target.add(normalized)
         }
     }

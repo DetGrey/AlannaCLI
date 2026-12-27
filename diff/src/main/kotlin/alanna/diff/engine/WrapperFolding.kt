@@ -106,6 +106,74 @@ internal fun foldComposeTextMainAxisMargins(container: ContainerNode): Container
 }
 
 /**
+ * Unwraps undecorated, unpadded same-direction Compose `LAYOUT` containers whose only visual child
+ * is a [RepeatNode] and whose spacing matches the parent container (for example a `Column(spacedBy(8.dp))`
+ * wrapping `items.forEach { ... }` inside an outer `Column(spacedBy(8.dp))`), including inside direct
+ * [ChoiceNode] branches, when [figma] does not already contain a matching undecorated same-direction
+ * list container.
+ */
+internal fun foldComposeSameDirectionRepeatWrappers(
+    container: ContainerNode,
+    figma: ContainerNode,
+    matchHints: LayoutMatchHints = LayoutMatchHints()
+): ContainerNode {
+    val direction = container.direction.knownValue() ?: return container
+    if (direction != LayoutDirection.VERTICAL && direction != LayoutDirection.HORIZONTAL) return container
+    // Keep the Compose wrapper when Figma also models an undecorated same-direction list container.
+    if (figma.children.any { child ->
+            child is ContainerNode &&
+                child.direction.knownValue() == direction &&
+                isNeutralInnerContainer(child, matchHints)
+        }
+    ) {
+        return container
+    }
+    var changed = false
+    fun unwrapLeafRepeat(node: LayoutNode): LayoutNode {
+        val wrapper = node as? ContainerNode ?: return node
+        val sole = filterVisualComposeNodes(wrapper.children).singleOrNull() as? RepeatNode ?: return node
+        if (!isRedundantRepeatWrapper(wrapper, direction, container.spacing)) return node
+        changed = true
+        return sole
+    }
+    val newChildren = container.children.map { child ->
+        when (child) {
+            is ContainerNode -> unwrapLeafRepeat(child)
+            is ChoiceNode -> {
+                var branchChanged = false
+                val newBranches = child.branches.map { branch ->
+                    val newNodes = branch.nodes.map { branchNode ->
+                        val unwrapped = unwrapLeafRepeat(branchNode)
+                        if (unwrapped !== branchNode) branchChanged = true
+                        unwrapped
+                    }
+                    if (branchChanged) branch.copy(nodes = newNodes) else branch
+                }
+                if (branchChanged) child.copy(branches = newBranches) else child
+            }
+            else -> child
+        }
+    }
+    return if (changed) container.copy(children = newChildren) else container
+}
+
+private fun isRedundantRepeatWrapper(
+    wrapper: ContainerNode,
+    parentDirection: LayoutDirection,
+    parentSpacing: IrValue<Spacing>
+): Boolean {
+    if (wrapper.direction.knownValue() != parentDirection) return false
+    if (wrapper.role != null && wrapper.role != ContainerRole.LAYOUT) return false
+    if (wrapper.isOverlay || wrapper.isScrollable || wrapper.style != StyleProperties()) return false
+    if (!wrapper.padding.isAbsentOrZero() || wrapper.constraints != SizingConstraints()) return false
+    return when (wrapper.spacing) {
+        parentSpacing -> true
+        IrValue.Absent if (parentSpacing == IrValue.Absent || parentSpacing == IrValue.Known(Spacing.Uniform(0f))) -> true
+        else -> false
+    }
+}
+
+/**
  * Normalizes a candidate Figma wrapper against a target Compose sibling during diffing:
  * unwraps unstyled single-child leaf/text wrappers when matching a Compose [TextNode] or [LeafNode],
  * and folds single-child structural `Container -> Container` wrappers when matching a flat Compose [ContainerNode].

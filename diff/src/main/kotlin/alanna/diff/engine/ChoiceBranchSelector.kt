@@ -60,9 +60,10 @@ class ChoiceBranchSelector(
     ): ChoiceBranch {
         val lookaheadSiblings = followingCompose.take(LOOKAHEAD_SIBLING_WINDOW)
         val figmaWindow = remainingFigma.take(MAX_COMPARISON_WINDOW)
-        val hasEmptyAlternative = choice.hasEmptyAlternative
+        val candidates = candidateBranches(choice)
+        val hasEmptyAlternative = candidates.any { it.nodes.isEmpty() }
         return selectBestBranch(
-            choice = choice,
+            candidates = candidates,
             figmaWindow = figmaWindow
         ) { branch ->
             scoreContainerBranch(branch, lookaheadSiblings, remainingFigma, hasEmptyAlternative)
@@ -85,7 +86,7 @@ class ChoiceBranchSelector(
         val candidates = candidateBranches(choice)
         if (candidates.isEmpty()) return ChoiceBranch(emptyList())
 
-        val hasEmptyAlternative = choice.hasEmptyAlternative
+        val hasEmptyAlternative = candidates.any { it.nodes.isEmpty() }
         val hasCompetingContentBranch = candidates.any { containsVisualContent(it.nodes) }
         val perChildSignals = figmaSiblings.map { scorer.collectSubtreeSignals(listOf(it)) }
 
@@ -156,8 +157,13 @@ class ChoiceBranchSelector(
         choice: ChoiceNode,
         figmaWindow: List<LayoutNode>,
         scoreBranch: (ChoiceBranch) -> Int
+    ): ChoiceBranch = selectBestBranch(candidateBranches(choice), figmaWindow, scoreBranch)
+
+    private inline fun selectBestBranch(
+        candidates: List<ChoiceBranch>,
+        figmaWindow: List<LayoutNode>,
+        scoreBranch: (ChoiceBranch) -> Int
     ): ChoiceBranch {
-        val candidates = candidateBranches(choice)
         if (candidates.isEmpty()) return ChoiceBranch(emptyList())
         val hasCompetingContentBranch = candidates.any { containsVisualContent(it.nodes) }
 
@@ -216,14 +222,19 @@ class ChoiceBranchSelector(
     }
 
     /**
-     * Returns all declared branches plus an implicit empty alternative when `choice.isOptional` is true
-     * and no empty branch is already declared (e.g. a `when` expression without an `else` clause).
+     * Returns all declared branches with non-visual `Spacer` leaves stripped (so a spacer-only
+     * fallback branch like `else Spacer(...)` acts as an empty visual alternative), plus an
+     * implicit empty alternative when `choice.isOptional` is true and no empty branch exists.
      */
     private fun candidateBranches(choice: ChoiceNode): List<ChoiceBranch> {
-        if (!choice.isOptional || choice.branches.any { it.nodes.isEmpty() }) {
-            return choice.branches
+        val visualBranches = choice.branches.map { branch ->
+            val visual = filterVisualComposeNodes(branch.nodes)
+            if (visual.size == branch.nodes.size) branch else branch.copy(nodes = visual)
         }
-        return choice.branches + ChoiceBranch(emptyList())
+        if (!choice.isOptional || visualBranches.any { it.nodes.isEmpty() }) {
+            return visualBranches
+        }
+        return visualBranches + ChoiceBranch(emptyList())
     }
 
     /**
