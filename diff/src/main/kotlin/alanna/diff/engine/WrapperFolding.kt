@@ -1118,8 +1118,8 @@ private fun mergePaddingLocations(
 /**
  * Merges dimensional constraints between an outer `Card`/`Surface` and an inner `Column`/`Row`,
  * giving priority to non-Absent outer constraints while adopting inner `FIXED` sizing when the outer
- * surface left that axis unconstrained. Height bounds and the touch target are kept the same way, so
- * `Card { Row(Modifier.heightIn(min = 84.dp)) }` stays at least 84dp tall after folding.
+ * surface left that axis unconstrained. Width bounds, height bounds and the touch target are kept the
+ * same way, so `Card { Row(Modifier.heightIn(min = 84.dp)) }` stays at least 84dp tall after folding.
  *
  * @param outer Constraints declared on the outer surface.
  * @param inner Constraints declared on the inner linear body.
@@ -1141,7 +1141,12 @@ private fun mergeComposeSurfaceConstraints(
         inner.minimumInteractiveSizeDp
     },
     minHeight = if (outer.minHeight != IrValue.Absent) outer.minHeight else inner.minHeight,
-    maxHeight = if (outer.maxHeight != IrValue.Absent) outer.maxHeight else inner.maxHeight
+    maxHeight = if (outer.maxHeight != IrValue.Absent) outer.maxHeight else inner.maxHeight,
+    minWidth = if (outer.minWidth != IrValue.Absent) outer.minWidth else inner.minWidth,
+    maxWidth = if (outer.maxWidth != IrValue.Absent) outer.maxWidth else inner.maxWidth,
+    // A finding points at the modifier that sets the size, so the line comes from the same layer as the size.
+    widthLocation = if (outer.horizontal != IrValue.Absent) outer.widthLocation else inner.widthLocation,
+    heightLocation = if (outer.vertical != IrValue.Absent) outer.heightLocation else inner.heightLocation
 )
 
 /**

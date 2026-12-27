@@ -2660,4 +2660,38 @@ class ConformanceDiffEngineTest {
         val reported = setOf("MISSING_NODE_ERROR", "CHILD_COUNT_MISMATCH").intersect(ruleIds)
         assertEquals(if (hasUnreadModifier) emptySet() else setOf("MISSING_NODE_ERROR", "CHILD_COUNT_MISMATCH"), reported)
     }
+
+    /**
+     * `Card(Modifier.widthIn(max = 280.dp)) { Column { ... } }` accepts a design width inside the bound
+     * and still reports a wider design, just like a `Column` with the same modifier.
+     */
+    @ParameterizedTest(name = "design width {0}dp")
+    @CsvSource("250, false", "300, true")
+    fun `compares a design width with the width bound of a surface around a column`(designWidthDp: Float, isReported: Boolean) {
+        val engine = ConformanceDiffEngine(CompositeRuleEngine(SizingConstraintRule()))
+        val texts = listOf(text("Title"), text("Subtitle"))
+        val vertical = IrValue.Known(LayoutDirection.VERTICAL)
+        val figma = ContainerNode(
+            direction = vertical,
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(designWidthDp))),
+            children = texts
+        )
+        val compose = ContainerNode(
+            name = "Card",
+            role = ContainerRole.SURFACE,
+            direction = vertical,
+            constraints = SizingConstraints(maxWidth = IrValue.Known(DimensionValue.Literal(280f))),
+            children = listOf(ContainerNode(name = "Column", role = ContainerRole.LAYOUT, direction = vertical, children = texts))
+        )
+
+        // The card sits inside a screen, because the size of the screen root itself is not compared.
+        val screen = ContainerNode(direction = vertical)
+        val report = engine.check(
+            screen.copy(children = listOf(text("Heading"), figma)),
+            screen.copy(children = listOf(text("Heading"), compose)),
+            ValidationContext()
+        )
+
+        assertEquals(isReported, report.diagnostics.any { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH })
+    }
 }

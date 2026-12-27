@@ -178,25 +178,34 @@ class NodeSimilarityScorerTest {
     }
 
     /**
-     * Text evidence counts a shared literal text and a design label that starts with the fixed
-     * beginning of a Compose template, e.g. "Total (4)" against `"Total ($count)"`.
+     * Text evidence counts a shared literal text and a design label that has the fixed beginning or
+     * ending of a Compose template, e.g. "Total (4)" against `"Total ($count)"`.
      */
     @ParameterizedTest(name = "{0}")
     @CsvSource(
-        "literal text, Total, LITERAL, '', 1",
-        "template beginning, Total (\$count), EXPRESSION, Total (, 1",
-        "unrelated text, Other, LITERAL, '', 0"
+        "literal text, Total, Total, LITERAL, '', '', 1",
+        "template beginning, Total (4), Total (\$count), EXPRESSION, Total (, '', 1",
+        "template ending, 4 deals found, \$deals deals found, EXPRESSION, '', deals found, 1",
+        "template beginning and ending, Total 4 articles, Total \$count articles, EXPRESSION, Total , articles, 1",
+        "short template ending, 4 kg, \$weight kg, EXPRESSION, '', kg, 0",
+        "other template ending, 4 deals found, \$count items left, EXPRESSION, '', items left, 0",
+        "unrelated text, Total, Other, LITERAL, '', '', 0"
     )
     fun `counts the design labels a Compose text explains`(
         case: String,
+        designText: String,
         composeText: String,
         sourceKind: TextSourceKind,
         prefix: String,
+        suffix: String,
         expected: Int
     ) {
         val text = TextNode(composeText, IrValue.Known(14f), textSourceKind = sourceKind)
-        val hints = ComposeMatchHintsBuilder().apply { if (prefix.isNotEmpty()) recordTextPrefix(composeText, prefix) }.build()
-        val design = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(TextNode(if (sourceKind == TextSourceKind.LITERAL) "Total" else "Total (4)", IrValue.Known(14f))))
+        val hints = ComposeMatchHintsBuilder().apply {
+            recordTextPrefix(composeText, prefix)
+            recordTextSuffix(composeText, suffix)
+        }.build()
+        val design = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(TextNode(designText, IrValue.Known(14f))))
         val compose = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text))
 
         assertEquals(expected, NodeSimilarityScorer.countTextEvidence(design, compose, hints))

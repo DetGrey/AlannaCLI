@@ -1,0 +1,32 @@
+# Only the rules listed here run (see build.gradle.kts). Existing violations are listed in the
+# <module>-main.xml baselines next to this file, so only new ones fail the build.
+#
+# `:figma:detektMain` prints "6 compiler errors found during analysis". detekt does not run the Kotlin
+# serialization plugin, so it cannot resolve the generated `serializer()` functions. The build itself is fine.
+
+config:
+  validation: true
+
+complexity:
+  active: true
+  # Counts code lines, without comments and blank lines.
+  LongMethod:
+    active: true
+    allowedLines: 40
+  # A flat `when` over node types is easy to read, so each simple branch does not count.
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 14
+    ignoreSimpleWhenEntries: true
+  # Data classes mirror the domain or Figma's JSON and may have many properties.
+  LongParameterList:
+    active: true
+    allowedFunctionParameters: 6
+    allowedConstructorParameters: 6
+    ignoreDataClasses: true
+
+potential-bugs:
+  active: true
+  # Reports `!!`. Needs type resolution, so run `detektMain` and not `detekt`.
+  UnsafeCallOnNullableType:
+    active: true

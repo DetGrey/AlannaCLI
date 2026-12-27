@@ -208,7 +208,7 @@ Known limits:
 | `diff`    | Comparison engine, validation rules and reporters           |
 | `cli`     | Command line, pipeline orchestration and watch mode         |
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for where to start in each module. Run the tests with `./gradlew test`.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for where to start in each module. Run the tests with `./gradlew test` and the code checks with `./gradlew detektMain`.
 
 ## Publishing a release
 

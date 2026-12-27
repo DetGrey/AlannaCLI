@@ -4,6 +4,7 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
@@ -13,6 +14,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
+import alanna.core.ir.TextSourceKind
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -628,5 +630,30 @@ class ChoiceBranchSelectorTest {
         )
 
         assertTrue(selected.nodes.isEmpty())
+    }
+
+    /**
+     * `if (deals > 0) { Row { Icon(...); Text("$deals deals found") } }` is chosen for a design row with
+     * "4 deals found", because the fixed end of the text template fits. A template with other words does not.
+     */
+    @ParameterizedTest
+    @CsvSource("deals found, true", "items left, false")
+    fun `keeps an optional container whose text template fits the design`(fixedEnding: String, isKept: Boolean) {
+        val expression = "\$count $fixedEnding"
+        val icon = LeafNode(kind = LeafKind.ICON, name = "Icon")
+        val row = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), name = "Row")
+        val template = TextNode(expression, IrValue.Known(14f), textSourceKind = TextSourceKind.EXPRESSION)
+        val hints = ComposeMatchHintsBuilder().apply { recordTextSuffix(expression, fixedEnding) }.build()
+
+        val selected = selector.selectInContainer(
+            choice = ChoiceNode(
+                branches = listOf(ChoiceBranch(listOf(row.copy(children = listOf(icon, template)))), ChoiceBranch(emptyList()))
+            ),
+            followingCompose = emptyList(),
+            remainingFigma = listOf(row.copy(name = "Pill", children = listOf(icon, text("4 deals found")))),
+            hints = hints
+        )
+
+        assertEquals(isKept, selected.nodes.isNotEmpty())
     }
 }

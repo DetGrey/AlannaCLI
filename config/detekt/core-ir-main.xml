@@ -1,0 +1,10 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:AsciiTreePrinter.kt:AsciiTreePrinter$private fun formatContainerMetrics</ID>
+    <ID>CyclomaticComplexMethod:RedundantBoxFlatteningPass.kt:private fun ContainerNode.isRedundantBox: Boolean</ID>
+    <ID>LongMethod:SpacerDesugaringPass.kt:private fun ContainerNode.desugarSpacersAroundContent: ContainerNode</ID>
+    <ID>LongParameterList:SpacerDesugaringPass.kt:private fun applyEdgePadding: DesugaredPadding</ID>
+  </CurrentIssues>
+</SmellBaseline>

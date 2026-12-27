@@ -1,0 +1,15 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:FigmaDesignHintsCollector.kt:FigmaDesignHintsCollector$fun collectDesignSectionHints: Map&lt;String, DesignSectionHints&gt;</ID>
+    <ID>CyclomaticComplexMethod:FigmaDesignHintsCollector.kt:FigmaDesignHintsCollector$private fun collectShadowLayerIds: Set&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:FigmaIrTransformer.kt:FigmaIrTransformer$private fun mapContainer: ContainerNode?</ID>
+    <ID>CyclomaticComplexMethod:FigmaIrTransformer.kt:FigmaIrTransformer$private fun mapNode: LayoutNode?</ID>
+    <ID>CyclomaticComplexMethod:FigmaStyleMapper.kt:FigmaStyleMapper$internal fun hasEffectiveClipping: Boolean</ID>
+    <ID>LongMethod:FigmaIrTransformer.kt:FigmaIrTransformer$private fun mapContainer: ContainerNode?</ID>
+    <ID>LongMethod:FigmaIrTransformer.kt:FigmaIrTransformer$private fun mapNode: LayoutNode?</ID>
+    <ID>LongMethod:FigmaRestClient.kt:FigmaRestClient$suspend fun fetchNodeJson: String</ID>
+    <ID>LongParameterList:FigmaConstraintNormalizer.kt:FigmaConstraintNormalizer$private fun resolveAxisRule: IrValue&lt;SizingRule&gt;</ID>
+  </CurrentIssues>
+</SmellBaseline>

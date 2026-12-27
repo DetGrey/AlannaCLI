@@ -1,0 +1,60 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:ComposableArgumentBinder.kt:ComposableArgumentBinder$internal fun bindLambdaSlots: BoundLambdaSlots</ID>
+    <ID>CyclomaticComplexMethod:ComposableArgumentBinder.kt:ComposableArgumentBinder$internal fun bindParameterArguments: Map&lt;String, KtExpression&gt;</ID>
+    <ID>CyclomaticComplexMethod:ComposeBackgroundParser.kt:private fun extractPaint: IrValue&lt;BackgroundStyle&gt;</ID>
+    <ID>CyclomaticComplexMethod:ComposeColorParser.kt:ComposeColorParser$internal fun extractColorLiteral: ColorValue.Literal?</ID>
+    <ID>CyclomaticComplexMethod:ComposeColorParser.kt:ComposeColorParser$private fun resolveColorExpression: ColorValue?</ID>
+    <ID>CyclomaticComplexMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun extractStatements: List&lt;LayoutNode&gt;</ID>
+    <ID>CyclomaticComplexMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun parseCallExpression: List&lt;LayoutNode&gt;</ID>
+    <ID>CyclomaticComplexMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun parseExpression: List&lt;LayoutNode&gt;</ID>
+    <ID>CyclomaticComplexMethod:ComposeModifierParser.kt:ComposeModifierParser$private fun parseExpression: ModifierValues</ID>
+    <ID>CyclomaticComplexMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun extractDimensions: Map&lt;String, Float&gt;</ID>
+    <ID>CyclomaticComplexMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun extractPalette: Map&lt;String, String&gt;</ID>
+    <ID>CyclomaticComplexMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun extractShapes: Map&lt;String, CornerRadius&gt;</ID>
+    <ID>CyclomaticComplexMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun resolvePaletteExpression: String?</ID>
+    <ID>CyclomaticComplexMethod:ComposeTypographyParser.kt:private fun parseFontFamily: ParsedFontFamily</ID>
+    <ID>CyclomaticComplexMethod:ComposeValueParser.kt:ComposeValueParser$private fun extractFloat: Float?</ID>
+    <ID>CyclomaticComplexMethod:ModifierExpressionFinder.kt:ModifierExpressionFinder$internal fun findModifierExpression: KtExpression?</ID>
+    <ID>CyclomaticComplexMethod:ModifierExpressionFinder.kt:ModifierExpressionFinder$internal fun hasUnreadableModifier: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ModifierExpressionFinder.kt:ModifierExpressionFinder$private fun isLayoutNeutralModifier: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ModifierExpressionFinder.kt:ModifierExpressionFinder$private fun isNeutralProjectExtension: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ModifierValues.kt:ModifierValues$fun applyTo: LayoutNode</ID>
+    <ID>CyclomaticComplexMethod:StaticValues.kt:StaticValues$private fun evaluateBinary: JsonElement?</ID>
+    <ID>CyclomaticComplexMethod:TextHandler.kt:TextHandler$override fun handle: List&lt;LayoutNode&gt;</ID>
+    <ID>CyclomaticComplexMethod:TextHandler.kt:TextHandler$private fun collectConditionalBranchExpressions: List&lt;KtExpression&gt;?</ID>
+    <ID>CyclomaticComplexMethod:ThemeFinder.kt:ThemeFinder$private fun findThemePathsFromImports</ID>
+    <ID>LongMethod:AppBarHandler.kt:AppBarHandler$private fun handleBottomBar: List&lt;LayoutNode&gt;</ID>
+    <ID>LongMethod:AppBarHandler.kt:AppBarHandler$private fun handleTwoRowTopAppBar: List&lt;LayoutNode&gt;</ID>
+    <ID>LongMethod:ComposeBackgroundParser.kt:private fun extractPaint: IrValue&lt;BackgroundStyle&gt;</ID>
+    <ID>LongMethod:ComposeColorParser.kt:ComposeColorParser$private fun resolveColorExpression: ColorValue?</ID>
+    <ID>LongMethod:ComposeIrTransformer.kt:ComposeIrTransformer$fun transform: LayoutNode</ID>
+    <ID>LongMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun inlineComposable: List&lt;LayoutNode&gt;</ID>
+    <ID>LongMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun parseCallExpression: List&lt;LayoutNode&gt;</ID>
+    <ID>LongMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun parseExpression: List&lt;LayoutNode&gt;</ID>
+    <ID>LongMethod:ComposeModifierParser.kt:ComposeModifierParser$private fun applySizingCall: Boolean</ID>
+    <ID>LongMethod:ComposeModifierParser.kt:ComposeModifierParser$private fun parseExpression: ModifierValues</ID>
+    <ID>LongMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun extractDimensions: Map&lt;String, Float&gt;</ID>
+    <ID>LongMethod:ExternalComposableResolver.kt:ExternalComposableLookupSession$private fun resolveTarget: ExternalComposableResolution?</ID>
+    <ID>LongMethod:KotlinFileParser.kt:KotlinFileParser$fun parseFile: ParsedKotlinFile</ID>
+    <ID>LongMethod:LazyListHandler.kt:LazyListHandler$override fun handle: List&lt;LayoutNode&gt;</ID>
+    <ID>LongMethod:ListRowHandler.kt:ListRowHandler$private fun parseListItem: ContainerNode</ID>
+    <ID>LongMethod:ModifierExpressionFinder.kt:ModifierExpressionFinder$private fun isLayoutNeutralModifier: Boolean</ID>
+    <ID>LongMethod:ModifierValues.kt:ModifierValues$fun applyTo: LayoutNode</ID>
+    <ID>LongMethod:ScaffoldHandler.kt:ScaffoldHandler$override fun handle: List&lt;LayoutNode&gt;</ID>
+    <ID>LongMethod:TargetComposableResolver.kt:TargetComposableResolver$fun resolve: TargetComposableResolution</ID>
+    <ID>LongMethod:TextFieldHandler.kt:TextFieldHandler$override fun handle: List&lt;LayoutNode&gt;</ID>
+    <ID>LongMethod:TextFieldHandler.kt:TextFieldHandler$private fun buildFilledContainer: ContainerNode</ID>
+    <ID>LongMethod:TextHandler.kt:TextHandler$override fun handle: List&lt;LayoutNode&gt;</ID>
+    <ID>LongMethod:VisualLeafHandler.kt:VisualLeafHandler$override fun handle: List&lt;LayoutNode&gt;</ID>
+    <ID>LongParameterList:ComposeIrTransformer.kt:ComposeIrTransformer$fun transform: LayoutNode</ID>
+    <ID>LongParameterList:ComposeModifierParser.kt:ComposeModifierParser$private fun applyHeightBounds</ID>
+    <ID>LongParameterList:TextFieldHandler.kt:TextFieldHandler$private fun buildFilledContainer: ContainerNode</ID>
+    <ID>LongParameterList:TextFieldHandler.kt:TextFieldHandler$private fun buildSingleTextContainer: ContainerNode</ID>
+    <ID>LongParameterList:TextHandler.kt:TextHandler$private fun buildTextNode: TextNode</ID>
+    <ID>LongParameterList:TextHandler.kt:TextHandler$private fun extractConditionalOrSingleText: List&lt;LayoutNode&gt;</ID>
+    <ID>UnsafeCallOnNullableType:ComposeIrTransformer.kt:ComposeIrTransformer$forwardedSlot!!</ID>
+  </CurrentIssues>
+</SmellBaseline>

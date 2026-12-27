@@ -25,6 +25,7 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
@@ -455,6 +456,70 @@ class WrapperFoldingTest {
         val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(card))
 
         assertEquals(bounds.copy(horizontal = IrValue.Known(SizingRule.FILL())), folded.constraints)
+    }
+
+    /** Builds `Card { Column { ... } }` with the given constraints on each of the two layers. */
+    private fun cardAroundColumn(card: SizingConstraints, column: SizingConstraints) = ContainerNode(
+        name = "Card",
+        role = ContainerRole.SURFACE,
+        direction = IrValue.Known(LayoutDirection.VERTICAL),
+        constraints = card,
+        children = listOf(
+            ContainerNode(
+                name = "Column",
+                role = ContainerRole.LAYOUT,
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
+                constraints = column,
+                children = listOf(label)
+            )
+        )
+    )
+
+    /**
+     * Folding `Card(Modifier.widthIn(min = 112.dp, max = 280.dp)) { Column { ... } }` keeps the width
+     * bounds, no matter which of the two layers declares them.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `keeps the width bounds when folding a surface into its column`(boundsOnCard: Boolean) {
+        val bounds = SizingConstraints(
+            minWidth = IrValue.Known(DimensionValue.Literal(112f)),
+            maxWidth = IrValue.Known(DimensionValue.Literal(280f))
+        )
+        val card = if (boundsOnCard) {
+            cardAroundColumn(card = bounds, column = SizingConstraints())
+        } else {
+            cardAroundColumn(card = SizingConstraints(), column = bounds)
+        }
+
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(card))
+
+        assertEquals(bounds, folded.constraints)
+    }
+
+    /**
+     * The folded container takes each size's source line from the layer that sets the size, so a finding
+     * points at the modifier that has to change. Here the card sets the width and the column the height.
+     */
+    @Test
+    fun `takes each size location from the layer that sets the size`() {
+        val card = SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FIXED(200f)),
+            widthLocation = SourceLocation("Screen.kt", 10, 9)
+        )
+        val column = SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FIXED(180f)),
+            vertical = IrValue.Known(SizingRule.FIXED(90f)),
+            widthLocation = SourceLocation("Screen.kt", 20, 13),
+            heightLocation = SourceLocation("Screen.kt", 21, 13)
+        )
+
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(cardAroundColumn(card, column)))
+
+        assertEquals(
+            card.widthLocation to column.heightLocation,
+            folded.constraints.widthLocation to folded.constraints.heightLocation
+        )
     }
 
     private val expandHeader = ContainerNode(

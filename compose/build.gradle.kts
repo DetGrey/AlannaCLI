@@ -2,6 +2,7 @@ plugins {
     `java-library`
     `java-test-fixtures`
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.detekt)
 }
 
 dependencies {

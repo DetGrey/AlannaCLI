@@ -412,7 +412,8 @@ internal class SequentialChildAligner(
                     val selectedBranch = choiceSelector.selectInContainer(
                         choice = head,
                         followingCompose = compose.leadingNodes(ChoiceBranchSelector.LOOKAHEAD_SIBLING_WINDOW),
-                        remainingFigma = figma.subList(figmaIndex, figma.size)
+                        remainingFigma = figma.subList(figmaIndex, figma.size),
+                        hints = matchHints.compose
                     )
                     compose.prepend(filterVisualComposeNodes(selectedBranch.nodes))
                 }

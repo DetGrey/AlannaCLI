@@ -2,6 +2,7 @@ package alanna.diff.engine
 
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ComposeMatchHints
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
@@ -51,12 +52,14 @@ class ChoiceBranchSelector(
      * @param choice The [ChoiceNode] encountered at the current Compose child index.
      * @param followingCompose Compose sibling nodes declared immediately after [choice].
      * @param remainingFigma Unconsumed Figma sibling nodes starting at the current Figma child index.
+     * @param hints Compose hints holding the fixed words of text templates.
      * @return The winning [ChoiceBranch] whose nodes will be spliced into the container traversal.
      */
     fun selectInContainer(
         choice: ChoiceNode,
         followingCompose: List<LayoutNode>,
-        remainingFigma: List<LayoutNode>
+        remainingFigma: List<LayoutNode>,
+        hints: ComposeMatchHints = ComposeMatchHints.EMPTY
     ): ChoiceBranch {
         val lookaheadSiblings = followingCompose.take(LOOKAHEAD_SIBLING_WINDOW)
         val figmaWindow = remainingFigma.take(MAX_COMPARISON_WINDOW)
@@ -66,7 +69,7 @@ class ChoiceBranchSelector(
             candidates = candidates,
             figmaWindow = figmaWindow
         ) { branch ->
-            scoreContainerBranch(branch, lookaheadSiblings, remainingFigma, hasEmptyAlternative)
+            scoreContainerBranch(branch, lookaheadSiblings, remainingFigma, hasEmptyAlternative, hints)
         }
     }
 
@@ -268,7 +271,8 @@ class ChoiceBranchSelector(
         branch: ChoiceBranch,
         lookaheadSiblings: List<LayoutNode>,
         remainingFigma: List<LayoutNode>,
-        hasEmptyAlternative: Boolean
+        hasEmptyAlternative: Boolean,
+        hints: ComposeMatchHints
     ): Int {
         // Prevent an unrelated optional container branch (e.g. a closed modal, padded divider, or
         // selection-mode bar) from stealing remainingFigma[0] when it lacks match evidence, or when
@@ -280,7 +284,7 @@ class ChoiceBranchSelector(
             ) {
                 return UNRELATED_OPTIONAL_CONTAINER_SCORE
             }
-            if (!hasContainerBranchSemanticEvidence(branch.nodes, remainingFigma)) {
+            if (!hasContainerBranchSemanticEvidence(branch.nodes, remainingFigma, hints)) {
                 return UNRELATED_OPTIONAL_CONTAINER_SCORE
             }
             val nextRequired = lookaheadSiblings.firstOrNull { !it.isOptional }
@@ -316,18 +320,22 @@ class ChoiceBranchSelector(
 
     /**
      * Checks whether any container in [branchNodes] shares name or known text signals with the
-     * leading Figma nodes it would occupy, justifying its selection over an empty branch.
+     * leading Figma nodes it would occupy, justifying its selection over an empty branch. The fixed
+     * words of a template count too, e.g. `"$deals deals found"` against "4 deals found".
      */
     private fun hasContainerBranchSemanticEvidence(
         branchNodes: List<LayoutNode>,
-        remainingFigma: List<LayoutNode>
+        remainingFigma: List<LayoutNode>,
+        hints: ComposeMatchHints
     ): Boolean {
         if (remainingFigma.isEmpty()) return false
         for (composeNode in branchNodes) {
             if (composeNode !is ContainerNode) return true
-            if (remainingFigma.any { it is ContainerNode && scorer.hasContainerMatchEvidence(it, composeNode) }) {
-                return true
+            val hasEvidence = remainingFigma.any { design ->
+                design is ContainerNode && (scorer.hasContainerMatchEvidence(design, composeNode) ||
+                    scorer.countTextEvidence(design, composeNode, hints) > 0)
             }
+            if (hasEvidence) return true
         }
         val figmaSignals = scorer.collectSubtreeSignals(remainingFigma)
         return figmaSignals.hasAnySignal && scorer.scoreSubtreeOverlap(branchNodes, figmaSignals) > 0

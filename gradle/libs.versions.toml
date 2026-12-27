@@ -6,6 +6,8 @@ clikt = "5.1.0"
 junit = "5.11.3"
 junit-platform = "1.11.3"
 slf4j = "2.0.20"
+# Must be built against the Kotlin version above. 2.0.0-alpha.8 needs Kotlin 2.5.
+detekt = "2.0.0-alpha.7"
 
 [libraries]
 
@@ -35,5 +37,6 @@ junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "jun
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform" }
 
 [plugins]
+detekt = { id = "dev.detekt", version.ref = "detekt" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

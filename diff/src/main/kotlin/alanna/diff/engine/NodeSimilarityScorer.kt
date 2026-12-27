@@ -284,19 +284,25 @@ object NodeSimilarityScorer {
 
     /**
      * Counts the design labels in [design] that a text in [compose] explains: an equal literal text,
-     * or a design label that starts with the fixed beginning of a Compose template, e.g.
-     * "Pantry staples not added (4)" against `"Pantry staples not added ($count)"`.
+     * or a design label with the fixed beginning or ending of a Compose template, e.g.
+     * "Pantry staples not added (4)" against `"Pantry staples not added ($count)"`, or
+     * "4 deals found" against `"$deals deals found"`.
      *
      * @param design Design container.
      * @param compose Compose container.
-     * @param hints Compose hints holding the fixed beginnings of templates.
-     * @return The number of shared literal texts plus the number of template beginnings found in a design label.
+     * @param hints Compose hints holding the fixed beginnings and endings of templates.
+     * @return The number of shared literal texts plus the number of templates found in a design label.
      */
     internal fun countTextEvidence(design: ContainerNode, compose: ContainerNode, hints: ComposeMatchHints): Int {
         val labels = collectKnownTexts(design, maxDepth = MAX_TEMPLATE_LABEL_DEPTH)
         if (labels.isEmpty()) return 0
-        val prefixes = collectTemplatePrefixes(compose, hints)
-        return countSharedKnownTexts(design, compose) + prefixes.count { prefix -> labels.any { it.startsWith(prefix) } }
+        val templates = collectTemplates(compose)
+        return countSharedKnownTexts(design, compose) + templates.count { template ->
+            val prefix = templatePrefix(template, hints)
+            labels.any { label ->
+                (prefix != null && label.startsWith(prefix)) || matchesTemplateEnding(label, template, hints)
+            }
+        }
     }
 
     /**
@@ -334,15 +340,16 @@ object NodeSimilarityScorer {
     }
 
     /** Reads known literal prefixes while leaving the dynamic values unevaluated. */
-    private fun collectTemplatePrefixes(root: ContainerNode, hints: ComposeMatchHints): Set<String> {
-        val prefixes = LinkedHashSet<String>()
-        forEachBoundedNode(listOf(root), MAX_TEMPLATE_LABEL_DEPTH, { prefixes.size < MAX_COLLECTED_TEXTS }) { node ->
-            if (node is TextNode && node.textSourceKind == TextSourceKind.EXPRESSION) {
-                val prefix = templatePrefix(node, hints)
-                if (prefix != null) prefixes.add(prefix)
-            }
+    private fun collectTemplatePrefixes(root: ContainerNode, hints: ComposeMatchHints): Set<String> =
+        collectTemplates(root).mapNotNullTo(LinkedHashSet()) { templatePrefix(it, hints) }
+
+    /** Collects the texts read from an expression, one for each distinct expression. */
+    private fun collectTemplates(root: ContainerNode): Collection<TextNode> {
+        val templates = LinkedHashMap<String, TextNode>()
+        forEachBoundedNode(listOf(root), MAX_TEMPLATE_LABEL_DEPTH, { templates.size < MAX_COLLECTED_TEXTS }) { node ->
+            if (node is TextNode && node.textSourceKind == TextSourceKind.EXPRESSION) templates.putIfAbsent(node.text, node)
         }
-        return prefixes
+        return templates.values
     }
 
     /**
