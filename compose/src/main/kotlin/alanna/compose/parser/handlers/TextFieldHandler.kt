@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -7,10 +8,12 @@ import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
@@ -87,8 +90,9 @@ class TextFieldHandler : ComposableCallHandler {
             }
         }
 
-        if (supportingNodes.isEmpty()) return listOf(fieldNode)
-        return listOf(wrapWithSupportingText(calleeName, fieldNode, supportingNodes, location))
+        val sizedField = applyMinimumSize(fieldNode, context.material3.textField)
+        if (supportingNodes.isEmpty()) return listOf(sizedField)
+        return listOf(wrapWithSupportingText(calleeName, sizedField, supportingNodes, location))
     }
 
     /**
@@ -109,17 +113,41 @@ class TextFieldHandler : ComposableCallHandler {
         name = calleeName
     )
 
-    private fun fillWidth(node: LayoutNode): LayoutNode = when (node) {
-        is ContainerNode -> node.copy(
-            constraints = node.constraints.copy(horizontal = IrValue.Known(SizingRule.FILL()))
-        )
+    private fun fillWidth(node: LayoutNode): LayoutNode =
+        updateBoxConstraints(node) { it.copy(horizontal = IrValue.Known(SizingRule.FILL())) }
+
+    /** Gives the input box its Material 3 minimum size, which a size in the call's `modifier` replaces. */
+    private fun applyMinimumSize(node: LayoutNode, defaults: Material3Defaults.TextField): LayoutNode =
+        updateBoxConstraints(node) {
+            it.copy(
+                minWidth = IrValue.Known(DimensionValue.Literal(defaults.minWidthDp)),
+                minHeight = IrValue.Known(DimensionValue.Literal(defaults.minHeightDp))
+            )
+        }
+
+    /**
+     * Applies [update] to the constraints of the input box, in both the filled and the empty branch
+     * when the field is a [ChoiceNode].
+     */
+    private fun updateBoxConstraints(
+        node: LayoutNode,
+        update: (SizingConstraints) -> SizingConstraints
+    ): LayoutNode = when (node) {
+        is ContainerNode -> node.copy(constraints = update(node.constraints))
         is ChoiceNode -> node.copy(
             branches = node.branches.map { branch ->
-                branch.copy(nodes = branch.nodes.map(::fillWidth))
+                branch.copy(nodes = branch.nodes.map { updateBoxConstraints(it, update) })
             }
         )
         else -> node
     }
+
+    /**
+     * Lets [node] take the free width when a trailing icon follows it, because the text then pushes
+     * the icon to the end of the field. Without a trailing icon the node is unchanged.
+     */
+    private fun pushTrailingIcon(node: LayoutNode, trailingIcons: List<LayoutNode>): LayoutNode =
+        if (trailingIcons.isEmpty()) node else HandlerExtractionUtils.fillFreeWidth(node)
 
     /**
      * Builds the filled text-field layout with [labelNodes] stacked vertically above [valueNode]
@@ -172,6 +200,10 @@ class TextFieldHandler : ComposableCallHandler {
         val textColumn = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = IrValue.Unknown(TEXT_FIELD_SPACING_REASON),
+            alignment = Alignment(
+                primary = IrValue.Known(PrimaryAlignment.CENTER),
+                counter = IrValue.Known(CounterAlignment.START)
+            ),
             children = textStack,
             sourceLocation = location,
             name = "${calleeName}Content"
@@ -184,7 +216,7 @@ class TextFieldHandler : ComposableCallHandler {
                 primary = IrValue.Known(PrimaryAlignment.START),
                 counter = IrValue.Known(CounterAlignment.CENTER)
             ),
-            children = leadingIcons + textColumn + trailingIcons,
+            children = leadingIcons + pushTrailingIcon(textColumn, trailingIcons) + trailingIcons,
             sourceLocation = location,
             style = style,
             name = calleeName
@@ -211,9 +243,10 @@ class TextFieldHandler : ComposableCallHandler {
             labelNodes.isNotEmpty() -> labelNodes
             !staticValue.isNullOrEmpty() -> listOf(createValueTextNode(staticValue, TextSourceKind.LITERAL, location))
             else -> emptyList()
-        }
+        }.map { pushTrailingIcon(it, trailingIcons) }
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            spacing = IrValue.Unknown(TEXT_FIELD_SPACING_REASON),
             padding = IrValue.Unknown(TEXT_FIELD_PADDING_REASON),
             alignment = Alignment(
                 primary = IrValue.Known(PrimaryAlignment.START),

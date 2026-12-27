@@ -65,7 +65,8 @@ data class Material3Defaults private constructor(
     internal val dialog: Dialog = Dialog(),
     internal val tooltip: Tooltip = Tooltip(),
     internal val dragHandle: DragHandle = DragHandle(),
-    internal val badge: Badge = Badge()
+    internal val badge: Badge = Badge(),
+    internal val textField: TextField = TextField()
 ) {
 
     /** Corner radii of the default theme shapes, `MaterialTheme.shapes` (`ShapeTokens`). */
@@ -330,6 +331,14 @@ data class Material3Defaults private constructor(
         val largeMinSizeDp: Float = 16f,
         /** Default container color of `Badge` (`BadgeTokens.Color`). */
         val containerColor: String = "error"
+    )
+
+    /** Smallest size of the input box of `TextField`, `OutlinedTextField` and the secure variants. */
+    internal data class TextField(
+        /** `TextFieldDefaults.MinWidth` and `OutlinedTextFieldDefaults.MinWidth`. */
+        val minWidthDp: Float = 280f,
+        /** `TextFieldDefaults.MinHeight` and `OutlinedTextFieldDefaults.MinHeight`. */
+        val minHeightDp: Float = 56f
     )
 
     /**

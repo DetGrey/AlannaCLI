@@ -561,7 +561,9 @@ class ComposeIrTransformer(
         }
 
         // Dispatch registered composable handlers via O(1) registry lookup (OCP)
-        val handler = handlerRegistry[calleeName]
+        // A name with its receiver, e.g. `ExposedDropdownMenuDefaults.TrailingIcon`, goes before the plain name.
+        val qualifiedHandler = if (receiverName != null) handlerRegistry["$receiverName.$calleeName"] else null
+        val handler = qualifiedHandler ?: handlerRegistry[calleeName]
         if (handler != null) {
             val nodes = handler.handle(call, location, context)
             val modifierValues = ComposeModifierParser.parse(call, context)

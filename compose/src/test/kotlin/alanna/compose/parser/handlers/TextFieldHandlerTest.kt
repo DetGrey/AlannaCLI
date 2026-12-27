@@ -3,10 +3,12 @@ package alanna.compose.parser.handlers
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
@@ -15,6 +17,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
@@ -224,7 +227,7 @@ class TextFieldHandlerTest {
             """
         )
 
-        val choice = assertIs<alanna.core.ir.ChoiceNode>(root)
+        val choice = assertIs<ChoiceNode>(root)
         assertEquals(2, choice.branches.size)
         val filled = assertIs<ContainerNode>(choice.branches[0].nodes.single())
         assertEquals(LayoutDirection.VERTICAL, filled.direction.knownValue())
@@ -315,5 +318,92 @@ class TextFieldHandlerTest {
 
         val supporting = assertIs<TextNode>(wrapper.children[1])
         assertEquals("Required", supporting.text)
+    }
+
+    /** Transforms a screen whose root is [call]. */
+    private fun transform(psi: PsiTestEnvironment, tempDir: Path, call: String): LayoutNode =
+        psi.createAndTransform(tempDir, "FieldScreen.kt", """
+            @Composable
+            fun FieldScreen() {
+                $call
+            }
+        """)
+
+    /** Reads the minimum width and height of [node] in dp. */
+    private fun minimumSize(node: LayoutNode): Pair<Float?, Float?> =
+        node.constraints.minWidth.knownValue()?.valueDp?.knownValue() to node.constraints.minHeight.knownValue()?.valueDp?.knownValue()
+
+    /** A field is at least 280dp x 56dp, so a 48dp tall design field is still reported. */
+    @ParameterizedTest(name = "{0} is at least 280dp x 56dp")
+    @ValueSource(strings = ["TextField", "OutlinedTextField"])
+    fun `gives the field the Material minimum size`(calleeName: String, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val field = transform(psi, tempDir, "$calleeName(value = \"A\", onValueChange = {}, label = { Text(\"L\") })")
+
+        assertEquals(280f to 56f, minimumSize(field))
+    }
+
+    /** Both the filled and the empty state of a field with a dynamic value get the minimum size. */
+    @Test
+    fun `gives both states of a dynamic field the minimum size`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val choice = assertIs<ChoiceNode>(
+            transform(psi, tempDir, "TextField(value = name, onValueChange = {}, label = { Text(\"L\") })")
+        )
+
+        assertEquals(listOf(280f to 56f, 280f to 56f), choice.branches.map { minimumSize(it.nodes.single()) })
+    }
+
+    /** The minimum size belongs to the input box and not to the layer that also holds `supportingText`. */
+    @Test
+    fun `keeps the minimum size off the supportingText wrapper`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val wrapper = assertIs<ContainerNode>(
+            transform(psi, tempDir, "TextField(value = \"A\", onValueChange = {}, supportingText = { Text(\"Help\") })")
+        )
+
+        assertEquals(
+            listOf(null to null, 280f to 56f),
+            listOf(minimumSize(wrapper), minimumSize(wrapper.children.first()))
+        )
+    }
+
+    /** `Modifier.heightIn(min = 40.dp)` replaces the 56dp default. */
+    @Test
+    fun `lets a modifier replace the minimum height`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val field = transform(psi, tempDir, "TextField(value = \"A\", onValueChange = {}, modifier = Modifier.heightIn(min = 40.dp))")
+
+        assertEquals(280f to 40f, minimumSize(field))
+    }
+
+    /** The gap between text and icons of an empty field is set by Material and is not read as 0dp. */
+    @Test
+    fun `keeps the spacing of an empty field unknown`(psi: PsiTestEnvironment) {
+        val field = assertIs<ContainerNode>(psi.handleCall(handler, "TextField(value = \"\", onValueChange = {})").single())
+
+        assertIs<IrValue.Unknown>(field.spacing)
+    }
+
+    /**
+     * The text takes the free width only when a trailing icon follows it, in the empty state (text
+     * directly in the row) and in the filled state (label and value in a column).
+     */
+    @ParameterizedTest(name = "value={0}, {1} -> fills {2}")
+    @CsvSource(
+        "'', trailingIcon, true",
+        "A, trailingIcon, true",
+        "'', leadingIcon, false",
+        "A, leadingIcon, false"
+    )
+    fun `lets the text fill the free width only before a trailing icon`(
+        value: String,
+        iconSlot: String,
+        fills: Boolean,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val field = assertIs<ContainerNode>(
+            transform(psi, tempDir, "TextField(value = \"$value\", onValueChange = {}, label = { Text(\"L\") }, $iconSlot = { Icon() })")
+        )
+
+        val text = field.children.single { it !is LeafNode }
+        assertEquals(fills, text.constraints.weight is IrValue.Known)
     }
 }

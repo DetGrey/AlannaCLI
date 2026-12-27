@@ -26,6 +26,7 @@ import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.PairScope
+import alanna.diff.engine.ParentScope
 import alanna.diff.engine.RunScope
 import alanna.diff.engine.ValidationContext
 import org.junit.jupiter.api.Test
@@ -847,6 +848,35 @@ class TopologyRuleTest {
         ).copy(constraints = SizingConstraints(horizontal = sizing))
 
         val mismatches = rule.evaluate(figma, compose, defaultContext)
+            .count { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+
+        assertEquals(expectedMismatches, mismatches)
+    }
+
+    /**
+     * A weighted `Column` in a `Row` is only as tall as its content, so its vertical alignment moves
+     * nothing. In a `Column` the weight sets the height, and the alignment is still compared.
+     */
+    @ParameterizedTest(name = "weighted Column in a {0} parent -> {1} mismatches")
+    @CsvSource("HORIZONTAL, 0", "VERTICAL, 1", "STACK, 1")
+    fun `ignores primary alignment of a weighted column only when the weight sets its width`(
+        parentDirection: LayoutDirection,
+        expectedMismatches: Int
+    ) {
+        val children = listOf(text("Label"), text("Value"))
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.START)),
+            children = children
+        ).copy(constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.HUG)))
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER)),
+            children = children
+        ).copy(constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))))
+        val context = ValidationContext(parent = ParentScope(direction = IrValue.Known(parentDirection)))
+
+        val mismatches = rule.evaluate(figma, compose, context)
             .count { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)

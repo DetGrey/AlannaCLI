@@ -6,6 +6,7 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.SizingRule
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -42,18 +44,77 @@ class ListRowHandlerTest {
     /** Describes a node by its text or its name, e.g. `Home` or `ListItem texts`. */
     private fun label(node: LayoutNode): String = (node as? TextNode)?.text ?: node.name.orEmpty()
 
-    /** `ListItem` places the leading slot, a column of the texts and the trailing slot in a row. */
-    @Test
-    fun `reads ListItem slots into a row with a text column`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
-        val row = transform(psi, tempDir, """
-            ListItem(
-                headlineContent = { Text("Title") },
-                leadingContent = { Text("L") },
-                trailingContent = { Text("T") }
-            )
-        """)
+    /**
+     * `ListItem` places the leading slot, the texts and the trailing slot in a row. One headline text
+     * sits directly in the row, while several headline elements or a supporting text give a column.
+     */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "headlineContent = { Text(\"Title\") } | Title",
+            "headlineContent = { Text(\"Title\") }, supportingContent = { Text(\"S\") } | ListItem texts",
+            "headlineContent = { Text(\"Title\"); Text(\"More\") } | ListItem texts"
+        ]
+    )
+    fun `reads ListItem slots into a row`(arguments: String, texts: String, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val row = transform(
+            psi, tempDir,
+            "ListItem($arguments, leadingContent = { Text(\"L\") }, trailingContent = { Text(\"T\") })"
+        )
 
-        assertEquals(listOf("L", "ListItem texts", "T"), row.children.map(::label))
+        assertEquals(listOf("L", texts, "T"), row.children.map(::label))
+    }
+
+    /** The texts of a `ListItem` take the free width, with or without a column around them. */
+    @ParameterizedTest(name = "extra slots: {0}")
+    @ValueSource(strings = ["", ", supportingContent = { Text(\"S\") }"])
+    fun `lets the ListItem texts fill the free width`(supporting: String, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val row = transform(
+            psi, tempDir,
+            "ListItem(headlineContent = { Text(\"Title\") }$supporting, trailingContent = { Text(\"T\") })"
+        )
+
+        assertEquals(IrValue.Known(SizingRule.FILL()), row.children.first().constraints.horizontal)
+    }
+
+    /** Several texts without leading and trailing content give one column instead of a row around a column. */
+    @Test
+    fun `reads ListItem texts without other slots into one column`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val item = transform(psi, tempDir, "ListItem(headlineContent = { Text(\"Title\") }, supportingContent = { Text(\"S\") })")
+
+        assertEquals(
+            LayoutDirection.VERTICAL to listOf("Title", "S"),
+            item.direction.knownValue() to item.children.map(::label)
+        )
+    }
+
+    /**
+     * A `Column` without arguments in the supporting slot draws the same as its texts placed directly
+     * in the list item. A column with padding, a gap or centred texts is kept.
+     */
+    @ParameterizedTest(name = "Column{0} -> {1}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "''                                                    | Title,A,B",
+            "(Modifier.padding(4.dp))                              | Title,Column",
+            "(verticalArrangement = Arrangement.spacedBy(4.dp))    | Title,Column",
+            "(horizontalAlignment = Alignment.CenterHorizontally) | Title,Column"
+        ]
+    )
+    fun `places the texts of a plain supporting column directly in the ListItem`(
+        arguments: String,
+        expected: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val item = transform(
+            psi, tempDir,
+            "ListItem(headlineContent = { Text(\"Title\") }, supportingContent = { Column$arguments { Text(\"A\"); Text(\"B\") } })"
+        )
+
+        assertEquals(expected.split(","), item.children.map(::label))
     }
 
     /**

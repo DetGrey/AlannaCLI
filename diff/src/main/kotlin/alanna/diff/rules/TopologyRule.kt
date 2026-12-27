@@ -181,7 +181,7 @@ class TopologyRule : LayoutValidationRule {
         }
         if (primary != null &&
             primary.figma != primary.compose &&
-            !isPrimaryAlignmentEquivalent(figma, compose, primary.figma, primary.compose) &&
+            !isPrimaryAlignmentEquivalent(figma, compose, primary.figma, primary.compose, context) &&
             !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figmaDir), context)
         ) {
             diagnostics.add(
@@ -383,12 +383,14 @@ class TopologyRule : LayoutValidationRule {
         figma: ContainerNode,
         compose: ContainerNode,
         figmaPrimary: PrimaryAlignment,
-        composePrimary: PrimaryAlignment
+        composePrimary: PrimaryAlignment,
+        context: ValidationContext
     ): Boolean {
         if (hasChildFillingPrimaryAxis(figma)) {
             return true
         }
-        if (isHugOnPrimaryAxis(figma, allowAbsent = false) && isHugOnPrimaryAxis(compose, allowAbsent = true)) {
+        val composeHugs = isHugOnPrimaryAxis(compose, allowAbsent = !hasWeightOnPrimaryAxis(compose, context))
+        if (isHugOnPrimaryAxis(figma, allowAbsent = false) && composeHugs) {
             return true
         }
         if (figmaPrimary != PrimaryAlignment.SPACE_BETWEEN || composePrimary != PrimaryAlignment.START) {
@@ -419,7 +421,7 @@ class TopologyRule : LayoutValidationRule {
 
     /**
      * Returns `true` when [container] hugs its content along its own primary layout axis (`HUG` or,
-     * when [allowAbsent] is `true`, omitted `Absent` without weight).
+     * when [allowAbsent] is `true`, omitted `Absent`).
      */
     private fun isHugOnPrimaryAxis(container: ContainerNode, allowAbsent: Boolean): Boolean {
         val rule = when (container.direction.knownValue()) {
@@ -427,7 +429,20 @@ class TopologyRule : LayoutValidationRule {
             LayoutDirection.VERTICAL -> container.constraints.vertical
             else -> return false
         }
-        return isHugOrImplicitHug(rule, allowAbsent = allowAbsent && container.constraints.weight == IrValue.Absent)
+        return isHugOrImplicitHug(rule, allowAbsent = allowAbsent)
+    }
+
+    /**
+     * Returns `true` when the weight of [container] sets its size along its own primary axis. A weight
+     * works along the parent's axis: `Row { Column(Modifier.weight(1f)) }` sets the width of the
+     * column, which is still only as tall as its content. Counts as `true` when the parent's axis is
+     * not known.
+     */
+    private fun hasWeightOnPrimaryAxis(container: ContainerNode, context: ValidationContext): Boolean {
+        if (container.constraints.weight == IrValue.Absent) return false
+        val parentDirection = context.parent.direction.knownValue()
+        val isLinearParent = parentDirection == LayoutDirection.HORIZONTAL || parentDirection == LayoutDirection.VERTICAL
+        return !isLinearParent || parentDirection == container.direction.knownValue()
     }
 
     /**
@@ -520,7 +535,7 @@ class TopologyRule : LayoutValidationRule {
         if (figmaPrimary != null &&
             composeCounter != null &&
             figmaPrimary != composeCounter.toPrimary() &&
-            !isPrimaryAlignmentEquivalent(figma, compose, figmaPrimary, composeCounter.toPrimary()) &&
+            !isPrimaryAlignmentEquivalent(figma, compose, figmaPrimary, composeCounter.toPrimary(), context) &&
             !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figma.direction.knownValue()), context)
         ) {
             diagnostics.add(

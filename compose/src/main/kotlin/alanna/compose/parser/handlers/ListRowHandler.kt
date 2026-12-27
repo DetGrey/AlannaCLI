@@ -12,14 +12,16 @@ import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
-import alanna.core.ir.LayoutWeight
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextNode
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -29,7 +31,8 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * (see `docs/material3-defaults.md`):
  * - `ListItem` gives `Row { leading; Column { overline; headline; supporting }; trailing }` with 16dp
  *   at the sides, 16dp between the slots and a `surface` background. Its height depends on the
- *   number of lines (56, 72 or 88dp).
+ *   number of lines (56, 72 or 88dp). A single headline text sits directly in the row, and several
+ *   texts without `leadingContent` and `trailingContent` give one column.
  * - `DropdownMenuItem` gives `Row { leadingIcon; text; trailingIcon }` with 12dp at the sides,
  *   12dp between the slots, at least 48dp tall and between 112dp and 280dp wide.
  *
@@ -55,7 +58,7 @@ class ListRowHandler : ComposableCallHandler {
 
     /**
      * Reads `ListItem(headlineContent, modifier, overlineContent, supportingContent, leadingContent,
-     * trailingContent)`. The texts sit in a column that takes the free width. The number of lines
+     * trailingContent)`. See [arrangeListItemSlots] for how the slots are placed. The number of lines
      * sets the vertical padding and the minimum height:
      * - Headline only: one line, 8dp padding, at least 56dp.
      * - Overline and supporting text: three lines, 12dp padding, at least 88dp, children at the top.
@@ -70,17 +73,6 @@ class ListRowHandler : ComposableCallHandler {
         val leading = HandlerExtractionUtils.extractSlot(call, "leadingContent", context, positionalIndex = 4)
         val trailing = HandlerExtractionUtils.extractSlot(call, "trailingContent", context, positionalIndex = 5)
 
-        val texts = ContainerNode(
-            direction = IrValue.Known(LayoutDirection.VERTICAL),
-            children = overline + headline + supporting,
-            constraints = SizingConstraints(
-                horizontal = IrValue.Known(SizingRule.FILL()),
-                weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))
-            ),
-            sourceLocation = location,
-            name = "ListItem texts",
-            role = ContainerRole.LAYOUT
-        )
         val isThreeLine = overline.isNotEmpty() && supporting.isNotEmpty()
         val isOneLine = overline.isEmpty() && supporting.isEmpty()
         val verticalPadding: IrValue<DimensionValue> = when {
@@ -108,12 +100,9 @@ class ListRowHandler : ComposableCallHandler {
             HandlerExtractionUtils.extractContainerColor(call, "ListItem color could not be read")
         }
 
-        return ContainerNode(
+        val item = ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            spacing = IrValue.Known(Spacing.Uniform(listItemDefaults.slotGapDp)),
             padding = IrValue.Known(padding),
-            alignment = Alignment(counter = IrValue.Known(if (isThreeLine) CounterAlignment.START else CounterAlignment.CENTER)),
-            children = leading + texts + trailing,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
                 vertical = IrValue.Known(SizingRule.HUG),
@@ -123,6 +112,83 @@ class ListRowHandler : ComposableCallHandler {
             sourceLocation = location,
             name = "ListItem"
         )
+        return arrangeListItemSlots(item, leading, overline + headline + supporting, trailing, isThreeLine, listItemDefaults.slotGapDp)
+    }
+
+    /**
+     * Places the slots of a `ListItem` in [item]:
+     * - Several texts and no other slot: one column of the texts, since there is nothing beside them.
+     *   The texts of a plain `Column` in a slot are placed directly in it, see [plainColumnChildren].
+     * - One headline text: directly in the row, filling the free width.
+     * - Otherwise: a row with the texts in a column that fills the free width.
+     *
+     * @param item Horizontal list item with its padding, size and background, but no children.
+     * @param leading Nodes of `leadingContent`.
+     * @param texts Nodes of the overline, headline and supporting slots in visual order.
+     * @param trailing Nodes of `trailingContent`.
+     * @param isThreeLine `true` when Material places the content at the top instead of the centre.
+     * @param slotGapDp Gap between the leading slot, the texts and the trailing slot.
+     * @return [item] with its slots, spacing and alignment, turned vertical when it is one column.
+     */
+    private fun arrangeListItemSlots(
+        item: ContainerNode,
+        leading: List<LayoutNode>,
+        texts: List<LayoutNode>,
+        trailing: List<LayoutNode>,
+        isThreeLine: Boolean,
+        slotGapDp: Float
+    ): ContainerNode {
+        if (texts.size > 1 && leading.isEmpty() && trailing.isEmpty()) {
+            return item.copy(
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
+                alignment = Alignment(
+                    primary = IrValue.Known(if (isThreeLine) PrimaryAlignment.START else PrimaryAlignment.CENTER),
+                    counter = IrValue.Known(CounterAlignment.START)
+                ),
+                children = texts.flatMap { plainColumnChildren(it) ?: listOf(it) }
+            )
+        }
+        // A choice or a loop can hold several elements, so only a single plain node leaves the column out.
+        val onlyText = texts.singleOrNull()
+        val body = if (onlyText is TextNode || onlyText is ContainerNode || onlyText is LeafNode) {
+            onlyText
+        } else {
+            ContainerNode(
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
+                children = texts,
+                sourceLocation = item.sourceLocation,
+                name = "ListItem texts",
+                role = ContainerRole.LAYOUT
+            )
+        }
+        return item.copy(
+            spacing = IrValue.Known(Spacing.Uniform(slotGapDp)),
+            alignment = Alignment(counter = IrValue.Known(if (isThreeLine) CounterAlignment.START else CounterAlignment.CENTER)),
+            children = leading + HandlerExtractionUtils.fillFreeWidth(body) + trailing
+        )
+    }
+
+    /**
+     * Returns the children of a `Column { ... }` that only stacks them from the start edge, so that
+     * leaving it out of another column draws the same. Returns `null` for any other node, such as a
+     * column with a modifier, a gap, centred children or a value that could not be read.
+     */
+    private fun plainColumnChildren(node: LayoutNode): List<LayoutNode>? {
+        if (node !is ContainerNode) return null
+        val counter = node.alignment.counter
+        if (counter != IrValue.Absent && counter != IrValue.Known(CounterAlignment.START)) return null
+        if (node.spacing != IrValue.Absent && node.spacing != IrValue.Known(Spacing.Uniform(0f))) return null
+        // Everything else has to match a column without arguments.
+        val plainColumn = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            spacing = node.spacing,
+            alignment = node.alignment,
+            children = node.children,
+            sourceLocation = node.sourceLocation,
+            name = node.name,
+            role = ContainerRole.LAYOUT
+        )
+        return if (node == plainColumn) node.children else null
     }
 
     /**

@@ -49,7 +49,8 @@ class VisualLeafHandler : ComposableCallHandler {
         "TimeInput",
         "TimePicker",
         "DatePicker",
-        "DateRangePicker"
+        "DateRangePicker",
+        EXPOSED_DROPDOWN_TRAILING_ICON
     )
 
     /**
@@ -69,6 +70,10 @@ class VisualLeafHandler : ComposableCallHandler {
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
+        // Registered with its receiver, so a project's own `TrailingIcon()` never gets here.
+        if (calleeName == EXPOSED_DROPDOWN_TRAILING_ICON.substringAfter('.')) {
+            return listOf(exposedDropdownTrailingIcon(location, context))
+        }
         if (calleeName !in supportedCallees) return emptyList()
 
         val kind = when (calleeName) {
@@ -127,6 +132,18 @@ class VisualLeafHandler : ComposableCallHandler {
             )
         )
     }
+
+    /**
+     * Builds the arrow that `ExposedDropdownMenuDefaults.TrailingIcon(expanded)` draws: an `Icon` in
+     * the default size with a tint that comes from the text field.
+     */
+    private fun exposedDropdownTrailingIcon(location: SourceLocation, context: TransformContext): LeafNode = LeafNode(
+        kind = LeafKind.ICON,
+        tint = IrValue.Unknown("Icon tint is inherited from LocalContentColor"),
+        name = "TrailingIcon",
+        sourceLocation = location,
+        constraints = defaultIconConstraints(context.material3)
+    )
 
     /**
      * Reads the line thickness of `HorizontalDivider` or `VerticalDivider` as a fixed size on the
@@ -322,6 +339,9 @@ class VisualLeafHandler : ComposableCallHandler {
     )
 
     private companion object {
+        // The arrow of an exposed dropdown field, `ExposedDropdownMenuDefaults.TrailingIcon(expanded)`.
+        const val EXPOSED_DROPDOWN_TRAILING_ICON = "ExposedDropdownMenuDefaults.TrailingIcon"
+
         // Matches `R.drawable.ic_back`, `CoreR.drawable.ic_back`, or `com.example.R.drawable.ic_back`.
         val DRAWABLE_RESOURCE_REGEX = Regex("""(?:[A-Za-z_][A-Za-z0-9_.]*\.)?drawable\.([A-Za-z_][A-Za-z0-9_]*)""")
 

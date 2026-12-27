@@ -8,6 +8,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.SizingRule
+import alanna.core.ir.TextNode
 import alanna.core.ir.ThemeTokensMap
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -413,5 +414,41 @@ class VisualLeafHandlerTest {
         assertIs<IrValue.Unknown>(leaf.constraints.horizontal)
         assertIs<IrValue.Unknown>(leaf.constraints.vertical)
         assertIs<IrValue.Unknown>(leaf.style.background)
+    }
+
+    /** `ExposedDropdownMenuDefaults.TrailingIcon(expanded)` draws the default 24dp Material icon. */
+    @Test
+    fun `reads the exposed dropdown trailing icon as a 24dp icon`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(tempDir, "ArrowScreen.kt", """
+            @Composable
+            fun ArrowScreen() {
+                ExposedDropdownMenuDefaults.TrailingIcon(expanded = false)
+            }
+        """)
+
+        val icon = assertIs<LeafNode>(root)
+        val size = IrValue.Known(SizingRule.FIXED(24f))
+        assertEquals(
+            Triple(LeafKind.ICON, size, size),
+            Triple(icon.kind, icon.constraints.horizontal, icon.constraints.vertical)
+        )
+    }
+
+    /** A project's own `TrailingIcon()` is inlined and not read as the Material dropdown arrow. */
+    @Test
+    fun `keeps a project composable named TrailingIcon`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(tempDir, "OwnIconScreen.kt", """
+            @Composable
+            fun OwnIconScreen() {
+                TrailingIcon()
+            }
+
+            @Composable
+            private fun TrailingIcon() {
+                Text("Own")
+            }
+        """)
+
+        assertEquals("Own", assertIs<TextNode>(root).text)
     }
 }
