@@ -41,7 +41,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertSame
 
 /**
- * Unit tests for diff-time folding of navigation shells, bar slots, edge dividers, text boxes and edge insets in `WrapperFolding.kt`.
+ * Unit tests for diff-time folding of navigation shells, bar slots, edge dividers, text boxes and edge insets. The separate fold rules are tested in [FoldRulesTest].
  */
 class WrapperFoldingTest {
 
@@ -790,14 +790,14 @@ class WrapperFoldingTest {
             children = listOf(email, paddedBio)
         )
 
-        val folded = foldComposeTextMainAxisMargins(column)
+        val folded = foldComposeTextMainAxisMargins(column, column)
 
         assertEquals(listOf<LayoutNode>(email, bio), folded.children)
         assertEquals(IrValue.Known(Spacing.Uniform(4f)), folded.spacing)
 
         // Counter-test: top padding on the first child has no preceding sibling and must stay wrapped.
         val edgeColumn = column.copy(children = listOf(paddedBio, email))
-        assertSame(edgeColumn, foldComposeTextMainAxisMargins(edgeColumn))
+        assertSame(edgeColumn, foldComposeTextMainAxisMargins(edgeColumn, edgeColumn))
     }
 
     /**

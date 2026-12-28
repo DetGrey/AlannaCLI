@@ -132,8 +132,7 @@ class RepeatNodeMatcher(
             }
 
             val normalizedGroup = candidateGroup.mapIndexed { index, figmaNode ->
-                val effectiveTemplate = foldSingleChildComposeContainer(activeTemplate[index], figmaNode, matchHints)
-                unwrapOrFoldFigmaWrapper(figmaNode, effectiveTemplate, matchHints)
+                prepareCandidatePair(figmaNode, activeTemplate[index], matchHints).figma
             }
             matchedGroups.add(normalizedGroup)
             cursor += activeSize
@@ -207,12 +206,10 @@ class RepeatNodeMatcher(
         optionalSibling: LayoutNode,
         matchHints: LayoutMatchHints
     ): Boolean {
-        val sibling = foldSingleChildComposeContainer(optionalSibling, figmaNode, matchHints)
-        val siblingFigma = unwrapOrFoldFigmaWrapper(figmaNode, sibling, matchHints)
+        val (siblingFigma, sibling) = prepareCandidatePair(figmaNode, optionalSibling, matchHints)
         val siblingScore = scorer.scoreNodePair(siblingFigma, sibling)
         if (siblingScore <= 0) return false
-        val template = foldSingleChildComposeContainer(templateHead, figmaNode, matchHints)
-        val templateFigma = unwrapOrFoldFigmaWrapper(figmaNode, template, matchHints)
+        val (templateFigma, template) = prepareCandidatePair(figmaNode, templateHead, matchHints)
         val templateScore = scorer.scoreNodePair(templateFigma, template)
         if (siblingScore != templateScore) return siblingScore > templateScore
         if (siblingFigma !is ContainerNode || sibling !is ContainerNode) return false
@@ -238,8 +235,7 @@ class RepeatNodeMatcher(
         for ((i, templateNode) in template.withIndex()) {
             val region = NavigationRegion.fromLabel(figmaGroup[i].name)
             if (region != null && region != matchHints.compose.navigationRegion(templateNode)) return false
-            val effectiveTemplate = foldSingleChildComposeContainer(templateNode, figmaGroup[i], matchHints)
-            val effectiveFigma = unwrapOrFoldFigmaWrapper(figmaGroup[i], effectiveTemplate, matchHints)
+            val (effectiveFigma, effectiveTemplate) = prepareCandidatePair(figmaGroup[i], templateNode, matchHints)
             if (isDividerNode(effectiveTemplate) && isDividerNode(effectiveFigma)) {
                 continue
             }
@@ -270,18 +266,11 @@ class RepeatNodeMatcher(
         nextFollowing: LayoutNode,
         matchHints: LayoutMatchHints
     ): Boolean {
-        val effectiveFollowing = foldSingleChildComposeContainer(nextFollowing, figmaNode, matchHints)
-        val followingScore = scorer.scoreNodePair(
-            unwrapOrFoldFigmaWrapper(figmaNode, effectiveFollowing, matchHints),
-            effectiveFollowing
-        )
+        val following = prepareCandidatePair(figmaNode, nextFollowing, matchHints)
+        val followingScore = scorer.scoreNodePair(following.figma, following.compose)
         if (followingScore <= 0) return false
-        val effectiveTemplate = foldSingleChildComposeContainer(templateHead, figmaNode, matchHints)
-        val templateScore = scorer.scoreNodePair(
-            unwrapOrFoldFigmaWrapper(figmaNode, effectiveTemplate, matchHints),
-            effectiveTemplate
-        )
-        return followingScore > templateScore
+        val template = prepareCandidatePair(figmaNode, templateHead, matchHints)
+        return followingScore > scorer.scoreNodePair(template.figma, template.compose)
     }
 
     companion object {

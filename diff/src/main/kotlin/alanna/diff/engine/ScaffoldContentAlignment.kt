@@ -226,7 +226,7 @@ internal object ScaffoldContentAlignment {
         val template = repeat.nodes.singleOrNull() as? ContainerNode ?: return null
         val minimumScore = scorer.minimumRepeatTemplateScore(repeat.nodes)
         return sections.singleOrNull { section ->
-            section.direction == vertical && hints.findDesignSection(section)?.isUndecoratedFrame == true &&
+            section.direction == vertical && isConfirmedUndecorated(section, hints) &&
                 section.children.size >= 2 &&
                 section.children.take(2).all { child ->
                     child is ContainerNode && child.direction == template.direction &&
@@ -340,7 +340,7 @@ internal object ScaffoldContentAlignment {
      * Requires a grouping frame without Auto Layout, clipping, decoration, or explicit padding.
      */
     private fun isOpenGroupingFrame(frame: ContainerNode, hints: LayoutMatchHints): Boolean =
-        hints.findDesignSection(frame)?.isUndecoratedFrame == true &&
+        isConfirmedUndecorated(frame, hints) &&
             !frame.isOverlay && frame.direction is IrValue.Unknown &&
             (frame.padding == IrValue.Absent || frame.padding.knownValue() == PaddingValues())
 

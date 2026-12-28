@@ -505,8 +505,12 @@ class IrConformanceDiffVisitor(
         }
 
         /**
-         * Folds the wrappers of both containers so their children can be paired: design shadow layers,
-         * single-child wrappers, design grouping frames, icon boxes and edge insets.
+         * Folds the wrappers of both containers so their children can be paired. Each step reads the result
+         * of the steps before it, so the order must not change:
+         * 1. Leave out design shadows and a painted background shape, see [withoutBackdrop].
+         * 2. Fold single-child wrappers, first in Compose and then in the design, see [foldWrappers].
+         * 3. Turn margin and grouping frames into spacing, see [foldGrouping].
+         * 4. Move the design's remaining padding to where Compose has it, see [alignDesignPadding].
          *
          * @return The Compose container and the design container to compare, with a design label
          * that grouping left without a Compose partner.
@@ -516,53 +520,79 @@ class IrConformanceDiffVisitor(
             compose: ContainerNode,
             context: ValidationContext
         ): PreparedContainerPair {
-            val strippedOuter = stripDesignShadowLayers(figma, context.run.matchHints)
-            val strippedChildren = stripChildDesignShadowLayers(strippedOuter.children, context.run.matchHints)
+            val hints = context.run.matchHints
+            val surfaces = withoutBackdrop(figma, compose, context)
+            val folded = foldWrappers(surfaces.contentFigma, surfaces.compose, hints, context.parent.isTopAppBar)
+            val grouped = foldGrouping(folded.contentFigma, folded.compose, hints)
+            return grouped.copy(contentFigma = alignDesignPadding(grouped.contentFigma, grouped.compose, hints))
+        }
+
+        /** Leaves out design shadow layers, and a background shape that the code draws as a picture. */
+        private fun withoutBackdrop(
+            figma: ContainerNode,
+            compose: ContainerNode,
+            context: ValidationContext
+        ): PreparedContainerPair {
+            val hints = context.run.matchHints
+            val strippedOuter = stripDesignShadowLayers(figma, hints)
+            val surface = strippedOuter.copy(children = stripChildDesignShadowLayers(strippedOuter.children, hints))
             // A round button drawn as `Box { Image(circle); Image(icon) }` has its circle in the code as a
             // picture, so both the picture and the paint of the design shape are left out.
-            val composeContent = DrawnBackdrop.withoutPicture(figma, compose, context.run.matchHints)
-            val surface = strippedOuter.copy(children = strippedChildren)
-            val preparedFigma = if (composeContent === compose) surface
+            val composeContent = DrawnBackdrop.withoutPicture(figma, compose, hints)
+            val design = if (composeContent === compose) surface
                 else DrawnBackdrop.withoutSurfacePaint(surface, compose, context)
+            return PreparedContainerPair(composeContent, design)
+        }
+
+        /** Folds single-child wrappers on both sides. The design is folded to fit the folded Compose container. */
+        private fun foldWrappers(
+            figma: ContainerNode,
+            compose: ContainerNode,
+            hints: LayoutMatchHints,
+            isTopAppBarSlot: Boolean
+        ): PreparedContainerPair {
             val foldedCompose = foldSingleChildComposeContainer(
                 // `Column { Row(); HorizontalDivider() }` against a design frame with a stroke is
                 // compared as the column with a border, so the row pairs with the frame's child.
-                compose = foldEdgeDividerIntoBorder(composeContent, preparedFigma),
-                figma = preparedFigma,
-                matchHints = context.run.matchHints,
-                isTopAppBarSlot = context.parent.isTopAppBar
+                compose = foldEdgeDividerIntoBorder(compose, figma),
+                figma = figma,
+                matchHints = hints,
+                isTopAppBarSlot = isTopAppBarSlot
             ) as ContainerNode
-            val unfoldedFigma = foldSingleChildFigmaContainer(
-                figma = preparedFigma,
-                compose = foldedCompose,
-                matchHints = context.run.matchHints
-            ) as ContainerNode
-            val keepWrappedMargin = SiblingMarginAlignment.hasMatchingWrappedSection(
-                unfoldedFigma,
-                foldedCompose,
-                context.run.matchHints
-            )
-            val repeatUnwrappedCompose = foldComposeSameDirectionRepeatWrappers(
-                foldedCompose,
-                unfoldedFigma,
-                context.run.matchHints
-            )
-            val effectiveCompose = if (keepWrappedMargin) repeatUnwrappedCompose
-                else foldComposeTextMainAxisMargins(repeatUnwrappedCompose)
-            val groupedFigma = if (keepWrappedMargin) FigmaGroupingFold(unfoldedFigma)
-                else foldFigmaGroupingWrappers(unfoldedFigma, effectiveCompose, context.run.matchHints)
-            val foldedFigma = normalizeFigmaIconBoxContainer(
-                figma = groupedFigma.container,
-                compose = effectiveCompose,
-                matchHints = context.run.matchHints
-            )
-            val groupedPrices = separateTrailingGroup(foldedFigma, effectiveCompose, context.run.matchHints)
+            val foldedFigma = foldSingleChildFigmaContainer(figma, foldedCompose, hints) as ContainerNode
+            return PreparedContainerPair(foldedCompose, foldedFigma)
+        }
+
+        /**
+         * Turns frames that only group children or hold a margin into spacing on both sides. The margins stay
+         * when a wrapped section matches on both sides, see [SiblingMarginAlignment.hasMatchingWrappedSection].
+         */
+        private fun foldGrouping(
+            figma: ContainerNode,
+            compose: ContainerNode,
+            hints: LayoutMatchHints
+        ): PreparedContainerPair {
+            val keepWrappedMargin = SiblingMarginAlignment.hasMatchingWrappedSection(figma, compose, hints)
+            val unwrappedCompose = foldComposeSameDirectionRepeatWrappers(compose, figma, hints)
+            if (keepWrappedMargin) return PreparedContainerPair(unwrappedCompose, figma)
+            val foldedCompose = foldComposeTextMainAxisMargins(unwrappedCompose, figma)
+            val grouped = foldFigmaGroupingWrappers(figma, foldedCompose, hints)
+            return PreparedContainerPair(foldedCompose, grouped.container, grouped.missingLabel)
+        }
+
+        /** Moves padding on the design's icon box, trailing group and edge children to where Compose has it. */
+        private fun alignDesignPadding(
+            figma: ContainerNode,
+            compose: ContainerNode,
+            hints: LayoutMatchHints
+        ): ContainerNode {
+            val iconBox = normalizeFigmaIconBoxContainer(figma, compose, hints)
+            val separated = separateTrailingGroup(iconBox, compose, hints)
             // `Row(Modifier.padding(end = 16.dp)) { ...; Row { ... } }` against a design row whose last
             // child holds the 16dp end inset: the inset is moved onto the design row before pairing.
-            val contentFigma = moveEdgeChildInsetToParent(
-                stripDesignShadowLayers(groupedPrices, context.run.matchHints), effectiveCompose, ValidationContext.DESIGN_ROUNDING_DP
+            return moveEdgeChildInsetToParent(
+                stripDesignShadowLayers(separated, hints), compose, ValidationContext.DESIGN_ROUNDING_DP
             )
-            return PreparedContainerPair(effectiveCompose, contentFigma, groupedFigma.missingLabel)
         }
 
         /**
@@ -625,7 +655,7 @@ class IrConformanceDiffVisitor(
             if (!context.parent.composeCentersTextVertically || !compose.isPlainStack ||
                 compose.constraints.weight.knownValue()?.fill?.knownValue() != true ||
                 compose.constraints.vertical != IrValue.Absent ||
-                context.run.matchHints.findDesignSection(figma)?.isUndecoratedFrame != true
+                !isConfirmedUndecorated(figma, context.run.matchHints)
             ) return false
             val pair = steps.singleOrNull() as? ChildAlignmentStep.MatchedPair ?: return false
             val design = pair.figma as? TextNode ?: return false
@@ -1069,7 +1099,7 @@ class IrConformanceDiffVisitor(
     }
 
     /**
-     * A container pair after wrapper folding.
+     * A container pair during and after wrapper folding, see [Traversal.prepareContainerPair].
      *
      * @property compose Compose container to compare.
      * @property contentFigma Design container to compare.
@@ -1078,7 +1108,7 @@ class IrConformanceDiffVisitor(
     private data class PreparedContainerPair(
         val compose: ContainerNode,
         val contentFigma: ContainerNode,
-        val missingLabel: TextNode?
+        val missingLabel: TextNode? = null
     )
 
     /**

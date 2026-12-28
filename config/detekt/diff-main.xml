@@ -4,14 +4,18 @@
   <CurrentIssues>
     <ID>CyclomaticComplexMethod:CentredInset.kt:CentredInset$fun remove: ContainerNode</ID>
     <ID>CyclomaticComplexMethod:ChoiceBranchSelector.kt:ChoiceBranchSelector$private fun scoreContainerBranch: Int</ID>
+    <ID>CyclomaticComplexMethod:ComposeFolding.kt:internal fun foldComposeSameDirectionRepeatWrappers: ContainerNode</ID>
     <ID>CyclomaticComplexMethod:DesignSectionGrouping.kt:DesignSectionGrouping$private fun findRemainingRun: Pair&lt;Int, IntRange&gt;?</ID>
     <ID>CyclomaticComplexMethod:DesignSectionGrouping.kt:DesignSectionGrouping$private fun findRun: Run?</ID>
     <ID>CyclomaticComplexMethod:DesignSectionGrouping.kt:DesignSectionGrouping$private fun groupPlaced: List&lt;FoundSection&gt;</ID>
+    <ID>CyclomaticComplexMethod:EdgeFolding.kt:internal fun foldComposeTextMainAxisMargins: ContainerNode</ID>
+    <ID>CyclomaticComplexMethod:EdgeFolding.kt:internal fun foldEdgeDividerIntoBorder: LayoutNode</ID>
+    <ID>CyclomaticComplexMethod:EdgeFolding.kt:private fun moveInset: ContainerNode</ID>
+    <ID>CyclomaticComplexMethod:FigmaFolding.kt:internal fun unwrapUnstyledFigmaLeafWrapper: LayoutNode</ID>
     <ID>CyclomaticComplexMethod:FigmaGroupingWrapperFolding.kt:GroupingFolder$fun process: FlatResult?</ID>
     <ID>CyclomaticComplexMethod:FigmaGroupingWrapperFolding.kt:internal fun foldFigmaGroupingWrappers: FigmaGroupingFold</ID>
-    <ID>CyclomaticComplexMethod:FigmaGroupingWrapperFolding.kt:private fun foldPaddedFirstGroupWithOuterExtras: FigmaGroupingFold?</ID>
-    <ID>CyclomaticComplexMethod:FigmaGroupingWrapperFolding.kt:private fun splitFlatTrailingGroup: ContainerNode</ID>
     <ID>CyclomaticComplexMethod:FreePositionPlacement.kt:FreePositionPlacement$fun withPositionInset: ContainerNode</ID>
+    <ID>CyclomaticComplexMethod:IconBoxFolding.kt:internal fun normalizeFigmaIconBoxContainer: ContainerNode</ID>
     <ID>CyclomaticComplexMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun hasCenteredTextSlot: Boolean</ID>
     <ID>CyclomaticComplexMethod:NodeSimilarityScorer.kt:NodeSimilarityScorer$internal fun isSingleChildStackEquivalent: Boolean</ID>
     <ID>CyclomaticComplexMethod:NodeSimilarityScorer.kt:NodeSimilarityScorer$internal fun scoreForUnorderedMatch: Int</ID>
@@ -35,17 +39,8 @@
     <ID>CyclomaticComplexMethod:UnorderedChildAligner.kt:UnorderedChildAligner$private fun collectUnorderedCandidates: List&lt;UnorderedPairCandidate&gt;</ID>
     <ID>CyclomaticComplexMethod:UnorderedChildAligner.kt:UnorderedChildAligner$private fun soleKindScore: Int</ID>
     <ID>CyclomaticComplexMethod:UnorderedChildAligner.kt:UnorderedChildAligner$private fun tryMatchRemainingWrapper: List&lt;ChildAlignmentStep&gt;?</ID>
-    <ID>CyclomaticComplexMethod:WrapperFolding.kt:internal fun foldComposeSameDirectionRepeatWrappers: ContainerNode</ID>
-    <ID>CyclomaticComplexMethod:WrapperFolding.kt:internal fun foldComposeTextMainAxisMargins: ContainerNode</ID>
-    <ID>CyclomaticComplexMethod:WrapperFolding.kt:internal fun foldEdgeDividerIntoBorder: LayoutNode</ID>
-    <ID>CyclomaticComplexMethod:WrapperFolding.kt:internal fun foldSingleChildComposeContainer: LayoutNode</ID>
-    <ID>CyclomaticComplexMethod:WrapperFolding.kt:internal fun foldSingleChildFigmaContainer: LayoutNode</ID>
-    <ID>CyclomaticComplexMethod:WrapperFolding.kt:internal fun normalizeFigmaIconBoxContainer: ContainerNode</ID>
-    <ID>CyclomaticComplexMethod:WrapperFolding.kt:internal fun unwrapUnstyledFigmaLeafWrapper: LayoutNode</ID>
-    <ID>CyclomaticComplexMethod:WrapperFolding.kt:private fun moveInset: ContainerNode</ID>
     <ID>LongMethod:DesignSectionGrouping.kt:DesignSectionGrouping$private fun buildSection: Placed</ID>
     <ID>LongMethod:FigmaGroupingWrapperFolding.kt:GroupingFolder$fun process: FlatResult?</ID>
-    <ID>LongMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun prepareContainerPair: PreparedContainerPair</ID>
     <ID>LongMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun scheduleAlignedSteps</ID>
     <ID>LongMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun visitContainerPair</ID>
     <ID>LongMethod:RepeatNodeMatcher.kt:RepeatNodeMatcher$internal fun match: RepeatMatchResult</ID>
@@ -57,8 +52,6 @@
     <ID>LongMethod:SpacingToleranceRule.kt:SpacingToleranceRule$private fun validatePaddingEdges</ID>
     <ID>LongMethod:UnorderedChildAligner.kt:UnorderedChildAligner$fun align: ChildAlignmentResult</ID>
     <ID>LongMethod:UnorderedChildAligner.kt:UnorderedChildAligner$private fun collectInnerDistinctFigmaMatches</ID>
-    <ID>LongMethod:WrapperFolding.kt:internal fun foldSingleChildComposeContainer: LayoutNode</ID>
-    <ID>LongMethod:WrapperFolding.kt:internal fun foldSingleChildFigmaContainer: LayoutNode</ID>
     <ID>LongParameterList:DesignSectionGrouping.kt:DesignSectionGrouping$private fun findRemainingRun: Pair&lt;Int, IntRange&gt;?</ID>
     <ID>LongParameterList:FreePositionPlacement.kt:FreePositionPlacement$fun withPositionInset: ContainerNode</ID>
     <ID>LongParameterList:PositionalColumnPairing.kt:PositionalColumnPairing$private fun assign</ID>
@@ -73,7 +66,5 @@
     <ID>LongParameterList:UnorderedChildAligner.kt:UnorderedChildAligner$private fun pairConcreteNodes: Int</ID>
     <ID>LongParameterList:UnorderedChildAligner.kt:UnorderedChildAligner$private fun pairContainersByStructure: Int</ID>
     <ID>LongParameterList:UnorderedChildAligner.kt:UnorderedChildAligner$private fun pairRunsByPosition: Int</ID>
-    <ID>UnsafeCallOnNullableType:WrapperFolding.kt:hint.heightDp!!</ID>
-    <ID>UnsafeCallOnNullableType:WrapperFolding.kt:hint.widthDp!!</ID>
   </CurrentIssues>
 </SmellBaseline>

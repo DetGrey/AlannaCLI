@@ -275,8 +275,7 @@ internal class UnorderedChildAligner(
         for ((childIndex, child) in innerVisual.withIndex()) {
             if (child is RepeatNode || child is ChoiceNode) continue
             for ((figmaIndex, design) in figma.withIndex()) {
-                val effectiveCompose = foldSingleChildComposeContainer(child, design, matchHints)
-                val effectiveFigma = unwrapOrFoldFigmaWrapper(design, effectiveCompose, matchHints)
+                val (effectiveFigma, effectiveCompose) = prepareCandidatePair(design, child, matchHints)
                 val score = scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose)
                 if (score > bestScore) {
                     bestScore = score
@@ -363,8 +362,7 @@ internal class UnorderedChildAligner(
                 is ContainerNode -> {
                     var matchedDirectly = false
                     for (figmaIndex in figma.indices) {
-                        val effectiveCompose = foldSingleChildComposeContainer(node, figma[figmaIndex], matchHints)
-                        val effectiveFigma = unwrapOrFoldFigmaWrapper(figma[figmaIndex], effectiveCompose, matchHints)
+                        val (effectiveFigma, effectiveCompose) = prepareCandidatePair(figma[figmaIndex], node, matchHints)
                         if (scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose) > 0) {
                             matchedIndices.add(figmaIndex)
                             matchedDirectly = true
@@ -542,14 +540,8 @@ internal class UnorderedChildAligner(
                 if (matchedStepsByComposeIndex[composeIndex] != null || matchedFigma[figmaIndex]) continue
                 val node = compose[composeIndex]
                 // A loop is compared item by item with the children of its design frame.
-                val effectiveCompose = if (node is RepeatNode) node else foldSingleChildComposeContainer(
-                    compose = node,
-                    figma = figma[figmaIndex],
-                    matchHints = matchHints,
-                    isTopAppBarSlot = isTopAppBarParent
-                )
-                val targetFigma = if (node is RepeatNode) listFrameOf(figma[figmaIndex])
-                    else unwrapOrFoldFigmaWrapper(figma[figmaIndex], effectiveCompose, matchHints)
+                val (targetFigma, effectiveCompose) = if (node is RepeatNode) CandidatePair(listFrameOf(figma[figmaIndex]), node)
+                    else prepareCandidatePair(figma[figmaIndex], node, matchHints, isTopAppBarParent)
                 matchedFigma[figmaIndex] = true
                 figmaIndexByCompose[composeIndex] = figmaIndex
                 matchedStepsByComposeIndex[composeIndex] = ChildAlignmentStep.MatchedPair(targetFigma, effectiveCompose)
@@ -592,14 +584,9 @@ internal class UnorderedChildAligner(
                 continue
             }
             matchedFigma[candidate.figmaIndex] = true
-            val rawFigma = figma[candidate.figmaIndex]
-            val effectiveCompose = foldSingleChildComposeContainer(
-                compose = compose[candidate.composeIndex],
-                figma = rawFigma,
-                matchHints = matchHints,
-                isTopAppBarSlot = isTopAppBarParent
+            val (targetFigma, effectiveCompose) = prepareCandidatePair(
+                figma[candidate.figmaIndex], compose[candidate.composeIndex], matchHints, isTopAppBarParent
             )
-            val targetFigma = unwrapOrFoldFigmaWrapper(rawFigma, effectiveCompose, matchHints)
             matchedStepsByComposeIndex[candidate.composeIndex] =
                 ChildAlignmentStep.MatchedPair(targetFigma, effectiveCompose)
             figmaIndexByCompose?.set(candidate.composeIndex, candidate.figmaIndex)
@@ -625,13 +612,8 @@ internal class UnorderedChildAligner(
             if (composeNode is RepeatNode || composeNode is ChoiceNode) continue
             for (figmaIndex in figma.indices) {
                 if (matchedFigma[figmaIndex]) continue
-                val effectiveCompose = foldSingleChildComposeContainer(
-                    compose = composeNode,
-                    figma = figma[figmaIndex],
-                    matchHints = matchHints,
-                    isTopAppBarSlot = isTopAppBarParent
-                )
-                val effectiveFigma = unwrapOrFoldFigmaWrapper(figma[figmaIndex], effectiveCompose, matchHints)
+                val (effectiveFigma, effectiveCompose) =
+                    prepareCandidatePair(figma[figmaIndex], composeNode, matchHints, isTopAppBarParent)
                 val designRegion = NavigationRegion.fromLabel(figma[figmaIndex].name)
                 val sourceRegion = matchHints.compose.navigationRegion(composeNode) ?: NavigationRegion.fromLabel(composeNode.name)
                 if (designRegion != null && sourceRegion != null && designRegion != sourceRegion) continue

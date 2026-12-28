@@ -13,6 +13,7 @@ import alanna.core.ir.hasPositiveWeight
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
+import alanna.core.ir.mergeWith
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
@@ -191,7 +192,7 @@ class SpacingToleranceRule : LayoutValidationRule {
         ) {
             when (val composeScroll = compose.scrollContentInsets) {
                 is IrValue.Known -> {
-                    val combinedComposePadding = combineComposePaddingWithScrollInsets(compose.padding, composeScroll)
+                    val combinedComposePadding = compose.padding.mergeWith(composeScroll)
                     validatePaddingEdges(
                         figma = figma,
                         compose = compose,
@@ -304,14 +305,6 @@ class SpacingToleranceRule : LayoutValidationRule {
         val outerWidth = context.run.matchHints.findDesignSection(figma)?.widthDp ?: return false
         val innerWidth = contentHints.widthDp ?: return false
         return isWithinDesignRounding(outerWidth, innerWidth)
-    }
-    private fun combineComposePaddingWithScrollInsets(
-        composePadding: IrValue<PaddingValues>,
-        composeScroll: IrValue.Known<PaddingValues>
-    ): IrValue<PaddingValues> = when (composePadding) {
-        is IrValue.Known -> IrValue.Known(composePadding.value + composeScroll.value)
-        IrValue.Absent -> composeScroll
-        is IrValue.Unknown -> composePadding
     }
 
     private fun isUniformSpacing(spacing: Spacing): Boolean =

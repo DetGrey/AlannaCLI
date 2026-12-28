@@ -82,6 +82,26 @@ internal fun foldFigmaGroupingWrappers(
     return FigmaGroupingFold(figma.copy(children = result.pieces.map { it.node }, spacing = spacing), result.missingLabel)
 }
 
+/**
+ * Pairs the pieces of a fold with the Compose children, to check whether the fold fits before it is used.
+ *
+ * @param candidate Folded children of [original].
+ * @param compose Visual Compose children.
+ * @param original Design container before folding.
+ * @param hints Design and Compose hints for the pairing.
+ */
+private fun alignPieces(
+    candidate: FlatResult,
+    compose: List<LayoutNode>,
+    original: ContainerNode,
+    hints: LayoutMatchHints
+): List<ChildAlignmentStep> = SequentialChildAlignmentStrategy().alignWithMetadata(
+    figmaChildren = candidate.pieces.map { it.node },
+    composeChildren = compose,
+    figmaDirection = original.direction,
+    matchHints = hints
+).steps
+
 /** Opens a group around one missing label when its neighboring elements establish the alignment. */
 private fun exposeSingleMissingText(
     candidate: FlatResult,
@@ -89,12 +109,7 @@ private fun exposeSingleMissingText(
     original: ContainerNode,
     hints: LayoutMatchHints
 ): FlatResult? {
-    val steps = SequentialChildAlignmentStrategy().alignWithMetadata(
-        figmaChildren = candidate.pieces.map { it.node },
-        composeChildren = compose,
-        figmaDirection = original.direction,
-        matchHints = hints
-    ).steps
+    val steps = alignPieces(candidate, compose, original, hints)
     val missing = steps.filterIsInstance<ChildAlignmentStep.UnmatchedFigma>().singleOrNull() ?: return null
     if (steps.count { it is ChildAlignmentStep.MatchedPair } != compose.size) return null
     val index = steps.indexOf(missing)
@@ -115,9 +130,7 @@ private fun exposeSingleMissingText(
 
 /** Exposes the label only when the normal single-child wrapper checks allow it. */
 private fun singleWrappedText(node: LayoutNode, hints: LayoutMatchHints): TextNode? {
-    var child = node
-    repeat(2) { child = (child as? ContainerNode)?.children?.singleOrNull() ?: child }
-    val text = child as? TextNode ?: return null
+    val text = singleChildChain(node).take(MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH + 1).last() as? TextNode ?: return null
     return unwrapUnstyledFigmaLeafWrapper(node, text, hints) as? TextNode
 }
 
@@ -133,15 +146,10 @@ private fun fitsFlattenedWithOuterExtras(
     matchHints: LayoutMatchHints
 ): Boolean {
     if (candidate.pieces.size <= figma.children.size) return false
-    val alignment = SequentialChildAlignmentStrategy().alignWithMetadata(
-        figmaChildren = candidate.pieces.map { it.node },
-        composeChildren = composeChildren,
-        figmaDirection = figma.direction,
-        matchHints = matchHints
-    )
+    val steps = alignPieces(candidate, composeChildren, figma, matchHints)
     var matchedCount = 0
     var hasOuterMissing = false
-    for (step in alignment.steps) {
+    for (step in steps) {
         when (step) {
             is ChildAlignmentStep.MatchedPair -> matchedCount++
             is ChildAlignmentStep.SkippedOptionalCompose -> Unit
@@ -175,19 +183,19 @@ private fun foldPaddedFirstGroupWithOuterExtras(
     if (first.padding.isAbsentOrZero() || !isUnstyledStaticContainer(first, matchHints)) return null
     val flattenedChildren = first.children + figma.children.drop(1)
     val dummyPieces = flattenedChildren.map { Piece(it, 0f, 0f) }
-    val innerGaps = (first.spacing.knownValue() as? Spacing.Uniform)?.let { s ->
-        List(first.children.size - 1) { s.valueDp }
-    } ?: List(first.children.size - 1) { null }
-    val outerGaps = (figma.spacing.knownValue() as? Spacing.Uniform)?.let { s ->
-        List(figma.children.size - 1) { s.valueDp }
-    } ?: List(figma.children.size - 1) { null }
-    val allGaps = innerGaps + outerGaps
+    val allGaps = uniformGapsOf(first) + uniformGapsOf(figma)
     val candidate = FlatResult(dummyPieces, allGaps, changed = true)
     if (!fitsFlattenedWithOuterExtras(candidate, composeChildren, figma, matchHints)) return null
     val spacing = if (allGaps.isEmpty()) figma.spacing else IrValue.Known(spacingFromGaps(allGaps))
     return FigmaGroupingFold(
         figma.copy(children = flattenedChildren, padding = first.padding, spacing = spacing)
     )
+}
+
+/** Reads the gaps of [container]. Only one distance between all children is read, and other gaps are `null`. */
+private fun uniformGapsOf(container: ContainerNode): List<Float?> {
+    val count = container.children.size - 1
+    return (container.spacing.knownValue() as? Spacing.Uniform)?.fixedGaps(count) ?: List(count) { null }
 }
 
 /** Accepts a shorter sequence when only optional Compose nodes or untouched design siblings remain. */
@@ -199,13 +207,8 @@ private fun fitsChildSequence(
 ): Boolean {
     if (candidate.pieces.size == composeChildren.size) return true
     if (candidate.pieces.size !in composeChildren.count { !it.isOptional } until composeChildren.size) return false
-    val alignment = SequentialChildAlignmentStrategy().alignWithMetadata(
-        figmaChildren = candidate.pieces.map { it.node },
-        composeChildren = composeChildren,
-        figmaDirection = figma.direction,
-        matchHints = matchHints
-    )
-    return alignment.steps.all { step ->
+    val steps = alignPieces(candidate, composeChildren, figma, matchHints)
+    return steps.all { step ->
         when (step) {
             is ChildAlignmentStep.MatchedPair, is ChildAlignmentStep.SkippedOptionalCompose -> true
             is ChildAlignmentStep.UnmatchedFigma -> figma.children.any { it === step.figma }
@@ -314,11 +317,7 @@ private class GroupingFolder(
         if (container.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN) {
             return List(gapCount) { null }
         }
-        return when (val spacing = container.spacing.knownValue()) {
-            is Spacing.Uniform -> List(gapCount) { spacing.valueDp }
-            is Spacing.Variable -> if (spacing.valuesDp.size >= gapCount) spacing.valuesDp.take(gapCount) else null
-            else -> null
-        }
+        return container.spacing.knownValue()?.fixedGaps(gapCount)
     }
 
     /** Returns `true` when [node] is a neutral container with this fold's direction and a plain start alignment. */
@@ -398,16 +397,13 @@ private fun unwrapTrailingSingle(
     if (figma.alignment.primary.knownValue() != PrimaryAlignment.SPACE_BETWEEN) return figma
     val lastCompose = visualCompose.last()
     val prevCompose = visualCompose.getOrNull(visualCompose.lastIndex - 1)
+    val designChild = design.children.single()
     val targetCompose = when {
-        NodeSimilarityScorer.isStructurallyCompatible(
-            unwrapUnstyledFigmaLeafWrapper(design.children.single(), lastCompose, matchHints),
-            lastCompose
-        ) -> lastCompose
+        unwrapToFit(designChild, lastCompose, matchHints) != null -> lastCompose
         lastCompose.isOptional && prevCompose != null -> prevCompose
         else -> return figma
     }
-    val singleDesign = unwrapUnstyledFigmaLeafWrapper(design.children.single(), targetCompose, matchHints)
-    if (!NodeSimilarityScorer.isStructurallyCompatible(singleDesign, targetCompose)) return figma
+    val singleDesign = unwrapToFit(designChild, targetCompose, matchHints) ?: return figma
     if (wrapsLikeComposeSlot(design, targetCompose, matchHints)) return figma
     return figma.copy(children = figma.children.dropLast(1) + singleDesign)
 }
@@ -424,9 +420,24 @@ private fun unwrapTrailingSingle(
 private fun wrapsLikeComposeSlot(design: ContainerNode, compose: LayoutNode, matchHints: LayoutMatchHints): Boolean {
     if (compose !is ContainerNode) return false
     val composeChild = filterVisualComposeNodes(compose.children).singleOrNull() ?: return false
-    val designChild = unwrapUnstyledFigmaLeafWrapper(design.children.single(), composeChild, matchHints)
-    return NodeSimilarityScorer.isStructurallyCompatible(designChild, composeChild)
+    return unwrapToFit(design.children.single(), composeChild, matchHints) != null
 }
+
+/**
+ * Takes the unstyled frames off [design] and returns the result when it has the same kind of content as
+ * [compose], e.g. `Frame > Icon` against `Icon(...)`. Returns `null` when they do not fit.
+ */
+private fun unwrapToFit(design: LayoutNode, compose: LayoutNode, matchHints: LayoutMatchHints): LayoutNode? =
+    unwrapUnstyledFigmaLeafWrapper(design, compose, matchHints)
+        .takeIf { NodeSimilarityScorer.isStructurallyCompatible(it, compose) }
+
+/**
+ * Returns `true` when the design already has a child for every Compose child and the last two are always
+ * shown, e.g. `[Header, List]` against `Column { Header(); Column { items.forEach { ... } } }`. The sides then
+ * line up one to one, and the trailing group stays whole.
+ */
+private fun linesUpWithoutSplit(figma: ContainerNode, visualCompose: List<LayoutNode>): Boolean =
+    visualCompose.size <= figma.children.size && visualCompose.takeLast(2).none { it.isOptional }
 
 /**
  * Splits a 2-child undecorated trailing group `[lead, tail]` into two direct children when
@@ -441,16 +452,9 @@ private fun splitTwoChildTrailingGroup(
     if (visualCompose.size < 2) return figma
     val composeTail = visualCompose.last()
     val composeLead = visualCompose[visualCompose.lastIndex - 1]
-    if (visualCompose.size <= figma.children.size && !composeTail.isOptional && !composeLead.isOptional) {
-        return figma
-    }
-    val designLead = unwrapUnstyledFigmaLeafWrapper(design.children[0], composeLead, matchHints)
-    val designTail = unwrapUnstyledFigmaLeafWrapper(design.children[1], composeTail, matchHints)
-    if (!NodeSimilarityScorer.isStructurallyCompatible(designLead, composeLead) ||
-        !NodeSimilarityScorer.isStructurallyCompatible(designTail, composeTail)
-    ) {
-        return figma
-    }
+    if (linesUpWithoutSplit(figma, visualCompose)) return figma
+    val designLead = unwrapToFit(design.children[0], composeLead, matchHints) ?: return figma
+    val designTail = unwrapToFit(design.children[1], composeTail, matchHints) ?: return figma
     val gaps = splitTrailingGaps(figma, design) ?: return figma
     return figma.copy(children = figma.children.dropLast(1) + designLead + designTail, spacing = gaps)
 }
@@ -469,24 +473,15 @@ private fun splitFlatTrailingGroup(
     if (design.children.size < 3 || visualCompose.size < 2) return figma
     val composeTail = visualCompose.last() as? ContainerNode ?: return figma
     val composeLead = visualCompose[visualCompose.lastIndex - 1]
-    // With as many design children as Compose children, the sides already line up one to one, e.g.
-    // `[Header, List]` against `Column { Header(); Column { items.forEach { ... } } }`.
-    if (visualCompose.size <= figma.children.size && !composeTail.isOptional && !composeLead.isOptional) {
-        return figma
-    }
+    if (linesUpWithoutSplit(figma, visualCompose)) return figma
     if (composeTail.direction.knownValue() != direction || composeTail.children.isEmpty()) return figma
     val tailChildren = filterVisualComposeNodes(composeTail.children)
     if (composeTail.children.none { it is RepeatNode } && tailChildren.size != design.children.size - 1) {
         return figma
     }
-    val designLead = unwrapUnstyledFigmaLeafWrapper(design.children[0], composeLead, matchHints)
+    val designLead = unwrapToFit(design.children[0], composeLead, matchHints) ?: return figma
     val firstTailCompose = tailChildren.firstOrNull() ?: return figma
-    val firstTailDesign = unwrapUnstyledFigmaLeafWrapper(design.children[1], firstTailCompose, matchHints)
-    if (!NodeSimilarityScorer.isStructurallyCompatible(designLead, composeLead) ||
-        !NodeSimilarityScorer.isStructurallyCompatible(firstTailDesign, firstTailCompose)
-    ) {
-        return figma
-    }
+    if (unwrapToFit(design.children[1], firstTailCompose, matchHints) == null) return figma
     val gaps = splitTrailingGaps(figma, design) ?: return figma
     return figma.copy(
         children = figma.children.dropLast(1) + designLead + design.copy(children = design.children.drop(1)),
@@ -501,7 +496,7 @@ private fun isPlainTrailingGroup(
     matchHints: LayoutMatchHints
 ): Boolean {
     if (group.isOverlayOrScrollable || group.children.isEmpty()) return false
-    if (matchHints.findDesignSection(group)?.isUndecoratedFrame != true) return false
+    if (!isConfirmedUndecorated(group, matchHints)) return false
     if (group.children.size > 1 && !axis.isPrimaryIn(group.direction)) return false
     val padding = group.padding.knownValue() ?: return group.padding == IrValue.Absent
     return PaddingEdge.entries.all { it == axis.startEdge || padding.effectiveDp(it).knownValue() == 0f }

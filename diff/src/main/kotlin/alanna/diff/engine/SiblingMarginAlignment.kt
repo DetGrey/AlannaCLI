@@ -6,6 +6,7 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
@@ -78,8 +79,7 @@ internal object SiblingMarginAlignment {
     ): ChildAlignmentStep.MatchedPair? {
         val margin = pair.figma as? ContainerNode ?: return null
         val compose = pair.compose as? ContainerNode ?: return null
-        if (!isVerticalMargin(margin, hints)) return null
-        val inner = margin.children.singleOrNull() as? ContainerNode ?: return null
+        val inner = topMarginContent(margin, hints) as? ContainerNode ?: return null
         if (inner.direction != vertical || inner.isOverlayOrScrollable) return null
         val strippedInner = stripDesignShadowLayers(inner, hints)
         val effectiveCompose = foldSingleChildComposeContainer(compose, strippedInner, hints) as? ContainerNode ?: return null
@@ -91,17 +91,12 @@ internal object SiblingMarginAlignment {
     }
 
     /**
-     * Restricts opening to undecorated vertical frames whose only declared padding is on `TOP`.
+     * Returns the content of a confirmed undecorated vertical frame whose only declared padding is on `TOP`, or
+     * `null` for any other frame.
      */
-    private fun isVerticalMargin(node: ContainerNode, hints: LayoutMatchHints): Boolean {
-        if (node.direction != vertical || node.isOverlayOrScrollable ||
-            hints.findDesignSection(node)?.isUndecoratedFrame != true
-        ) return false
-        val padding = node.padding.knownValue() ?: return false
-        val top = padding.effectiveDp(PaddingEdge.TOP).knownValue() ?: return false
-        return top > 0f && PaddingEdge.entries.all { edge ->
-            edge == PaddingEdge.TOP || padding.effectiveDp(edge).knownValue() == 0f
-        }
+    private fun topMarginContent(node: ContainerNode, hints: LayoutMatchHints): LayoutNode? {
+        if (node.direction != vertical || !isConfirmedUndecorated(node, hints)) return null
+        return findFigmaMarginWrapper(node, LayoutAxis.VERTICAL, hints)?.takeIf { it.start > 0f }?.inner
     }
 
     /**

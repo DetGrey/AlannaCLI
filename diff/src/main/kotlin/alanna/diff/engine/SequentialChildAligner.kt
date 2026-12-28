@@ -6,6 +6,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
@@ -565,13 +566,7 @@ internal class SequentialChildAligner(
 
         val nextFigma = figma.getOrNull(figmaIndex + 1)
         val nextCompose = compose.nextOrNull()
-        val effectiveCompose = foldSingleChildComposeContainer(
-            compose = composeNode,
-            figma = figmaNode,
-            matchHints = matchHints,
-            isTopAppBarSlot = isTopAppBarParent
-        )
-        val effectiveFigma = unwrapOrFoldFigmaWrapper(figmaNode, effectiveCompose, matchHints)
+        val (effectiveFigma, effectiveCompose) = prepareCandidatePair(figmaNode, composeNode, matchHints, isTopAppBarParent)
         val currentMatch = comparePreparedSiblings(effectiveFigma, effectiveCompose, matchHints)
         val matchAfterSkippingCompose = compareCandidates(figmaNode, nextCompose, matchHints, isTopAppBarParent)
         val matchAfterSkippingFigma = compareCandidates(nextFigma, composeNode, matchHints, isTopAppBarParent)
@@ -666,7 +661,7 @@ internal class SequentialChildAligner(
 
         var childrenScore = 0
         for ((offset, child) in children.withIndex()) {
-            val (design, compose) = preparePair(figma[figmaIndex + offset], child, matchHints, isTopAppBarParent)
+            val (design, compose) = prepareCandidatePair(figma[figmaIndex + offset], child, matchHints, isTopAppBarParent)
             val evidence = comparePreparedSiblings(design, compose, matchHints)
             if (evidence == SiblingMatchEvidence.INCOMPATIBLE_TYPES) return null
             if (design is ContainerNode && compose is ContainerNode &&
@@ -678,7 +673,7 @@ internal class SequentialChildAligner(
             childrenScore += childScore
             // The next Compose sibling may be the real partner of a later design sibling.
             if (offset > 0 && nextCompose != null) {
-                val (nextDesign, next) = preparePair(figma[figmaIndex + offset], nextCompose, matchHints, isTopAppBarParent)
+                val (nextDesign, next) = prepareCandidatePair(figma[figmaIndex + offset], nextCompose, matchHints, isTopAppBarParent)
                 if (comparePreparedSiblings(nextDesign, next, matchHints).isCompatibleWithoutConflict &&
                     scorer.scoreNodePair(nextDesign, next) >= childScore
                 ) {
@@ -686,7 +681,7 @@ internal class SequentialChildAligner(
                 }
             }
         }
-        val (design, whole) = preparePair(figma[figmaIndex], composeNode, matchHints, isTopAppBarParent)
+        val (design, whole) = prepareCandidatePair(figma[figmaIndex], composeNode, matchHints, isTopAppBarParent)
         if (childrenScore <= scorer.scoreNodePair(design, whole)) return null
         if (!hasPadding) return children
         return children.mapIndexed { index, child ->
@@ -707,47 +702,28 @@ internal class SequentialChildAligner(
      * @param isLast Whether [child] is the last visible child.
      * @return [child] with the inherited padding added.
      */
-    private fun withParentPadding(child: ContainerNode, parent: ContainerNode, isFirst: Boolean, isLast: Boolean): ContainerNode {
+    private fun withParentPadding(
+        child: ContainerNode,
+        parent: ContainerNode,
+        isFirst: Boolean,
+        isLast: Boolean
+    ): ContainerNode {
         val padding = parent.padding as? IrValue.Known
             ?: return child.copy(padding = parent.padding as? IrValue.Unknown ?: IrValue.Unknown("Parent padding is unknown"))
-        val direction = parent.direction.knownValue()
+        val axis = LayoutAxis.of(parent.direction.knownValue())
+        // An edge on the layout axis only insets the first or last child.
         val insetEdges = PaddingEdge.entries.filter { edge ->
-            val isHorizontalEdge = edge == PaddingEdge.START || edge == PaddingEdge.END
-            val isLeadingEdge = edge == PaddingEdge.START || edge == PaddingEdge.TOP
-            // An edge on the layout axis only insets the first or last child.
-            val isOnLayoutAxis = when (direction) {
-                LayoutDirection.VERTICAL -> !isHorizontalEdge
-                LayoutDirection.HORIZONTAL -> isHorizontalEdge
-                else -> false
+            when (edge) {
+                axis?.startEdge -> isFirst
+                axis?.endEdge -> isLast
+                else -> true
             }
-            !isOnLayoutAxis || (isLeadingEdge && isFirst) || (!isLeadingEdge && isLast)
         }
         val inherited = insetEdges.fold(PaddingValues()) { total, edge ->
             val withLiteral = total.withContribution(edge, IrValue.Known(DimensionValue.Literal(padding.value.baseLiteralDp(edge))))
             padding.value.contributions[edge].orEmpty().fold(withLiteral) { acc, term -> acc.withContribution(edge, term) }
         }
-        val combined = when (val own = child.padding) {
-            is IrValue.Known -> IrValue.Known(own.value + inherited)
-            IrValue.Absent -> IrValue.Known(inherited)
-            is IrValue.Unknown -> own
-        }
-        return child.copy(padding = combined)
-    }
-
-    /** Folds single-child wrappers on both sides, as [compareCandidates] does, and returns the pair. */
-    private fun preparePair(
-        figma: LayoutNode,
-        compose: LayoutNode,
-        matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
-    ): Pair<LayoutNode, LayoutNode> {
-        val effectiveCompose = foldSingleChildComposeContainer(
-            compose = compose,
-            figma = figma,
-            matchHints = matchHints,
-            isTopAppBarSlot = isTopAppBarParent
-        )
-        return unwrapOrFoldFigmaWrapper(figma, effectiveCompose, matchHints) to effectiveCompose
+        return child.copy(padding = child.padding.mergeWith(IrValue.Known(inherited)))
     }
 
     /**
@@ -869,13 +845,8 @@ internal class SequentialChildAligner(
         isTopAppBarParent: Boolean
     ): SiblingMatchEvidence {
         if (figma == null || compose == null) return SiblingMatchEvidence.INCOMPATIBLE_TYPES
-        val effectiveCompose = foldSingleChildComposeContainer(
-            compose = compose,
-            figma = figma,
-            matchHints = matchHints,
-            isTopAppBarSlot = isTopAppBarParent
-        )
-        return comparePreparedSiblings(unwrapOrFoldFigmaWrapper(figma, effectiveCompose, matchHints), effectiveCompose, matchHints)
+        val pair = prepareCandidatePair(figma, compose, matchHints, isTopAppBarParent)
+        return comparePreparedSiblings(pair.figma, pair.compose, matchHints)
     }
 
     /** Retains a pair with different directions when its ordered content identifies the same component. */
