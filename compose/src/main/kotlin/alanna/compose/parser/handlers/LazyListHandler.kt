@@ -92,11 +92,8 @@ class LazyListHandler : ComposableCallHandler {
         val alignment = Alignment(primary = primary, counter = counterAlignment)
 
         val children = extractLazyChildren(call, context)
-        val contentPadding = HandlerExtractionUtils.extractContentPadding(
-            call,
-            context,
-            positionalIndex = if (isGrid) null else 2
-        )
+        val contentPaddingIndex = if (isGrid) null else 2
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context, contentPaddingIndex)
 
         return listOf(
             ContainerNode(
@@ -106,6 +103,7 @@ class LazyListHandler : ComposableCallHandler {
                 spacingLocations = listOfNotNull(explicitArrangement?.let { context.locateInFile(it) }),
                 alignment = alignment,
                 scrollContentInsets = contentPadding,
+                scrollInsetsLocation = HandlerExtractionUtils.locateContentPadding(call, context, contentPaddingIndex),
                 children = children,
                 sourceLocation = location,
                 name = calleeName,
@@ -215,6 +213,7 @@ class LazyListHandler : ComposableCallHandler {
             spacing = spacing,
             spacingLocations = listOfNotNull(spacingArg?.let { context.locateInFile(it) }),
             scrollContentInsets = contentPadding,
+            scrollInsetsLocation = HandlerExtractionUtils.locateContentPadding(call, context),
             children = children,
             sourceLocation = location,
             name = calleeName,

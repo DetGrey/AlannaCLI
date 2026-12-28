@@ -208,6 +208,21 @@ class ComposeValueParserTest {
     }
 
     /**
+     * Verifies that a theme shape that could not be read is not replaced by the Material 3 default, which the
+     * other shapes still use.
+     */
+    @ParameterizedTest(name = "MaterialTheme.shapes.{0} -> {1}")
+    @CsvSource("large, ", "medium, 12")
+    fun `leaves out the default of an unreadable theme shape`(tokenName: String, expectedDp: Float?, psi: PsiTestEnvironment) {
+        val shape = psi.parseExpression("MaterialTheme.shapes.$tokenName")
+        val themeTokens = ThemeTokensMap(unreadableShapes = setOf("large"))
+
+        val radius = ComposeValueParser.extractCornerRadius(shape, themeTokens, material3 = TEST_MATERIAL3)
+
+        assertEquals(expectedDp?.let { CornerRadius.all(it) }, radius)
+    }
+
+    /**
      * Checks that the full shape token resolves to Circular.
      */
     @Test

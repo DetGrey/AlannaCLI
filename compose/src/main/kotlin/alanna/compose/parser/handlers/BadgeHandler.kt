@@ -119,7 +119,7 @@ class BadgeHandler : ComposableCallHandler {
                 constraints = constraints,
                 style = StyleProperties(
                     background = background,
-                    cornerRadius = IrValue.Known(CornerRadius.Circular)
+                    cornerRadius = HandlerExtractionUtils.extractShape(call, context, CornerRadius.Circular)
                 ),
                 name = "Badge"
             )

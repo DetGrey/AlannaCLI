@@ -216,19 +216,17 @@ class StyleTokenRuleTest {
     }
 
     /**
-     * Verifies that unresolved color tokens, Unknown alphaOverride, Unknown/Absent backgrounds, and
-     * gradients are skipped cleanly without false positives (NFR-07).
+     * Verifies that unresolved color tokens, Unknown alphaOverride and Unknown/Absent backgrounds are
+     * skipped cleanly without false positives (NFR-07).
      */
     @Test
-    fun `skips unresolved tokens unknown alphaOverride and gradient backgrounds silently`() {
+    fun `skips unresolved tokens and unknown alphaOverride silently`() {
         val unresolvedTokenBg = BackgroundStyle.Solid(ColorValue.TokenRef(name = "AppColors.dynamic"))
         val unknownAlphaBg = BackgroundStyle.Solid(ColorValue.Literal("#FF000000"), alphaOverride = IrValue.Unknown("Dynamic alpha"))
-        val gradientBg = BackgroundStyle.Gradient(listOf(ColorValue.Literal("#FF000000"), ColorValue.Literal("#FFFFFFFF")), GradientOrientation.VERTICAL)
         val knownBlack = BackgroundStyle.Solid(ColorValue.Literal("#FF000000"))
 
         assertTrue(rule.evaluate(figmaContainer(style = StyleProperties(background = IrValue.Known(knownBlack))), composeContainer(style = StyleProperties(background = IrValue.Known(unresolvedTokenBg))), defaultContext).isEmpty())
         assertTrue(rule.evaluate(figmaContainer(style = StyleProperties(background = IrValue.Known(knownBlack))), composeContainer(style = StyleProperties(background = IrValue.Known(unknownAlphaBg))), defaultContext).isEmpty())
-        assertTrue(rule.evaluate(figmaContainer(style = StyleProperties(background = IrValue.Known(gradientBg))), composeContainer(style = StyleProperties(background = IrValue.Known(knownBlack))), defaultContext).isEmpty())
         assertTrue(rule.evaluate(figmaContainer(style = StyleProperties(background = IrValue.Unknown("Unreadable"))), composeContainer(style = StyleProperties(background = IrValue.Known(knownBlack))), defaultContext).isEmpty())
     }
 
@@ -255,6 +253,44 @@ class StyleTokenRuleTest {
         )
 
         assertEquals(if (mismatch) listOf(StyleTokenRule.BACKGROUND_GRADIENT_MISMATCH) else emptyList(), diagnostics.map { it.ruleId })
+    }
+
+    /**
+     * Verifies that a gradient on only one side is reported, unless it has the same colour at every stop and so
+     * looks like a solid fill.
+     */
+    @ParameterizedTest(name = "gradient in design={0}, second stop {1} -> mismatch={2}")
+    @CsvSource("true, #FFFFFFFF, true", "false, #FFFFFFFF, true", "true, #FF000000, false", "false, #FF000000, false")
+    fun `reports a gradient against a solid fill`(gradientInDesign: Boolean, secondStop: String, mismatch: Boolean) {
+        val gradient = BackgroundStyle.Gradient(listOf(ColorValue.Literal("#FF000000"), ColorValue.Literal(secondStop)))
+        val solid = BackgroundStyle.Solid(ColorValue.Literal("#FF000000"))
+        val (design, code) = if (gradientInDesign) gradient to solid else solid to gradient
+
+        val diagnostics = rule.evaluate(
+            figmaContainer(style = StyleProperties(background = IrValue.Known(design))),
+            composeContainer(style = StyleProperties(background = IrValue.Known(code))),
+            defaultContext
+        )
+
+        assertEquals(if (mismatch) listOf(StyleTokenRule.BACKGROUND_GRADIENT_MISMATCH) else emptyList(), diagnostics.map { it.ruleId })
+    }
+
+    /**
+     * Verifies that a gradient is not reported against a solid colour that could not be read, because the token
+     * may stand for a gradient itself.
+     */
+    @Test
+    fun `skips a gradient against an unresolved color token`() {
+        val gradient = BackgroundStyle.Gradient(listOf(ColorValue.Literal("#FF000000"), ColorValue.Literal("#FFFFFFFF")))
+        val token = BackgroundStyle.Solid(ColorValue.TokenRef(name = "AppColors.hero"))
+
+        val diagnostics = rule.evaluate(
+            figmaContainer(style = StyleProperties(background = IrValue.Known(gradient))),
+            composeContainer(style = StyleProperties(background = IrValue.Known(token))),
+            defaultContext
+        )
+
+        assertTrue(diagnostics.isEmpty())
     }
 
     /**

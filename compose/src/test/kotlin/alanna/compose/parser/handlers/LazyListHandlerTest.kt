@@ -259,6 +259,25 @@ class LazyListHandlerTest {
     }
 
     /**
+     * Verifies that the line of a written `contentPadding` is kept, and that a list without one has no line.
+     */
+    @ParameterizedTest(name = "contentPadding [{0}] is located on line {1}")
+    @CsvSource("'contentPadding = PaddingValues(16.dp)', 5", "'reverseLayout = false', ")
+    fun `records the line of contentPadding`(argument: String, expectedLine: Int?, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(tempDir, "PaddedList.kt", """
+            @Composable
+            fun PaddedList() {
+                LazyColumn(
+                    modifier = Modifier,
+                    $argument
+                ) { item { Text("Item") } }
+            }
+        """)
+
+        assertEquals(expectedLine, assertIs<ContainerNode>(root).scrollInsetsLocation?.line)
+    }
+
+    /**
      * Checks that the handler maps a single conditional item without an else branch into an optional child.
      */
     @ParameterizedTest(name = "maps conditional item in {0} into optional child")

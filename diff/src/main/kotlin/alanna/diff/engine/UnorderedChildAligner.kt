@@ -179,7 +179,7 @@ internal class UnorderedChildAligner(
         }
         pairing.pairLoops(repeatLists)
         val nested = openRemainingWrappers(
-            innerCompose, pairing, figma, matchedFigma, context.copy(isTopAppBarParent = false), remainingDepth - 1
+            innerCompose, pairing, figma, matchedFigma, context.copy(isBarParent = false), remainingDepth - 1
         )
 
         // Leave completely unmatched wrappers intact rather than exploding them into inner leaf warnings.

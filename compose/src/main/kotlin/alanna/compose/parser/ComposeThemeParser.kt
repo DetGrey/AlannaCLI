@@ -91,7 +91,12 @@ class ComposeThemeParser {
         val shapes = extractShapes(properties, themeCalls, material3)
         val dimensions = extractDimensions(properties, dimensionParams, dimensionCalls)
 
-        return colorSchemes.copy(palette = palette, shapes = shapes, dimensions = dimensions)
+        return colorSchemes.copy(
+            palette = palette,
+            shapes = shapes.mapNotNull { (name, radius) -> radius?.let { name to it } }.toMap(),
+            dimensions = dimensions,
+            unreadableShapes = shapes.filterValues { it == null }.keys
+        )
     }
 
     /**
@@ -239,31 +244,22 @@ class ComposeThemeParser {
 
     /**
      * Extracts shape token mappings from calls to `Shapes(...)` and shape property declarations.
+     *
+     * @return The corner radius of each shape the theme sets, or `null` for a value that could not be read,
+     *   e.g. `CutCornerShape(4.dp)`.
      */
     private fun extractShapes(
         properties: List<KtProperty>,
         calls: List<KtCallExpression>,
         material3: Material3Defaults
-    ): Map<String, CornerRadius> {
-        val shapeDefinitions = mutableMapOf<String, CornerRadius>()
+    ): Map<String, CornerRadius?> {
+        // Pass 1: Extract top-level properties initializing shapes
+        val shapeDefinitions = extractShapeProperties(properties, material3)
 
-        // Pass 1: Extract top-level properties initializing shapes (e.g. val LargeCorner = RoundedCornerShape(20.dp))
-        for (prop in properties) {
-            val name = prop.name ?: continue
-            val initializer = prop.initializer ?: continue
-            val radius = ComposeValueParser.extractCornerRadius(initializer, material3 = material3)
-            if (radius != null) {
-                shapeDefinitions[name] = radius
-            }
-        }
-
-        val resolvedShapes = mutableMapOf<String, CornerRadius>()
+        val resolvedShapes = mutableMapOf<String, CornerRadius?>()
 
         // Pass 2: Find calls to Shapes(...) constructor
-        for (call in calls) {
-            val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: continue
-            if (calleeName != "Shapes") continue
-
+        for (call in calls.filter { PsiExpressionUtils.extractIdentifierName(it) == "Shapes" }) {
             val args = call.valueArguments
             val positionalParams = if (args.size <= 3 && args.none { it.getArgumentName() != null }) {
                 STANDARD_M2_SHAPES_PARAMS
@@ -278,23 +274,51 @@ class ComposeThemeParser {
 
                 val argExpr = arg.getArgumentExpression() ?: continue
 
-                // Check if argument is a direct shape expression: RoundedCornerShape(...) or CircleShape
-                val directRadius = ComposeValueParser.extractCornerRadius(argExpr, material3 = material3)
-                if (directRadius != null) {
-                    resolvedShapes[paramName] = directRadius
-                    continue
-                }
-
-                // Check if argument references a top-level shape property
-                val refName = PsiExpressionUtils.extractIdentifierName(argExpr) ?: argExpr.text.substringAfterLast('.')
-                val referencedRadius = shapeDefinitions[refName]
-                if (referencedRadius != null) {
-                    resolvedShapes[paramName] = referencedRadius
-                }
+                resolvedShapes[paramName] = resolveThemeShape(argExpr, shapeDefinitions, material3) ?: resolvedShapes[paramName]
             }
         }
 
         return resolvedShapes
+    }
+
+    /**
+     * Reads the top-level properties that hold a shape, e.g. `val LargeCorner = RoundedCornerShape(20.dp)`.
+     *
+     * @return The corner radius of each property by name. Other properties are left out.
+     */
+    private fun extractShapeProperties(
+        properties: List<KtProperty>,
+        material3: Material3Defaults
+    ): Map<String, CornerRadius> {
+        val shapeDefinitions = mutableMapOf<String, CornerRadius>()
+        for (prop in properties) {
+            val name = prop.name ?: continue
+            val initializer = prop.initializer ?: continue
+            val radius = ComposeValueParser.extractCornerRadius(initializer, material3 = material3)
+            if (radius != null) {
+                shapeDefinitions[name] = radius
+            }
+        }
+        return shapeDefinitions
+    }
+
+    /**
+     * Reads one argument of `Shapes(...)`, written as a shape or as the name of a top-level shape property.
+     *
+     * @param shapeDefinitions Corner radii of the top-level shape properties by name, e.g. `CardShape`.
+     * @return The corner radius, or `null` when it could not be read.
+     */
+    private fun resolveThemeShape(
+        argExpr: KtExpression,
+        shapeDefinitions: Map<String, CornerRadius>,
+        material3: Material3Defaults
+    ): CornerRadius? {
+        // Check if argument is a direct shape expression: RoundedCornerShape(...) or CircleShape
+        ComposeValueParser.extractCornerRadius(argExpr, material3 = material3)?.let { return it }
+
+        // Check if argument references a top-level shape property
+        val refName = PsiExpressionUtils.extractIdentifierName(argExpr) ?: argExpr.text.substringAfterLast('.')
+        return shapeDefinitions[refName]
     }
 
     /** Returns the dp value of a dimension written as a number, e.g. `16.dp`, or `null` for any other value. */

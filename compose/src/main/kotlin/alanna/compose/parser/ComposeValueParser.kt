@@ -84,6 +84,18 @@ object ComposeValueParser {
     )
 
     /**
+     * Returns the corner radius of a theme shape such as `large`: the project's own value, or the Material 3
+     * default when the theme does not set it.
+     *
+     * @param name Shape token name, e.g. `large` from `MaterialTheme.shapes.large`.
+     * @param shapes Default theme shapes of the project's Material 3 version.
+     * @return The corner radius, or null when [name] is not a theme shape, or when the theme sets it to a value
+     *   that could not be read, e.g. `Shapes(large = CutCornerShape(4.dp))`.
+     */
+    internal fun findThemeShape(name: String, themeTokens: ThemeTokensMap, shapes: Material3Defaults.Shapes): CornerRadius? =
+        if (name in themeTokens.unreadableShapes) null else themeTokens.shapes[name] ?: standardShapeToken(name, shapes)
+
+    /**
      * Returns the corner radius of a standard Material 3 shape token such as `large`, used as fallback
      * when the theme does not define the shape (FR-15, Rule 3).
      *
@@ -261,7 +273,6 @@ object ComposeValueParser {
         val tokenName = extractTokenName(expr)
         val suggestedDp = STANDARD_SPACING_TOKENS[tokenName.lowercase()]
 
-        // TODO: Emit non-fatal warning in CLI runner for suggested tokens (FR-10, FR-11)
         return DimensionValue.TokenRef(
             name = tokenName,
             suggestedDp = suggestedDp
@@ -295,7 +306,6 @@ object ComposeValueParser {
         }
 
         val suggestedDp = STANDARD_SPACING_TOKENS[name.lowercase()]
-        // TODO: Emit non-fatal warning in CLI runner for suggested tokens (FR-10, FR-11)
         return DimensionValue.TokenRef(
             name = name,
             suggestedDp = suggestedDp
@@ -544,7 +554,7 @@ object ComposeValueParser {
                     receiverText.contains("shapes.", ignoreCase = true) ||
                     receiverText.endsWith("Shapes")
                 if (isShapeReceiver) {
-                    val resolved = themeTokens.shapes[selectorName] ?: standardShapeToken(selectorName, shapes)
+                    val resolved = findThemeShape(selectorName, themeTokens, shapes)
                     if (resolved != null) return resolved
                 }
             }
@@ -553,7 +563,7 @@ object ComposeValueParser {
         // Case 4: Direct reference to a named shape token or shape property (e.g. CardShape)
         if (unwrapped is KtNameReferenceExpression) {
             val tokenName = unwrapped.getReferencedName()
-            return themeTokens.shapes[tokenName] ?: standardShapeToken(tokenName, shapes)
+            return findThemeShape(tokenName, themeTokens, shapes)
         }
         return null
     }

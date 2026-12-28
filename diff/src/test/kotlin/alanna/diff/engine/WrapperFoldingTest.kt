@@ -162,7 +162,7 @@ class WrapperFoldingTest {
     @Test
     fun `folds a weighted bar slot into its control with the slot placement`() {
         val folded = assertIs<ContainerNode>(
-            foldSingleChildComposeContainer(slot(action), designAction, isTopAppBarSlot = true)
+            foldSingleChildComposeContainer(slot(action), designAction, isBarSlot = true)
         )
 
         assertEquals(
@@ -188,7 +188,7 @@ class WrapperFoldingTest {
         val choice = ChoiceNode(branches = listOf(ChoiceBranch(listOf(spinner)), ChoiceBranch(listOf(action))))
 
         val folded = assertIs<ContainerNode>(
-            foldSingleChildComposeContainer(slot(choice), designAction, isTopAppBarSlot = true)
+            foldSingleChildComposeContainer(slot(choice), designAction, isBarSlot = true)
         )
 
         assertEquals("Row", folded.name)
@@ -201,7 +201,7 @@ class WrapperFoldingTest {
     fun `keeps the box outside a bar slot`() {
         val box = slot(action)
 
-        assertSame(box, foldSingleChildComposeContainer(box, designAction, isTopAppBarSlot = false))
+        assertSame(box, foldSingleChildComposeContainer(box, designAction, isBarSlot = false))
     }
 
     /** Builds a design cell stroke of 0.5dp on [edges], or on all four edges when [edges] is `null`. */

@@ -388,6 +388,20 @@ class ComposeThemeParserTest {
     }
 
     /**
+     * Verifies that a shape the theme sets to an unreadable value is named, so its Material 3 default is not used.
+     */
+    @Test
+    fun `names theme shapes that could not be read`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val file = psi.createAndParse(
+            tempDir,
+            "Shape.kt",
+            "val AppShapes = Shapes(extraSmall = CutCornerShape(4.dp), small = RoundedCornerShape(12.dp))"
+        )
+
+        assertEquals(setOf("extraSmall"), themeParser.parse(file.ktFile, TEST_MATERIAL3).unreadableShapes)
+    }
+
+    /**
      * Checks that the theme parser extracts top-level dp dimension constants and aliases into dimensions tokens.
      */
     @Test

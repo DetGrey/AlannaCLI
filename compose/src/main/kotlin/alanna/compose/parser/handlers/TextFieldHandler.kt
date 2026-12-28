@@ -7,6 +7,7 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
@@ -267,15 +268,15 @@ class TextFieldHandler : ComposableCallHandler {
      */
     private fun extractStyleProperties(call: KtCallExpression, calleeName: String, context: TransformContext): StyleProperties {
         // CornerRadius resolution (shape parameter)
-        // TODO: Verify the default shapes supplied by Material text fields.
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
             context = context,
+            defaultRadius = resolveDefaultCornerRadius(call, calleeName, context),
             defaultUnknownReason = "Text field shape comes from the component"
         )
 
         // Border resolution (border parameter or M3 OutlinedTextField / OutlinedSecureTextField default)
-        val defaultBorder = if (calleeName == "OutlinedTextField" || calleeName == "OutlinedSecureTextField") {
+        val defaultBorder = if (calleeName in OUTLINED_TEXT_FIELD_CALLEES) {
             IrValue.Unknown("Text field border depends on focus")
         } else {
             IrValue.Absent
@@ -297,7 +298,25 @@ class TextFieldHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Returns the corners a text field gets without a `shape` argument: `MaterialTheme.shapes.extraSmall` on all
+     * corners of an `OutlinedTextField`, and only on the top corners of a `TextField`, which is square at the bottom.
+     *
+     * The corners are left out when `colors` is set, because they cannot be seen on a transparent field.
+     *
+     * @return The corner radius, or `null` when it is left out or the theme shape could not be read. This includes
+     *   a `TextField` when the theme sets `extraSmall` to `CircleShape`, whose rounded top cannot be described in dp.
+     */
+    private fun resolveDefaultCornerRadius(call: KtCallExpression, calleeName: String, context: TransformContext): CornerRadius? {
+        if (PsiExpressionUtils.findArgumentExpression(call, "colors") != null) return null
+        val extraSmall = context.findThemeShape(context.material3.textField.shape) ?: return null
+        if (calleeName in OUTLINED_TEXT_FIELD_CALLEES) return extraSmall
+        if (extraSmall.isCircular) return null
+        return extraSmall.copy(bottomEndDp = CornerRadius.ZERO_DP, bottomStartDp = CornerRadius.ZERO_DP)
+    }
+
     private companion object {
+        val OUTLINED_TEXT_FIELD_CALLEES: Set<String> = setOf("OutlinedTextField", "OutlinedSecureTextField")
         val SECURE_TEXT_FIELD_CALLEES: Set<String> = setOf("SecureTextField", "OutlinedSecureTextField")
         /** Reason for the value text's style, which comes from the text field and is not read. */
         const val TEXT_FIELD_STYLE_REASON = "Text field value style comes from the component and is not read"

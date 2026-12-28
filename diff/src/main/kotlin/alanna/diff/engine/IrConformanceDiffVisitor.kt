@@ -200,7 +200,7 @@ class IrConformanceDiffVisitor(
                 matchHints = context.run.matchHints,
                 // A custom bar such as `AppTopBar { Row { Box(weight) ... } }` needs slot folding while
                 // its children are paired, not only after, or a changed label breaks the slot pairing.
-                isTopAppBarParent = isBarContainer(compose, context.run.matchHints) ||
+                isBarParent = isBarContainer(compose, context.run.matchHints) ||
                     isBarContainer(effectiveCompose, context.run.matchHints),
                 composeDirection = effectiveCompose.direction
             )

@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.core.ir.ComposeMatchHintsBuilder
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.ThemeTokensMap
@@ -90,6 +91,15 @@ data class TransformContext(
     val effectiveDeclarations: Map<String, KtExpression>
         get() = if (boundParameters.isEmpty() && localDeclarations.isEmpty()) fileDeclarations
         else fileDeclarations + boundParameters + localDeclarations
+
+    /**
+     * Returns the corner radius of the theme shape a component uses by default, e.g. `medium` for a `Card`.
+     *
+     * @param name Shape token name, e.g. `medium` from `MaterialTheme.shapes.medium`.
+     * @return The project's own value, else the Material 3 default, or `null` when the theme sets the shape to a
+     *   value that could not be read.
+     */
+    internal fun findThemeShape(name: String): CornerRadius? = ComposeValueParser.findThemeShape(name, themeTokens, material3.shapes)
 
     /**
      * Returns the line and column of [element], e.g. a `.padding(16.dp)` call on its own line, when

@@ -7,7 +7,6 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
@@ -49,7 +48,7 @@ class SnackbarHandler : ComposableCallHandler {
         val action = HandlerExtractionUtils.extractSlot(call, "action", context)
         val dismiss = HandlerExtractionUtils.extractSlot(call, "dismissAction", context)
         val endPadding = if (PsiExpressionUtils.findArgument(call, "dismissAction") != null) 0f else snackbarDefaults.endPaddingDp
-        val shape = HandlerExtractionUtils.extractShape(call, context, defaultRadius = CornerRadius.all(snackbarDefaults.cornerRadiusDp))
+        val shape = HandlerExtractionUtils.extractShape(call, context, defaultRadius = context.findThemeShape(snackbarDefaults.shape))
         val background = PsiExpressionUtils.findArgumentExpression(call, "containerColor")
             ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
             ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(snackbarDefaults.containerColor)))

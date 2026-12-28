@@ -743,6 +743,65 @@ class SizingConstraintRuleTest {
     }
 
     /**
+     * Verifies that a part of the width is reported against a design layer that fills it, also for the only
+     * child of a `Row`. A full or an unreadable part, and a child that shares the row, are not reported.
+     */
+    @ParameterizedTest(name = "{0} with {1} sibling(s), fraction {2} -> {3}")
+    @CsvSource(
+        "VERTICAL, 2, 0.5, FILL(0.5)",
+        "HORIZONTAL, 1, 0.5, FILL(0.5)",
+        "HORIZONTAL, 2, 0.5, ",
+        "VERTICAL, 2, 1.0, ",
+        "VERTICAL, 2, , "
+    )
+    fun `reports a partial fill against a full design width`(
+        parentDirection: LayoutDirection,
+        siblingCount: Int,
+        fraction: Float?,
+        actual: String?
+    ) {
+        val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
+        val knownFraction = fraction?.let { IrValue.Known(it) } ?: IrValue.Unknown("Runtime fraction")
+        val compose = composeLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL(knownFraction))))
+        val context = defaultContext.withParent(IrValue.Known(parentDirection), siblingCount = siblingCount)
+
+        assertEquals(listOfNotNull(actual), rule.evaluate(figma, compose, context).map { it.actual })
+    }
+
+    /**
+     * Verifies that a partial fill is not reported when a minimum width can make the node wider.
+     */
+    @Test
+    fun `accepts a partial fill with a minimum width`() {
+        val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
+        val compose = composeLeaf(
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(0.5f))),
+                minWidth = IrValue.Known(DimensionValue.Literal(280f))
+            )
+        )
+
+        assertTrue(rule.evaluate(figma, compose, defaultContext).isEmpty())
+    }
+
+    /**
+     * Verifies that a partial fill is accepted when it is as wide as the design layer, e.g. half of 390dp for a
+     * layer that fills a 195dp wide frame, and reported when it is not.
+     */
+    @ParameterizedTest(name = "{0}dp design layer -> reported={1}")
+    @CsvSource("195, false", "390, true")
+    fun `compares a partial fill with the measured design width`(designWidthDp: Float, reported: Boolean) {
+        val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())), id = "part")
+        val compose = composeLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(0.5f)))))
+        val context = ValidationContext(
+            run = RunScope(matchHints = LayoutMatchHints(designBounds = mapOf("part" to DesignBounds(0f, 0f, designWidthDp, 40f)))),
+            parent = ParentScope(direction = IrValue.Known(LayoutDirection.VERTICAL), siblingCount = 1, composeMaxWidthDp = 390f)
+        )
+
+        assertEquals(reported, rule.evaluate(figma, compose, context).isNotEmpty())
+    }
+
+    /**
      * Verifies that aspectRatio comparison respects configurable [SizingConstraintRule.aspectRatioTolerance].
      */
     @ParameterizedTest(name = "aspectRatio expected={0} actual={1} tol={2} -> expectError={3}")

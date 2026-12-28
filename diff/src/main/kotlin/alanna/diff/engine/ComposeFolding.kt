@@ -40,7 +40,7 @@ import alanna.core.ir.toTextAlign
  * @param compose Candidate Compose [LayoutNode] being aligned or evaluated.
  * @param figma Optional corresponding Figma node, used to preserve genuine 2-layer pairs.
  * @param matchHints Design section hints confirming undecorated Figma frames.
- * @param isTopAppBarSlot True when [compose] is a direct child of a Material 3 top app bar or of a
+ * @param isBarSlot True when [compose] is a direct child of a Material 3 top app bar or of a
  *   container marked as a top or bottom navigation region.
  * @return Folded Compose [ContainerNode], the wrapped text from step 1, or [compose] unchanged.
  */
@@ -48,7 +48,7 @@ internal fun foldSingleChildComposeContainer(
     compose: LayoutNode,
     figma: LayoutNode? = null,
     matchHints: LayoutMatchHints = LayoutMatchHints(),
-    isTopAppBarSlot: Boolean = false
+    isBarSlot: Boolean = false
 ): LayoutNode {
     if (compose !is ContainerNode) return compose
     if (figma is TextNode) unwrapPaddedComposeText(compose)?.let { return it.withOptionalityOf(compose) }
@@ -57,7 +57,7 @@ internal fun foldSingleChildComposeContainer(
 
     var current: ContainerNode = compose
     repeat(MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH) {
-        val layers = nextComposeLayers(current, figma, isTopAppBarSlot) ?: return current
+        val layers = nextComposeLayers(current, figma, isBarSlot) ?: return current
         current = COMPOSE_FOLD_RULES.firstNotNullOfOrNull { rule -> rule.fold(layers) } ?: return current
     }
     return current
@@ -94,7 +94,7 @@ private fun interface ComposeFoldRule {
  */
 private val COMPOSE_FOLD_RULES: List<ComposeFoldRule> = listOf(
     SurfaceWithLayoutBody,
-    TransparentIconButton,
+    TransparentIconControl,
     BarSlotInset
 )
 
@@ -128,7 +128,7 @@ private object SurfaceWithLayoutBody : ComposeFoldRule {
  * An `IconButton` that only adds a touch target around a styled or explicitly sized control, e.g.
  * `IconButton { Box(Modifier.size(32.dp).background(...)) { Icon(...) } }`. The design draws only the control.
  */
-private object TransparentIconButton : ComposeFoldRule {
+private object TransparentIconControl : ComposeFoldRule {
     override fun fold(layers: ComposeLayers): ContainerNode? =
         if (applies(layers.outer, layers.inner)) promoteInnerComposeControl(layers.outer, layers.inner) else null
 
@@ -150,7 +150,7 @@ private object TransparentIconButton : ComposeFoldRule {
  */
 private object BarSlotInset : ComposeFoldRule {
     override fun fold(layers: ComposeLayers): ContainerNode? {
-        if (!isTopAppBarSlotInsetWrapper(layers.outer, layers.isBarSlot)) return null
+        if (!isBarSlotInsetWrapper(layers.outer, layers.isBarSlot)) return null
         return promoteInnerComposeControl(layers.outer, layers.inner).withSlotPlacement(layers.outer)
     }
 }
@@ -202,7 +202,7 @@ private fun slotContent(
     isSlot: Boolean
 ): ContainerNode? {
     if (sole is ContainerNode) return sole
-    if (sole !is ChoiceNode || figma == null || !isTopAppBarSlotInsetWrapper(outer, isSlot)) return null
+    if (sole !is ChoiceNode || figma == null || !isBarSlotInsetWrapper(outer, isSlot)) return null
     return ChoiceBranchSelector().selectForSingleNode(figma, sole).nodes.singleOrNull() as? ContainerNode
 }
 
@@ -212,14 +212,14 @@ private fun slotContent(
  * `Modifier.weight(1f)` is allowed, because it only divides the bar between its slots.
  *
  * @param outer Outer `Box` inside a top app bar or marked navigation-bar slot.
- * @param isTopAppBarSlot Whether the current alignment context is such a slot.
+ * @param isBarSlot Whether the current alignment context is such a slot.
  * @return `true` when [outer] is purely a slot inset wrapper.
  */
-private fun isTopAppBarSlotInsetWrapper(
+private fun isBarSlotInsetWrapper(
     outer: ContainerNode,
-    isTopAppBarSlot: Boolean
+    isBarSlot: Boolean
 ): Boolean {
-    if (!isTopAppBarSlot || !outer.isPlainStack) return false
+    if (!isBarSlot || !outer.isPlainStack) return false
     if (outer.direction.knownValue() != LayoutDirection.STACK || outer.isOverlayOrScrollable) return false
     if (!outer.style.isUnset) return false
     if (outer.constraints.horizontal != IrValue.Absent || outer.constraints.vertical != IrValue.Absent) return false

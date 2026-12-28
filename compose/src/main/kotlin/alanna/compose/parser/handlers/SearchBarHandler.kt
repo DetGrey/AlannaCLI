@@ -176,11 +176,17 @@ class SearchBarHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Reads the shape of a search bar. Without a `shape` argument a `DockedSearchBar` uses a theme shape, and the
+     * other bars are fully rounded in every theme.
+     */
     private fun defaultSearchBarStyle(call: KtCallExpression, context: TransformContext): StyleProperties {
+        val defaults = context.material3.searchBar
+        val isDocked = PsiExpressionUtils.extractIdentifierName(call) == "DockedSearchBar"
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
             context = context,
-            defaultRadius = CornerRadius.all(context.material3.searchBar.cornerRadiusDp)
+            defaultRadius = if (isDocked) context.findThemeShape(defaults.dockedShape) else CornerRadius.all(defaults.cornerRadiusDp)
         )
         return StyleProperties(
             background = IrValue.Unknown(SEARCH_BAR_COLOR_REASON),

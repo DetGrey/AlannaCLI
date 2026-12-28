@@ -544,6 +544,44 @@ class SpacingToleranceRuleTest {
     }
 
     /**
+     * Verifies which line a padding finding on a scrollable container points at: the padding modifier on the
+     * edge, else the `contentPadding` that is drawn as padding, else the container.
+     */
+    @ParameterizedTest(name = "modifier={0} contentPadding={1} -> line {2}")
+    @CsvSource("true, true, 31", "false, true, 33", "false, false, 30")
+    fun `points padding finding at contentPadding when no modifier pads the edge`(
+        hasModifier: Boolean,
+        hasContentPadding: Boolean,
+        expectedLine: Int
+    ) {
+        val figma = figmaContainer(padding = IrValue.Known(PaddingValues(startDp = 24f)))
+        val compose = composeContainer(
+            padding = IrValue.Known(PaddingValues(startDp = if (hasModifier) 4f else 0f)),
+            paddingLocations = if (hasModifier) mapOf(PaddingEdge.START to listOf(SourceLocation("Screen.kt", 31, 9))) else emptyMap(),
+            scrollContentInsets = if (hasContentPadding) IrValue.Known(PaddingValues(startDp = 8f)) else IrValue.Absent,
+            isScrollable = true,
+            line = 30
+        ).copy(scrollInsetsLocation = if (hasContentPadding) SourceLocation("Screen.kt", 33, 9) else null)
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext)
+
+        assertEquals(expectedLine, diagnostics.single().sourceLocation?.line)
+    }
+
+    /**
+     * Verifies that a scroll inset finding points at the `contentPadding` argument.
+     */
+    @Test
+    fun `points scroll inset finding at contentPadding`() {
+        val figma = figmaContainer(scrollContentInsets = IrValue.Known(PaddingValues(bottomDp = 24f)))
+        val location = SourceLocation("Screen.kt", 33, 9)
+        val compose = composeContainer(scrollContentInsets = IrValue.Known(PaddingValues(bottomDp = 12f)), isScrollable = true)
+            .copy(scrollInsetsLocation = location)
+
+        assertEquals(location, rule.evaluate(figma, compose, defaultContext).single().sourceLocation)
+    }
+
+    /**
      * Verifies end-to-end execution of SpacingToleranceRule inside CompositeRuleEngine and
      * ConformanceDiffEngine across nested containers.
      */

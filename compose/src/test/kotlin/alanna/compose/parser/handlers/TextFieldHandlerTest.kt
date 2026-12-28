@@ -5,6 +5,7 @@ import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -12,6 +13,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
+import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -148,17 +150,104 @@ class TextFieldHandlerTest {
     }
 
     /**
-     * Checks that the handler OutlinedTextField keeps component shape and focus dependent border unknown.
+     * Checks that the focus dependent border of an `OutlinedTextField` stays unknown.
      */
     @Test
-    fun `OutlinedTextField keeps component shape and focus dependent border unknown`(
+    fun `OutlinedTextField keeps focus dependent border unknown`(
         psi: PsiTestEnvironment
     ) {
         val root = psi.handleCall(handler, """OutlinedTextField(value = "", onValueChange = {}, placeholder = { Text("Input") })""").single()
 
         val field = assertIs<ContainerNode>(root)
-        assertIs<IrValue.Unknown>(field.style.cornerRadius)
         assertIs<IrValue.Unknown>(field.style.border)
+    }
+
+    /**
+     * Verifies that a text field without a `shape` argument gets the `extraSmall` corners of Material 3, or of
+     * the project's theme. The filled variants are only rounded at the top.
+     */
+    @ParameterizedTest(name = "{0} with theme radius {1} -> top {2}dp, bottom {3}dp")
+    @CsvSource(
+        "OutlinedTextField, , 4, 4",
+        "OutlinedSecureTextField, , 4, 4",
+        "TextField, , 4, 0",
+        "SecureTextField, , 4, 0",
+        "OutlinedTextField, 10, 10, 10",
+        "TextField, 10, 10, 0"
+    )
+    fun `uses extraSmall theme shape as default corner radius`(
+        calleeName: String,
+        themeRadiusDp: Float?,
+        topDp: Float,
+        bottomDp: Float,
+        psi: PsiTestEnvironment
+    ) {
+        val themeTokens = ThemeTokensMap(shapes = themeRadiusDp?.let { mapOf("extraSmall" to CornerRadius.all(it)) }.orEmpty())
+
+        val field = psi.handleCall(handler, "$calleeName(value = \"\", onValueChange = {})", themeTokens).single()
+
+        val top = IrValue.Known(topDp)
+        val bottom = IrValue.Known(bottomDp)
+        assertEquals(CornerRadius(top, top, bottom, bottom), field.style.cornerRadius.knownValue())
+    }
+
+    /**
+     * Verifies that the default corners are not used when a project's own modifier, which is not read, may round
+     * the field, or when `colors` may make the field transparent.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "TextField, modifier = Modifier.inputField()",
+        "OutlinedTextField, modifier = Modifier.inputField()",
+        "TextField, colors = transparentColors()",
+        "OutlinedTextField, colors = transparentColors()"
+    )
+    fun `field with unread modifier or own colors has unknown corner radius`(
+        calleeName: String,
+        argument: String,
+        psi: PsiTestEnvironment
+    ) {
+        val field = psi.handleCall(handler, "$calleeName(value = \"\", onValueChange = {}, $argument)").single()
+
+        assertIs<IrValue.Unknown>(field.style.cornerRadius)
+    }
+
+    /**
+     * Verifies that the Material 3 corners are not used when the theme sets its own `extraSmall`, which could not
+     * be read.
+     */
+    @Test
+    fun `field with unreadable theme shape has unknown corner radius`(psi: PsiTestEnvironment) {
+        val themeTokens = ThemeTokensMap(unreadableShapes = setOf("extraSmall"))
+
+        val field = psi.handleCall(handler, """OutlinedTextField(value = "", onValueChange = {})""", themeTokens).single()
+
+        assertIs<IrValue.Unknown>(field.style.cornerRadius)
+    }
+
+    /**
+     * Verifies that a written `shape` replaces the default corners.
+     */
+    @Test
+    fun `written shape replaces default corner radius`(psi: PsiTestEnvironment) {
+        val field = psi.handleCall(
+            handler, """TextField(value = "", onValueChange = {}, shape = RoundedCornerShape(12.dp))"""
+        ).single()
+
+        assertEquals(CornerRadius.all(12f), field.style.cornerRadius.knownValue())
+    }
+
+    /**
+     * Verifies that a filled field stays unknown when the theme sets `extraSmall` to `CircleShape`, because a
+     * shape that is only round at the top has no dp value.
+     */
+    @Test
+    fun `filled field with circular theme shape has unknown corner radius`(psi: PsiTestEnvironment) {
+        val themeTokens = ThemeTokensMap(shapes = mapOf("extraSmall" to CornerRadius.Circular))
+
+        val field = psi.handleCall(handler, """TextField(value = "", onValueChange = {})""", themeTokens).single()
+
+        assertIs<IrValue.Unknown>(field.style.cornerRadius)
     }
 
     /**

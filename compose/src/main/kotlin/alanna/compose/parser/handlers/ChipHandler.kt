@@ -8,7 +8,6 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
@@ -124,7 +123,7 @@ class ChipHandler : ComposableCallHandler {
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
             context = context,
-            defaultRadius = CornerRadius.all(context.material3.chip.cornerRadiusDp)
+            defaultRadius = context.findThemeShape(context.material3.chip.shape)
         )
 
         val border = HandlerExtractionUtils.extractBorder(

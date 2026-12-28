@@ -6,7 +6,6 @@ import alanna.compose.parser.extractBackgroundPaint
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -85,7 +84,7 @@ class DialogHandler : ComposableCallHandler {
             children = children,
             style = StyleProperties(
                 background = background,
-                cornerRadius = IrValue.Known(CornerRadius.all(dialogDefaults.cornerRadiusDp))
+                cornerRadius = HandlerExtractionUtils.extractShape(call, context, context.findThemeShape(dialogDefaults.shape))
             ),
             name = "AlertDialog",
             sourceLocation = location,
@@ -150,7 +149,7 @@ class DialogHandler : ComposableCallHandler {
             children = children,
             style = StyleProperties(
                 background = background,
-                cornerRadius = IrValue.Known(CornerRadius.all(context.material3.dialog.cornerRadiusDp))
+                cornerRadius = HandlerExtractionUtils.extractShape(call, context, context.findThemeShape(context.material3.dialog.shape))
             ),
             name = calleeName,
             sourceLocation = location,

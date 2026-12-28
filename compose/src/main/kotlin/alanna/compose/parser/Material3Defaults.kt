@@ -4,8 +4,8 @@ import alanna.compose.parser.Material3Defaults.Companion.DEFAULT
 import alanna.compose.parser.Material3Defaults.Companion.forVersion
 
 
-// Corner radii of the default theme shapes (`ShapeTokens`). Several components use them as their
-// default shape, e.g. `Card` with `shapes.medium`.
+// Corner radii of the default theme shapes (`ShapeTokens`). Components name the theme shape they use, e.g.
+// `Card` with `medium`, so a theme with its own `medium` also changes the card.
 private const val CORNER_EXTRA_SMALL_DP: Float = 4f
 private const val CORNER_SMALL_DP: Float = 8f
 private const val CORNER_MEDIUM_DP: Float = 12f
@@ -32,7 +32,8 @@ private const val MIN_INTERACTIVE_DP: Float = 48f
  * To add a version or change a value, change it here and in that table.
  *
  * Sizes are in dp, line heights in sp, and colours are colour role names of the theme's colour
- * scheme, e.g. `"surface"` for `MaterialTheme.colorScheme.surface`.
+ * scheme, e.g. `"surface"` for `MaterialTheme.colorScheme.surface`. Shapes are names of the theme's
+ * shapes, e.g. `"medium"` for `MaterialTheme.shapes.medium`.
  *
  * @property version The Material 3 minor version these values belong to, e.g. `1.4`.
  */
@@ -150,9 +151,9 @@ data class Material3Defaults private constructor(
         val sizeDp: Float = 56f,
         val smallSizeDp: Float = 40f,
         val largeSizeDp: Float = 96f,
-        val cornerRadiusDp: Float = CORNER_LARGE_DP,
-        val smallCornerRadiusDp: Float = CORNER_MEDIUM_DP,
-        val largeCornerRadiusDp: Float = CORNER_EXTRA_LARGE_DP,
+        val shape: String = "large",
+        val smallShape: String = "medium",
+        val largeShape: String = "extraLarge",
         /** Start and end padding of `ExtendedFloatingActionButton` with a content lambda. */
         val extendedContentPaddingDp: Float = 20f,
         /** Start padding of `ExtendedFloatingActionButton` with `text` and `icon`, before the icon. */
@@ -165,7 +166,7 @@ data class Material3Defaults private constructor(
 
     /** `Card`, `ElevatedCard` and `OutlinedCard` (`CardDefaults.shape`). */
     internal data class Card(
-        val cornerRadiusDp: Float = CORNER_MEDIUM_DP,
+        val shape: String = "medium",
         /** Border colour of `OutlinedCard`, `outlineVariant` since 1.2 (`OutlinedCardTokens.OutlineColor`). */
         val borderColor: String = "outlineVariant"
     )
@@ -176,7 +177,7 @@ data class Material3Defaults private constructor(
         val horizontalPaddingDp: Float = 16f,
         /** Start padding before a leading icon. */
         val leadingIconStartPaddingDp: Float = 8f,
-        val cornerRadiusDp: Float = CORNER_SMALL_DP,
+        val shape: String = "small",
         /** Minimum height that the content is centred in (`AssistChipDefaults.Height`). */
         val minHeightDp: Float = 32f
     )
@@ -259,7 +260,7 @@ data class Material3Defaults private constructor(
         /** End padding without a dismiss button. With one it is 0dp. */
         val endPaddingDp: Float = 8f,
         val minHeightDp: Float = 48f,
-        val cornerRadiusDp: Float = CORNER_EXTRA_SMALL_DP,
+        val shape: String = "extraSmall",
         val containerColor: String = "inverseSurface"
     )
 
@@ -267,8 +268,10 @@ data class Material3Defaults private constructor(
     internal data class SearchBar(
         /** Height of the collapsed search bar input field (`SearchBarDefaults.InputFieldHeight`). */
         val inputFieldHeightDp: Float = 56f,
-        /** Corner radius of the pill-shaped search bar (`SearchBarTokens.ContainerShape`). */
-        val cornerRadiusDp: Float = CORNER_EXTRA_LARGE_DP
+        /** Half of the 56dp height, because the bar is fully rounded (`SearchBarTokens.ContainerShape`). Not a theme shape. */
+        val cornerRadiusDp: Float = 28f,
+        /** Theme shape of `DockedSearchBar` (`SearchViewTokens.DockedContainerShape`). */
+        val dockedShape: String = "extraLarge"
     )
 
     /** `SegmentedButton` (`SegmentedButton.kt`, `OutlinedSegmentedButtonTokens`). */
@@ -299,18 +302,18 @@ data class Material3Defaults private constructor(
     internal data class Dialog(
         /** Outer padding of `AlertDialog` (`DialogPadding`). */
         val paddingDp: Float = 24f,
-        /** Container corner radius of Material 3 dialogs (`DialogTokens.ContainerShape`). */
-        val cornerRadiusDp: Float = CORNER_EXTRA_LARGE_DP,
+        /** Theme shape of Material 3 dialogs (`DialogTokens.ContainerShape`, `DatePickerModalTokens.ContainerShape`). */
+        val shape: String = "extraLarge",
         /** Default container color of Material 3 dialogs (`DialogTokens.ContainerColor`). */
         val containerColor: String = "surfaceContainerHigh"
     )
 
     /** `RichTooltip` and `PlainTooltip` (`RichTooltipTokens`, `PlainTooltipTokens`). */
     internal data class Tooltip(
-        /** Corner radius of `RichTooltip` (`RichTooltipTokens.ContainerShape`). */
-        val richCornerRadiusDp: Float = CORNER_MEDIUM_DP,
-        /** Corner radius of `PlainTooltip` (`PlainTooltipTokens.ContainerShape`). */
-        val plainCornerRadiusDp: Float = CORNER_EXTRA_SMALL_DP,
+        /** Theme shape of `RichTooltip` (`RichTooltipTokens.ContainerShape`). */
+        val richShape: String = "medium",
+        /** Theme shape of `PlainTooltip` (`PlainTooltipTokens.ContainerShape`). */
+        val plainShape: String = "extraSmall",
         /** Default container color of `RichTooltip` (`RichTooltipTokens.ContainerColor`). */
         val richContainerColor: String = "surfaceContainer",
         /** Default container color of `PlainTooltip` (`PlainTooltipTokens.ContainerColor`). */
@@ -338,7 +341,9 @@ data class Material3Defaults private constructor(
         /** `TextFieldDefaults.MinWidth` and `OutlinedTextFieldDefaults.MinWidth`. */
         val minWidthDp: Float = 280f,
         /** `TextFieldDefaults.MinHeight` and `OutlinedTextFieldDefaults.MinHeight`. */
-        val minHeightDp: Float = 56f
+        val minHeightDp: Float = 56f,
+        /** Theme shape of the field (`OutlinedTextFieldTokens.ContainerShape`), only on the top corners of `TextField`. */
+        val shape: String = "extraSmall"
     )
 
     /**

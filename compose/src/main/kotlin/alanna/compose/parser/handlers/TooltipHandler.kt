@@ -6,7 +6,6 @@ import alanna.compose.parser.extractBackgroundPaint
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -80,7 +79,7 @@ class TooltipHandler : ComposableCallHandler {
             children = title + body + action,
             style = StyleProperties(
                 background = background,
-                cornerRadius = IrValue.Known(CornerRadius.all(tooltipDefaults.richCornerRadiusDp))
+                cornerRadius = HandlerExtractionUtils.extractShape(call, context, context.findThemeShape(tooltipDefaults.richShape))
             ),
             name = "RichTooltip",
             sourceLocation = location,
@@ -108,7 +107,7 @@ class TooltipHandler : ComposableCallHandler {
             children = HandlerExtractionUtils.extractChildren(call, context),
             style = StyleProperties(
                 background = background,
-                cornerRadius = IrValue.Known(CornerRadius.all(tooltipDefaults.plainCornerRadiusDp))
+                cornerRadius = HandlerExtractionUtils.extractShape(call, context, context.findThemeShape(tooltipDefaults.plainShape))
             ),
             name = "PlainTooltip",
             sourceLocation = location,

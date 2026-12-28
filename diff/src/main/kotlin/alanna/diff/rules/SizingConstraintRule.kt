@@ -63,7 +63,7 @@ class SizingConstraintRule(
         validateWeight(figma, compose, context, this)
         validateAspectRatio(figma, compose, context, this)
         validateHardcodedOffset(figma, compose, this)
-        // TODO: Account for SizingConstraints.minimumInteractiveSizeDp (e.g. 48 dp from `Modifier.minimumInteractiveComponentSize()`) when comparing sizes. Figma has no matching field, so today it only stops wrapper folding.
+        // TODO: Account for SizingConstraints.minimumInteractiveSizeDp (e.g. 48 dp from `Modifier.minimumInteractiveComponentSize()`) when comparing widths. Figma has no matching field. Heights already use it, see [ContentHeight].
     }
 
     /**
@@ -142,7 +142,6 @@ class SizingConstraintRule(
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        // TODO: Consider exposing aspectRatioTolerance as an optional CLI flag in [CLI-CORE] if real-world testing requires tuning.
         val (expected, actual) = context.compareOrNote(
             "aspect ratio", figma, compose, figma.constraints.aspectRatio, compose.constraints.aspectRatio
         ) ?: return

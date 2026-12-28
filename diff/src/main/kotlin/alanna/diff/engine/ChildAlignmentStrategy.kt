@@ -128,7 +128,7 @@ fun interface ChildAlignmentStrategy {
      * @param composeChildren Ordered children from a Compose [ContainerNode].
      * @param figmaDirection Layout direction of the parent Figma container.
      * @param matchHints Optional design section hints for recognizing unstyled, non-clipping Figma leaf wrappers.
-     * @param isTopAppBarParent Whether the enclosing Compose parent is a Material 3 top app bar.
+     * @param isBarParent Whether the enclosing Compose parent is a top app bar or a marked navigation bar.
      * @param composeDirection Layout direction of the parent Compose container.
      * @return [ChildAlignmentResult] pairing ordered steps with wrapper-unwrapping metadata.
      */
@@ -137,7 +137,7 @@ fun interface ChildAlignmentStrategy {
         composeChildren: List<LayoutNode>,
         figmaDirection: IrValue<LayoutDirection>,
         matchHints: LayoutMatchHints = LayoutMatchHints(),
-        isTopAppBarParent: Boolean = false,
+        isBarParent: Boolean = false,
         composeDirection: IrValue<LayoutDirection> = IrValue.Absent
     ): ChildAlignmentResult = ChildAlignmentResult(align(figmaChildren, composeChildren, figmaDirection))
 }
@@ -196,7 +196,7 @@ class SequentialChildAlignmentStrategy(
      * @param composeChildren Ordered children from a Compose [ContainerNode].
      * @param figmaDirection Layout direction of the parent Figma container.
      * @param matchHints Optional design section hints for recognizing unstyled, non-clipping Figma leaf wrappers.
-     * @param isTopAppBarParent Whether the enclosing Compose parent is a Material 3 top app bar.
+     * @param isBarParent Whether the enclosing Compose parent is a top app bar or a marked navigation bar.
      * @param composeDirection Layout direction of the parent Compose container.
      * @return [ChildAlignmentResult] containing alignment steps and wrapper-unwrapping metadata.
      */
@@ -205,11 +205,11 @@ class SequentialChildAlignmentStrategy(
         composeChildren: List<LayoutNode>,
         figmaDirection: IrValue<LayoutDirection>,
         matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean,
+        isBarParent: Boolean,
         composeDirection: IrValue<LayoutDirection>
     ): ChildAlignmentResult {
         val visualCompose = filterVisualComposeNodes(composeChildren)
-        val context = SiblingContext(matchHints, isTopAppBarParent)
+        val context = SiblingContext(matchHints, isBarParent)
         return when (figmaDirection) {
             is IrValue.Unknown ->
                 unorderedAligner.align(figmaChildren, visualCompose, context, composeDirection)

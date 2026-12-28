@@ -283,7 +283,7 @@ class ButtonHandler : ComposableCallHandler {
         val cornerRadius = HandlerExtractionUtils.extractShape(
             call = call,
             context = context,
-            defaultRadius = defaultCornerRadiusForButton(calleeName, context.material3)
+            defaultRadius = defaultCornerRadiusForButton(calleeName, context)
         )
 
         val border = HandlerExtractionUtils.extractBorder(call, context, defaultBorderForButton(calleeName, call, context))
@@ -310,19 +310,19 @@ class ButtonHandler : ComposableCallHandler {
 
     /**
      * Returns the default corner radius of a button (see `docs/material3-defaults.md`).
-     * Text buttons and icon buttons are fully rounded (`CircleShape`). The FAB variants use the
-     * default theme shapes: `FloatingActionButton` and `ExtendedFloatingActionButton` 16dp
-     * (`shapes.large`), `SmallFloatingActionButton` 12dp (`shapes.medium`) and
-     * `LargeFloatingActionButton` 28dp (`shapes.extraLarge`).
+     * Text buttons and icon buttons are fully rounded (`CircleShape`). The FAB variants use a theme
+     * shape: `FloatingActionButton` and `ExtendedFloatingActionButton` `shapes.large` (16dp unless the
+     * theme sets it), `SmallFloatingActionButton` `shapes.medium` (12dp) and `LargeFloatingActionButton`
+     * `shapes.extraLarge` (28dp).
      *
      * @param calleeName Name of the button composable.
-     * @param defaults Material 3 default values of the project's version.
-     * @return The default [CornerRadius] for [calleeName].
+     * @param context Context with the project's theme and the Material 3 default values of its version.
+     * @return The default [CornerRadius] for [calleeName], or `null` when the theme shape could not be read.
      */
-    private fun defaultCornerRadiusForButton(calleeName: String, defaults: Material3Defaults): CornerRadius = when (calleeName) {
-        "FloatingActionButton", "ExtendedFloatingActionButton" -> CornerRadius.all(defaults.fab.cornerRadiusDp)
-        "SmallFloatingActionButton" -> CornerRadius.all(defaults.fab.smallCornerRadiusDp)
-        "LargeFloatingActionButton" -> CornerRadius.all(defaults.fab.largeCornerRadiusDp)
+    private fun defaultCornerRadiusForButton(calleeName: String, context: TransformContext): CornerRadius? = when (calleeName) {
+        "FloatingActionButton", "ExtendedFloatingActionButton" -> context.findThemeShape(context.material3.fab.shape)
+        "SmallFloatingActionButton" -> context.findThemeShape(context.material3.fab.smallShape)
+        "LargeFloatingActionButton" -> context.findThemeShape(context.material3.fab.largeShape)
         else -> CornerRadius.Circular
     }
 

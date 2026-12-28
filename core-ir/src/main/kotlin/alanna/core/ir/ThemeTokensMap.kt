@@ -6,6 +6,9 @@ import kotlinx.serialization.Serializable
  * Normalized mapping of semantic Material/Design tokens to their resolved hex values (FR-15, Rule 3).
  * Contains distinct color lookup tables for light and dark color schemes, plus an optional flat [palette]
  * fallback for top-level or `object`-scoped color constants referenced directly by UI code.
+ *
+ * @property unreadableShapes Names of the shapes the theme sets to a value that could not be read, e.g. `extraSmall`
+ * for `Shapes(extraSmall = CutCornerShape(4.dp))`. The Material 3 default does not apply to them.
  */
 @Serializable
 data class ThemeTokensMap(
@@ -13,7 +16,8 @@ data class ThemeTokensMap(
     val dark: Map<String, String> = emptyMap(),
     val shapes: Map<String, CornerRadius> = emptyMap(),
     val dimensions: Map<String, Float> = emptyMap(),
-    val palette: Map<String, String> = emptyMap()
+    val palette: Map<String, String> = emptyMap(),
+    val unreadableShapes: Set<String> = emptySet()
 ) {
     /**
      * Enriches an existing [DimensionValue.TokenRef] with the resolved dp value if present.

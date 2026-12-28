@@ -31,16 +31,16 @@ internal data class CandidatePair(val figma: LayoutNode, val compose: LayoutNode
  * @param figma Design node.
  * @param compose Compose node.
  * @param matchHints Design section hints and marked navigation regions.
- * @param isTopAppBarSlot `true` when [compose] is a direct child of a top app bar or a marked navigation bar.
+ * @param isBarSlot `true` when [compose] is a direct child of a top app bar or a marked navigation bar.
  * @return Both nodes after folding.
  */
 internal fun prepareCandidatePair(
     figma: LayoutNode,
     compose: LayoutNode,
     matchHints: LayoutMatchHints,
-    isTopAppBarSlot: Boolean = false
+    isBarSlot: Boolean = false
 ): CandidatePair {
-    val foldedCompose = foldSingleChildComposeContainer(compose, figma, matchHints, isTopAppBarSlot)
+    val foldedCompose = foldSingleChildComposeContainer(compose, figma, matchHints, isBarSlot)
     return CandidatePair(unwrapOrFoldFigmaWrapper(figma, foldedCompose, matchHints), foldedCompose)
 }
 
@@ -90,7 +90,7 @@ internal fun isNeutralInnerContainer(
 internal fun isUnstyledStaticContainer(
     container: ContainerNode,
     matchHints: LayoutMatchHints
-): Boolean = !container.isOverlayOrScrollable && isUnstyledFrame(container, matchHints)
+): Boolean = !container.isOverlayOrScrollable && isUnstyledContainer(container, matchHints)
 
 /**
  * Follows the only child of each container, e.g. `Frame > Frame > Icon` gives both frames and the icon.
@@ -100,7 +100,7 @@ internal fun singleChildChain(node: LayoutNode): Sequence<LayoutNode> =
     generateSequence(node) { (it as? ContainerNode)?.children?.singleOrNull() }
 
 /**
- * Returns `true` when Figma's own metadata says that [container] has no styling. Unlike [isUnstyledFrame], a
+ * Returns `true` when Figma's own metadata says that [container] has no styling. Unlike [isUnstyledContainer], a
  * container without metadata does not count, so this is used where a wrong guess would open a real section.
  */
 internal fun isConfirmedUndecorated(container: ContainerNode, matchHints: LayoutMatchHints): Boolean =
@@ -113,5 +113,5 @@ internal fun isConfirmedUndecorated(container: ContainerNode, matchHints: Layout
  * This is stricter than [drawsNothing], which allows clipping, and than the check in the sizing rule, which
  * only looks for a visible background, border or rounded corners.
  */
-internal fun isUnstyledFrame(container: ContainerNode, matchHints: LayoutMatchHints): Boolean =
+internal fun isUnstyledContainer(container: ContainerNode, matchHints: LayoutMatchHints): Boolean =
     matchHints.findDesignSection(container)?.isUndecoratedFrame ?: container.style.isUnset

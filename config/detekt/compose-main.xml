@@ -10,7 +10,6 @@
     <ID>CyclomaticComplexMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun parseCallExpression: List&lt;LayoutNode&gt;</ID>
     <ID>CyclomaticComplexMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun extractDimensions: Map&lt;String, Float&gt;</ID>
     <ID>CyclomaticComplexMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun extractPalette: Map&lt;String, String&gt;</ID>
-    <ID>CyclomaticComplexMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun extractShapes: Map&lt;String, CornerRadius&gt;</ID>
     <ID>CyclomaticComplexMethod:ComposeTypographyParser.kt:private fun parseFontFamily: ParsedFontFamily</ID>
     <ID>CyclomaticComplexMethod:ComposeValueParser.kt:ComposeValueParser$private fun extractFloat: Float?</ID>
     <ID>CyclomaticComplexMethod:ModifierExpressionFinder.kt:ModifierExpressionFinder$internal fun hasUnreadableModifier: Boolean</ID>

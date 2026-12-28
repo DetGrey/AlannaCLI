@@ -58,7 +58,7 @@ data class RunScope(
  * @property direction Layout direction of the enclosing parent container, or [IrValue.Absent] at the tree root.
  * @property nodePath Ordered ancestor path labels from the tree root to the current node for diagnostic context.
  * @property siblingCount Visible child count of the enclosing parent container, or `null` at the tree root.
- * @property isTopAppBar True when the enclosing container is a Material 3 top app bar, or a container marked
+ * @property isBar True when the enclosing container is a Material 3 top app bar, or a container marked
  *   as a top or bottom navigation region, whose direct children represent bar slots.
  * @property isScaffold True when the enclosing Compose container has [ContainerRole.SCAFFOLD].
  * @property isVerticalLazyList Whether the node is an item in a vertical single-column lazy list.
@@ -82,7 +82,7 @@ data class ParentScope(
     val direction: IrValue<LayoutDirection> = IrValue.Absent,
     val nodePath: List<String> = emptyList(),
     val siblingCount: Int? = null,
-    val isTopAppBar: Boolean = false,
+    val isBar: Boolean = false,
     val isScaffold: Boolean = false,
     val isVerticalLazyList: Boolean = false,
     val composeMaxWidthDp: Float? = null,
@@ -189,7 +189,7 @@ data class ValidationContext(
      * @param direction Layout direction of the container being entered.
      * @param containerLabel Optional container label appended to [ParentScope.nodePath] when non-blank.
      * @param siblingCount Visible child count of the container being entered, or `null` when unavailable.
-     * @param isTopAppBar True when the entered container is a top app bar or marked navigation bar.
+     * @param isBar True when the entered container is a top app bar or marked navigation bar.
      * @param parentFigmaPrimaryAlignment Primary alignment of the entered Figma container.
      * @return A new [ValidationContext] reflecting the child container scope.
      */
@@ -197,7 +197,7 @@ data class ValidationContext(
         direction: IrValue<LayoutDirection>,
         containerLabel: String? = null,
         siblingCount: Int? = null,
-        isTopAppBar: Boolean = false,
+        isBar: Boolean = false,
         parentFigmaPrimaryAlignment: IrValue<PrimaryAlignment> = IrValue.Absent
     ): ValidationContext {
         val nextPath = if (!containerLabel.isNullOrBlank()) {
@@ -211,7 +211,7 @@ data class ValidationContext(
                 direction = direction,
                 nodePath = nextPath,
                 siblingCount = siblingCount,
-                isTopAppBar = isTopAppBar,
+                isBar = isBar,
                 isVerticalLazyList = parent.isVerticalLazyList,
                 composeMaxWidthDp = parent.composeMaxWidthDp,
                 figmaPrimaryAlignment = parentFigmaPrimaryAlignment

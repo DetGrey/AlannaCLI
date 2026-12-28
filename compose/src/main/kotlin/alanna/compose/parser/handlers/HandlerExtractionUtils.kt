@@ -17,6 +17,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
+import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtBlockExpression
@@ -170,7 +171,21 @@ object HandlerExtractionUtils {
     }
 
     /**
+     * Returns where the `contentPadding` argument of [call] is written, so a finding can point at its line.
+     *
+     * @param call The composable call expression.
+     * @param context Active transformation context, read for the file being transformed.
+     * @param positionalIndex Optional 0-based positional fallback index for the parameter.
+     * @return The argument's location, or `null` when it is omitted or written in another file.
+     */
+    fun locateContentPadding(call: KtCallExpression, context: TransformContext, positionalIndex: Int? = null): SourceLocation? =
+        PsiExpressionUtils.findArgumentExpression(call, "contentPadding", positionalIndex)?.let(context::locateInFile)
+
+    /**
      * Resolves the `shape` parameter of a composable call into a [CornerRadius] [IrValue].
+     *
+     * The default is not used when the modifier could not be fully read, because a project's own modifier may
+     * round the component, e.g. `Card(Modifier.rounded())` where `rounded` calls `clip(RoundedCornerShape(20.dp))`.
      *
      * @param call The composable call expression.
      * @param context Active transformation context, read for the theme tokens and the Material 3
@@ -191,7 +206,7 @@ object HandlerExtractionUtils {
                 .extractCornerRadius(shapeExpr, context.themeTokens, context.effectiveDeclarations, material3 = context.material3)
                 .knownOrUnknown("Shape could not be read")
         } else if (defaultRadius != null) {
-            IrValue.Known(defaultRadius)
+            ComposeModifierParser.parse(call, context).unreadableChain ?: IrValue.Known(defaultRadius)
         } else {
             IrValue.Unknown(defaultUnknownReason)
         }

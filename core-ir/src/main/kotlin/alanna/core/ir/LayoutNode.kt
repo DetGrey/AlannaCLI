@@ -46,6 +46,8 @@ data class SourceLocation(
  * could not read, which may draw on the container, e.g. a project modifier such as
  * `Modifier.artworkLayer(R.drawable.bike, ...)` that paints an image with `drawBehind`. Design layers
  * never set it.
+ * @property scrollInsetsLocation Where [scrollContentInsets] is written, e.g. the line of
+ * `contentPadding = PaddingValues(16.dp)`. `null` when it is not written in the container's own file.
  */
 @Serializable
 @SerialName("container")
@@ -70,7 +72,8 @@ data class ContainerNode(
     val isLazyContainer: Boolean = false,
     val role: ContainerRole? = null,
     val margin: IrValue<PaddingValues> = IrValue.Absent,
-    val hasUnreadModifier: Boolean = false
+    val hasUnreadModifier: Boolean = false,
+    val scrollInsetsLocation: SourceLocation? = null
 ) : LayoutNode
 
 /**

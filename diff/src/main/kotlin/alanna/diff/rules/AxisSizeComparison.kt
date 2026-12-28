@@ -156,11 +156,46 @@ private fun SizingOutcome.findingOrNull(): LayoutDiagnostic? = (this as? SizingO
 /** Compares two known sizes that no exception applies to. */
 private fun KnownAxisPair.compareRules(): LayoutDiagnostic? = when (figmaRule) {
     is SizingRule.FIXED if composeRule is SizingRule.FIXED -> compareFixedMeasures(figmaRule, composeRule)
-    // TODO: Handle SizingRule.FILL.fraction edge cases (e.g. fillMaxWidth(0.5f) vs. Figma full FILL) once Figma fractional sizing is modeled.
-    is SizingRule.FILL if composeRule is SizingRule.FILL -> null
+    is SizingRule.FILL if composeRule is SizingRule.FILL -> comparePartialFill(composeRule)
     is SizingRule.HUG if composeRule is SizingRule.HUG ->
         if (axis == LayoutAxis.VERTICAL) compareTouchTargetHeight() else null
     else -> sizingMismatch(formatSizingRule(figmaRule), formatSizingRule(composeRule))
+}
+
+/**
+ * Reports a Compose size that fills only a part of the space the design fills, e.g. `Modifier.fillMaxWidth(0.5f)`
+ * for a full-width design layer. Nothing is reported when the drawn size can still be the same: the node shares
+ * the space with siblings, a size limit applies, or the part is as long as the design layer.
+ *
+ * @param composeRule Compose size, which fills all or a part of the space.
+ * @return The difference, or `null` when the size is full, not readable or can be drawn the same.
+ */
+private fun KnownAxisPair.comparePartialFill(composeRule: SizingRule.FILL): LayoutDiagnostic? {
+    val fraction = composeRule.fraction.knownValue() ?: return null
+    if (!figmaRule.isFullFill || composeRule.isFullFill) return null
+    if (sharesSpaceWithSiblings() || hasSizeLimit() || isDesignLength(fraction)) return null
+    return sizingMismatch(formatSizingRule(figmaRule), formatSizingRule(composeRule))
+}
+
+/**
+ * Returns `true` when siblings or a weight decide how much space the node gets, e.g. two children of a `Row`
+ * that both fill the width in the design and use `Modifier.fillMaxWidth(0.5f)` for the first one.
+ */
+private fun AxisPair.sharesSpaceWithSiblings(): Boolean =
+    axis.isPrimaryIn(context.parent.direction) &&
+        (context.parent.siblingCount != 1 || compose.constraints.weight != IrValue.Absent)
+
+/** Returns `true` when a minimum or maximum on either side can change the filled size, e.g. `widthIn(min = 280.dp)`. */
+private fun AxisPair.hasSizeLimit(): Boolean = listOf(figma, compose).any { node ->
+    axis.minBoundOf(node) != IrValue.Absent || axis.maxBoundOf(node) != IrValue.Absent
+}
+
+/** Returns `true` when [fraction] of the width the Compose parent passes on equals the measured width of the design layer. */
+private fun AxisPair.isDesignLength(fraction: Float): Boolean {
+    if (axis != LayoutAxis.HORIZONTAL) return false
+    val availableDp = context.parent.composeMaxWidthDp ?: return false
+    val bounds = context.run.matchHints.findDesignBounds(figma) ?: return false
+    return context.isWithinTolerance(axis.lengthOf(bounds), availableDp * fraction)
 }
 
 /**
@@ -266,10 +301,10 @@ private fun AxisPair.isTextPlacedByParent(): Boolean {
  * reported by [TopologyRule]. A size written in the code stays comparable.
  */
 private fun AxisPair.skipInferredSizeInOtherDirection(): SizingOutcome? =
-    if (composeSizing == IrValue.Absent && hasDifferentAutoLayoutDirection()) SizingOutcome.NotCompared else null
+    if (composeSizing == IrValue.Absent && hasDifferentFlowDirection()) SizingOutcome.NotCompared else null
 
 /** Checks whether both containers use known horizontal or vertical flows that disagree. */
-private fun AxisPair.hasDifferentAutoLayoutDirection(): Boolean {
+private fun AxisPair.hasDifferentFlowDirection(): Boolean {
     if (figma !is ContainerNode || compose !is ContainerNode) return false
     val expected = figma.direction.knownValue() ?: return false
     val actual = compose.direction.knownValue() ?: return false
@@ -602,7 +637,6 @@ private fun AxisPair.resolveEffectiveComposeSizing(): IrValue<SizingRule> {
     ) {
         return IrValue.Known(SizingRule.FILL())
     }
-    // TODO: Built-in Material 3 full-width components (e.g. TopAppBar, Scaffold, HorizontalDivider) should emit explicit sizing in :compose handlers rather than special-casing component names in :diff (ADR-05).
     return if (axis.isPrimaryIn(context.parent.direction) && compose.constraints.weight is IrValue.Known) {
         IrValue.Known(SizingRule.FILL())
     } else {

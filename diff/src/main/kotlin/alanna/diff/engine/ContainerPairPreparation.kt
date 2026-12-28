@@ -39,7 +39,7 @@ internal fun prepareContainerPair(
 ): PreparedContainerPair {
     val hints = context.run.matchHints
     val surfaces = withoutBackdrop(figma, compose, context)
-    val folded = foldWrappers(surfaces.contentFigma, surfaces.compose, hints, context.parent.isTopAppBar)
+    val folded = foldWrappers(surfaces.contentFigma, surfaces.compose, hints, context.parent.isBar)
     val grouped = foldGrouping(folded.contentFigma, folded.compose, hints)
     return grouped.copy(contentFigma = alignDesignPadding(grouped.contentFigma, grouped.compose, hints))
 }
@@ -66,7 +66,7 @@ private fun foldWrappers(
     figma: ContainerNode,
     compose: ContainerNode,
     hints: LayoutMatchHints,
-    isTopAppBarSlot: Boolean
+    isBarSlot: Boolean
 ): PreparedContainerPair {
     val foldedCompose = foldSingleChildComposeContainer(
         // `Column { Row(); HorizontalDivider() }` against a design frame with a stroke is
@@ -74,7 +74,7 @@ private fun foldWrappers(
         compose = foldEdgeDividerIntoBorder(compose, figma),
         figma = figma,
         matchHints = hints,
-        isTopAppBarSlot = isTopAppBarSlot
+        isBarSlot = isBarSlot
     ) as ContainerNode
     val foldedFigma = foldSingleChildFigmaContainer(figma, foldedCompose, hints) as ContainerNode
     return PreparedContainerPair(foldedCompose, foldedFigma)

@@ -15,19 +15,19 @@ import alanna.diff.engine.UnorderedPairing.Companion.NAVIGATION_REGION_BONUS
  * What both aligners need to know about the containers whose children they pair.
  *
  * @property matchHints Design section hints and Compose hints for the whole comparison.
- * @property isTopAppBarParent Whether the Compose parent is a Material 3 top app bar or a marked navigation bar.
+ * @property isBarParent Whether the Compose parent is a top app bar or a marked navigation bar.
  */
 internal data class SiblingContext(
     val matchHints: LayoutMatchHints,
-    val isTopAppBarParent: Boolean = false
+    val isBarParent: Boolean = false
 ) {
     /** Folds the wrappers of two children that may belong together, see [prepareCandidatePair]. */
     fun foldPair(figma: LayoutNode, compose: LayoutNode): CandidatePair =
-        prepareCandidatePair(figma, compose, matchHints, isTopAppBarParent)
+        prepareCandidatePair(figma, compose, matchHints, isBarParent)
 
     /** Folds the wrappers of the Compose child [compose] against [figma], see [foldSingleChildComposeContainer]. */
     fun foldCompose(compose: LayoutNode, figma: LayoutNode): LayoutNode =
-        foldSingleChildComposeContainer(compose, figma, matchHints, isTopAppBarParent)
+        foldSingleChildComposeContainer(compose, figma, matchHints, isBarParent)
 }
 
 /**

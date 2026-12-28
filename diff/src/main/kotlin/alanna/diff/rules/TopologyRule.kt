@@ -515,11 +515,8 @@ class TopologyRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val figmaFlow = figma.flow
-        if (figmaFlow == null) {
-            // TODO: Compare Compose FlowLayout against non-wrapping Figma containers once FigmaIrTransformer extracts layoutWrap = "WRAP".
-            return
-        }
+        // A design without wrapping looks the same as a `FlowRow` whose children fit on one line.
+        val figmaFlow = figma.flow ?: return
 
         val composeFlow = compose.flow
         if (composeFlow == null) {
@@ -541,7 +538,6 @@ class TopologyRule : LayoutValidationRule {
         }
 
         // TODO: Diff flow.lineArrangement once Figma counterAxisAlignContent is extracted into IR.
-        // TODO: Diff flow.maxItemsPerLine and flow.maxLines once Figma flow line limits are represented in IR.
     }
 
     /**

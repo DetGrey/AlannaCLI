@@ -33,7 +33,7 @@ internal fun contextForChildren(
         containerLabel = parentFigma.name ?: parentCompose.name,
         siblingCount = parentFigma.children.size,
         // A custom bar marked as navigation, e.g. `AppTopBar { Row { Box(weight) ... } }`, has slots too.
-        isTopAppBar = isBarContainer(parentCompose, context.run.matchHints),
+        isBar = isBarContainer(parentCompose, context.run.matchHints),
         parentFigmaPrimaryAlignment = parentFigma.alignment.primary
     )
     val withWidth = if (parentCompose is ContainerNode) {

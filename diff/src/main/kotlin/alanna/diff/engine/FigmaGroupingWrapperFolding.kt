@@ -338,7 +338,7 @@ internal fun findFigmaMarginWrapper(
     matchHints: LayoutMatchHints
 ): MarginWrapper? {
     if (node !is ContainerNode || node.children.size != 1 || node.isOverlayOrScrollable) return null
-    if (!isUnstyledFrame(node, matchHints)) return null
+    if (!isUnstyledContainer(node, matchHints)) return null
     val padding = node.padding.knownValue() ?: return null
     if (!padding.isZeroOn(axis.opposite)) return null
     val start = padding.effectiveDp(axis.startEdge).knownValue() ?: return null

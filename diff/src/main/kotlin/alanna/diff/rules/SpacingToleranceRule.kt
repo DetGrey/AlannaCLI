@@ -94,7 +94,6 @@ class SpacingToleranceRule : LayoutValidationRule {
             return
         }
 
-        // TODO: Flag surplus trailing gaps when Variable/WithSpacers gap counts differ between Figma and Compose.
         val gapCount = resolveGapCount(figmaSpacing, composeSpacing)
         for (gapIndex in 0 until gapCount) {
             compareSpacingGap(
@@ -176,23 +175,22 @@ class SpacingToleranceRule : LayoutValidationRule {
             scrollPadding is IrValue.Known -> compose.padding.mergeWith(scrollPadding)
             else -> compose.padding
         }
+        // An edge without a padding modifier points at `contentPadding` when that is part of the compared padding.
+        val insetsLocation = if (composePadding == compose.padding) null else compose.scrollInsetsLocation
         validatePaddingEdges(
             figma = figma,
             compose = compose,
             figmaPadding = figma.padding,
-            composePadding = composePadding,
-            isScrollInset = false,
+            composeInsets = ComposeInsets(composePadding, isScrollInset = false, insetsLocation),
             context = context,
             diagnostics = diagnostics
         )
         if (comparesInsetsSeparately) {
-            // TODO: Extract per-edge SourceLocation for LazyList contentPadding in LazyListHandler for finer-grained hyperlinks.
             validatePaddingEdges(
                 figma = figma,
                 compose = compose,
                 figmaPadding = figma.scrollContentInsets,
-                composePadding = compose.scrollContentInsets,
-                isScrollInset = true,
+                composeInsets = ComposeInsets(compose.scrollContentInsets, isScrollInset = true, compose.scrollInsetsLocation),
                 context = context,
                 diagnostics = diagnostics
             )
@@ -207,6 +205,19 @@ class SpacingToleranceRule : LayoutValidationRule {
         compose.isScrollable && figma.scrollContentInsets is IrValue.Absent && !hasSeparateDesignContentFrame(figma, context)
 
     /**
+     * The Compose padding of one comparison.
+     *
+     * @property padding Padding or scroll insets of the container, or both added together.
+     * @property isScrollInset `true` when [padding] holds only the `contentPadding` of a scrollable container.
+     * @property argumentLocation Where a `contentPadding` that is part of [padding] is written, if known.
+     */
+    private class ComposeInsets(
+        val padding: IrValue<PaddingValues>,
+        val isScrollInset: Boolean,
+        val argumentLocation: SourceLocation?
+    )
+
+    /**
      * Compares all four [PaddingEdge]s in deterministic order via [PaddingValues.effectiveDp],
      * ignoring edge deltas within `ValidationContext.toleranceDp` and skipping [IrValue.Unknown] edges.
      */
@@ -214,14 +225,14 @@ class SpacingToleranceRule : LayoutValidationRule {
         figma: ContainerNode,
         compose: ContainerNode,
         figmaPadding: IrValue<PaddingValues>,
-        composePadding: IrValue<PaddingValues>,
-        isScrollInset: Boolean,
+        composeInsets: ComposeInsets,
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
+        val isScrollInset = composeInsets.isScrollInset
         val kindLabel = if (isScrollInset) "scroll content inset" else "padding"
         val (figmaKnownPadding, composeKnownPadding) =
-            context.compareOrNote(kindLabel, figma, compose, figmaPadding, composePadding) ?: return
+            context.compareOrNote(kindLabel, figma, compose, figmaPadding, composeInsets.padding) ?: return
 
         val axis = LayoutAxis.of(compose.direction.knownValue())
         val leadingEdge = axis?.startEdge
@@ -254,7 +265,7 @@ class SpacingToleranceRule : LayoutValidationRule {
             val actualDp = formatDp(mismatch.actualDp)
             val measurement = if (expectedGap != null) "gap before this section"
             else "${edge.name.lowercase(Locale.ROOT)} $kindLabel"
-            val location = resolvePaddingLocation(compose, edge, isScrollInset)
+            val location = resolvePaddingLocation(compose, edge, composeInsets)
 
             diagnostics.add(
                 LayoutDiagnostic(
@@ -352,19 +363,18 @@ class SpacingToleranceRule : LayoutValidationRule {
     }
 
     /**
-     * Returns the source location to report for a padding edge: the first padding modifier
-     * on that edge, or the container itself.
+     * Returns the source location to report for a padding edge: the first padding modifier on that edge,
+     * then the `contentPadding` argument when it is part of the compared padding, or the container itself.
      */
     private fun resolvePaddingLocation(
         compose: ContainerNode,
         edge: PaddingEdge,
-        isScrollInset: Boolean
+        composeInsets: ComposeInsets
     ): SourceLocation? {
-        if (isScrollInset) {
-            return compose.sourceLocation
-        }
+        val fallback = composeInsets.argumentLocation ?: compose.sourceLocation
+        if (composeInsets.isScrollInset) return fallback
         // TODO: Consider reporting all modifier locations when multiple Modifier.padding calls contribute to the same edge.
-        return compose.paddingLocations[edge]?.firstOrNull() ?: compose.sourceLocation
+        return compose.paddingLocations[edge]?.firstOrNull() ?: fallback
     }
 
     /**

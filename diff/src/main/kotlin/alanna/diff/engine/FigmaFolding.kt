@@ -214,7 +214,7 @@ private fun isUnstyledSingleChildLeafWrapper(
         allowTrailingTextPadding -> hasZeroOrTrailingTextPadding(container.padding)
         else -> container.padding.isAbsentOrZero()
     }
-    return hasValidPadding && isUnstyledFrame(container, matchHints)
+    return hasValidPadding && isUnstyledContainer(container, matchHints)
 }
 
 /**

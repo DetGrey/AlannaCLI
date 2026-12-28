@@ -20,10 +20,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AppBarHandler` now registers `NavigationBarItem` as a top-level callee (with Material 3 equal weight and managed spacing/padding) so items inside `forEach`/`for`/`repeat` loops parse identically to direct children of `NavigationBar`.
 - `TabHandler` now supports `LeadingIconTab` (`HORIZONTAL` row with `icon` before `text`, 16dp horizontal padding, and 48dp minimum height).
 - `TextField`, `OutlinedTextField`, `SecureTextField` and `OutlinedSecureTextField` now get their Material 3 minimum size of 280dp x 56dp on the input box, unless `modifier` sets another size.
+- `TextField`, `OutlinedTextField` and the secure variants now get their Material 3 default corners, `MaterialTheme.shapes.extraSmall`, unless `shape` is set. The filled variants are only rounded at the top. A theme that sets `extraSmall` is followed. The corners stay unknown when `colors` is set, or when the modifier or the theme shape could not be read.
+- `BACKGROUND_GRADIENT_MISMATCH` is now also given when only one side has a gradient and the other a solid color. A gradient with one color at every stop is not compared.
+- `SIZING_HORIZONTAL_MISMATCH` and `SIZING_VERTICAL_MISMATCH` are now given when the code fills only a part of the space the design fills, e.g. `Modifier.fillMaxWidth(0.5f)`. A child that shares a `Row` or `Column` with siblings on that axis, or has a minimum or maximum size, is not reported.
+- The IR has an optional `scrollInsetsLocation` on containers, with the line of `contentPadding`.
 - The IR marks floating action buttons with the container role `FLOATING_ACTION_BUTTON`, and leaves drawn by the code itself, such as `Canvas`, with `isFreeDrawing`. Both appear in the IR dump. The comparison uses them instead of Compose function names.
 
 ### Fixed
 
+- The Material 3 default corners of a component are no longer used when its modifier could not be fully read, because a project's own modifier may round it. This could give a false `CORNER_RADIUS_MISMATCH`.
+- Components whose default corners are a theme shape now follow the shapes the project's theme sets. This applies to cards, floating action buttons, chips, snackbars, dialogs, tooltips and `DockedSearchBar`. Before, they always got the Material 3 default, which could give a false `CORNER_RADIUS_MISMATCH`.
+- A theme shape that could not be read, e.g. `Shapes(large = CutCornerShape(4.dp))`, is now unknown instead of the Material 3 default.
+- The `shape` argument of dialogs and tooltips is now read.
+- Padding findings on a scrollable list now point at the `contentPadding` argument when the edge has no padding modifier, instead of at the list.
 - A text with an unreadable side padding no longer stops the margins of the other texts in the same `Column` or `Row` from counting as spacing. Before, those texts could give `MISSING_NODE_ERROR`, `NODE_TYPE_MISMATCH` and `SPACING_MISMATCH`.
 - `ALIGNMENT_COUNTER_MISMATCH` and `ALIGNMENT_PRIMARY_MISMATCH` are no longer given for a container whose only child is a full-width text that aligns its own lines like the design container does, e.g. `Modifier.fillMaxWidth()` with `textAlign = TextAlign.Center` in a design frame that centres its text.
 - A value that a component gets as a parameter is now read like a value written in the component, e.g. `clip(shape)`, `weight(share)`, `Card(shape = shape)`, `Column(horizontalAlignment = alignment)` or `Text(text, fontSize = size)`. Before, many arguments of modifiers, containers, buttons, chips and texts became unknown and were not compared. A parameter that is only known when the app runs is still unknown.

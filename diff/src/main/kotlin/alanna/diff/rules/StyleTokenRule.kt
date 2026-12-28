@@ -66,11 +66,12 @@ class StyleTokenRule : LayoutValidationRule {
         validateCornerRadius(figma, compose, context, this)
         validateBorder(figma, compose, context, this)
         // TODO: Diff StyleProperties.elevationDp once Figma shadow effects are mapped to Compose elevation.
-        // TODO: Diff StyleProperties.clipsContent once Figma frame clipping is mapped into IR. Today only Compose sets it, from `Modifier.clipToBounds()`.
+        // TODO: Diff StyleProperties.clipsContent once `Modifier.clip(shape)` sets it too. Figma sets it when a frame crops a child, but Compose only sets it from `Modifier.clipToBounds()`.
     }
 
     /**
-     * Compares solid container or shape backgrounds when both nodes specify `IrValue.Known`.
+     * Compares container or shape backgrounds when both nodes specify `IrValue.Known`: two solid fills, two
+     * gradients, or a gradient against a solid fill.
      */
     private fun validateBackground(
         figma: LayoutNode,
@@ -86,8 +87,7 @@ class StyleTokenRule : LayoutValidationRule {
             return
         }
         if (figmaBg is BackgroundStyle.Gradient || composeBg is BackgroundStyle.Gradient) {
-            // TODO: Report a gradient on one side against a solid fill on the other once it is clear how such a pair should be compared.
-            context.noteNotCompared("background", "A gradient is not compared with a solid fill", figma, compose)
+            findGradientAgainstSolid(figma, compose, figmaBg, composeBg, context)?.let(diagnostics::add)
             return
         }
         if (figmaBg is BackgroundStyle.Solid && composeBg is BackgroundStyle.Solid) {
@@ -127,9 +127,7 @@ class StyleTokenRule : LayoutValidationRule {
         context: ValidationContext
     ): LayoutDiagnostic? {
         val expectedColors = expected.colors.mapNotNull { it.hexValue.knownValue() }
-        val actualThemes = listOf(actual.colors.map { it.hexValue }, actual.colors.map(::darkHexOf))
-            .map { theme -> theme.mapNotNull { it.knownValue() } }
-            .filter { it.size == actual.colors.size }
+        val actualThemes = readableThemesOf(actual)
         if (expectedColors.size < expected.colors.size || actualThemes.isEmpty()) {
             val unreadable = (expected.colors + actual.colors).first { it.hexValue.knownValue() == null }
             context.noteNotCompared("background gradient", unreadableColorReason(unreadable), figma, compose)
@@ -146,6 +144,66 @@ class StyleTokenRule : LayoutValidationRule {
             actual = "${actual.orientation} ${actualThemes.first().zip(gradientOffsets(actual))}"
         ).withNodes(figma, compose)
     }
+
+    /**
+     * Reports a gradient on one side and a solid fill on the other, e.g. `background(Color.White)` for a design
+     * that fades from black to white. A gradient with one colour at every stop looks like a solid fill, so it is
+     * recorded as not compared, like a colour that could not be read.
+     *
+     * @param figma Design node.
+     * @param compose Compose node.
+     * @param expected Background read from the design.
+     * @param actual Background read from the Compose code.
+     * @param context Context that records a background that is not compared.
+     * @return A [BACKGROUND_GRADIENT_MISMATCH] diagnostic, or `null` when the backgrounds are not compared.
+     */
+    private fun findGradientAgainstSolid(
+        figma: LayoutNode,
+        compose: LayoutNode,
+        expected: BackgroundStyle,
+        actual: BackgroundStyle,
+        context: ValidationContext
+    ): LayoutDiagnostic? {
+        val unreadable = (colorsOf(expected) + colorsOf(actual)).firstOrNull { it.hexValue.knownValue() == null }
+        if (unreadable != null) {
+            context.noteNotCompared("background", unreadableColorReason(unreadable), figma, compose)
+            return null
+        }
+        val gradient = listOf(expected, actual).filterIsInstance<BackgroundStyle.Gradient>().first()
+        if (readableThemesOf(gradient).any { theme -> theme.distinct().size == 1 }) {
+            context.noteNotCompared("background", "A gradient with one color is not compared with a solid fill", figma, compose)
+            return null
+        }
+        return LayoutDiagnostic(
+            ruleId = BACKGROUND_GRADIENT_MISMATCH,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Expected a ${fillLabel(expected)}, found a ${fillLabel(actual)}.",
+            expected = formatFill(expected),
+            actual = formatFill(actual)
+        ).withNodes(figma, compose)
+    }
+
+    private fun colorsOf(background: BackgroundStyle): List<ColorValue> = when (background) {
+        is BackgroundStyle.Solid -> listOf(background.color)
+        is BackgroundStyle.Gradient -> background.colors
+    }
+
+    private fun fillLabel(background: BackgroundStyle): String = when (background) {
+        is BackgroundStyle.Solid -> "solid background color"
+        is BackgroundStyle.Gradient -> "linear gradient"
+    }
+
+    /** Formats a readable background, e.g. `#FFFFFFFF` or `VERTICAL [#FF000000, #FFFFFFFF]`. */
+    private fun formatFill(background: BackgroundStyle): String {
+        val hexes = colorsOf(background).mapNotNull { it.hexValue.knownValue() }
+        return if (background is BackgroundStyle.Gradient) "${background.orientation} $hexes" else hexes.first()
+    }
+
+    /** Returns the colours of [gradient] in the light and the dark theme, leaving out a theme with an unreadable colour. */
+    private fun readableThemesOf(gradient: BackgroundStyle.Gradient): List<List<String>> =
+        listOf(gradient.colors.map { it.hexValue }, gradient.colors.map(::darkHexOf))
+            .map { theme -> theme.mapNotNull { it.knownValue() } }
+            .filter { it.size == gradient.colors.size }
 
     /** Returns the dark theme value of a token, or the value of a literal, which is the same in both themes. */
     private fun darkHexOf(color: ColorValue): IrValue<String> =
@@ -622,7 +680,7 @@ class StyleTokenRule : LayoutValidationRule {
         /** Diagnostic ID emitted when solid background colors disagree. */
         const val BACKGROUND_COLOR_MISMATCH: String = "BACKGROUND_COLOR_MISMATCH"
 
-        /** Diagnostic ID emitted when linear gradients differ in direction, colours or stop positions. */
+        /** Diagnostic ID emitted when linear gradients differ, or when only one side has a gradient. */
         const val BACKGROUND_GRADIENT_MISMATCH: String = "BACKGROUND_GRADIENT_MISMATCH"
 
         /** Diagnostic ID emitted when text alignments differ after resolving start and end to left and right. */
