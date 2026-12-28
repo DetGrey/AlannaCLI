@@ -19,7 +19,7 @@ import alanna.cli.update.PendingUpdateCheck
 import alanna.cli.update.UpdateNotifier
 import alanna.cli.watch.WatchRunner
 import alanna.cli.watch.WatchSessionConfig
-import alanna.compose.parser.Material3Version
+import alanna.compose.parser.material3.Material3Version
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
 import alanna.diff.engine.DiagnosticSeverity

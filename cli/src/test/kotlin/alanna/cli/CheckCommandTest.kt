@@ -12,10 +12,10 @@ import alanna.cli.profiler.PipelinePhase
 import alanna.cli.profiler.PipelineProfile
 import alanna.cli.update.PendingUpdateCheck
 import alanna.cli.watch.WatchSessionConfig
-import alanna.compose.parser.Material3Defaults
-import alanna.compose.parser.Material3Selection
-import alanna.compose.parser.Material3Version
-import alanna.compose.parser.Material3VersionSource
+import alanna.compose.parser.material3.Material3Defaults
+import alanna.compose.parser.material3.Material3Selection
+import alanna.compose.parser.material3.Material3Version
+import alanna.compose.parser.material3.Material3VersionSource
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection

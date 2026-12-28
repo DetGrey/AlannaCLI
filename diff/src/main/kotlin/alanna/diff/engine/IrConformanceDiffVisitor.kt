@@ -11,6 +11,24 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectDirectSuggestedTokenWarnings
+import alanna.diff.engine.folding.PreparedContainerPair
+import alanna.diff.engine.folding.hasCenteredTextSlot
+import alanna.diff.engine.folding.prepareContainerPair
+import alanna.diff.engine.folding.resolveDesignForRules
+import alanna.diff.engine.folding.stripChildDesignShadowLayers
+import alanna.diff.engine.folding.stripDesignShadowLayers
+import alanna.diff.engine.folding.unwrapSingleChildRootShell
+import alanna.diff.engine.folding.unwrapStyledChildWithMissingTextSlot
+import alanna.diff.engine.folding.withRootViewportDimensions
+import alanna.diff.engine.pairing.ChildAlignmentResult
+import alanna.diff.engine.pairing.ChildAlignmentStep
+import alanna.diff.engine.pairing.ChildAlignmentStrategy
+import alanna.diff.engine.pairing.ChoiceBranchSelector
+import alanna.diff.engine.pairing.HoistedOverlays
+import alanna.diff.engine.pairing.RepeatNodeMatcher
+import alanna.diff.engine.pairing.ScaffoldContentAlignment
+import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
+import alanna.diff.engine.pairing.SiblingMarginAlignment
 
 /**
  * Walks the Figma and Compose layout trees together (Terence Parr's External Visitor,

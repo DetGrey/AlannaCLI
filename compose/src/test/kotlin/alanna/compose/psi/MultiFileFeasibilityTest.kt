@@ -1,10 +1,10 @@
 package alanna.compose.psi
 
 import alanna.compose.parser.ComposeIrTransformer
-import alanna.compose.parser.ComposeThemeParser
 import alanna.compose.parser.ExternalComposableResolver
-import alanna.compose.parser.PsiExpressionUtils
-import alanna.compose.parser.ThemeFinder
+import alanna.compose.parser.theme.ComposeThemeParser
+import alanna.compose.parser.theme.ThemeFinder
+import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.compose.testutils.TEST_MATERIAL3

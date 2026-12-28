@@ -1,7 +1,5 @@
 package alanna.compose.parser
 
-import alanna.compose.parser.CallSiteModifierApplier.applyModifierToNodes
-import alanna.compose.parser.CallSiteModifierApplier.unwrapTransparentWrapper
 import alanna.compose.parser.ComposableInliner.extractCallContentNodes
 import alanna.compose.parser.ComposableInliner.extractFileDeclarations
 import alanna.compose.parser.ComposableInliner.extractNodesFromFunctionBody
@@ -13,8 +11,21 @@ import alanna.compose.parser.ControlFlowParser.parseLazyItemCall
 import alanna.compose.parser.ControlFlowParser.parseLoopCall
 import alanna.compose.parser.ControlFlowParser.parseSafeCall
 import alanna.compose.parser.ControlFlowParser.parseWhen
-import alanna.compose.parser.ThemeTokenFolding.foldThemeTokens
 import alanna.compose.parser.handlers.ComposableHandlerRegistry
+import alanna.compose.parser.material3.Material3Defaults
+import alanna.compose.parser.modifiers.CallSiteModifierApplier.applyModifierToNodes
+import alanna.compose.parser.modifiers.CallSiteModifierApplier.unwrapTransparentWrapper
+import alanna.compose.parser.modifiers.ComposeModifierParser
+import alanna.compose.parser.resources.AndroidDrawableResources
+import alanna.compose.parser.resources.AndroidFontResources
+import alanna.compose.parser.resources.StringResourceLoader
+import alanna.compose.parser.theme.ComposeThemeParser
+import alanna.compose.parser.theme.ThemeFinder
+import alanna.compose.parser.theme.ThemeTokenFolding.foldThemeTokens
+import alanna.compose.parser.theme.ThemeTokenLoader
+import alanna.compose.parser.theme.parseThemeTypography
+import alanna.compose.parser.values.ComposeValueParser
+import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.TargetComposableResolution
 import alanna.core.ir.ChoiceBranch

@@ -1,6 +1,6 @@
 package alanna.cli.orchestrator
 
-import alanna.compose.parser.Material3Version
+import alanna.compose.parser.material3.Material3Version
 import alanna.diff.engine.ValidationContext
 import alanna.figma.target.FigmaTarget
 import java.nio.file.Path

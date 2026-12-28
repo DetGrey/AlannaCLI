@@ -1,12 +1,12 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.ComposeAlignmentParser
-import alanna.compose.parser.ComposeArrangementParser
-import alanna.compose.parser.ComposeModifierParser
-import alanna.compose.parser.ComposeValueParser
-import alanna.compose.parser.ModifierValues
-import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
+import alanna.compose.parser.modifiers.ComposeModifierParser
+import alanna.compose.parser.modifiers.ModifierValues
+import alanna.compose.parser.values.ComposeAlignmentParser
+import alanna.compose.parser.values.ComposeArrangementParser
+import alanna.compose.parser.values.ComposeValueParser
+import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole

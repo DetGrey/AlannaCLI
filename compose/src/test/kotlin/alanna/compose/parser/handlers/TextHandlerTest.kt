@@ -1,7 +1,7 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.ComposeTextStyle
 import alanna.compose.parser.TransformContext
+import alanna.compose.parser.theme.ComposeTextStyle
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.compose.testutils.TEST_MATERIAL3

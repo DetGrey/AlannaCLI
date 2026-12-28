@@ -1,12 +1,14 @@
 package alanna.compose.parser
 
-import alanna.compose.parser.CallSiteModifierApplier.applyModifierToNodes
-import alanna.compose.parser.CallSiteModifierApplier.hasVisualStyling
 import alanna.compose.parser.ComposableArgumentBinder.bindKnownArguments
 import alanna.compose.parser.ComposableArgumentBinder.bindLambdaSlots
 import alanna.compose.parser.ComposableArgumentBinder.bindParameterArguments
 import alanna.compose.parser.ComposableInliner.MAX_CROSS_FILE_INLINING_DEPTH
 import alanna.compose.parser.handlers.HandlerExtractionUtils
+import alanna.compose.parser.modifiers.CallSiteModifierApplier.applyModifierToNodes
+import alanna.compose.parser.modifiers.CallSiteModifierApplier.hasVisualStyling
+import alanna.compose.parser.modifiers.ComposeModifierParser
+import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue

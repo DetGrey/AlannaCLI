@@ -1,5 +1,10 @@
 package alanna.compose.parser
 
+import alanna.compose.parser.material3.Material3Defaults
+import alanna.compose.parser.resources.AndroidDrawableResources
+import alanna.compose.parser.resources.AndroidFontResources
+import alanna.compose.parser.theme.ComposeTextStyle
+import alanna.compose.parser.values.ComposeValueParser
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.CornerRadius

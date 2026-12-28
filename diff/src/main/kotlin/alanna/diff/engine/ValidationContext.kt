@@ -16,6 +16,7 @@ import alanna.core.ir.TextAlign
 import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownValue
 import alanna.core.ir.transform.PreDiffWarning
+import alanna.diff.engine.pairing.FreePositionParent
 import kotlin.math.abs
 
 /**

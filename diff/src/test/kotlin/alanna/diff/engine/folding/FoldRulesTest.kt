@@ -1,0 +1,182 @@
+package alanna.diff.engine.folding
+
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
+import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextNode
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.Arguments.arguments
+import org.junit.jupiter.params.provider.MethodSource
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertSame
+
+/**
+ * Tests when each rule in `COMPOSE_FOLD_RULES` and `FIGMA_FOLD_RULES` applies, and when it leaves both layers.
+ * The values carried over by a fold are tested in [WrapperFoldingTest] and [DesignKitNormalizationTest].
+ */
+class FoldRulesTest {
+
+    /**
+     * An `IconButton` that only adds a touch target is folded into the painted or sized control inside it.
+     */
+    @ParameterizedTest
+    @MethodSource("iconButtonControls")
+    fun `folds a transparent icon button into its control`(control: ContainerNode) {
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(iconButton(control)))
+
+        assertEquals(control.role to control.children, folded.role to folded.children)
+    }
+
+    /**
+     * An `IconButton` that paints, pads or has a size itself, or that holds a plain `Box`, keeps its layer.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("keptIconButtons")
+    fun `keeps an icon button that is more than a touch target`(case: String, button: ContainerNode) {
+        assertSame<LayoutNode>(button, foldSingleChildComposeContainer(button), case)
+    }
+
+    /**
+     * A plain frame inside a padded card adds nothing, so its children move up to the card.
+     */
+    @Test
+    fun `folds a neutral inner frame into the frame around it`() {
+        val card = frame(PAINT, PaddingValues.all(16f), frame(StyleProperties(), PaddingValues(), TITLE, SUBTITLE))
+
+        val folded = assertIs<ContainerNode>(foldSingleChildFigmaContainer(card, column(TITLE, SUBTITLE)))
+
+        assertEquals(listOf<LayoutNode>(TITLE, SUBTITLE), folded.children)
+    }
+
+    /**
+     * An inner frame that paints is a layer of its own, and so is one whose padding would be added to the
+     * padding that the outer frame already has.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("ownLayers")
+    fun `keeps an inner frame that is a layer of its own`(case: String, inner: ContainerNode) {
+        val card = frame(PAINT, PaddingValues.all(16f), inner)
+
+        assertSame<LayoutNode>(card, foldSingleChildFigmaContainer(card, column(TITLE, SUBTITLE)), case)
+    }
+
+    /**
+     * Two state layers with padding on different edges are folded, so the padding is only counted once.
+     */
+    @Test
+    fun `folds two state layers with padding on different edges`() {
+        val button = buttonWithStateLayers(PaddingValues.symmetric(verticalDp = 8f))
+
+        val folded = assertIs<ContainerNode>(foldSingleChildFigmaContainer(button, column(TITLE)))
+
+        assertEquals(IrValue.Known(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 8f)), folded.padding)
+    }
+
+    /**
+     * Two state layers that pad the same edges are both visible, so the design keeps its layers.
+     */
+    @Test
+    fun `keeps two state layers with padding on the same edges`() {
+        val button = buttonWithStateLayers(PaddingValues.symmetric(horizontalDp = 8f))
+
+        assertSame<LayoutNode>(button, foldSingleChildFigmaContainer(button, column(TITLE)))
+    }
+
+    /**
+     * The design is folded against the folded Compose node, so a padded box around a text and an unstyled
+     * design frame around the same text both become the text.
+     */
+    @Test
+    fun `prepareCandidatePair folds the wrappers on both sides`() {
+        val box = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            role = ContainerRole.LAYOUT,
+            children = listOf(TITLE)
+        )
+        val design = frame(StyleProperties(), PaddingValues(), frame(StyleProperties(), PaddingValues(), SUBTITLE))
+
+        // Compose is only unwrapped to its text when the design node is a text.
+        assertEquals(CandidatePair(SUBTITLE, TITLE), prepareCandidatePair(SUBTITLE, box, LayoutMatchHints()))
+        assertEquals(CandidatePair(SUBTITLE, TITLE), prepareCandidatePair(design, TITLE, LayoutMatchHints()))
+    }
+
+    companion object {
+        private val PAINT = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#F9F9F9"))))
+        private val TITLE = TextNode("Title", IrValue.Known(16f))
+        private val SUBTITLE = TextNode("Subtitle", IrValue.Known(14f))
+        private val FIXED_SIZE = SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FIXED(32f)),
+            vertical = IrValue.Known(SizingRule.FIXED(32f))
+        )
+
+        private fun frame(style: StyleProperties, padding: PaddingValues, vararg children: LayoutNode) = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            style = style,
+            padding = IrValue.Known(padding),
+            children = children.toList()
+        )
+
+        private fun column(vararg children: LayoutNode) = frame(StyleProperties(), PaddingValues(), *children)
+
+        /** Builds `Button(painted) > State-layer(16dp sides) > Content([innerPadding]) > Text`. */
+        private fun buttonWithStateLayers(innerPadding: PaddingValues) = frame(
+            PAINT,
+            PaddingValues(),
+            frame(
+                StyleProperties(),
+                PaddingValues.symmetric(horizontalDp = 16f),
+                frame(StyleProperties(), innerPadding, TITLE)
+            )
+        )
+
+        private fun control(style: StyleProperties = StyleProperties(), constraints: SizingConstraints = SizingConstraints()) =
+            ContainerNode(
+                direction = IrValue.Known(LayoutDirection.STACK),
+                role = ContainerRole.LAYOUT,
+                style = style,
+                constraints = constraints,
+                children = listOf(LeafNode(LeafKind.ICON))
+            )
+
+        private fun iconButton(control: ContainerNode) = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            role = ContainerRole.ICON_BUTTON,
+            children = listOf(control)
+        )
+
+        @JvmStatic
+        fun iconButtonControls(): List<Arguments> =
+            listOf(arguments(control(style = PAINT)), arguments(control(constraints = FIXED_SIZE)))
+
+        @JvmStatic
+        fun keptIconButtons(): List<Arguments> {
+            val button = iconButton(control(style = PAINT))
+            return listOf(
+                arguments("painted button", button.copy(style = PAINT)),
+                arguments("padded button", button.copy(padding = IrValue.Known(PaddingValues.all(4f)))),
+                arguments("sized button", button.copy(constraints = FIXED_SIZE)),
+                arguments("plain content", iconButton(control()))
+            )
+        }
+
+        @JvmStatic
+        fun ownLayers(): List<Arguments> = listOf(
+            arguments("painted frame", frame(PAINT, PaddingValues(), TITLE, SUBTITLE)),
+            arguments("padded frame in a padded card", frame(StyleProperties(), PaddingValues.all(8f), TITLE, SUBTITLE))
+        )
+    }
+}

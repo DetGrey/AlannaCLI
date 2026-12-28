@@ -1,6 +1,6 @@
 package alanna.compose.testutils
 
-import alanna.compose.parser.Material3Defaults
+import alanna.compose.parser.material3.Material3Defaults
 
 /**
  * Material 3 default values for tests that do not depend on the version: the values Alanna uses

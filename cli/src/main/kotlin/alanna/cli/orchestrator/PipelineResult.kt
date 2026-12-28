@@ -1,7 +1,7 @@
 package alanna.cli.orchestrator
 
 import alanna.cli.profiler.PipelineProfile
-import alanna.compose.parser.Material3Selection
+import alanna.compose.parser.material3.Material3Selection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.dump.toCompilerPrefix

@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.compose.parser.theme.ThemeFinder
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.compose.testutils.TEST_MATERIAL3

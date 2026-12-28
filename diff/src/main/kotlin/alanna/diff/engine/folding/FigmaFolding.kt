@@ -1,0 +1,508 @@
+package alanna.diff.engine.folding
+
+import alanna.core.ir.Alignment
+import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
+import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.NavigationRegion
+import alanna.core.ir.PaddingEdge
+import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
+import alanna.core.ir.TextNode
+import alanna.core.ir.isAbsentOrZero
+import alanna.core.ir.isOverlayOrScrollable
+import alanna.core.ir.knownValue
+import alanna.core.ir.mergeWith
+import alanna.core.ir.orElse
+import alanna.diff.engine.pairing.filterVisualComposeNodes
+
+private const val FOLDED_PADDING_UNKNOWN: String = "Folded wrapper padding is unknown"
+
+/** Largest end padding of a text frame that does not move the text sideways. */
+private const val MAX_TRAILING_TEXT_PADDING_DP: Float = 8f
+
+/**
+ * Normalizes a candidate Figma wrapper against a target Compose sibling during diffing:
+ * unwraps unstyled single-child leaf/text wrappers when matching a Compose [TextNode] or [LeafNode],
+ * and folds single-child structural `Container -> Container` wrappers when matching a flat Compose [ContainerNode].
+ *
+ * @param figma Candidate Figma [LayoutNode] from the enclosing container's children.
+ * @param compose Candidate Compose [LayoutNode] being matched against [figma].
+ * @param matchHints Optional design section hints confirming undecorated, non-clipping Figma frames.
+ * @return Normalized Figma [LayoutNode] for matching, or [figma] unchanged.
+ */
+internal fun unwrapOrFoldFigmaWrapper(
+    figma: LayoutNode,
+    compose: LayoutNode,
+    matchHints: LayoutMatchHints = LayoutMatchHints()
+): LayoutNode = when (compose) {
+    is TextNode, is LeafNode -> unwrapUnstyledFigmaLeafWrapper(figma, compose, matchHints)
+    is ContainerNode -> projectNavigationRow(figma, compose, matchHints)
+        ?: foldTabRowGroupAndDivider(figma, compose)
+        ?: foldSingleChildFigmaContainer(figma, compose, matchHints)
+    else -> figma
+}
+
+/**
+ * Compares a navigation row without adopting the device shell's total height.
+ * The shell and its row retain their original paints and placement context.
+ * Works for a top bar under a status band and for a bottom bar above a home indicator,
+ * once the device layers have been pruned and the row is the shell's only child.
+ * The shell's own padding is moved onto the row, since a Compose bar row holds both insets.
+ *
+ * @param figma Candidate design shell, e.g. a vertical `TopNavigation` frame.
+ * @param compose Compose row marked as the same navigation region.
+ * @param hints Compose navigation regions for the candidate.
+ * @return The design row with the shell's paint, or `null` when the pattern does not apply.
+ */
+private fun projectNavigationRow(
+    figma: LayoutNode,
+    compose: ContainerNode,
+    hints: LayoutMatchHints
+): ContainerNode? {
+    val shell = figma as? ContainerNode ?: return null
+    val region = NavigationRegion.fromLabel(shell.name) ?: return null
+    if (hints.compose.navigationRegion(compose) != region) return null
+    if (shell.direction.knownValue() != LayoutDirection.VERTICAL ||
+        compose.direction.knownValue() != LayoutDirection.HORIZONTAL
+    ) return null
+    val row = shell.children.singleOrNull() as? ContainerNode ?: return null
+    if (row.direction.knownValue() != LayoutDirection.HORIZONTAL) return null
+    if (shell.padding is IrValue.Unknown || shell.style.clipsContent || shell.constraints.offset != IrValue.Absent) return null
+    val padding = projectedRowPadding(shell, row) ?: return null
+    val background = row.style.background.orElse(shell.style.background)
+    return row.copy(padding = padding, style = row.style.copy(background = background))
+}
+
+/**
+ * Adds the shell's own inset to the row's padding, because one Compose row holds both.
+ * A tab bar shell with `paddingTop = 8` around a row without padding becomes a row with 8dp top padding,
+ * matching `Row(Modifier.padding(top = 8.dp))`.
+ *
+ * @param shell Design navigation shell whose only child is [row].
+ * @param row The shell's row.
+ * @return The combined padding, the row's own padding when the shell has none, or `null` when the
+ * row's padding cannot be read.
+ */
+private fun projectedRowPadding(shell: ContainerNode, row: ContainerNode): IrValue<PaddingValues>? {
+    if (shell.padding.isAbsentOrZero()) return row.padding
+    if (row.padding is IrValue.Unknown) return null
+    return row.padding.mergeWith(shell.padding)
+}
+
+/**
+ * Unwraps a vertical Figma tab-row shell whose children are `[group, divider]` when compared
+ * against a Material 3 tab row (`TabRow`, `PrimaryTabRow`, `ScrollableTabRow`, etc.), because
+ * Material 3 draws the bottom divider automatically via its default `divider` slot.
+ *
+ * Keeps the outer shell's visual style, padding, and constraints while exposing the tab items
+ * inside the undecorated group container so loops and tabs align directly.
+ */
+private fun foldTabRowGroupAndDivider(
+    figma: LayoutNode,
+    compose: ContainerNode
+): ContainerNode? {
+    if (compose.role != ContainerRole.TAB_ROW) return null
+    val shell = figma as? ContainerNode ?: return null
+    if (shell.direction.knownValue() != LayoutDirection.VERTICAL) return null
+    if (shell.children.size != 2) return null
+    val group = shell.children[0] as? ContainerNode ?: return null
+    if (!isDividerNode(shell.children[1])) return null
+    if (group.children.isEmpty() || !group.style.isUnset || !group.padding.isAbsentOrZero()) return null
+    val groupDirection = group.direction.knownValue()
+    if (groupDirection != null && groupDirection != LayoutDirection.HORIZONTAL) return null
+    val effectiveAlignment = if (groupDirection == LayoutDirection.HORIZONTAL) {
+        group.alignment
+    } else {
+        Alignment(
+            primary = IrValue.Unknown("Tab group has no Auto Layout alignment"),
+            counter = IrValue.Unknown("Tab group has no Auto Layout alignment")
+        )
+    }
+    return shell.copy(
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        alignment = effectiveAlignment,
+        children = group.children
+    )
+}
+
+/**
+ * Unwraps up to [MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH] unstyled, zero-padded, non-overlay
+ * single-child Figma container wrappers when matching against a bare Compose [TextNode] or
+ * [LeafNode], exposing the inner leaf or text directly for R4 evaluation while leaving valid
+ * `Container ↔ Container` pairs and styled/padded/clipping wrappers untouched.
+ *
+ * @param figma Candidate Figma [LayoutNode] from the enclosing container's children.
+ * @param compose Candidate Compose [LayoutNode] being matched against [figma].
+ * @param matchHints Optional design section hints confirming undecorated, non-clipping Figma frames.
+ * @param allowOuterOverlay Permits the outermost wrapper at depth 0 to have `isOverlay = true` (used for overlay alignment).
+ * @return The unwrapped inner [TextNode] or [LeafNode] when compatible, or [figma] unchanged.
+ */
+internal fun unwrapUnstyledFigmaLeafWrapper(
+    figma: LayoutNode,
+    compose: LayoutNode,
+    matchHints: LayoutMatchHints = LayoutMatchHints(),
+    allowOuterOverlay: Boolean = false
+): LayoutNode {
+    if (compose !is TextNode && compose !is LeafNode) return figma
+    if (figma !is ContainerNode) return figma
+
+    val allowOpticalIconPadding = compose is LeafNode && compose.kind == LeafKind.ICON
+    val allowTrailingTextPadding = compose is TextNode
+    var current: LayoutNode = figma
+    var depth = 0
+    while (depth < MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH &&
+        current is ContainerNode &&
+        isUnstyledSingleChildLeafWrapper(
+            container = current,
+            matchHints = matchHints,
+            allowOverlay = allowOuterOverlay && depth == 0,
+            allowOpticalIconPadding = allowOpticalIconPadding,
+            allowTrailingTextPadding = allowTrailingTextPadding
+        )
+    ) {
+        current = current.children.single()
+        depth++
+    }
+    if (compose is TextNode && current is TextNode) return current
+    if (compose is LeafNode && current is LeafNode) {
+        return when {
+            current.kind == LeafKind.ICON -> adoptOuterBoxSize(current, figma, matchHints, useFrameSizing = false)
+            compose.kind == LeafKind.GENERIC && current.kind == LeafKind.GENERIC ->
+                adoptOuterBoxSize(current, figma, matchHints, useFrameSizing = true)
+            else -> current
+        }
+    }
+    if (compose is LeafNode && compose.kind == LeafKind.GENERIC &&
+        figma.direction is IrValue.Unknown && figma.children.size == 1
+    ) {
+        val soleChild = figma.children.single()
+        if (soleChild is LeafNode && soleChild.kind == LeafKind.GENERIC) {
+            return adoptOuterBoxSize(soleChild, figma, matchHints, useFrameSizing = true)
+        }
+    }
+    return figma
+}
+
+/**
+ * Returns `true` when [container] is a neutral single-child Figma wrapper with optional overlay
+ * exemption at depth 0, no scrollability, absent or zero edge padding, and either confirmed
+ * undecorated/non-clipping metadata in [matchHints] or default visual style when hints are absent.
+ *
+ * @param container Figma container node inspected for wrapper unwrapping.
+ * @param matchHints Layout match hints carrying `isUndecoratedFrame` metadata per Figma node ID.
+ * @param allowOverlay When `true`, allows `container.isOverlay` on this hop.
+ * @return `true` if [container] adds no styling, clipping, padding, or sibling structure.
+ */
+private fun isUnstyledSingleChildLeafWrapper(
+    container: ContainerNode,
+    matchHints: LayoutMatchHints,
+    allowOverlay: Boolean = false,
+    allowOpticalIconPadding: Boolean = false,
+    allowTrailingTextPadding: Boolean = false
+): Boolean {
+    if ((!allowOverlay && container.isOverlay) || container.isScrollable || container.children.size != 1) return false
+    val hasValidPadding = when {
+        allowOpticalIconPadding -> hasZeroOrOpticalIconPadding(container.padding)
+        allowTrailingTextPadding -> hasZeroOrTrailingTextPadding(container.padding)
+        else -> container.padding.isAbsentOrZero()
+    }
+    return hasValidPadding && isUnstyledContainer(container, matchHints)
+}
+
+/**
+ * Returns `true` when [padding] around a text is `Absent` or one of two insets that do not move
+ * the text sideways:
+ * - a small trailing (`END`) inset (at most [MAX_TRAILING_TEXT_PADDING_DP]) with zero `START`/`TOP`/`BOTTOM` padding;
+ * - equal top and bottom padding with zero side padding, e.g. a label frame with 11dp above and
+ *   below its text. The text stays centred in the frame, as in a centred Compose row.
+ */
+private fun hasZeroOrTrailingTextPadding(padding: IrValue<PaddingValues>): Boolean {
+    if (padding == IrValue.Absent) return true
+    val known = (padding as? IrValue.Known)?.value ?: return false
+    val top = known.effectiveDp(PaddingEdge.TOP).knownValue() ?: return false
+    val bottom = known.effectiveDp(PaddingEdge.BOTTOM).knownValue() ?: return false
+    val start = known.effectiveDp(PaddingEdge.START).knownValue() ?: return false
+    val end = known.effectiveDp(PaddingEdge.END).knownValue() ?: return false
+    if (start == 0f && end == 0f && top == bottom) return true
+    return top == 0f && bottom == 0f && start == 0f && end in 0f..MAX_TRAILING_TEXT_PADDING_DP
+}
+
+/**
+ * Folds up to [MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH] single-child structural `Container -> Container`
+ * Figma wrapper layers during diffing when [compose] is a flat container whose direction or
+ * expanded children fit the folded layout better, while preserving 1:1 matching whenever [compose]
+ * itself uses two nested containers (for example `Card { Row { ... } }`).
+ *
+ * Each layer is folded into the next by the first rule in [FIGMA_FOLD_RULES] that applies. Whether the result
+ * is used is decided afterwards, see [fitsComposeBetter].
+ *
+ * @param figma Candidate Figma [LayoutNode] being paired with [compose].
+ * @param compose Target Compose [LayoutNode].
+ * @param matchHints Design section hints confirming undecorated frames and shadow layers.
+ * @return Folded Figma [ContainerNode] when folding improves compatibility, or [figma] unchanged.
+ */
+internal fun foldSingleChildFigmaContainer(
+    figma: LayoutNode,
+    compose: LayoutNode,
+    matchHints: LayoutMatchHints = LayoutMatchHints()
+): LayoutNode {
+    if (figma !is ContainerNode || compose !is ContainerNode || figma.children.size != 1) {
+        return figma
+    }
+    // Preserve 2-layer Figma <-> Compose pairs when Compose keeps two distinct layers after Compose folding.
+    // An edge divider that the design draws as a stroke is not a layer, e.g. `Column { Row(); HorizontalDivider() }`.
+    val effectiveCompose = foldSingleChildComposeContainer(foldEdgeDividerIntoBorder(compose, figma), figma, matchHints)
+        as? ContainerNode ?: compose
+    val visualCompose = filterVisualComposeNodes(effectiveCompose.children)
+    if (visualCompose.size == 1 && visualCompose.single() is ContainerNode) {
+        return figma
+    }
+
+    val context = FigmaFoldContext(effectiveCompose, matchHints)
+    // The unfolded frame comes first, followed by one result for each folded layer.
+    val fold = generateSequence(FigmaFold(figma)) { nextFigmaFold(it, context) }
+        .take(MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH + 1)
+        .last()
+    return if (fold.container !== figma && fitsComposeBetter(fold, figma, effectiveCompose)) fold.container else figma
+}
+
+/**
+ * What the design fold rules compare with.
+ *
+ * @property compose Compose container paired with the outermost design frame, after its own folding.
+ * @property matchHints Design section hints confirming undecorated frames and shadow layers.
+ */
+private class FigmaFoldContext(val compose: ContainerNode, val matchHints: LayoutMatchHints)
+
+/**
+ * A design frame with the layers folded into it so far.
+ *
+ * @property container The frame after folding.
+ * @property foldedPaddedInner `true` when an inner frame with padding was folded in, see [PaddedStateLayer].
+ * @property foldedPaddedOuter `true` when padding from an outer frame was moved inwards, see [StyledInnerComponent].
+ * @property outerHadNoOwnPadding `true` when all padding on [container] comes from an outer frame.
+ */
+private data class FigmaFold(
+    val container: ContainerNode,
+    val foldedPaddedInner: Boolean = false,
+    val foldedPaddedOuter: Boolean = false,
+    val outerHadNoOwnPadding: Boolean = false
+)
+
+/**
+ * One pattern where a design frame and its only child frame are drawn as one layer.
+ */
+private fun interface FigmaFoldRule {
+    /**
+     * Folds [inner] and the frame around it into one.
+     *
+     * @param outer The frame, with the layers folded into it so far.
+     * @param inner Its only child, without design shadow layers.
+     * @param context The Compose container and the design hints.
+     * @return The folded frame, or `null` when the pattern does not apply.
+     */
+    fun fold(outer: FigmaFold, inner: ContainerNode, context: FigmaFoldContext): FigmaFold?
+}
+
+/**
+ * The design patterns in the order they are tried. The first rule that applies is used. The order matters:
+ * a frame without padding or style can match all of them. Add a new pattern as a rule here.
+ */
+private val FIGMA_FOLD_RULES: List<FigmaFoldRule> = listOf(
+    NeutralInnerFrame,
+    PaddedStateLayer,
+    StyledInnerComponent
+)
+
+/**
+ * An inner frame without style or padding, e.g. a painted card whose only child is a plain `Content` frame.
+ * The card takes over the frame's direction, spacing and children.
+ */
+private object NeutralInnerFrame : FigmaFoldRule {
+    override fun fold(outer: FigmaFold, inner: ContainerNode, context: FigmaFoldContext): FigmaFold? {
+        if (!isNeutralInnerContainer(inner, context.matchHints)) return null
+        return outer.copy(container = foldFrameInto(outer.container, inner, context.matchHints))
+    }
+}
+
+/**
+ * An unstyled inner frame that holds the component's padding, e.g. the `State-layer` frame in a Design Kit
+ * button. It applies when the outer frame has no padding of its own, or when the padding of an earlier state
+ * layer is on other edges, e.g. 16dp at the sides on one frame and 8dp above and below on the next.
+ */
+private object PaddedStateLayer : FigmaFoldRule {
+    override fun fold(outer: FigmaFold, inner: ContainerNode, context: FigmaFoldContext): FigmaFold? {
+        if (!isUnstyledStaticContainer(inner, context.matchHints)) return null
+        val padding = outer.container.padding
+        val hasNoOwnPadding = padding.isAbsentOrZero() || outer.outerHadNoOwnPadding
+        if (!hasNoOwnPadding && !(outer.foldedPaddedInner && hasOrthogonalPadding(padding, inner.padding))) return null
+        return outer.copy(
+            container = foldFrameInto(outer.container, inner, context.matchHints),
+            foldedPaddedInner = true,
+            outerHadNoOwnPadding = false
+        )
+    }
+}
+
+/**
+ * An outer frame without style around a component, e.g. a `SearchBarWrapper` with 16dp side padding around a
+ * painted `SearchBar`. The component is kept, and the wrapper's padding and size are added to it.
+ */
+private object StyledInnerComponent : FigmaFoldRule {
+    override fun fold(outer: FigmaFold, inner: ContainerNode, context: FigmaFoldContext): FigmaFold? {
+        val wrapper = outer.container
+        val isStructuralWrapper = isNeutralInnerContainer(wrapper, context.matchHints) ||
+            isPaddedOuterAroundStyledComponent(wrapper, inner, context.compose, context.matchHints)
+        if (!isStructuralWrapper || inner.isOverlayOrScrollable) return null
+        val promoted = inner.copy(
+            padding = wrapper.padding.mergeWith(inner.padding, FOLDED_PADDING_UNKNOWN),
+            children = stripChildDesignShadowLayers(inner.children, context.matchHints),
+            constraints = mergeFoldedWrapperConstraints(outer = wrapper.constraints, inner = inner.constraints)
+        )
+        if (wrapper.padding.isAbsentOrZero()) return outer.copy(container = promoted)
+        return outer.copy(
+            container = promoted,
+            foldedPaddedOuter = true,
+            outerHadNoOwnPadding = inner.padding.isAbsentOrZero()
+        )
+    }
+}
+
+/**
+ * Folds the only child frame of [fold] with the first rule that applies, or returns `null` when there is no
+ * such child or no rule applies.
+ */
+private fun nextFigmaFold(fold: FigmaFold, context: FigmaFoldContext): FigmaFold? {
+    val child = fold.container.children.singleOrNull() as? ContainerNode ?: return null
+    val inner = stripDesignShadowLayers(child, context.matchHints)
+    if (inner.direction !is IrValue.Known) return null
+    return FIGMA_FOLD_RULES.firstNotNullOfOrNull { rule -> rule.fold(fold, inner, context) }
+}
+
+/**
+ * Returns `true` when the folded design fits the Compose container better than the original frame, in one of
+ * three ways:
+ * - The folded frame has the direction of the Compose container and the original does not.
+ * - Folding shows several children, and Compose has several children or a loop.
+ * - Folding a padded state layer shows one text or leaf, and Compose also holds one, e.g. a button's label.
+ *
+ * @param fold Result of folding [original].
+ * @param original Design frame before folding.
+ * @param compose Compose container after its own folding.
+ */
+private fun fitsComposeBetter(fold: FigmaFold, original: ContainerNode, compose: ContainerNode): Boolean {
+    val composeDirection = compose.direction.knownValue()
+    val directionImproved = composeDirection != null &&
+        original.direction.knownValue() != composeDirection &&
+        fold.container.direction.knownValue() == composeDirection
+    // A padded outer wrapper only folds when the promoted inner container actually improves the
+    // direction match (e.g. VERTICAL SearchBarWrapper -> HORIZONTAL SearchBar), so two-layer
+    // containers such as ExposedDropdownMenuBox (STACK) stay intact.
+    if (directionImproved || fold.foldedPaddedOuter) return directionImproved
+
+    val children = fold.container.children
+    val visualCompose = filterVisualComposeNodes(compose.children)
+    val childrenExpanded = children.size > 1 && (visualCompose.size > 1 || visualCompose.any { it is RepeatNode })
+    // Only expose a single leaf/text child when folding a padded state-layer (e.g. Button -> State-layer -> Text);
+    // zero-padded icon wrappers are handled directly by child leaf unwrapping without altering button alignment.
+    val leafChildExposed = fold.foldedPaddedInner && isSingleLeafOrText(children) && isSingleLeafOrText(visualCompose)
+    return childrenExpanded || leafChildExposed
+}
+
+/** Returns `true` when [nodes] is exactly one node that is not a container. */
+private fun isSingleLeafOrText(nodes: List<LayoutNode>): Boolean = nodes.size == 1 && nodes.single() !is ContainerNode
+
+/**
+ * Folds the unstyled frame [inner] into the frame around it. The outer frame keeps its style and size and
+ * takes the inner frame's direction, spacing and children. Padding is added together.
+ */
+private fun foldFrameInto(outer: ContainerNode, inner: ContainerNode, matchHints: LayoutMatchHints): ContainerNode =
+    outer.copy(
+        direction = inner.direction,
+        spacing = inner.spacing,
+        padding = outer.padding.mergeWith(inner.padding, FOLDED_PADDING_UNKNOWN),
+        // An inner frame with the default alignment does not say where its content is placed.
+        alignment = if (inner.alignment == Alignment()) outer.alignment else inner.alignment,
+        children = stripChildDesignShadowLayers(inner.children, matchHints),
+        spacingLocations = inner.spacingLocations,
+        flow = inner.flow
+    )
+
+/**
+ * Returns true when two known [PaddingValues] occupy disjoint edges (for example horizontal-only
+ * padding on a state-layer and vertical-only padding on its inner contents frame), so combining
+ * them does not double-count any edge.
+ */
+private fun hasOrthogonalPadding(
+    first: IrValue<PaddingValues>,
+    second: IrValue<PaddingValues>
+): Boolean {
+    val a = first.knownValue() ?: return false
+    val b = second.knownValue() ?: return false
+    val aEdges = listOf(a.startDp, a.endDp, a.topDp, a.bottomDp)
+    val bEdges = listOf(b.startDp, b.endDp, b.topDp, b.bottomDp)
+    return aEdges.zip(bEdges).none { (x, y) -> x > 0f && y > 0f }
+}
+
+/**
+ * Returns `true` when [outer] is an undecorated padded wrapper frame (such as a `SearchBarWrapper`
+ * with horizontal/all-side insets) around a styled inner component [inner], paired with a Compose
+ * component carrying padding itself. Pure one-sided main-axis margin frames (such as `paddingTop`
+ * alone) are excluded so sibling gap folding handles them instead.
+ */
+private fun isPaddedOuterAroundStyledComponent(
+    outer: ContainerNode,
+    inner: ContainerNode,
+    compose: ContainerNode,
+    matchHints: LayoutMatchHints
+): Boolean {
+    if (!isUnstyledStaticContainer(outer, matchHints)) return false
+    if (inner.style.isUnset) return false
+    if (compose.padding.isAbsentOrZero()) return false
+    val padding = outer.padding.knownValue() ?: return false
+    val crossEdges = LayoutAxis.of(outer.direction.knownValue())?.opposite?.edges ?: PaddingEdge.entries
+    return crossEdges.any { (padding.effectiveDp(it).knownValue() ?: 0f) > 0f }
+}
+
+/**
+ * Merges sizing and layout constraints when folding a neutral outer Figma wrapper into its inner
+ * container, preserving concrete outer placement while promoting inner `FIXED` bounds over wrapper `HUG`.
+ * The aspect ratio and offset come from the inner container first, and all other fields from the wrapper first.
+ *
+ * @param outer Constraints on the outer neutral Figma wrapper.
+ * @param inner Constraints on the inner Figma container being promoted.
+ * @return Combined [SizingConstraints] for diff evaluation.
+ */
+private fun mergeFoldedWrapperConstraints(
+    outer: SizingConstraints,
+    inner: SizingConstraints
+): SizingConstraints = outer.orElse(inner).copy(
+    horizontal = mergeFoldedAxis(outer.horizontal, inner.horizontal),
+    vertical = mergeFoldedAxis(outer.vertical, inner.vertical),
+    aspectRatio = inner.aspectRatio.orElse(outer.aspectRatio),
+    offset = inner.offset.orElse(outer.offset)
+)
+
+/**
+ * Combines sizing rules for one axis across a folded outer/inner Figma container pair.
+ *
+ * @param outer Axis constraint on the outer neutral wrapper.
+ * @param inner Axis constraint on the inner container.
+ * @return Effective [IrValue] sizing rule after folding.
+ */
+private fun mergeFoldedAxis(
+    outer: IrValue<SizingRule>,
+    inner: IrValue<SizingRule>
+): IrValue<SizingRule> = when {
+    outer.knownValue() == SizingRule.HUG && inner.knownValue() is SizingRule.FIXED -> inner
+    else -> outer.orElse(inner)
+}

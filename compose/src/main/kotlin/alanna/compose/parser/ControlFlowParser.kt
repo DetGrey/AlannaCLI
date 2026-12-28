@@ -5,6 +5,8 @@ import alanna.compose.parser.LoadingConditions.isLoadingWhenCondition
 import alanna.compose.parser.RepeatNodeFactory.createRepeatNode
 import alanna.compose.parser.RepeatNodeFactory.extractItemsCount
 import alanna.compose.parser.RepeatNodeFactory.extractRepeatCount
+import alanna.compose.parser.values.PsiExpressionUtils
+import alanna.compose.parser.values.StaticValues
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.IrValue

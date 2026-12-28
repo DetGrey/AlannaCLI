@@ -1,6 +1,7 @@
 package alanna.compose.parser
 
 import alanna.compose.parser.ProjectSourceLocator.IGNORED_DISCOVERY_DIRS
+import alanna.compose.parser.theme.ThemeFinder
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path

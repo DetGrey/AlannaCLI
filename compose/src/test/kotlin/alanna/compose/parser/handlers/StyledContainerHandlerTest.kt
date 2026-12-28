@@ -1,7 +1,7 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
-import alanna.compose.parser.Material3Version
+import alanna.compose.parser.material3.Material3Defaults
+import alanna.compose.parser.material3.Material3Version
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.BackgroundStyle

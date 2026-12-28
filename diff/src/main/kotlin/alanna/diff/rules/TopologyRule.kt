@@ -20,14 +20,14 @@ import alanna.core.ir.knownValue
 import alanna.core.ir.map
 import alanna.core.ir.toPrimary
 import alanna.core.ir.toTextAlign
-import alanna.diff.engine.ChildCountRange
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.filterVisualComposeNodes
 import alanna.diff.engine.formatDp
-import alanna.diff.engine.isSingleChildStackEquivalent
 import alanna.diff.engine.isWithinDesignRounding
+import alanna.diff.engine.pairing.ChildCountRange
+import alanna.diff.engine.pairing.filterVisualComposeNodes
+import alanna.diff.engine.scoring.isSingleChildStackEquivalent
 import alanna.diff.rules.TopologyRule.Companion.CHILD_COUNT_MISMATCH
 import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
 

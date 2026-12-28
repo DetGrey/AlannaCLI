@@ -12,6 +12,7 @@ import alanna.diff.engine.IrConformanceDiffVisitor.Companion.RULE_EXTRA_NODE_WAR
 import alanna.diff.engine.IrConformanceDiffVisitor.Companion.RULE_MISSING_NODE_ERROR
 import alanna.diff.engine.IrConformanceDiffVisitor.Companion.RULE_NODE_TYPE_MISMATCH
 import alanna.diff.engine.IrConformanceDiffVisitor.Companion.RULE_REPEAT_COUNT_MISMATCH
+import alanna.diff.engine.folding.isDividerNode
 
 /** Design leaf kinds a modifier can draw, e.g. with `drawBehind { drawImage(...) }`. */
 private val MODIFIER_DRAWN_KINDS = setOf(LeafKind.IMAGE, LeafKind.ICON)

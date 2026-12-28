@@ -1,9 +1,9 @@
 package alanna.compose.testutils
 
 import alanna.compose.parser.ComposeIrTransformer
-import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.handlers.ComposableCallHandler
+import alanna.compose.parser.material3.Material3Defaults
 import alanna.compose.psi.KotlinFileParser
 import alanna.compose.psi.ParsedKotlinFile
 import alanna.compose.psi.PsiEnvironmentManager

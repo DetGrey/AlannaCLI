@@ -14,7 +14,7 @@ Alanna has the defaults of **Material 3 1.3, 1.4 and 1.5**, one set per minor ve
 
 A version Alanna has no values for uses the nearest supported one: 1.2 and older use 1.3, and versions after 1.5 use 1.5. The terminal then writes a line such as `[INFO] Material 3 1.2.1 is not supported. Using the defaults of 1.3.`, and also when no version was found. The JSON report always has a `material3` object, e.g. `{"found":"1.3.2","used":"1.3","source":"gradle"}`. `found` is left out when no version was found, and `source` is `flag`, `gradle` or `default`. Neither changes the status, the summary or the exit code. `--dump-ir` uses the same version but does not report it.
 
-The reading is in `compose/src/main/kotlin/alanna/compose/parser/Material3VersionResolver.kt`.
+The reading is in `compose/src/main/kotlin/alanna/compose/parser/material3/Material3VersionResolver.kt`.
 
 ### Compose BOM to Material 3
 
@@ -86,7 +86,7 @@ Other sources:
 
 ## Default values in Alanna
 
-All values below are kept in one place in Alanna: the class `Material3Defaults` in `compose/src/main/kotlin/alanna/compose/parser/Material3Defaults.kt`, with one nested class per component, e.g. `Material3Defaults.Button`. The column *In Alanna* names that class. The handlers read the values of the project's version from `TransformContext.material3`. Rows without a value of their own, such as an unknown padding, name the handler function that decides it.
+All values below are kept in one place in Alanna: the class `Material3Defaults` in `compose/src/main/kotlin/alanna/compose/parser/material3/Material3Defaults.kt`, with one nested class per component, e.g. `Material3Defaults.Button`. The column *In Alanna* names that class. The handlers read the values of the project's version from `TransformContext.material3`. Rows without a value of their own, such as an unknown padding, name the handler function that decides it.
 
 Values written as *unknown* are not compared, because they depend on state, the inherited content colour, or the size of the content.
 

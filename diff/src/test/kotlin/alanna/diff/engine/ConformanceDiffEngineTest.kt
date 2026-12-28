@@ -35,6 +35,8 @@ import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.transform.PreDiffWarning
+import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
+import alanna.diff.engine.scoring.countSharedKnownTexts
 import alanna.diff.rules.CompositeRuleEngine
 import alanna.diff.rules.SizingConstraintRule
 import alanna.diff.rules.SpacingToleranceRule

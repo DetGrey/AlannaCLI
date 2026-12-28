@@ -12,7 +12,7 @@ import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
-import alanna.diff.engine.filterVisualComposeNodes
+import alanna.diff.engine.pairing.filterVisualComposeNodes
 
 /** Smallest gap in a design that is read as free space between the children and not as a fixed distance. */
 private const val LARGE_SIMULATED_SPACE_BETWEEN_DP: Float = 24f

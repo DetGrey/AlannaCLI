@@ -1,10 +1,10 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.ComposeValueParser
-import alanna.compose.parser.Material3Defaults
-import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
-import alanna.compose.parser.extractSemanticColor
+import alanna.compose.parser.material3.Material3Defaults
+import alanna.compose.parser.theme.extractSemanticColor
+import alanna.compose.parser.values.ComposeValueParser
+import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.core.ir.ColorValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode

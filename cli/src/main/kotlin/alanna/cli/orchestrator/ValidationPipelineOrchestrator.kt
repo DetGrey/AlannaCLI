@@ -4,10 +4,10 @@ import alanna.cli.profiler.PipelinePhase
 import alanna.cli.profiler.PipelineProfiler
 import alanna.compose.parser.ComposeIrTransformer
 import alanna.compose.parser.ExternalComposableResolver
-import alanna.compose.parser.Material3Defaults
-import alanna.compose.parser.Material3Selection
-import alanna.compose.parser.Material3VersionResolver
-import alanna.compose.parser.ThemeFinder
+import alanna.compose.parser.material3.Material3Defaults
+import alanna.compose.parser.material3.Material3Selection
+import alanna.compose.parser.material3.Material3VersionResolver
+import alanna.compose.parser.theme.ThemeFinder
 import alanna.compose.psi.ComposableResolutionException
 import alanna.compose.psi.KotlinFileParser
 import alanna.compose.psi.KotlinSyntaxException

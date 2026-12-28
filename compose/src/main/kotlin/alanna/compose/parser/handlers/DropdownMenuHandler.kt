@@ -1,9 +1,9 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.ComposeValueParser
-import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
-import alanna.compose.parser.extractBackgroundPaint
+import alanna.compose.parser.modifiers.extractBackgroundPaint
+import alanna.compose.parser.values.ComposeValueParser
+import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode

@@ -1,11 +1,11 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.ComposeTextStyle
-import alanna.compose.parser.ComposeValueParser
-import alanna.compose.parser.PsiExpressionUtils
-import alanna.compose.parser.StaticValues
 import alanna.compose.parser.TransformContext
-import alanna.compose.parser.resolveTextStyle
+import alanna.compose.parser.theme.ComposeTextStyle
+import alanna.compose.parser.theme.resolveTextStyle
+import alanna.compose.parser.values.ComposeValueParser
+import alanna.compose.parser.values.PsiExpressionUtils
+import alanna.compose.parser.values.StaticValues
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.IrValue

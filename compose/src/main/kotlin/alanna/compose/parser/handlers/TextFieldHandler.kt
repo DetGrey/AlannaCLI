@@ -1,8 +1,8 @@
 package alanna.compose.parser.handlers
 
-import alanna.compose.parser.Material3Defaults
-import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
+import alanna.compose.parser.material3.Material3Defaults
+import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode

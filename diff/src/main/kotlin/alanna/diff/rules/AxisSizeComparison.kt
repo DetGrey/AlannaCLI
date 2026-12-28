@@ -23,8 +23,8 @@ import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.formatDecimal
 import alanna.diff.engine.formatDp
-import alanna.diff.engine.isPlainLayout
 import alanna.diff.engine.isWithinDesignRounding
+import alanna.diff.engine.pairing.isPlainLayout
 import kotlin.math.abs
 
 private const val VECTOR_ICON_BOX_MAX_RATIO: Float = 1.6f

@@ -14,6 +14,9 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.core.ir.toTextAlign
+import alanna.diff.engine.folding.hasCenteredTextSlot
+import alanna.diff.engine.pairing.FreePositionPlacement
+import alanna.diff.engine.pairing.filterVisualComposeNodes
 
 /**
  * Returns the context the children of a container pair are checked in: the parent's direction, name, measured
