@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The upper bound of `Modifier.widthIn(max = ...)` on a text now counts when its width is compared with a fixed-width design text. The text is taken to wrap at the smaller of that bound and the width its parent leaves for it, so a bound narrower than the design is reported as `SIZING_HORIZONTAL_MISMATCH`, and a bound that matches the design is accepted also in a wider parent. A bound that cannot be read is recorded as not compared.
 - An optional text with padding, e.g. `if (error != null) Text(error, Modifier.padding(top = 4.dp))`, no longer gives `EXTRA_NODE_WARNING` and `SPACING_MISMATCH` when the design does not show it. Its margin only counts when the design draws the text. An optional column around a loop also stays optional.
 - A `Modifier.offset(...)` on an `IconButton` around a styled or sized control is no longer lost, so `HARDCODED_OFFSET_WARNING` is reported for it.
 - An optional container such as `AnimatedVisibility(...) { Surface { ... } }` is now matched by the fixed words of its text template, e.g. `"$deals deals found"` against "4 deals found". A missing text inside it is reported as that text instead of the whole container.

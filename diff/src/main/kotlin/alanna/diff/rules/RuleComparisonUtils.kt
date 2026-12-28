@@ -1,12 +1,44 @@
 package alanna.diff.rules
 
+import alanna.core.ir.ContainerNode
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.Spacing
+import alanna.core.ir.hasPositiveWeight
+import alanna.core.ir.knownValue
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
+import alanna.diff.engine.filterVisualComposeNodes
+
+/** Smallest gap in a design that is read as free space between the children and not as a fixed distance. */
+private const val LARGE_SIMULATED_SPACE_BETWEEN_DP: Float = 24f
+
+/**
+ * Returns `true` when a design draws `SPACE_BETWEEN` as one large fixed gap and [compose] spreads its children.
+ * For example, a 61dp gap between a title and an icon is drawn the same as
+ * `Row(horizontalArrangement = Arrangement.SpaceBetween)` or a title with `Modifier.weight(1f)`.
+ *
+ * @param figmaSpacing Gap between the design children, or `null` when it is not known.
+ * @param compose Compose container paired with the design container.
+ */
+internal fun isSimulatedSpaceBetween(figmaSpacing: Spacing?, compose: ContainerNode): Boolean {
+    val gapDp = figmaSpacing?.gapDp(0)?.knownValue() ?: return false
+    if (!gapDp.isFinite() || gapDp < LARGE_SIMULATED_SPACE_BETWEEN_DP) return false
+    return compose.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN || hasWeightedPushChild(compose)
+}
+
+/**
+ * Returns `true` when [compose] has at least two visible children and one of them takes the free space with a
+ * positive weight, which pushes the next sibling to the end, e.g. `Row { Text(Modifier.weight(1f)); Icon() }`.
+ */
+internal fun hasWeightedPushChild(compose: ContainerNode): Boolean {
+    val visualChildren = filterVisualComposeNodes(compose.children)
+    return visualChildren.size >= 2 && visualChildren.any { it.hasPositiveWeight }
+}
 
 /**
  * Pair of concrete dp measurements whose absolute delta exceeded `ValidationContext.toleranceDp`.

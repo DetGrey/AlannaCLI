@@ -2,14 +2,13 @@ package alanna.diff.rules
 
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
-import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
-import alanna.core.ir.hasPositiveWeight
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
@@ -18,7 +17,6 @@ import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
-import alanna.diff.engine.filterVisualComposeNodes
 import alanna.diff.engine.formatDp
 import alanna.diff.engine.isWithinDesignRounding
 import java.util.Locale
@@ -251,7 +249,9 @@ class SpacingToleranceRule : LayoutValidationRule {
         val (figmaKnownPadding, composeKnownPadding) =
             context.compareOrNote(kindLabel, figma, compose, figmaPadding, composePadding) ?: return
 
-        val (leadingEdge, trailingEdge) = primaryPaddingEdges(compose)
+        val axis = LayoutAxis.of(compose.direction.knownValue())
+        val leadingEdge = axis?.startEdge
+        val trailingEdge = axis?.endEdge
         val skipLeading = !isScrollInset && leadingEdge != null && isResidualSpacer(compose.children.firstOrNull())
         val skipTrailing = !isScrollInset && trailingEdge != null && isResidualSpacer(compose.children.lastOrNull())
 
@@ -312,20 +312,15 @@ class SpacingToleranceRule : LayoutValidationRule {
 
     /**
      * Returns `true` when Figma simulates `SPACE_BETWEEN` via a large fixed uniform `itemSpacing`
-     * (`>= 24dp`) while Compose uses `Arrangement.SpaceBetween` or a weighted push child.
+     * while Compose uses `Arrangement.SpaceBetween` or a weighted push child, see [isSimulatedSpaceBetween].
+     * A design that uses `SPACE_BETWEEN` itself does not simulate it.
      */
     private fun isSimulatedSpaceBetweenSpacing(
         figma: ContainerNode,
         compose: ContainerNode,
         figmaSpacing: Spacing
-    ): Boolean {
-        if (figma.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN) return false
-        val gapDp = figmaSpacing.gapDp(0).knownValue() ?: return false
-        if (!gapDp.isFinite() || gapDp < LARGE_SIMULATED_SPACE_BETWEEN_DP) return false
-        if (compose.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN) return true
-        val visualChildren = filterVisualComposeNodes(compose.children)
-        return visualChildren.size >= 2 && visualChildren.any { it.hasPositiveWeight }
-    }
+    ): Boolean = figma.alignment.primary.knownValue() != PrimaryAlignment.SPACE_BETWEEN &&
+        isSimulatedSpaceBetween(figmaSpacing, compose)
 
     /**
      * Guards against false positives on 1-child Figma AutoLayout frames/buttons that retain default
@@ -343,13 +338,6 @@ class SpacingToleranceRule : LayoutValidationRule {
         if (firstContent == -1 || firstContent >= lastContent) return false
         return (firstContent + 1 until lastContent).any { isResidualSpacer(children[it]) }
     }
-
-    private fun primaryPaddingEdges(compose: ContainerNode): Pair<PaddingEdge?, PaddingEdge?> =
-        when (compose.direction.knownValue()) {
-            LayoutDirection.VERTICAL -> PaddingEdge.TOP to PaddingEdge.BOTTOM
-            LayoutDirection.HORIZONTAL -> PaddingEdge.START to PaddingEdge.END
-            LayoutDirection.STACK, null -> null to null
-        }
 
     private fun resolveGapCount(figmaSpacing: Spacing, composeSpacing: Spacing): Int {
         val figmaCount = declaredGapCount(figmaSpacing)
@@ -456,7 +444,5 @@ class SpacingToleranceRule : LayoutValidationRule {
 
         /** Diagnostic ID emitted when end scroll content inset differs beyond dp tolerance. */
         const val SCROLL_INSET_END_MISMATCH: String = "SCROLL_INSET_END_MISMATCH"
-
-        private const val LARGE_SIMULATED_SPACE_BETWEEN_DP: Float = 24f
     }
 }

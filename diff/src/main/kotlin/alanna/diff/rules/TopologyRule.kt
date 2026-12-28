@@ -15,7 +15,6 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.fixedDpOrNull
-import alanna.core.ir.hasPositiveWeight
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.core.ir.map
@@ -357,7 +356,7 @@ class TopologyRule : LayoutValidationRule {
         if (figma.children.size == 1) {
             return true
         }
-        return hasWeightedPushChild(compose)
+        return LayoutAxis.of(compose.direction.knownValue()) != null && hasWeightedPushChild(compose)
     }
 
     /**
@@ -438,22 +437,6 @@ class TopologyRule : LayoutValidationRule {
         }
         val first = fixedSizes.first()
         return fixedSizes.all { isWithinDesignRounding(first, it) }
-    }
-
-    /**
-     * Returns `true` when [compose] is a linear (`HORIZONTAL` or `VERTICAL`) container with at least
-     * two visible children and at least one direct visible child carrying a finite positive weight.
-     */
-    private fun hasWeightedPushChild(compose: ContainerNode): Boolean {
-        val direction = compose.direction.knownValue()
-        if (direction != LayoutDirection.HORIZONTAL && direction != LayoutDirection.VERTICAL) {
-            return false
-        }
-        val visualChildren = filterVisualComposeNodes(compose.children)
-        if (visualChildren.size < 2) {
-            return false
-        }
-        return visualChildren.any { it.hasPositiveWeight }
     }
 
     /**

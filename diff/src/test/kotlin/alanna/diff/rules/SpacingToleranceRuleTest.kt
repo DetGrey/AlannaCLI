@@ -618,6 +618,8 @@ class SpacingToleranceRuleTest {
     @CsvSource(
         "61, SPACE_BETWEEN, false, 0",
         "48, START, true, 0",
+        "24, SPACE_BETWEEN, false, 0",
+        "23, SPACE_BETWEEN, false, 1",
         "16, SPACE_BETWEEN, false, 1",
         "61, START, false, 1"
     )

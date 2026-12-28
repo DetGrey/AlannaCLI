@@ -763,16 +763,18 @@ class TopologyRuleTest {
 
     /**
      * Verifies that Compose `START` with a weighted push child matches Figma `SPACE_BETWEEN`
-     * when at least two visible children exist, and still flags `START` without weight.
+     * when at least two visible children exist, and still flags `START` without weight. A `Box` has no
+     * axis to push along, so a weight does not count there.
      */
-    @ParameterizedTest(name = "weighted push={0} in multi-child Row vs SPACE_BETWEEN -> {1} alignment mismatches")
-    @CsvSource("true, 0", "false, 1")
+    @ParameterizedTest(name = "weighted push={0} in multi-child {1} vs SPACE_BETWEEN -> {2} alignment mismatches")
+    @CsvSource("true, HORIZONTAL, 0", "false, HORIZONTAL, 1", "true, STACK, 1")
     fun `treats START container with weighted push child as equivalent to Figma SPACE_BETWEEN`(
         hasWeight: Boolean,
+        direction: LayoutDirection,
         expectedMismatches: Int
     ) {
         val figma = figmaContainer(
-            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            direction = IrValue.Known(direction),
             alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)),
             children = listOf(text("Left"), text("Right"))
         )
@@ -786,7 +788,7 @@ class TopologyRuleTest {
             text("Left")
         }
         val compose = composeContainer(
-            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            direction = IrValue.Known(direction),
             alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.START)),
             children = listOf(leftChild, text("Right"))
         )
