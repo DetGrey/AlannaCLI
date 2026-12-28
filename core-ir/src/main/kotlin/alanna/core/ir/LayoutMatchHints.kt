@@ -30,6 +30,25 @@ data class DesignBounds(val left: Float, val top: Float, val right: Float, val b
      */
     val height: Float
         get() = bottom - top
+
+    /** Returns `true` when these bounds hold [other]. Two layers with the same bounds hold neither. */
+    fun contains(other: DesignBounds): Boolean =
+        this != other && left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
+
+    companion object {
+        /**
+         * Returns the smallest bounds that hold all of [bounds], e.g. the area taken by an icon and the text beside it.
+         *
+         * @param bounds Bounds to enclose, at least one.
+         * @return The enclosing bounds.
+         */
+        fun enclosing(bounds: List<DesignBounds>): DesignBounds = DesignBounds(
+            left = bounds.minOf { it.left },
+            top = bounds.minOf { it.top },
+            right = bounds.maxOf { it.right },
+            bottom = bounds.maxOf { it.bottom }
+        )
+    }
 }
 
 /**

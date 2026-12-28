@@ -74,6 +74,42 @@ class ChoiceBranchSelector(
     }
 
     /**
+     * Replaces each [ChoiceNode] in [visualCompose] with the nodes of the branch that fits [figma] best, for a
+     * container whose children are not paired in order. The position of a design child does not count, so the
+     * choice is not tied to the first design child, and a large subtree cannot win over a small overlay.
+     * Residual `Spacer` leaves in the chosen branch are left out.
+     *
+     * Example: `[if (loading) Spinner() else Card(), Button()]` becomes `[Card(), Button()]` when the design
+     * shows the card.
+     *
+     * @param visualCompose Compose children with non-visual residual `Spacer` leaves removed.
+     * @param figma Visible direct children of the Figma container.
+     * @param maxExpansions Highest number of choices to replace. Later choices are kept as they are.
+     * @return Compose siblings in source order with the choices replaced.
+     */
+    internal fun expandInUnorderedOrOverlayContainer(
+        visualCompose: List<LayoutNode>,
+        figma: List<LayoutNode>,
+        maxExpansions: Int
+    ): List<LayoutNode> {
+        val expanded = mutableListOf<LayoutNode>()
+        val queue = ArrayDeque(visualCompose)
+        var expansions = 0
+        while (queue.isNotEmpty()) {
+            val head = queue.removeFirst()
+            if (head is ChoiceNode && expansions < maxExpansions) {
+                expansions++
+                val branch = selectInUnorderedOrOverlayContainer(head, figma)
+                // Added at the front, so the branch keeps its source order and nested choices are replaced first.
+                queue.addAll(0, filterVisualComposeNodes(branch.nodes))
+            } else {
+                expanded.add(head)
+            }
+        }
+        return expanded
+    }
+
+    /**
      * Selects the best branch of [choice] inside unordered (non-AutoLayout) or hybrid overlay
      * containers without anchoring to `figma[0]`, scanning each direct Figma sibling with its own
      * signal budget so large siblings cannot starve smaller overlays or trailing nodes.
@@ -91,23 +127,13 @@ class ChoiceBranchSelector(
 
         val hasEmptyAlternative = candidates.any { it.nodes.isEmpty() }
         val hasCompetingContentBranch = candidates.any { containsVisualContent(it.nodes) }
-        val perChildSignals = figmaSiblings.map { scorer.collectSubtreeSignals(listOf(it)) }
+        val perChildSignals = figmaSiblings.map { collectSubtreeSignals(listOf(it)) }
 
-        var bestBranch = candidates.first()
-        var bestScore = scoreUnorderedOrOverlayBranch(
-            bestBranch, figmaSiblings, perChildSignals, hasEmptyAlternative, hasCompetingContentBranch
-        )
-        for (index in 1 until candidates.size) {
-            val candidate = candidates[index]
-            val score = scoreUnorderedOrOverlayBranch(
-                candidate, figmaSiblings, perChildSignals, hasEmptyAlternative, hasCompetingContentBranch
+        return highestScoring(candidates) { branch ->
+            scoreUnorderedOrOverlayBranch(
+                branch, figmaSiblings, perChildSignals, hasEmptyAlternative, hasCompetingContentBranch
             )
-            if (score > bestScore) {
-                bestScore = score
-                bestBranch = candidate
-            }
         }
-        return bestBranch
     }
 
     /**
@@ -117,7 +143,7 @@ class ChoiceBranchSelector(
      *
      * @param branch Candidate [ChoiceBranch] under evaluation.
      * @param figmaSiblings Visible direct children of the Figma container.
-     * @param perChildSignals Independently extracted [NodeSimilarityScorer.SubtreeSignals] per sibling.
+     * @param perChildSignals Independently extracted [SubtreeSignals] per sibling.
      * @param hasEmptyAlternative True when [ChoiceNode] also permits rendering zero nodes.
      * @param hasCompetingContentBranch True when another branch in the same choice has texts, icons, or images.
      * @return Deterministic integer score for ranking [branch].
@@ -125,14 +151,14 @@ class ChoiceBranchSelector(
     private fun scoreUnorderedOrOverlayBranch(
         branch: ChoiceBranch,
         figmaSiblings: List<LayoutNode>,
-        perChildSignals: List<NodeSimilarityScorer.SubtreeSignals>,
+        perChildSignals: List<SubtreeSignals>,
         hasEmptyAlternative: Boolean,
         hasCompetingContentBranch: Boolean
     ): Int {
         if (branch.nodes.isEmpty()) return 0
         val semanticOverlap = branch.nodes.sumOf { branchNode ->
             perChildSignals.maxOfOrNull { figmaSignals ->
-                scorer.scoreSemanticSubtreeOverlap(listOf(branchNode), figmaSignals)
+                scoreSemanticSubtreeOverlap(listOf(branchNode), figmaSignals)
             } ?: 0
         }
         val directBest = branch.nodes.sumOf { branchNode ->
@@ -145,7 +171,7 @@ class ChoiceBranchSelector(
         }
         val overlap = branch.nodes.sumOf { branchNode ->
             perChildSignals.maxOfOrNull { figmaSignals ->
-                scorer.scoreSubtreeOverlap(listOf(branchNode), figmaSignals)
+                scoreSubtreeOverlap(listOf(branchNode), figmaSignals)
             } ?: 0
         }
         val total = directBest + overlap + loadingBranchPenalty(branch, figmaSiblings, hasCompetingContentBranch)
@@ -170,20 +196,35 @@ class ChoiceBranchSelector(
         if (candidates.isEmpty()) return ChoiceBranch(emptyList())
         val hasCompetingContentBranch = candidates.any { containsVisualContent(it.nodes) }
 
-        var bestBranch = candidates.first()
-        var bestScore = scoreBranch(bestBranch) + loadingBranchPenalty(bestBranch, figmaWindow, hasCompetingContentBranch)
+        return highestScoring(candidates, { branch, best -> breaksTieBySubtreeOverlap(branch, best, figmaWindow) }) { branch ->
+            scoreBranch(branch) + loadingBranchPenalty(branch, figmaWindow, hasCompetingContentBranch)
+        }
+    }
 
+    /**
+     * Returns the branch in [candidates] with the highest score. Between equal scores the first declared branch
+     * wins, unless [breaksTie] prefers the later one.
+     *
+     * @param candidates Branches to choose from, at least one.
+     * @param breaksTie Whether a later branch replaces the best one so far when both score the same.
+     * @param score Score of one branch.
+     */
+    private inline fun highestScoring(
+        candidates: List<ChoiceBranch>,
+        breaksTie: (ChoiceBranch, ChoiceBranch) -> Boolean = { _, _ -> false },
+        score: (ChoiceBranch) -> Int
+    ): ChoiceBranch {
+        var best = candidates.first()
+        var bestScore = score(best)
         for (index in 1 until candidates.size) {
             val branch = candidates[index]
-            val score = scoreBranch(branch) + loadingBranchPenalty(branch, figmaWindow, hasCompetingContentBranch)
-            if (score > bestScore ||
-                (score == bestScore && breaksTieBySubtreeOverlap(branch, bestBranch, figmaWindow))
-            ) {
-                bestScore = score
-                bestBranch = branch
+            val branchScore = score(branch)
+            if (branchScore > bestScore || (branchScore == bestScore && breaksTie(branch, best))) {
+                best = branch
+                bestScore = branchScore
             }
         }
-        return bestBranch
+        return best
     }
 
     /**
@@ -197,8 +238,8 @@ class ChoiceBranchSelector(
     ): Int {
         if (branch.nodes.isEmpty() || figmaWindow.isEmpty()) return 0
         if (!containsVisualContent(figmaWindow)) return 0
-        val figmaSignals = scorer.collectSubtreeSignals(figmaWindow)
-        if (figmaSignals.hasAnySignal && scorer.scoreSemanticSubtreeOverlap(branch.nodes, figmaSignals) > 0) {
+        val figmaSignals = collectSubtreeSignals(figmaWindow)
+        if (scoreSemanticSubtreeOverlap(branch.nodes, figmaSignals) > 0) {
             return 0
         }
         if (branch.isLoading) return LOADING_BRANCH_PENALTY
@@ -252,13 +293,8 @@ class ChoiceBranchSelector(
             figmaNode is ContainerNode -> scorer.scoreSequence(figmaNode.children, branch.nodes)
             else -> scorer.scoreNodePair(figmaNode, branch.nodes.first())
         }
-        val figmaSignals = scorer.collectSubtreeSignals(listOf(figmaNode))
-        val semanticOverlap = if (figmaSignals.hasAnySignal) {
-            scorer.scoreSemanticSubtreeOverlap(branch.nodes, figmaSignals)
-        } else {
-            0
-        }
-        return baseScore + semanticOverlap
+        val figmaSignals = collectSubtreeSignals(listOf(figmaNode))
+        return baseScore + scoreSemanticSubtreeOverlap(branch.nodes, figmaSignals)
     }
 
     /**
@@ -274,48 +310,47 @@ class ChoiceBranchSelector(
         hasEmptyAlternative: Boolean,
         hints: ComposeMatchHints
     ): Int {
-        // Prevent an unrelated optional container branch (e.g. a closed modal, padded divider, or
-        // selection-mode bar) from stealing remainingFigma[0] when it lacks match evidence, or when
-        // it has no semantic overlap with remainingFigma[0] and the next required Compose sibling fits.
-        if (hasEmptyAlternative && branch.nodes.isNotEmpty() && branch.nodes.all { it is ContainerNode }) {
-            if (remainingFigma.isNotEmpty() &&
-                branch.nodes.all { isPureDividerWrapper(it) } &&
-                !isDividerNode(remainingFigma.first())
-            ) {
-                return UNRELATED_OPTIONAL_CONTAINER_SCORE
-            }
-            if (!hasContainerBranchSemanticEvidence(branch.nodes, remainingFigma, hints)) {
-                return UNRELATED_OPTIONAL_CONTAINER_SCORE
-            }
-            val nextRequired = lookaheadSiblings.firstOrNull { !it.isOptional }
-            if (nextRequired != null && remainingFigma.isNotEmpty()) {
-                val frontSignals = scorer.collectSubtreeSignals(listOf(remainingFigma.first()))
-                val branchHasSemanticOverlap = frontSignals.hasAnySignal &&
-                    scorer.scoreSemanticSubtreeOverlap(branch.nodes, frontSignals) > 0
-                val requiredHasSemanticOverlap = frontSignals.hasAnySignal &&
-                    scorer.scoreSemanticSubtreeOverlap(listOf(nextRequired), frontSignals) > 0
-                if (!branchHasSemanticOverlap && requiredHasSemanticOverlap) {
-                    val branchScore = scorer.scoreNodePair(remainingFigma.first(), branch.nodes.first())
-                    val requiredScore = scorer.scoreNodePair(remainingFigma.first(), nextRequired)
-                    if (requiredScore >= branchScore) {
-                        return UNRELATED_OPTIONAL_CONTAINER_SCORE
-                    }
-                }
-            }
+        if (hasEmptyAlternative && isUnrelatedOptionalBranch(branch, lookaheadSiblings, remainingFigma, hints)) {
+            return UNRELATED_OPTIONAL_CONTAINER_SCORE
         }
-
         val spliced = branch.nodes.take(MAX_COMPARISON_WINDOW) + lookaheadSiblings
         val windowSize = maxOf(spliced.size, remainingFigma.size)
             .coerceAtMost(MAX_COMPARISON_WINDOW)
         val sequenceScore = scorer.scoreSequence(remainingFigma, spliced, maxWindow = windowSize)
-        if (!hasEmptyAlternative && branch.nodes.isNotEmpty() && remainingFigma.isNotEmpty()) {
-            val figmaSignals = scorer.collectSubtreeSignals(remainingFigma.take(MAX_COMPARISON_WINDOW))
-            if (figmaSignals.hasAnySignal) {
-                return sequenceScore +
-                    scorer.scoreSemanticSubtreeOverlap(branch.nodes, figmaSignals) * COMPETING_BRANCH_SEMANTIC_MULTIPLIER
-            }
-        }
-        return sequenceScore
+        if (hasEmptyAlternative) return sequenceScore
+        val figmaSignals = collectSubtreeSignals(remainingFigma.take(MAX_COMPARISON_WINDOW))
+        return sequenceScore +
+            scoreSemanticSubtreeOverlap(branch.nodes, figmaSignals) * COMPETING_BRANCH_SEMANTIC_MULTIPLIER
+    }
+
+    /**
+     * Returns `true` when an optional [branch] of containers, e.g. a closed modal, a padded divider or a
+     * selection bar, has nothing in common with the design layers it would take. Leaving it out then keeps the
+     * first layer free for the next sibling.
+     */
+    private fun isUnrelatedOptionalBranch(
+        branch: ChoiceBranch,
+        lookaheadSiblings: List<LayoutNode>,
+        remainingFigma: List<LayoutNode>,
+        hints: ComposeMatchHints
+    ): Boolean {
+        if (branch.nodes.isEmpty() || branch.nodes.any { it !is ContainerNode }) return false
+        val front = remainingFigma.firstOrNull() ?: return true
+        if (branch.nodes.all { isPureDividerWrapper(it) } && !isDividerNode(front)) return true
+        if (!hasContainerBranchSemanticEvidence(branch.nodes, remainingFigma, hints)) return true
+        val nextRequired = lookaheadSiblings.firstOrNull { !it.isOptional }
+        return nextRequired != null && fitsNextSiblingBetter(front, branch, nextRequired)
+    }
+
+    /**
+     * Returns `true` when only [nextRequired] shares a text or name with the design layer [front], and it scores
+     * at least as high against the layer as the optional [branch] does.
+     */
+    private fun fitsNextSiblingBetter(front: LayoutNode, branch: ChoiceBranch, nextRequired: LayoutNode): Boolean {
+        val frontSignals = collectSubtreeSignals(listOf(front))
+        return scoreSemanticSubtreeOverlap(branch.nodes, frontSignals) == 0 &&
+            scoreSemanticSubtreeOverlap(listOf(nextRequired), frontSignals) > 0 &&
+            scorer.scoreNodePair(front, nextRequired) >= scorer.scoreNodePair(front, branch.nodes.first())
     }
 
     /**
@@ -332,13 +367,13 @@ class ChoiceBranchSelector(
         for (composeNode in branchNodes) {
             if (composeNode !is ContainerNode) return true
             val hasEvidence = remainingFigma.any { design ->
-                design is ContainerNode && (scorer.hasContainerMatchEvidence(design, composeNode) ||
-                    scorer.countTextEvidence(design, composeNode, hints) > 0)
+                design is ContainerNode && (hasContainerMatchEvidence(design, composeNode) ||
+                    countTextEvidence(design, composeNode, hints) > 0)
             }
             if (hasEvidence) return true
         }
-        val figmaSignals = scorer.collectSubtreeSignals(remainingFigma)
-        return figmaSignals.hasAnySignal && scorer.scoreSubtreeOverlap(branchNodes, figmaSignals) > 0
+        val figmaSignals = collectSubtreeSignals(remainingFigma)
+        return scoreSubtreeOverlap(branchNodes, figmaSignals) > 0
     }
 
     /**
@@ -353,10 +388,9 @@ class ChoiceBranchSelector(
         if (candidate.nodes.isEmpty() || incumbent.nodes.isEmpty() || figmaNodes.isEmpty()) {
             return false
         }
-        val figmaSignals = scorer.collectSubtreeSignals(figmaNodes)
-        if (!figmaSignals.hasAnySignal) return false
-        val candidateOverlap = scorer.scoreSubtreeOverlap(candidate.nodes, figmaSignals)
-        val incumbentOverlap = scorer.scoreSubtreeOverlap(incumbent.nodes, figmaSignals)
+        val figmaSignals = collectSubtreeSignals(figmaNodes)
+        val candidateOverlap = scoreSubtreeOverlap(candidate.nodes, figmaSignals)
+        val incumbentOverlap = scoreSubtreeOverlap(incumbent.nodes, figmaSignals)
         return candidateOverlap > incumbentOverlap
     }
 

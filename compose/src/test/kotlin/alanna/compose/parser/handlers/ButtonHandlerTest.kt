@@ -203,6 +203,23 @@ class ButtonHandlerTest {
     }
 
     /**
+     * Checks that every FAB variant and transparent icon button gets the role the comparison recognises it by,
+     * while other buttons get none.
+     */
+    @ParameterizedTest(name = "{0} has role {1}")
+    @CsvSource(
+        "FloatingActionButton, FLOATING_ACTION_BUTTON",
+        "SmallFloatingActionButton, FLOATING_ACTION_BUTTON",
+        "LargeFloatingActionButton, FLOATING_ACTION_BUTTON",
+        "ExtendedFloatingActionButton, FLOATING_ACTION_BUTTON",
+        "IconButton, ICON_BUTTON",
+        "Button,"
+    )
+    fun `gives buttons their role`(calleeName: String, expected: ContainerRole?, psi: PsiTestEnvironment) {
+        assertEquals(expected, handleButton(psi, "$calleeName(onClick = {}) { Text(\"Add\") }").role)
+    }
+
+    /**
      * Checks that buttons which centre their content in a fixed or minimum size, such as FABs and
      * icon buttons with a visible container, have an unknown inset on every edge.
      */

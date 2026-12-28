@@ -133,7 +133,7 @@ class CheckCommand(
 
     val toleranceOption by option(
         "--tolerance",
-        help = "Maximum allowed dp delta for spacing, padding, sizing, and corner radius checks (default 0.9)"
+        help = "Maximum allowed dp delta for spacing, padding, sizing, and corner radius checks (default ${ValidationContext.DEFAULT_TOLERANCE_DP})"
     )
 
     val formatOption by option(

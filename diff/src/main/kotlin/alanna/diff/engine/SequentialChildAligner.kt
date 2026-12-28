@@ -1,6 +1,5 @@
 package alanna.diff.engine
 
-import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -15,15 +14,10 @@ import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
-import alanna.core.ir.TextSourceKind
 import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
 import alanna.core.ir.mergeWith
-import alanna.diff.engine.NodeSimilarityScorer.SiblingMatchEvidence
-import alanna.diff.engine.SequentialChildAligner.Companion.MAX_GENERIC_CONTAINER_CHILD_DELTA
-import java.util.Locale
-import kotlin.math.abs
 
 /**
  * Strict sequential sibling aligner used for Auto Layout Figma containers (NFR-06, NFR-07).
@@ -49,23 +43,23 @@ internal class SequentialChildAligner(
      *
      * @param figmaChildren Ordered visible children from a Figma [ContainerNode].
      * @param visualCompose Compose children with non-visual residual `Spacer` leaves already removed.
+     * @param context Hints and parent information.
      * @return Deterministic list of alignment steps.
      */
     fun align(
         figmaChildren: List<LayoutNode>,
         visualCompose: List<LayoutNode>,
-        matchHints: LayoutMatchHints = LayoutMatchHints(),
-        isTopAppBarParent: Boolean = false
+        context: SiblingContext
     ): List<ChildAlignmentStep> {
         val figma = if (figmaChildren is RandomAccess) figmaChildren else figmaChildren.toList()
         if (figma.any { it.isOverlay }) {
-            return alignHybridWithOverlays(figma, visualCompose, matchHints, isTopAppBarParent)
+            return alignHybridWithOverlays(figma, visualCompose, context)
         }
         if (visualCompose.none { it.isOverlay }) {
-            return alignSequentialOnly(figma, visualCompose, matchHints, isTopAppBarParent)
+            return alignSequentialOnly(figma, visualCompose, context)
         }
         val (composeOverlays, composeFlow) = visualCompose.partition { it.isOverlay }
-        return alignSequentialOnly(figma, composeFlow, matchHints, isTopAppBarParent) +
+        return alignSequentialOnly(figma, composeFlow, context) +
             composeOverlays.map(::unmatchedComposeStep)
     }
 
@@ -91,301 +85,26 @@ internal class SequentialChildAligner(
     private fun alignHybridWithOverlays(
         figma: List<LayoutNode>,
         visualCompose: List<LayoutNode>,
-        matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
+        context: SiblingContext
     ): List<ChildAlignmentStep> {
-        val expandedCompose = expandChoicesForOverlayContainer(figma, visualCompose)
-        val overlayMatchedCompose = BooleanArray(expandedCompose.size)
-        val overlayMatchedFigma = BooleanArray(figma.size)
-        val overlayPairsByComposeIndex = arrayOfNulls<ChildAlignmentStep.MatchedPair>(expandedCompose.size)
-        val unmatchedOverlayWrapperSiblings = mutableListOf<ChildAlignmentStep.UnmatchedFigma>()
+        val compose = choiceSelector.expandInUnorderedOrOverlayContainer(visualCompose, figma, MAX_OVERLAY_CHOICE_EXPANSIONS)
+        val overlays = OverlayPairing(context, scorer).pair(figma, compose)
+        val freeCompose = compose.filterIndexed { index, _ -> index !in overlays.pairsByComposeIndex }
+        val freeOverlays = figma.filterIndexed { index, node -> node.isOverlay && index !in overlays.matchedFigma }
 
-        val candidates = collectOverlayCandidates(figma, expandedCompose, matchHints, isTopAppBarParent)
-        for (candidate in candidates) {
-            if (overlayMatchedFigma[candidate.figmaIndex] || overlayMatchedCompose[candidate.composeIndex]) {
-                continue
-            }
-            overlayMatchedFigma[candidate.figmaIndex] = true
-            overlayMatchedCompose[candidate.composeIndex] = true
-            val resolved = resolveOverlayPair(
-                figmaOverlay = figma[candidate.figmaIndex],
-                composeNode = expandedCompose[candidate.composeIndex],
-                matchHints = matchHints,
-                isTopAppBarParent = isTopAppBarParent
-            )
-            overlayPairsByComposeIndex[candidate.composeIndex] =
-                ChildAlignmentStep.MatchedPair(resolved.targetFigma, resolved.targetCompose)
-            for (sibling in resolved.unmatchedSiblings) {
-                unmatchedOverlayWrapperSiblings.add(ChildAlignmentStep.UnmatchedFigma(sibling))
-            }
-        }
-
-        val rawFlowFigma = figma.indices
-            .filterNot { figma[it].isOverlay }
-            .map { figma[it] }
-        val flowCompose = expandedCompose.indices
-            .filterNot { overlayMatchedCompose[it] || expandedCompose[it].isOverlay }
-            .map { expandedCompose[it] }
+        val flowCompose = freeCompose.filterNot { it.isOverlay }
         // When a screen root holds overlays alongside one single neutral flow wrapper (e.g. a
         // `Content` frame wrapping top bar + body) while Compose already emits flat flow children,
         // unwrap that single wrapper so the first Compose child does not pair with the whole wrapper.
-        val flowFigma = unwrapSingleNeutralFlowContainer(rawFlowFigma, flowCompose, matchHints)
-        val flowSteps = alignSequentialOnly(flowFigma, flowCompose, matchHints, isTopAppBarParent)
+        val flowFigma = unwrapSingleNeutralFlowContainer(figma.filterNot { it.isOverlay }, flowCompose, context.matchHints)
 
         return buildList {
-            for (composeIndex in overlayPairsByComposeIndex.indices) {
-                overlayPairsByComposeIndex[composeIndex]?.let(::add)
-            }
-            addAll(flowSteps)
-            addAll(unmatchedOverlayWrapperSiblings)
-            for (composeIndex in expandedCompose.indices) {
-                val compose = expandedCompose[composeIndex]
-                if (compose.isOverlay && !overlayMatchedCompose[composeIndex]) add(unmatchedComposeStep(compose))
-            }
-            for (figmaIndex in figma.indices) {
-                if (figma[figmaIndex].isOverlay && !overlayMatchedFigma[figmaIndex]) {
-                    add(ChildAlignmentStep.UnmatchedFigma(figma[figmaIndex]))
-                }
-            }
+            addAll(overlays.pairsByComposeIndex.values)
+            addAll(alignSequentialOnly(flowFigma, flowCompose, context))
+            overlays.leftoverSiblings.mapTo(this) { ChildAlignmentStep.UnmatchedFigma(it) }
+            freeCompose.filter { it.isOverlay }.mapTo(this, ::unmatchedComposeStep)
+            freeOverlays.mapTo(this) { ChildAlignmentStep.UnmatchedFigma(it) }
         }
-    }
-
-    /**
-     * Descends through a direction-mismatched `isOverlay` Figma wrapper (such as a vertical
-     * wrapper containing an inner horizontal `AppBar` or bottom bar `Row`) when a direct child
-     * container matches [composeNode]'s direction, carries positive semantic evidence, and strictly
-     * outscores the outer wrapper, or unwraps an undecorated overlay leaf wrapper around a
-     * matching text/leaf sibling. Any other direct siblings inside the wrapper are returned so they
-     * are still reported honestly as unmatched Figma nodes.
-     *
-     * @param figmaOverlay Matched Figma `isOverlay` node.
-     * @param composeNode Matched Compose sibling node.
-     * @param matchHints Design section hints confirming undecorated frames and shadow layers.
-     * @return [ResolvedOverlayPair] naming the final Figma target and any unwrapped leftover siblings.
-     */
-    private fun resolveOverlayPair(
-        figmaOverlay: LayoutNode,
-        composeNode: LayoutNode,
-        matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
-    ): ResolvedOverlayPair {
-        val targetOverlay = if (composeNode.isOverlay) unwrapOverlayScrim(figmaOverlay) else figmaOverlay
-        val effectiveCompose = foldSingleChildComposeContainer(
-            compose = composeNode,
-            figma = targetOverlay,
-            matchHints = matchHints,
-            isTopAppBarSlot = isTopAppBarParent
-        )
-        if (effectiveCompose is TextNode || effectiveCompose is LeafNode) {
-            val unwrapped = unwrapUnstyledFigmaLeafWrapper(
-                figma = targetOverlay,
-                compose = effectiveCompose,
-                matchHints = matchHints,
-                allowOuterOverlay = true
-            )
-            return ResolvedOverlayPair(unwrapped, effectiveCompose, emptyList())
-        }
-        if (targetOverlay !is ContainerNode || effectiveCompose !is ContainerNode) {
-            return ResolvedOverlayPair(targetOverlay, effectiveCompose, emptyList())
-        }
-        val outerDir = compareIrValue(targetOverlay.direction, effectiveCompose.direction)
-        if (outerDir !is IrValueComparison.BothKnown || outerDir.figma == outerDir.compose) {
-            val folded = foldSingleChildFigmaContainer(targetOverlay, effectiveCompose, matchHints)
-            return ResolvedOverlayPair(folded, effectiveCompose, emptyList())
-        }
-
-        val outerScore = scorer.scoreNodePair(targetOverlay, effectiveCompose)
-        var bestChildIndex = -1
-        var bestChildScore = outerScore
-
-        for (index in targetOverlay.children.indices) {
-            val child = targetOverlay.children[index] as? ContainerNode ?: continue
-            val childDir = compareIrValue(child.direction, effectiveCompose.direction)
-            if (childDir !is IrValueComparison.BothKnown || childDir.figma != childDir.compose) continue
-            if (!scorer.hasContainerMatchEvidence(child, effectiveCompose)) continue
-            val childScore = scorer.scoreNodePair(child, effectiveCompose)
-            if (childScore > bestChildScore) {
-                bestChildScore = childScore
-                bestChildIndex = index
-            }
-        }
-
-        if (bestChildIndex < 0) {
-            val folded = foldSingleChildFigmaContainer(targetOverlay, effectiveCompose, matchHints)
-            return ResolvedOverlayPair(folded, effectiveCompose, emptyList())
-        }
-        val matchedChild = targetOverlay.children[bestChildIndex]
-        // Figma can store padding on a single-child overlay wrapper (e.g. Fixed Bottom Bar 1:187 -> 1:188).
-        // Merge it into the child.
-        val target = if (targetOverlay.children.size == 1 && matchedChild is ContainerNode) {
-            matchedChild.copy(padding = targetOverlay.padding.mergeWith(matchedChild.padding, "Overlay wrapper padding is unknown"))
-        } else {
-            matchedChild
-        }
-        val unmatched = targetOverlay.children.filterIndexed { index, _ -> index != bestChildIndex }
-        return ResolvedOverlayPair(targetFigma = target, targetCompose = effectiveCompose, unmatchedSiblings = unmatched)
-    }
-
-    /**
-     * Expands [ChoiceNode]s against the full Auto Layout container (including overlays) using
-     * per-sibling position-independent branch scoring so large flow subtrees cannot starve
-     * smaller overlays.
-     *
-     * @param figma Visible direct children of the Figma container.
-     * @param visualCompose Compose children with non-visual residual `Spacer` leaves removed.
-     * @return Expanded Compose siblings with container-level [ChoiceNode]s resolved.
-     */
-    private fun expandChoicesForOverlayContainer(
-        figma: List<LayoutNode>,
-        visualCompose: List<LayoutNode>
-    ): List<LayoutNode> {
-        val expanded = mutableListOf<LayoutNode>()
-        val queue = ArrayDeque(visualCompose)
-        var expansions = 0
-        while (queue.isNotEmpty()) {
-            val head = queue.removeFirst()
-            if (head is ChoiceNode && expansions < MAX_OVERLAY_CHOICE_EXPANSIONS) {
-                expansions++
-                val branch = choiceSelector.selectInUnorderedOrOverlayContainer(head, figma)
-                val branchNodes = filterVisualComposeNodes(branch.nodes)
-                for (i in branchNodes.indices.reversed()) {
-                    queue.addFirst(branchNodes[i])
-                }
-            } else {
-                expanded.add(head)
-            }
-        }
-        return expanded
-    }
-
-    /**
-     * Collects candidate matches between `isOverlay` Figma children and Compose siblings, sorted
-     * deterministically by highest similarity score, then Compose index, then Figma index.
-     * Excludes candidates where a Compose sibling matches a non-overlay Figma sibling strictly better.
-     *
-     * @param figma Visible children from the Figma parent container.
-     * @param compose Expanded visual Compose siblings inside the container.
-     * @return Sorted list of qualifying overlay pairing candidates.
-     */
-    private fun collectOverlayCandidates(
-        figma: List<LayoutNode>,
-        compose: List<LayoutNode>,
-        matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
-    ): List<OverlayPairCandidate> {
-        val candidates = mutableListOf<OverlayPairCandidate>()
-        for (composeIndex in compose.indices) {
-            val composeNode = compose[composeIndex]
-            // A Compose overlay cannot pair with a flow sibling, so no flow sibling competes for it.
-            val bestNonOverlayScore = if (composeNode.isOverlay) 0 else figma.maxOfOrNull { other ->
-                if (other.isOverlay) 0 else scoreOverlayCandidate(other, composeNode, matchHints, isTopAppBarParent)
-            } ?: 0
-            for (figmaIndex in figma.indices) {
-                val figmaOverlay = figma[figmaIndex]
-                if (!figmaOverlay.isOverlay) continue
-                val score = scoreOverlayCandidate(figmaOverlay, composeNode, matchHints, isTopAppBarParent)
-                // Do not let an overlay steal a Compose sibling that matches a non-overlay Figma sibling strictly better.
-                if (score > 0 && score >= bestNonOverlayScore) {
-                    candidates.add(OverlayPairCandidate(figmaIndex, composeIndex, score))
-                }
-            }
-        }
-        candidates.sortWith(
-            compareByDescending<OverlayPairCandidate> { it.score }
-                .thenBy { it.composeIndex }
-                .thenBy { it.figmaIndex }
-        )
-        return candidates
-    }
-
-    /**
-     * Scores a candidate Figma node (overlay or flow baseline) against [composeNode], unwrapping
-     * unstyled single-child overlay leaf wrappers and folding structural Compose/Figma containers first.
-     *
-     * @param figmaNode Candidate Figma node.
-     * @param composeNode Target Compose sibling node.
-     * @param matchHints Design section hints confirming undecorated frames and shadow layers.
-     * @param isTopAppBarParent Whether the enclosing Compose parent is a Material 3 top app bar.
-     * @return Positive similarity score for matching, or `0` when incompatible.
-     */
-    private fun scoreOverlayCandidate(
-        figmaNode: LayoutNode,
-        composeNode: LayoutNode,
-        matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
-    ): Int {
-        val effectiveCompose = foldSingleChildComposeContainer(
-            compose = composeNode,
-            figma = figmaNode,
-            matchHints = matchHints,
-            isTopAppBarSlot = isTopAppBarParent
-        )
-        val effectiveFigma = resolveOverlayEffectiveFigma(figmaNode, effectiveCompose, matchHints)
-        val unorderedScore = scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose)
-        if (unorderedScore > 0) return unorderedScore
-        if (effectiveFigma is ContainerNode && effectiveCompose is ContainerNode) {
-            val evidence = scorer.compareSiblings(effectiveFigma, effectiveCompose, matchHints.compose)
-            if (evidence != SiblingMatchEvidence.INCOMPATIBLE_TYPES &&
-                evidence != SiblingMatchEvidence.SEMANTIC_CONFLICT &&
-                scorer.hasContainerMatchEvidence(effectiveFigma, effectiveCompose)
-            ) {
-                return scorer.scoreNodePair(effectiveFigma, effectiveCompose)
-            }
-        }
-        return 0
-    }
-
-    /**
-     * Unwraps undecorated leaf/text wrappers (permitting an `isOverlay` outer shell) or folds
-     * single-child structural containers before overlay scoring.
-     *
-     * @param figmaNode Candidate Figma node.
-     * @param composeNode Target Compose sibling node.
-     * @param matchHints Design section hints confirming undecorated frames.
-     * @return Effective Figma node for similarity scoring.
-     */
-    private fun resolveOverlayEffectiveFigma(
-        figmaNode: LayoutNode,
-        composeNode: LayoutNode,
-        matchHints: LayoutMatchHints
-    ): LayoutNode {
-        val unwrapped = if (composeNode.isOverlay) unwrapOverlayScrim(figmaNode) else figmaNode
-        return when (composeNode) {
-            is TextNode, is LeafNode -> unwrapUnstyledFigmaLeafWrapper(
-                figma = unwrapped,
-                compose = composeNode,
-                matchHints = matchHints,
-                allowOuterOverlay = unwrapped.isOverlay
-            )
-            is ContainerNode -> foldSingleChildFigmaContainer(unwrapped, composeNode, matchHints)
-            else -> unwrapped
-        }
-    }
-
-    /**
-     * Unwraps a translucent scrim overlay container (such as a semi-transparent modal backdrop
-     * wrapping a single dialog, sheet, or drawer card) to its inner [ContainerNode] child.
-     */
-    private fun unwrapOverlayScrim(node: LayoutNode): LayoutNode {
-        val container = node as? ContainerNode ?: return node
-        if (!container.isOverlay || container.children.size != 1) return node
-        val child = container.children.single() as? ContainerNode ?: return node
-        val fill = container.style.background.knownValue() as? BackgroundStyle.Solid ?: return node
-        if (!isTranslucentSolid(fill)) return node
-        if (container.style.border.knownValue() != null) return node
-        val radius = container.style.cornerRadius.knownValue()
-        if (radius != null && !radius.isZero) return node
-        return child.copy(isOverlay = true)
-    }
-
-    /** Returns `true` when [fill] has an opacity strictly between 0 and 1. */
-    private fun isTranslucentSolid(fill: BackgroundStyle.Solid): Boolean {
-        val overrideAlpha = fill.alphaOverride.knownValue()
-        if (overrideAlpha != null && overrideAlpha > 0f && overrideAlpha < 1f) return true
-        val hex = fill.color.hexValue.knownValue()?.removePrefix("#") ?: return false
-        if (hex.length != ARGB_HEX_LENGTH) return false
-        val alphaByte = hex.substring(0, 2).toIntOrNull(16) ?: return false
-        return alphaByte in 1 until OPAQUE_ALPHA_BYTE
     }
 
     /**
@@ -394,8 +113,7 @@ internal class SequentialChildAligner(
     private fun alignSequentialOnly(
         figma: List<LayoutNode>,
         visualCompose: List<LayoutNode>,
-        matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
+        context: SiblingContext
     ): List<ChildAlignmentStep> {
         val steps = mutableListOf<ChildAlignmentStep>()
         val compose = ComposeSiblings(visualCompose)
@@ -410,7 +128,7 @@ internal class SequentialChildAligner(
                         choice = head,
                         followingCompose = compose.leadingNodes(ChoiceBranchSelector.LOOKAHEAD_SIBLING_WINDOW),
                         remainingFigma = figma.subList(figmaIndex, figma.size),
-                        hints = matchHints.compose
+                        hints = context.matchHints.compose
                     )
                     compose.prepend(filterVisualComposeNodes(selectedBranch.nodes))
                 }
@@ -423,14 +141,14 @@ internal class SequentialChildAligner(
                         remainingFigma = figma.subList(figmaIndex, figma.size),
                         requiredTrailingSlots = compose.reservedFigmaSlots,
                         nextRequiredSibling = compose.firstRequiredOrNull(),
-                        matchHints = matchHints,
+                        matchHints = context.matchHints,
                         nextOptionalSibling = compose.firstOrNull()?.takeIf { it.isOptional }
                     )
                     steps.add(ChildAlignmentStep.MatchedRepeat(head, match.matchedGroups))
                     figmaIndex += match.consumedFigmaCount
                 }
 
-                else -> figmaIndex += alignSingleNode(figma, figmaIndex, compose, head, steps, matchHints, isTopAppBarParent)
+                else -> figmaIndex += alignSingleNode(figma, figmaIndex, compose, head, steps, context)
             }
         }
 
@@ -438,104 +156,7 @@ internal class SequentialChildAligner(
         for (index in figmaIndex until figma.size) {
             steps.add(ChildAlignmentStep.UnmatchedFigma(figma[index]))
         }
-        return pairLoneGapContainers(steps)
-    }
-
-    /**
-     * Pairs the only design container and the only Compose container left between the same two
-     * paired neighbours, or between a paired neighbour and the start or end of the list.
-     *
-     * Example: a design `[Top app bar, Content, Bottom bar]` against Compose
-     * `[TopAppBar, LazyColumn, Row]`. The bars pair, but `Content` and `LazyColumn` were both left
-     * over because their child counts differ. They hold the same place, so they are compared.
-     *
-     * The pair is kept apart when both directions are known and differ, or when both sides show
-     * known texts and share none. Optional Compose children skipped in the gap do not count.
-     *
-     * @param steps Steps from in-order alignment.
-     * @return [steps] with each such leftover pair replaced by one [ChildAlignmentStep.MatchedPair].
-     */
-    private fun pairLoneGapContainers(steps: List<ChildAlignmentStep>): List<ChildAlignmentStep> {
-        if (steps.none(::isAnchorStep)) return steps
-        val result = steps.toMutableList()
-        var start = 0
-        while (start < result.size) {
-            var end = start
-            while (end < result.size && !isAnchorStep(result[end])) end++
-            val gap = start until end
-            val figmaAt = gap.filter { result[it] is ChildAlignmentStep.UnmatchedFigma }
-            val composeAt = gap.filter { result[it] is ChildAlignmentStep.UnmatchedCompose }
-            if (figmaAt.size == 1 && composeAt.size == 1) {
-                val figma = (result[figmaAt.single()] as ChildAlignmentStep.UnmatchedFigma).figma
-                val compose = (result[composeAt.single()] as ChildAlignmentStep.UnmatchedCompose).compose
-                if (canPairGapContainers(figma, compose)) {
-                    result[figmaAt.single()] = ChildAlignmentStep.MatchedPair(figma, compose)
-                    result.removeAt(composeAt.single())
-                    end--
-                }
-            }
-            start = end + 1
-        }
-        return result
-    }
-
-    /** Returns `true` for a step that pairs design and Compose nodes, which bounds a gap. */
-    private fun isAnchorStep(step: ChildAlignmentStep): Boolean = when (step) {
-        is ChildAlignmentStep.UnmatchedFigma,
-        is ChildAlignmentStep.UnmatchedCompose,
-        is ChildAlignmentStep.SkippedOptionalCompose -> false
-        else -> true
-    }
-
-    /**
-     * Returns `true` when two leftover containers in the same gap have no direction or text
-     * conflict, e.g. a vertical `Content` frame and a vertical `LazyColumn` whose texts are all
-     * runtime values. The child counts must also fit: within [MAX_GENERIC_CONTAINER_CHILD_DELTA],
-     * or open because Compose builds the children in a loop, directly or inside an `if` or `when`
-     * branch, e.g. `LazyColumn { when (state) { is Loaded -> items(list) { ... } } }`.
-     */
-    private fun canPairGapContainers(figma: LayoutNode, compose: LayoutNode): Boolean {
-        if (figma !is ContainerNode || compose !is ContainerNode) return false
-        val figmaDirection = figma.direction.knownValue()
-        val composeDirection = compose.direction.knownValue()
-        if (figmaDirection != null && composeDirection != null && figmaDirection != composeDirection) return false
-        if (!hasOpenChildCount(compose) &&
-            abs(figma.children.size - compose.children.size) > MAX_GENERIC_CONTAINER_CHILD_DELTA
-        ) return false
-        // Only texts Compose always shows can conflict. A text in an `if`/`when` branch, such as
-        // `if (count == 1) Text("1 item") else Text("$count items")`, is shown in some states only.
-        val figmaTexts = scorer.collectSubtreeSignals(listOf(figma)).texts
-        val composeTexts = collectAlwaysShownTexts(compose)
-        return figmaTexts.isEmpty() || composeTexts.isEmpty() || composeTexts.any { it in figmaTexts }
-    }
-
-    /**
-     * Collects the literal texts in [root] that are shown in every state: texts inside `if`/`when`
-     * branches and runtime texts such as `Text(item.name)` are left out. The texts are trimmed and
-     * lower-cased like [NodeSimilarityScorer.collectSubtreeSignals] does.
-     */
-    private fun collectAlwaysShownTexts(root: ContainerNode): Set<String> {
-        val texts = LinkedHashSet<String>()
-        val pending = ArrayDeque<Pair<LayoutNode, Int>>()
-        pending.addLast(root to 0)
-        while (pending.isNotEmpty() && texts.size < MAX_GAP_TEXTS) {
-            val (node, depth) = pending.removeFirst()
-            when (node) {
-                is TextNode -> if (node.text.isNotBlank() &&
-                    node.textSourceKind != TextSourceKind.EXPRESSION &&
-                    node.textSourceKind != TextSourceKind.RESOURCE_REFERENCE
-                ) texts.add(node.text.trim().lowercase(Locale.ROOT))
-                is ContainerNode -> if (depth < MAX_GAP_TEXT_DEPTH) node.children.forEach { pending.addLast(it to depth + 1) }
-                is RepeatNode -> if (depth < MAX_GAP_TEXT_DEPTH) node.nodes.forEach { pending.addLast(it to depth + 1) }
-                is ChoiceNode, is LeafNode -> Unit
-            }
-        }
-        return texts
-    }
-
-    /** Returns `true` when [compose] has a loop as a child, or as a child of one of its `if`/`when` branches. */
-    private fun hasOpenChildCount(compose: ContainerNode): Boolean = compose.children.any { child ->
-        child is RepeatNode || (child is ChoiceNode && child.branches.any { branch -> branch.nodes.any { it is RepeatNode } })
+        return pairGapContainers(steps)
     }
 
     /**
@@ -548,8 +169,7 @@ internal class SequentialChildAligner(
         compose: ComposeSiblings,
         composeNode: LayoutNode,
         steps: MutableList<ChildAlignmentStep>,
-        matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
+        context: SiblingContext
     ): Int {
         val figmaNode = figma.getOrNull(figmaIndex)
         if (figmaNode == null) {
@@ -557,7 +177,7 @@ internal class SequentialChildAligner(
             return 0
         }
         // A plain `Column { Header(); Pager() }` can group what the design lays out as two siblings.
-        val spreadChildren = childrenSpreadOverSiblings(figma, figmaIndex, composeNode, compose.nextOrNull(), matchHints, isTopAppBarParent)
+        val spreadChildren = childrenSpreadOverSiblings(figma, figmaIndex, composeNode, compose.nextOrNull(), context)
         if (spreadChildren != null) {
             compose.removeFirst()
             compose.prepend(spreadChildren)
@@ -566,17 +186,17 @@ internal class SequentialChildAligner(
 
         val nextFigma = figma.getOrNull(figmaIndex + 1)
         val nextCompose = compose.nextOrNull()
-        val (effectiveFigma, effectiveCompose) = prepareCandidatePair(figmaNode, composeNode, matchHints, isTopAppBarParent)
-        val currentMatch = comparePreparedSiblings(effectiveFigma, effectiveCompose, matchHints)
-        val matchAfterSkippingCompose = compareCandidates(figmaNode, nextCompose, matchHints, isTopAppBarParent)
-        val matchAfterSkippingFigma = compareCandidates(nextFigma, composeNode, matchHints, isTopAppBarParent)
+        val (effectiveFigma, effectiveCompose) = context.foldPair(figmaNode, composeNode)
+        val currentMatch = comparePreparedSiblings(effectiveFigma, effectiveCompose, context.matchHints)
+        val matchAfterSkippingCompose = compareCandidates(figmaNode, nextCompose, context)
+        val matchAfterSkippingFigma = compareCandidates(nextFigma, composeNode, context)
 
         // A fixed template ending can anchor the next pair across two different leading elements.
         if (currentMatch == SiblingMatchEvidence.INCOMPATIBLE_TYPES && nextCompose is TextNode &&
             !matchAfterSkippingCompose.hasSemanticMatch && !matchAfterSkippingFigma.hasSemanticMatch &&
-            compareCandidates(nextFigma, nextCompose, matchHints, isTopAppBarParent) == SiblingMatchEvidence.TEMPLATE_SUFFIX_MATCH
+            compareCandidates(nextFigma, nextCompose, context) == SiblingMatchEvidence.TEMPLATE_SUFFIX_MATCH
         ) {
-            val unmatchedFigma = unwrapUnstyledFigmaLeafWrapper(figmaNode, nextCompose, matchHints)
+            val unmatchedFigma = unwrapUnstyledFigmaLeafWrapper(figmaNode, nextCompose, context.matchHints)
             steps.add(ChildAlignmentStep.UnmatchedFigma(unmatchedFigma))
             steps.add(unmatchedComposeStep(compose.removeFirst()))
             return 1
@@ -600,7 +220,7 @@ internal class SequentialChildAligner(
         if (isBetterNeighbor(matchAfterSkippingCompose, currentMatch, matchAfterSkippingFigma) ||
             yieldsSlotToRequiredSibling ||
             (effectiveCompose.isOptional && !currentMatch.isCompatibleWithoutConflict &&
-                !isCompatibleGenericOptionalContainer(effectiveFigma, effectiveCompose, currentMatch, matchHints))
+                !isCompatibleGenericOptionalContainer(effectiveFigma, effectiveCompose, currentMatch, context.matchHints))
         ) {
             steps.add(unmatchedComposeStep(effectiveCompose))
             return 0
@@ -613,8 +233,7 @@ internal class SequentialChildAligner(
             match = currentMatch,
             nextFigma = nextFigma,
             nextCompose = nextCompose,
-            matchHints = matchHints,
-            isTopAppBarParent = isTopAppBarParent
+            context = context
         )
         return 1
     }
@@ -639,8 +258,7 @@ internal class SequentialChildAligner(
      * @param figmaIndex Index of the design sibling the container would pair with.
      * @param composeNode Compose node at the head of the queue.
      * @param nextCompose Compose sibling after [composeNode], if any.
-     * @param matchHints Hints used to fold wrappers.
-     * @param isTopAppBarParent Whether the parent is a top app bar.
+     * @param context Hints and parent information.
      * @return The children to align in place of [composeNode], or `null` to keep the container whole.
      */
     private fun childrenSpreadOverSiblings(
@@ -648,8 +266,7 @@ internal class SequentialChildAligner(
         figmaIndex: Int,
         composeNode: LayoutNode,
         nextCompose: LayoutNode?,
-        matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
+        context: SiblingContext
     ): List<LayoutNode>? {
         if (composeNode !is ContainerNode || composeNode.role != ContainerRole.LAYOUT) return null
         if (!composeNode.style.drawsNothing || composeNode.isOverlayOrScrollable) return null
@@ -661,8 +278,8 @@ internal class SequentialChildAligner(
 
         var childrenScore = 0
         for ((offset, child) in children.withIndex()) {
-            val (design, compose) = prepareCandidatePair(figma[figmaIndex + offset], child, matchHints, isTopAppBarParent)
-            val evidence = comparePreparedSiblings(design, compose, matchHints)
+            val (design, compose) = context.foldPair(figma[figmaIndex + offset], child)
+            val evidence = comparePreparedSiblings(design, compose, context.matchHints)
             if (evidence == SiblingMatchEvidence.INCOMPATIBLE_TYPES) return null
             if (design is ContainerNode && compose is ContainerNode &&
                 isUnmatchedContainerConflict(design, compose, evidence)
@@ -673,15 +290,15 @@ internal class SequentialChildAligner(
             childrenScore += childScore
             // The next Compose sibling may be the real partner of a later design sibling.
             if (offset > 0 && nextCompose != null) {
-                val (nextDesign, next) = prepareCandidatePair(figma[figmaIndex + offset], nextCompose, matchHints, isTopAppBarParent)
-                if (comparePreparedSiblings(nextDesign, next, matchHints).isCompatibleWithoutConflict &&
+                val (nextDesign, next) = context.foldPair(figma[figmaIndex + offset], nextCompose)
+                if (comparePreparedSiblings(nextDesign, next, context.matchHints).isCompatibleWithoutConflict &&
                     scorer.scoreNodePair(nextDesign, next) >= childScore
                 ) {
                     return null
                 }
             }
         }
-        val (design, whole) = prepareCandidatePair(figma[figmaIndex], composeNode, matchHints, isTopAppBarParent)
+        val (design, whole) = context.foldPair(figma[figmaIndex], composeNode)
         if (childrenScore <= scorer.scoreNodePair(design, whole)) return null
         if (!hasPadding) return children
         return children.mapIndexed { index, child ->
@@ -748,10 +365,10 @@ internal class SequentialChildAligner(
         if (figma !is ContainerNode || compose !is ContainerNode) return false
         if (compose.name.isNullOrBlank() || compose.role !in GENERIC_AND_SURFACE_ROLES) return false
         if (isUnmatchedContainerConflict(figma, compose, match)) return false
-        val figmaTexts = scorer.collectSubtreeSignals(listOf(figma)).texts
-        val composeTexts = scorer.collectSubtreeSignals(listOf(compose)).texts
+        val figmaTexts = collectSubtreeSignals(listOf(figma)).texts
+        val composeTexts = collectSubtreeSignals(listOf(compose)).texts
         if (figmaTexts.isNotEmpty() && composeTexts.isNotEmpty() &&
-            scorer.countSharedKnownTexts(figma, compose) == 0
+            countSharedKnownTexts(figma, compose) == 0
         ) {
             return false
         }
@@ -760,7 +377,7 @@ internal class SequentialChildAligner(
             val composeChild = composeChildren.single()
             if (composeChild is LeafNode) {
                 val figmaChild = unwrapUnstyledFigmaLeafWrapper(figma.children.single(), composeChild, matchHints)
-                if (figmaChild is LeafNode && !scorer.isStructurallyCompatible(figmaChild, composeChild)) {
+                if (figmaChild is LeafNode && !isStructurallyCompatible(figmaChild, composeChild)) {
                     return false
                 }
             }
@@ -779,8 +396,7 @@ internal class SequentialChildAligner(
         match: SiblingMatchEvidence,
         nextFigma: LayoutNode?,
         nextCompose: LayoutNode?,
-        matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
+        context: SiblingContext
     ) {
         if (figma is ContainerNode && compose is ContainerNode) {
             // Incompatible or semantically conflicting containers without overlap must not descend together.
@@ -795,7 +411,7 @@ internal class SequentialChildAligner(
             match != SiblingMatchEvidence.INCOMPATIBLE_TYPES ->
                 steps.add(ChildAlignmentStep.MatchedPair(figma, compose))
             (nextFigma == null && nextCompose == null) ||
-                compareCandidates(nextFigma, nextCompose, matchHints, isTopAppBarParent).isCompatibleWithoutConflict ->
+                compareCandidates(nextFigma, nextCompose, context).isCompatibleWithoutConflict ->
                 steps.add(ChildAlignmentStep.TypeMismatch(figma, compose))
             else -> {
                 steps.add(ChildAlignmentStep.UnmatchedFigma(figma))
@@ -821,18 +437,13 @@ internal class SequentialChildAligner(
         match: SiblingMatchEvidence
     ): Boolean {
         if (match != SiblingMatchEvidence.SEMANTIC_CONFLICT) return false
-        if (scorer.hasContainerMatchEvidence(figma, compose)) return false
-        if (compose.role in LAZY_ROLES) {
-            val hasRepeat = compose.children.any { it is RepeatNode }
-            return !hasRepeat && abs(figma.children.size - compose.children.size) > MAX_GENERIC_CONTAINER_CHILD_DELTA
-        }
-        // Material surfaces (Card/Surface/IconButton) carry no layer name of their own, like Row/Box.
-        if (compose.role !in GENERIC_AND_SURFACE_ROLES) return true
+        if (hasContainerMatchEvidence(figma, compose)) return false
+        // Material surfaces (Card/Surface/IconButton) and lazy lists carry no layer name of their own, like Row/Box.
+        if (compose.role !in GENERIC_AND_SURFACE_ROLES && compose.role !in LAZY_ROLES) return true
         // A loop such as `Row { repeat(totalSteps) { Box(...) } }` emits any number of children, so its
-        // single RepeatNode cannot be compared by child count. The repeat matcher checks the items instead.
-        if (compose.children.any { it is RepeatNode }) return false
-        // Generic Compose containers (e.g. Row) can still pair if their child counts are close.
-        return abs(figma.children.size - compose.children.size) > MAX_GENERIC_CONTAINER_CHILD_DELTA
+        // children cannot be compared by count. The repeat matcher checks the items instead.
+        // A loop inside a branch is weaker evidence, so [pairGapContainers] pairs those lists afterwards.
+        return compose.children.none { it is RepeatNode } && !hasSimilarChildCount(figma, compose)
     }
 
     /**
@@ -841,12 +452,11 @@ internal class SequentialChildAligner(
     private fun compareCandidates(
         figma: LayoutNode?,
         compose: LayoutNode?,
-        matchHints: LayoutMatchHints,
-        isTopAppBarParent: Boolean
+        context: SiblingContext
     ): SiblingMatchEvidence {
         if (figma == null || compose == null) return SiblingMatchEvidence.INCOMPATIBLE_TYPES
-        val pair = prepareCandidatePair(figma, compose, matchHints, isTopAppBarParent)
-        return comparePreparedSiblings(pair.figma, pair.compose, matchHints)
+        val pair = context.foldPair(figma, compose)
+        return comparePreparedSiblings(pair.figma, pair.compose, context.matchHints)
     }
 
     /** Retains a pair with different directions when its ordered content identifies the same component. */
@@ -855,7 +465,7 @@ internal class SequentialChildAligner(
         compose: LayoutNode,
         hints: LayoutMatchHints
     ): SiblingMatchEvidence {
-        val evidence = scorer.compareSiblings(figma, compose, hints.compose)
+        val evidence = compareSiblings(figma, compose, hints.compose)
         if (evidence != SiblingMatchEvidence.INCOMPATIBLE_TYPES) return evidence
         if (figma !is ContainerNode || compose !is ContainerNode) return evidence
         if (matchesContentAcrossDirections(figma, compose, hints)) return SiblingMatchEvidence.ORDERED_CONTENT_MATCH
@@ -878,11 +488,11 @@ internal class SequentialChildAligner(
         for (index in designChildren.indices) {
             val actual = composeChildren[index]
             val expected = unwrapUnstyledFigmaLeafWrapper(designChildren[index], actual, hints)
-            if (expected is TextNode && actual is TextNode && scorer.hasSharedTemplatePrefix(expected, actual, hints.compose)) {
+            if (expected is TextNode && actual is TextNode && hasSharedTemplatePrefix(expected, actual, hints.compose)) {
                 matchesLabel = true
-            } else if (expected is LeafNode && actual is LeafNode && scorer.isStructurallyCompatible(expected, actual)) {
+            } else if (expected is LeafNode && actual is LeafNode && isStructurallyCompatible(expected, actual)) {
                 matchesGraphic = true
-            } else if (!scorer.compareSiblings(expected, actual, hints.compose).isCompatibleWithoutConflict) return false
+            } else if (!compareSiblings(expected, actual, hints.compose).isCompatibleWithoutConflict) return false
         }
         return matchesLabel && matchesGraphic
     }
@@ -937,7 +547,7 @@ internal class SequentialChildAligner(
                 val node = iterator.previous()
                 pending.addFirst(node)
                 if (!node.isOptional) {
-                    val slots = RepeatNodeMatcher.minimumRequiredSlots(node)
+                    val slots = ChildCountRange.of(node).min
                     required.addFirst(RequiredSibling(node, slots))
                     reservedFigmaSlots += slots
                 }
@@ -959,33 +569,9 @@ internal class SequentialChildAligner(
         private data class RequiredSibling(val node: LayoutNode, val slots: Long)
     }
 
-    /**
-     * A possible overlay pair with its similarity score.
-     */
-    private data class OverlayPairCandidate(
-        val figmaIndex: Int,
-        val composeIndex: Int,
-        val score: Int
-    )
-
-    /**
-     * The chosen overlay pair and the siblings left unmatched.
-     */
-    private data class ResolvedOverlayPair(
-        val targetFigma: LayoutNode,
-        val targetCompose: LayoutNode,
-        val unmatchedSiblings: List<LayoutNode>
-    )
-
     private companion object {
-        private const val MAX_GENERIC_CONTAINER_CHILD_DELTA: Int = 2
-        /** Depth and count limits for the always-shown texts read in a gap container. */
-        private const val MAX_GAP_TEXT_DEPTH: Int = 8
-        private const val MAX_GAP_TEXTS: Int = 32
         private const val MAX_DIRECTION_MATCH_CHILDREN: Int = 4
         private const val MAX_OVERLAY_CHOICE_EXPANSIONS: Int = 32
-        private const val ARGB_HEX_LENGTH: Int = 8
-        private const val OPAQUE_ALPHA_BYTE: Int = 0xFF
 
         /** Roles of containers that carry no layer name of their own, such as a row, card or icon button. */
         private val GENERIC_AND_SURFACE_ROLES: Set<ContainerRole> =

@@ -15,14 +15,12 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
-import alanna.core.ir.TextSourceKind
 import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
 import alanna.diff.engine.DesignSectionGrouping.AMBIGUOUS
 import alanna.diff.engine.DesignSectionGrouping.MAX_DEPTH
 import alanna.diff.engine.DesignSectionGrouping.groupPlaced
 import java.util.IdentityHashMap
-import java.util.Locale
 
 /**
  * A run of loose design layers grouped into one comparison-only section for a Compose container.
@@ -41,6 +39,39 @@ internal data class DesignSection(
     val composeIndex: Int,
     val bounds: DesignBounds?
 )
+
+/**
+ * Builds the comparison-only container for a run of loose design [layers]. A loose run has no padding,
+ * alignment or size of its own, so those values are unknown and are not compared.
+ *
+ * @param layers Original design layers in the run. The section is named after the first and the last one,
+ *   e.g. "Picture – Body text".
+ * @param direction Direction in which the layers follow each other.
+ * @param spacing Measured gaps between the layers.
+ * @param children Children of the section, when some of the layers are gathered in sections of their own.
+ * @return The section container.
+ */
+internal fun looseLayerSection(
+    layers: List<LayoutNode>,
+    direction: IrValue<LayoutDirection>,
+    spacing: IrValue<Spacing>,
+    children: List<LayoutNode> = layers
+): ContainerNode {
+    val unknownSize = IrValue.Unknown("A section of loose layers has no own size")
+    val unknownAlignment = IrValue.Unknown("A section of loose layers has no own alignment")
+    return ContainerNode(
+        direction = direction,
+        name = "${layers.first().name ?: "Layer"} – ${layers.last().name ?: "Layer"}",
+        spacing = spacing,
+        padding = UNMEASURED_SECTION_PADDING,
+        alignment = Alignment(primary = unknownAlignment, counter = unknownAlignment),
+        constraints = SizingConstraints(horizontal = unknownSize, vertical = unknownSize),
+        children = children
+    )
+}
+
+/** Padding of a section of loose layers, which cannot be measured. */
+private val UNMEASURED_SECTION_PADDING = IrValue.Unknown("A section of loose layers has no own padding")
 
 /**
  * Groups loose layers of a design frame without Auto Layout into sections that match Compose containers.
@@ -341,27 +372,8 @@ internal object DesignSectionGrouping {
             }
         }
         val spacing: IrValue<Spacing> = if (stacked) IrValue.Known(Spacing.Variable(gaps)) else IrValue.Absent
-        val unknownSize = IrValue.Unknown("A section of loose layers has no own size")
-        val section = ContainerNode(
-            direction = direction,
-            // Named after its first and last design layer, e.g. "Picture – Body text".
-            name = "${members.first().node.name ?: "Layer"} – ${members.last().node.name ?: "Layer"}",
-            spacing = spacing,
-            padding = IrValue.Unknown("A section of loose layers has no own padding"),
-            alignment = Alignment(
-                primary = IrValue.Unknown("A section of loose layers has no own alignment"),
-                counter = IrValue.Unknown("A section of loose layers has no own alignment")
-            ),
-            constraints = SizingConstraints(horizontal = unknownSize, vertical = unknownSize),
-            children = children.map { it.node }
-        )
-        val union = DesignBounds(
-            left = bounds.minOf { it.left },
-            top = bounds.minOf { it.top },
-            right = bounds.maxOf { it.right },
-            bottom = bounds.maxOf { it.bottom }
-        )
-        return Placed(section, union)
+        val section = looseLayerSection(members.map { it.node }, direction, spacing, children.map { it.node })
+        return Placed(section, DesignBounds.enclosing(bounds))
     }
 
     /**
@@ -401,11 +413,10 @@ internal object DesignSectionGrouping {
         if (inset < 0f) return null
         gaps[index - 1] = composeGap
         val node = section.node as? ContainerNode ?: return null
-        val unmeasured = IrValue.Unknown("A section of loose layers has no own padding")
         val sectionPadding = PaddingValues(topDp = inset)
-            .withContribution(PaddingEdge.START, unmeasured)
-            .withContribution(PaddingEdge.END, unmeasured)
-            .withContribution(PaddingEdge.BOTTOM, unmeasured)
+            .withContribution(PaddingEdge.START, UNMEASURED_SECTION_PADDING)
+            .withContribution(PaddingEdge.END, UNMEASURED_SECTION_PADDING)
+            .withContribution(PaddingEdge.BOTTOM, UNMEASURED_SECTION_PADDING)
         return Placed(node.copy(padding = IrValue.Known(sectionPadding)), section.bounds)
     }
 
@@ -434,9 +445,7 @@ internal object DesignSectionGrouping {
      */
     private fun collectComposeAnchors(node: LayoutNode): List<String> = buildList {
         visit(node, IdentityHashMap()) { child ->
-            if (child is TextNode && child.textSourceKind != TextSourceKind.EXPRESSION &&
-                child.textSourceKind != TextSourceKind.RESOURCE_REFERENCE
-            ) normalize(child.text)?.let(::add)
+            if (child is TextNode && hasKnownText(child)) normalize(child.text)?.let(::add)
         }
     }
 
@@ -454,9 +463,8 @@ internal object DesignSectionGrouping {
 
     /** Trims and lowercases a text and folds inner whitespace, or returns `null` for blank text. */
     private fun normalize(text: String): String? =
-        text.trim().replace(WHITESPACE, " ").lowercase(Locale.ROOT).takeIf { it.isNotEmpty() }
+        text.matchKey().takeIf { it.isNotEmpty() }
 
-    private val WHITESPACE = Regex("\\s+")
     private const val AMBIGUOUS = -1
     private const val MIN_ANCHORS = 2
     private const val MAX_DEPTH = 2

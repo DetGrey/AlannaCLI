@@ -171,7 +171,7 @@ class SequentialChildAlignmentStrategy(
         figmaChildren: List<LayoutNode>,
         composeChildren: List<LayoutNode>
     ): List<ChildAlignmentStep> =
-        sequentialAligner.align(figmaChildren, filterVisualComposeNodes(composeChildren))
+        sequentialAligner.align(figmaChildren, filterVisualComposeNodes(composeChildren), SiblingContext(LayoutMatchHints()))
 
     /**
      * Selects sequential alignment for Auto Layout containers and deterministic unordered best-match
@@ -209,11 +209,12 @@ class SequentialChildAlignmentStrategy(
         composeDirection: IrValue<LayoutDirection>
     ): ChildAlignmentResult {
         val visualCompose = filterVisualComposeNodes(composeChildren)
+        val context = SiblingContext(matchHints, isTopAppBarParent)
         return when (figmaDirection) {
             is IrValue.Unknown ->
-                unorderedAligner.align(figmaChildren, visualCompose, matchHints, isTopAppBarParent, composeDirection)
+                unorderedAligner.align(figmaChildren, visualCompose, context, composeDirection)
             is IrValue.Known, IrValue.Absent -> ChildAlignmentResult(
-                sequentialAligner.align(figmaChildren, visualCompose, matchHints, isTopAppBarParent)
+                sequentialAligner.align(figmaChildren, visualCompose, context)
             )
         }
     }

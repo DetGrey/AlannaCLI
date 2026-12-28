@@ -18,6 +18,7 @@ import alanna.core.ir.TextSourceKind
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -655,5 +656,63 @@ class ChoiceBranchSelectorTest {
         )
 
         assertEquals(isKept, selected.nodes.isNotEmpty())
+    }
+
+    /**
+     * Verifies that nested choices are replaced in source order, and that choices above the limit are kept.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = [0, 1, 2, 3])
+    fun `replaces choices in source order up to the limit`(maxExpansions: Int) {
+        val first = text("First")
+        val second = text("Second")
+        val last = text("Last")
+        val inner = ChoiceNode(listOf(ChoiceBranch(listOf(second))))
+        val outer = ChoiceNode(listOf(ChoiceBranch(listOf(first, inner))))
+        val trailing = ChoiceNode(listOf(ChoiceBranch(listOf(last))))
+        val expected = listOf(
+            listOf(outer, trailing),
+            listOf(first, inner, trailing),
+            listOf(first, second, trailing),
+            listOf(first, second, last)
+        )
+
+        val expanded = selector.expandInUnorderedOrOverlayContainer(
+            visualCompose = listOf(outer, trailing),
+            figma = listOf(first, second, last),
+            maxExpansions = maxExpansions
+        )
+
+        assertEquals(expected[maxExpansions], expanded)
+    }
+
+    /**
+     * Verifies that a line break or repeated space in the design does not hide the branch with the same words,
+     * while other words still leave the first branch.
+     */
+    @ParameterizedTest
+    @CsvSource("'Daily deals', Daily deals", "'Daily\ndeals', Daily deals", "'Daily\u2028deals', Daily deals", "'Daily  deals', Daily deals", "'Weekly deals', Fresh fruit")
+    fun `finds the branch with the design text whatever its line breaks`(designText: String, expected: String) {
+        val choice = ChoiceNode(listOf(ChoiceBranch(listOf(text("Fresh fruit"))), ChoiceBranch(listOf(text("Daily deals")))))
+
+        val branch = selector.selectForSingleNode(text(designText), choice)
+
+        assertEquals(listOf(text(expected)), branch.nodes)
+    }
+
+    /**
+     * Verifies that a theme token is recognised by its light and its dark colour, and that another colour leaves
+     * the first branch.
+     */
+    @ParameterizedTest(name = "design tint {0} -> picks branch {1}")
+    @CsvSource("#FFAA0000, 1", "#FFFF8888, 1", "#FF8888FF, 0", "#FF00FF00, 0")
+    fun `picks the icon branch whose theme token has the design tint in any theme`(designTint: String, expectedIndex: Int) {
+        val design = LeafNode(kind = LeafKind.ICON, tint = IrValue.Known(ColorValue.Literal(designTint)))
+        val branches = listOf("primary" to ("#FF0000AA" to "#FF8888FF"), "error" to ("#FFAA0000" to "#FFFF8888")).map { (name, hexes) ->
+            val token = ColorValue.TokenRef(name, IrValue.Known(hexes.first), IrValue.Known(hexes.second))
+            ChoiceBranch(listOf(LeafNode(kind = LeafKind.ICON, name = "Icon", tint = IrValue.Known(token))))
+        }
+
+        assertEquals(branches[expectedIndex], selector.selectForSingleNode(design, ChoiceNode(branches)))
     }
 }

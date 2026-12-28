@@ -2011,7 +2011,7 @@ class ConformanceDiffEngineTest {
     }
 
     /**
-     * Verifies that [NodeSimilarityScorer.countSharedKnownTexts] finds matching labels up to depth 6–8
+     * Verifies that [countSharedKnownTexts] finds matching labels up to depth 6–8
      * (e.g. inside `Column -> Card -> Column -> Row -> Row -> Box -> Text`).
      */
     @Test
@@ -2055,7 +2055,7 @@ class ConformanceDiffEngineTest {
             children = listOf(text("Add item..."))
         )
 
-        assertEquals(1, NodeSimilarityScorer.countSharedKnownTexts(shallowFigma, deepCompose))
+        assertEquals(1, countSharedKnownTexts(shallowFigma, deepCompose))
     }
 
     /**

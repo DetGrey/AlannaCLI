@@ -2,7 +2,6 @@ package alanna.diff.engine
 
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceNode
-import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
@@ -15,6 +14,7 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.Spacing
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
+import alanna.core.ir.matchesInAnyTheme
 import alanna.diff.rules.SpacingToleranceRule
 
 /**
@@ -115,7 +115,7 @@ internal object SiblingMarginAlignment {
         ) return false
 
         val labeledRows = designRows.map { design ->
-            composeRows.filter { NodeSimilarityScorer.countSharedKnownTexts(design, it) > 0 }
+            composeRows.filter { countSharedKnownTexts(design, it) > 0 }
         }
         if (labeledRows.any { it.size > 1 }) return false
         val anchored = labeledRows.flatten()
@@ -134,11 +134,7 @@ internal object SiblingMarginAlignment {
         if (radius != compose.style.cornerRadius.knownValue()) return false
         val designPaint = design.style.background.knownValue() as? BackgroundStyle.Solid ?: return false
         val composePaint = compose.style.background.knownValue() as? BackgroundStyle.Solid ?: return false
-        val expected = designPaint.color.hexValue.knownValue() ?: return false
-        val composeColor = composePaint.color
-        return expected.equals(composeColor.hexValue.knownValue(), ignoreCase = true) ||
-            (composeColor is ColorValue.TokenRef &&
-                expected.equals(composeColor.resolvedDarkHex.knownValue(), ignoreCase = true))
+        return composePaint.color.matchesInAnyTheme(designPaint.color)
     }
 
     /**

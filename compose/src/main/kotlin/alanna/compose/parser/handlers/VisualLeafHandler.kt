@@ -123,6 +123,7 @@ class VisualLeafHandler : ComposableCallHandler {
 
         return listOf(
             LeafNode(
+                isFreeDrawing = calleeName == "Canvas",
                 kind = kind,
                 tint = tint,
                 name = calleeName,

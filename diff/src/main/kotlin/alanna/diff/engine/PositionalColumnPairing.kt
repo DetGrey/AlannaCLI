@@ -8,7 +8,6 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.NavigationRegion
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
-import alanna.diff.engine.NodeSimilarityScorer.SiblingMatchEvidence
 
 /**
  * Pairs the children of a vertical Compose container with design layers by their place in the design,
@@ -34,7 +33,7 @@ import alanna.diff.engine.NodeSimilarityScorer.SiblingMatchEvidence
  * which are matched by their role. A child must have the same kind as its layer, and an optional
  * child, such as `if (products.isEmpty()) EmptyText()`, may stay without a layer.
  */
-internal class PositionalColumnPairing(private val scorer: NodeSimilarityScorer) {
+internal class PositionalColumnPairing {
 
     /**
      * Pairs the children in [run] that have no partner yet with free design layers.
@@ -69,9 +68,10 @@ internal class PositionalColumnPairing(private val scorer: NodeSimilarityScorer)
         // The anchors must lie in the same order in the code and in the design.
         if (slots.zipWithNext().any { (above, below) -> above.second >= below.second }) return emptyMap()
 
+        val siblings = Siblings(run, figma, hints, textsAndLeavesOnly)
         val result = LinkedHashMap<Int, Int>()
         val pairInRange = { children: IntProgression, places: IntProgression ->
-            assign(children, places.map(order::get), run, figma, hints, textsAndLeavesOnly, result)
+            result += assign(children, places.map(order::get), siblings)
         }
         // Children above the first anchor take the layers just above its layer, nearest first.
         val (firstRun, firstSlot) = slots.first()
@@ -85,40 +85,50 @@ internal class PositionalColumnPairing(private val scorer: NodeSimilarityScorer)
     }
 
     /**
+     * The two lists compared in one call of [pair], with the settings that apply to all of their children.
+     */
+    private class Siblings(
+        val run: List<LayoutNode>,
+        val figma: List<LayoutNode>,
+        val hints: LayoutMatchHints,
+        val textsAndLeavesOnly: Boolean
+    )
+
+    /**
      * Walks [children] and [layers] together and pairs each required child with the next layer of
      * the same kind. A child whose kind matches no remaining layer stays unpaired, and the
      * children after it still look from the same layer.
      *
-     * @param children Indices in [run], in the order they are walked.
-     * @param layers Indices in [figma], in the same walking order.
+     * @param children Indices in the run, in the order they are walked.
+     * @param layers Indices in the design siblings, in the same walking order.
+     * @return Index in the run to index in the design siblings for the new pairs.
      */
     private fun assign(
         children: IntProgression,
         layers: List<Int>,
-        run: List<LayoutNode>,
-        figma: List<LayoutNode>,
-        hints: LayoutMatchHints,
-        textsAndLeavesOnly: Boolean,
-        result: MutableMap<Int, Int>
-    ) {
+        siblings: Siblings
+    ): Map<Int, Int> {
+        val textsAndLeavesOnly = siblings.textsAndLeavesOnly
+        val result = LinkedHashMap<Int, Int>()
         var next = 0
         for (child in children) {
-            val node = run[child]
+            val node = siblings.run[child]
             if (node.isOptional) continue
             val found = (next until layers.size).firstOrNull { index ->
-                val design = figma[layers[index]]
+                val design = siblings.figma[layers[index]]
                 // `Box(Modifier.padding(horizontal = 30.dp)) { Text(...) }` stands at the place of a design text.
-                val effective = foldSingleChildComposeContainer(node, design, hints)
+                val effective = foldSingleChildComposeContainer(node, design, siblings.hints)
                 val mayPair = !textsAndLeavesOnly || effective is TextNode || effective is LeafNode
                 mayPair && fitsLayer(design, effective)
             }
             if (found == null) {
-                if (textsAndLeavesOnly && node !is TextNode && node !is LeafNode) return
+                if (textsAndLeavesOnly && node !is TextNode && node !is LeafNode) break
                 continue
             }
             result[child] = layers[found]
             next = found + 1
         }
+        return result
     }
 
     /**
@@ -152,13 +162,9 @@ internal class PositionalColumnPairing(private val scorer: NodeSimilarityScorer)
      */
     private fun fitsLayer(design: LayoutNode, compose: LayoutNode): Boolean = when (compose) {
         is RepeatNode -> design is ContainerNode && design.children.isNotEmpty()
-        is ContainerNode -> scorer.compareSiblings(design, compose) != SiblingMatchEvidence.INCOMPATIBLE_TYPES
-        is TextNode -> scorer.compareSiblings(design, compose).isCompatibleWithoutConflict
+        is ContainerNode -> compareSiblings(design, compose) != SiblingMatchEvidence.INCOMPATIBLE_TYPES
+        is TextNode -> compareSiblings(design, compose).isCompatibleWithoutConflict
         is LeafNode -> design is LeafNode && design.kind == compose.kind
         else -> false
     }
-
-    /** `true` when these bounds hold [other]. Two layers with the same bounds hold neither. */
-    private fun DesignBounds.contains(other: DesignBounds): Boolean =
-        this != other && left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
 }

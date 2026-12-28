@@ -9,8 +9,6 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
-import alanna.core.ir.LeafKind
-import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
@@ -19,12 +17,13 @@ import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.core.ir.map
 import alanna.core.ir.toPrimary
+import alanna.diff.engine.ChildCountRange
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.NodeSimilarityScorer
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.filterVisualComposeNodes
 import alanna.diff.engine.formatDp
+import alanna.diff.engine.isSingleChildStackEquivalent
 import alanna.diff.engine.isWithinDesignRounding
 import alanna.diff.rules.TopologyRule.Companion.CHILD_COUNT_MISMATCH
 import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
@@ -103,7 +102,7 @@ class TopologyRule : LayoutValidationRule {
         val (expectedDir, actualDir) = context.compareOrNote(
             "layout direction", figma, compose, figma.direction, compose.direction
         ) ?: return null
-        if (expectedDir == actualDir || NodeSimilarityScorer.isSingleChildStackEquivalent(figma, compose)) {
+        if (expectedDir == actualDir || isSingleChildStackEquivalent(figma, compose)) {
             return null
         }
 
@@ -563,7 +562,7 @@ class TopologyRule : LayoutValidationRule {
             return
         }
         val figmaCount = figma.children.size.toLong()
-        val composeRange = computeSequenceRange(compose.children, depth = 0)
+        val composeRange = ChildCountRange.of(compose.children)
         if (composeRange.contains(figmaCount)) {
             return
         }
@@ -578,127 +577,6 @@ class TopologyRule : LayoutValidationRule {
                 actual = actualFormatted
             ).withNodes(figma, compose)
         )
-    }
-
-    /**
-     * Computes the aggregate valid child-count interval across an ordered sequence of Compose IR nodes.
-     */
-    private fun computeSequenceRange(nodes: List<LayoutNode>, depth: Int): ChildCountRange {
-        if (depth >= MAX_CONTROL_FLOW_DEPTH) {
-            return ChildCountRange.UNBOUNDED
-        }
-        var total = ChildCountRange.ZERO
-        for (node in nodes) {
-            total += computeNodeRange(node, depth)
-        }
-        return total
-    }
-
-    /**
-     * Computes the valid child-count interval contributed by a single Compose IR child node.
-     */
-    private fun computeNodeRange(node: LayoutNode, depth: Int): ChildCountRange = when (node) {
-        is ChoiceNode -> computeChoiceRange(node, depth)
-        is RepeatNode -> computeRepeatRange(node, depth)
-        // Residual flex/inset spacers remain in IR for debugging but never represent visible Figma nodes.
-        is LeafNode if node.kind == LeafKind.SPACER -> ChildCountRange.ZERO
-        else -> if (node.isOptional) ChildCountRange(0L, 1L) else ChildCountRange(1L, 1L)
-    }
-
-    /**
-     * Computes the union range across all branches of a [ChoiceNode], including 0 when optional.
-     */
-    private fun computeChoiceRange(choice: ChoiceNode, depth: Int): ChildCountRange {
-        if (choice.branches.isEmpty()) {
-            return ChildCountRange.ZERO
-        }
-
-        var minCount = if (choice.isOptional) 0L else Long.MAX_VALUE
-        var maxCount: Long? = 0L
-        for (branch in choice.branches) {
-            val branchRange = computeSequenceRange(branch.nodes, depth + 1)
-            if (branchRange.min < minCount) {
-                minCount = branchRange.min
-            }
-            maxCount = when {
-                maxCount == null || branchRange.max == null -> null
-                branchRange.max > maxCount -> branchRange.max
-                else -> maxCount
-            }
-        }
-        return ChildCountRange(minCount, maxCount)
-    }
-
-    /**
-     * Computes the valid child-count interval for a [RepeatNode] from its iteration template and count.
-     */
-    private fun computeRepeatRange(repeat: RepeatNode, depth: Int): ChildCountRange {
-        val templateRange = computeSequenceRange(repeat.nodes, depth + 1)
-        if (templateRange.max == 0L) {
-            return ChildCountRange.ZERO
-        }
-
-        return when (val count = repeat.count) {
-            is IrValue.Known -> {
-                val iterations = count.value.coerceAtLeast(0).toLong()
-                if (iterations == 0L) {
-                    ChildCountRange.ZERO
-                } else {
-                    val min = if (repeat.isOptional) 0L else safeMultiply(iterations, templateRange.min)
-                    val max = templateRange.max?.let { safeMultiply(iterations, it) }
-                    ChildCountRange(min, max)
-                }
-            }
-            // Dynamic loop count (Unknown/Absent): 0..unbounded so dynamic collections avoid false positives
-            is IrValue.Unknown, IrValue.Absent -> ChildCountRange.UNBOUNDED
-        }
-    }
-
-    private fun safeMultiply(factor: Long, value: Long): Long {
-        if (factor == 0L || value == 0L) return 0L
-        if (value > MAX_TRACKED_COUNT / factor) return MAX_TRACKED_COUNT
-        return (factor * value).coerceAtMost(MAX_TRACKED_COUNT)
-    }
-
-    /**
-     * Inclusive child-count interval `[min, max]` where `max == null` represents an unbounded upper
-     * limit (for dynamic [RepeatNode] loops whose iteration count is unknown).
-     */
-    private data class ChildCountRange(
-        val min: Long,
-        val max: Long?
-    ) {
-        /**
-         * Returns true when [count] lies inside this range.
-         */
-        fun contains(count: Long): Boolean = count >= min && (max == null || count <= max)
-
-        /**
-         * Adds two ranges, capping both ends at the tracked maximum.
-         */
-        operator fun plus(other: ChildCountRange): ChildCountRange {
-            val nextMin = (min + other.min).coerceAtMost(MAX_TRACKED_COUNT)
-            val nextMax = if (max == null || other.max == null) {
-                null
-            } else {
-                (max + other.max).coerceAtMost(MAX_TRACKED_COUNT)
-            }
-            return ChildCountRange(nextMin, nextMax)
-        }
-
-        /**
-         * Formats the range for a message, e.g. `2`, `1..3` or `2+`.
-         */
-        fun format(): String = when {
-            max == null -> "$min+"
-            min == max -> min.toString()
-            else -> "$min..$max"
-        }
-
-        companion object {
-            val ZERO = ChildCountRange(0L, 0L)
-            val UNBOUNDED = ChildCountRange(0L, null)
-        }
     }
 
     companion object {
@@ -722,8 +600,5 @@ class TopologyRule : LayoutValidationRule {
 
         /** Diagnostic ID emitted when known FlowLayout line spacings differ beyond dp tolerance. */
         const val FLOW_LINE_SPACING_MISMATCH: String = "FLOW_LINE_SPACING_MISMATCH"
-
-        private const val MAX_CONTROL_FLOW_DEPTH: Int = 32
-        private const val MAX_TRACKED_COUNT: Long = Int.MAX_VALUE.toLong() + 1L
     }
 }

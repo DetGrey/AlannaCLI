@@ -1,6 +1,5 @@
 package alanna.diff.engine
 
-import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
@@ -51,7 +50,7 @@ class RepeatNodeMatcher(
     ): RepeatMatchResult = match(
         repeat = repeat,
         remainingFigma = if (remainingFigma is RandomAccess) remainingFigma else remainingFigma.toList(),
-        requiredTrailingSlots = followingCompose.sumOf(::minimumRequiredSlots),
+        requiredTrailingSlots = ChildCountRange.of(followingCompose).min,
         nextRequiredSibling = followingCompose.firstOrNull { !it.isOptional },
         nextOptionalSibling = followingCompose.firstOrNull()?.takeIf { it.isOptional }
     )
@@ -75,73 +74,72 @@ class RepeatNodeMatcher(
         nextOptionalSibling: LayoutNode? = null
     ): RepeatMatchResult {
         val template = repeat.nodes
-        if (template.isEmpty() || remainingFigma.isEmpty()) {
-            return RepeatMatchResult(matchedGroups = emptyList(), consumedFigmaCount = 0)
-        }
-
+        if (template.isEmpty()) return RepeatMatchResult(matchedGroups = emptyList(), consumedFigmaCount = 0)
+        val followers = LoopFollowers(requiredTrailingSlots, nextRequiredSibling, nextOptionalSibling)
+        val shortTemplate = withoutOptionalDivider(template)
         val maxIterations = resolveMaxIterations(repeat.count)
-        if (maxIterations == 0) {
-            return RepeatMatchResult(matchedGroups = emptyList(), consumedFigmaCount = 0)
-        }
-
-        val baseTemplate = if (template.size >= 2 && template.last().isOptional && isDividerNode(template.last())) {
-            template.dropLast(1)
-        } else {
-            null
-        }
 
         val matchedGroups = mutableListOf<List<LayoutNode>>()
         var cursor = 0
+        while (matchedGroups.size < maxIterations && cursor < remainingFigma.size) {
+            val available = remainingFigma.subList(cursor, remainingFigma.size)
+            // The last item often lacks the divider that the other items end with.
+            val item = listOf(template, shortTemplate).firstOrNull { nodes ->
+                available.size >= nodes.size + followers.requiredSlots && startsWithItem(available, nodes, matchHints)
+            } ?: break
+            if (belongsToFollower(available, item, shortTemplate, followers, matchHints)) break
 
-        while (matchedGroups.size < maxIterations) {
-            val remainingCount = remainingFigma.size - cursor
-            // Ensure enough Figma nodes remain for one template iteration (with or without an optional
-            // trailing divider) plus required trailing siblings.
-            val activeTemplate = when {
-                remainingCount >= template.size + requiredTrailingSlots &&
-                    isCompatibleGroup(remainingFigma.subList(cursor, cursor + template.size), template, matchHints) ->
-                    template
-                baseTemplate != null &&
-                    remainingCount >= baseTemplate.size + requiredTrailingSlots &&
-                    isCompatibleGroup(remainingFigma.subList(cursor, cursor + baseTemplate.size), baseTemplate, matchHints) ->
-                    baseTemplate
-                else -> break
-            }
-            val activeSize = activeTemplate.size
-            val candidateGroup = remainingFigma.subList(cursor, cursor + activeSize)
-            if (isMarginWrappedOptionalSection(candidateGroup.first(), activeTemplate.first(), nextOptionalSibling, matchHints)) break
-
-            // Stop when the next trailing sibling matches this position strictly better than the loop template
-            if (nextRequiredSibling != null
-                && matchesFollowingSiblingBetter(
-                    candidateGroup.first(),
-                    activeTemplate.first(),
-                    nextRequiredSibling,
-                    matchHints
-                )
-            ) {
-                break
-            }
-            // An optional section right after the loop, e.g. `if (staples.isNotEmpty()) item { Staples() }`,
-            // reserves no design slot. It can still own the last design node the loop could take.
-            if (nextRequiredSibling == null && nextOptionalSibling != null &&
-                isLastCompatibleGroup(remainingFigma, cursor + activeSize, baseTemplate ?: template, matchHints) &&
-                fitsOptionalSiblingBetter(candidateGroup.first(), activeTemplate.first(), nextOptionalSibling, matchHints)
-            ) {
-                break
-            }
-
-            val normalizedGroup = candidateGroup.mapIndexed { index, figmaNode ->
-                prepareCandidatePair(figmaNode, activeTemplate[index], matchHints).figma
-            }
-            matchedGroups.add(normalizedGroup)
-            cursor += activeSize
+            matchedGroups.add(item.mapIndexed { index, node -> prepareCandidatePair(available[index], node, matchHints).figma })
+            cursor += item.size
         }
+        return RepeatMatchResult(matchedGroups = matchedGroups, consumedFigmaCount = cursor)
+    }
 
-        return RepeatMatchResult(
-            matchedGroups = matchedGroups,
-            consumedFigmaCount = cursor
-        )
+    /**
+     * The Compose siblings declared after a loop, which may own the design layer the loop would take next.
+     *
+     * @property requiredSlots Fewest design layers these siblings need.
+     * @property nextRequired First sibling that is always shown, if any.
+     * @property nextOptional Sibling right after the loop when it is optional.
+     */
+    private class LoopFollowers(
+        val requiredSlots: Long,
+        val nextRequired: LayoutNode?,
+        val nextOptional: LayoutNode?
+    )
+
+    /** Returns [template] without an optional divider at its end, e.g. `Item(); if (!isLast) HorizontalDivider()`. */
+    private fun withoutOptionalDivider(template: List<LayoutNode>): List<LayoutNode> {
+        val last = template.last()
+        return if (template.size >= 2 && last.isOptional && isDividerNode(last)) template.dropLast(1) else template
+    }
+
+    /**
+     * Returns `true` when the loop should stop, because the next design layer fits a sibling after the loop better.
+     *
+     * @param available Design layers the loop can still take.
+     * @param item Template nodes the next layers would be paired with.
+     * @param shortTemplate Shortest form of one loop item, see [withoutOptionalDivider].
+     * @param followers Siblings declared after the loop.
+     * @param hints Hints used to compare design and Compose nodes.
+     */
+    private fun belongsToFollower(
+        available: List<LayoutNode>,
+        item: List<LayoutNode>,
+        shortTemplate: List<LayoutNode>,
+        followers: LoopFollowers,
+        hints: LayoutMatchHints
+    ): Boolean {
+        val layer = available.first()
+        if (isMarginWrappedOptionalSection(layer, item.first(), followers.nextOptional, hints)) return true
+        if (followers.nextRequired != null) {
+            return matchesFollowingSiblingBetter(layer, item.first(), followers.nextRequired, hints)
+        }
+        // An optional section right after the loop, e.g. `if (staples.isNotEmpty()) item { Staples() }`,
+        // reserves no design slot. It can still own the last design node the loop could take.
+        return followers.nextOptional != null &&
+            !startsWithItem(available.drop(item.size), shortTemplate, hints) &&
+            fitsOptionalSiblingBetter(layer, item.first(), followers.nextOptional, hints)
     }
 
     /**
@@ -161,30 +159,6 @@ class RepeatNodeMatcher(
         val direction = wrapped.direction.knownValue() ?: return false
         val templateDirection = template.direction.knownValue() ?: return false
         return direction != templateDirection && direction == heading.direction.knownValue()
-    }
-    /**
-     * Returns `true` when the group the loop is about to take is the last one it can take, because
-     * the design nodes after it cannot form another loop item: too few are left, or they do not fit
-     * [template].
-     *
-     * Example: a loop of category sections against the design `[Fruits, Meat, Pantry staples]`.
-     * When the loop is about to take `Pantry staples`, no design node is left after it, so this
-     * returns `true`.
-     *
-     * @param remainingFigma Design nodes the loop can still take.
-     * @param nextStart Index in [remainingFigma] right after the group the loop is about to take.
-     * @param template Compose nodes of one loop item.
-     * @param matchHints Hints used to compare design and Compose nodes.
-     * @return `true` when no further loop item can start at [nextStart].
-     */
-    private fun isLastCompatibleGroup(
-        remainingFigma: List<LayoutNode>,
-        nextStart: Int,
-        template: List<LayoutNode>,
-        matchHints: LayoutMatchHints
-    ): Boolean {
-        if (nextStart + template.size > remainingFigma.size) return true
-        return !isCompatibleGroup(remainingFigma.subList(nextStart, nextStart + template.size), template, matchHints)
     }
 
     /**
@@ -214,8 +188,8 @@ class RepeatNodeMatcher(
         if (siblingScore != templateScore) return siblingScore > templateScore
         if (siblingFigma !is ContainerNode || sibling !is ContainerNode) return false
         if (templateFigma !is ContainerNode || template !is ContainerNode) return false
-        return scorer.countTextEvidence(siblingFigma, sibling, matchHints.compose) >
-            scorer.countTextEvidence(templateFigma, template, matchHints.compose)
+        return countTextEvidence(siblingFigma, sibling, matchHints.compose) >
+            countTextEvidence(templateFigma, template, matchHints.compose)
     }
 
     private fun resolveMaxIterations(count: IrValue<Int>): Int = when (count) {
@@ -224,36 +198,29 @@ class RepeatNodeMatcher(
     }
 
     /**
-     * Returns true when each design node in [figmaGroup] has a compatible structure and
-     * navigation region to the template node at the same index.
+     * Returns `true` when [layers] can start with one loop item: there are enough of them, and each has a
+     * compatible structure and navigation region to the template node at the same index.
      */
-    private fun isCompatibleGroup(
-        figmaGroup: List<LayoutNode>,
+    private fun startsWithItem(
+        layers: List<LayoutNode>,
         template: List<LayoutNode>,
         matchHints: LayoutMatchHints
-    ): Boolean {
-        for ((i, templateNode) in template.withIndex()) {
-            val region = NavigationRegion.fromLabel(figmaGroup[i].name)
-            if (region != null && region != matchHints.compose.navigationRegion(templateNode)) return false
-            val (effectiveFigma, effectiveTemplate) = prepareCandidatePair(figmaGroup[i], templateNode, matchHints)
-            if (isDividerNode(effectiveTemplate) && isDividerNode(effectiveFigma)) {
-                continue
-            }
-            if (isPureDividerWrapper(effectiveFigma) && !isDividerNode(effectiveTemplate)) {
-                return false
-            }
-            if (isDividerNode(effectiveTemplate) &&
-                effectiveFigma is ContainerNode &&
-                !isPureDividerWrapper(effectiveFigma) &&
-                (effectiveFigma.children.singleOrNull() as? LeafNode)?.kind != LeafKind.GENERIC
-            ) {
-                return false
-            }
-            if (!scorer.isStructurallyCompatible(effectiveFigma, effectiveTemplate)) {
-                return false
-            }
+    ): Boolean = layers.size >= template.size &&
+        template.withIndex().all { (index, node) -> fitsTemplateNode(layers[index], node, matchHints) }
+
+    /** Returns `true` when [layer] and [templateNode] have a compatible structure and navigation region. */
+    private fun fitsTemplateNode(layer: LayoutNode, templateNode: LayoutNode, matchHints: LayoutMatchHints): Boolean {
+        val region = NavigationRegion.fromLabel(layer.name)
+        if (region != null && region != matchHints.compose.navigationRegion(templateNode)) return false
+        val (effectiveFigma, effectiveTemplate) = prepareCandidatePair(layer, templateNode, matchHints)
+        if (!isDividerNode(effectiveTemplate)) {
+            return !isPureDividerWrapper(effectiveFigma) && isStructurallyCompatible(effectiveFigma, effectiveTemplate)
         }
-        return true
+        if (isDividerNode(effectiveFigma)) return true
+        // A divider also fits a frame around one plain shape, which may be a drawn line.
+        val isOtherContainer = effectiveFigma is ContainerNode &&
+            (effectiveFigma.children.singleOrNull() as? LeafNode)?.kind != LeafKind.GENERIC
+        return !isOtherContainer && isStructurallyCompatible(effectiveFigma, effectiveTemplate)
     }
 
     /**
@@ -271,23 +238,5 @@ class RepeatNodeMatcher(
         if (followingScore <= 0) return false
         val template = prepareCandidatePair(figmaNode, templateHead, matchHints)
         return followingScore > scorer.scoreNodePair(template.figma, template.compose)
-    }
-
-    companion object {
-        /**
-         * Counts the minimum sibling slots reserved for [node]. Counts above the maximum list
-         * size are equivalent for matching and capped so a sum over siblings fits in a Long.
-         */
-        internal fun minimumRequiredSlots(node: LayoutNode): Long {
-            if (node.isOptional) return 0
-            return when (node) {
-                is ChoiceNode -> node.branches.minOfOrNull { it.nodes.size }?.toLong() ?: 0L
-                is RepeatNode -> {
-                    val knownCount = node.count.knownValue()?.coerceAtLeast(0) ?: 0
-                    (knownCount.toLong() * node.nodes.size).coerceAtMost(Int.MAX_VALUE.toLong() + 1)
-                }
-                else -> 1L
-            }
-        }
     }
 }

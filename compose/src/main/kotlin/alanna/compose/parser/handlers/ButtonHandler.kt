@@ -89,10 +89,17 @@ class ButtonHandler : ComposableCallHandler {
                 sourceLocation = location,
                 style = style,
                 name = calleeName,
-                role = if (calleeName in TRANSPARENT_ICON_BUTTONS) ContainerRole.ICON_BUTTON else null,
+                role = roleOf(calleeName),
                 constraints = defaultConstraintsForButton(calleeName, children, context.material3)
             )
         )
+    }
+
+    /** Returns the role the comparison uses to recognise the button, or `null` for a button without one. */
+    private fun roleOf(calleeName: String): ContainerRole? = when (calleeName) {
+        in TRANSPARENT_ICON_BUTTONS -> ContainerRole.ICON_BUTTON
+        in FLOATING_ACTION_BUTTONS -> ContainerRole.FLOATING_ACTION_BUTTON
+        else -> null
     }
 
     /**
@@ -388,6 +395,14 @@ class ButtonHandler : ComposableCallHandler {
         )
 
         const val CENTERED_CONTENT_REASON = "Material centres the content in the button's fixed or minimum size"
+        /** Floating action buttons in every size. */
+        private val FLOATING_ACTION_BUTTONS: Set<String> = setOf(
+            "FloatingActionButton",
+            "SmallFloatingActionButton",
+            "LargeFloatingActionButton",
+            "ExtendedFloatingActionButton"
+        )
+
         val TRANSPARENT_ICON_BUTTONS: Set<String> = setOf(
             "IconButton",
             "IconToggleButton"

@@ -3,7 +3,6 @@
   <ManuallySuppressedIssues/>
   <CurrentIssues>
     <ID>CyclomaticComplexMethod:CentredInset.kt:CentredInset$fun remove: ContainerNode</ID>
-    <ID>CyclomaticComplexMethod:ChoiceBranchSelector.kt:ChoiceBranchSelector$private fun scoreContainerBranch: Int</ID>
     <ID>CyclomaticComplexMethod:ComposeFolding.kt:internal fun foldComposeSameDirectionRepeatWrappers: ContainerNode</ID>
     <ID>CyclomaticComplexMethod:DesignSectionGrouping.kt:DesignSectionGrouping$private fun findRemainingRun: Pair&lt;Int, IntRange&gt;?</ID>
     <ID>CyclomaticComplexMethod:DesignSectionGrouping.kt:DesignSectionGrouping$private fun findRun: Run?</ID>
@@ -16,48 +15,24 @@
     <ID>CyclomaticComplexMethod:FigmaGroupingWrapperFolding.kt:internal fun foldFigmaGroupingWrappers: FigmaGroupingFold</ID>
     <ID>CyclomaticComplexMethod:FreePositionPlacement.kt:FreePositionPlacement$fun withPositionInset: ContainerNode</ID>
     <ID>CyclomaticComplexMethod:IconBoxFolding.kt:internal fun normalizeFigmaIconBoxContainer: ContainerNode</ID>
-    <ID>CyclomaticComplexMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun hasCenteredTextSlot: Boolean</ID>
-    <ID>CyclomaticComplexMethod:NodeSimilarityScorer.kt:NodeSimilarityScorer$internal fun isSingleChildStackEquivalent: Boolean</ID>
     <ID>CyclomaticComplexMethod:NodeSimilarityScorer.kt:NodeSimilarityScorer$internal fun scoreForUnorderedMatch: Int</ID>
-    <ID>CyclomaticComplexMethod:RepeatNodeMatcher.kt:RepeatNodeMatcher$internal fun match: RepeatMatchResult</ID>
-    <ID>CyclomaticComplexMethod:ScaffoldContentAlignment.kt:ScaffoldContentAlignment$fun align: List&lt;ChildAlignmentStep&gt;</ID>
-    <ID>CyclomaticComplexMethod:ScaffoldContentAlignment.kt:ScaffoldContentAlignment$private fun projectContent: ContentProjection?</ID>
     <ID>CyclomaticComplexMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun alignSingleNode: Int</ID>
     <ID>CyclomaticComplexMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun childrenSpreadOverSiblings: List&lt;LayoutNode&gt;?</ID>
     <ID>CyclomaticComplexMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun isCompatibleGenericOptionalContainer: Boolean</ID>
     <ID>CyclomaticComplexMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun matchesContentAcrossDirections: Boolean</ID>
-    <ID>CyclomaticComplexMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun resolveOverlayPair: ResolvedOverlayPair</ID>
     <ID>CyclomaticComplexMethod:SiblingMarginAlignment.kt:SiblingMarginAlignment$private fun compareOuterGap: LayoutDiagnostic?</ID>
     <ID>CyclomaticComplexMethod:SpacingToleranceRule.kt:SpacingToleranceRule$private fun validatePaddingEdges</ID>
     <ID>CyclomaticComplexMethod:TopologyRule.kt:TopologyRule$private fun validateAlignment</ID>
-    <ID>CyclomaticComplexMethod:UnorderedChildAligner.kt:UnorderedChildAligner$private fun collectInnerDistinctFigmaMatches</ID>
-    <ID>CyclomaticComplexMethod:UnorderedChildAligner.kt:UnorderedChildAligner$private fun collectUnorderedCandidates: List&lt;UnorderedPairCandidate&gt;</ID>
-    <ID>CyclomaticComplexMethod:UnorderedChildAligner.kt:UnorderedChildAligner$private fun soleKindScore: Int</ID>
-    <ID>CyclomaticComplexMethod:UnorderedChildAligner.kt:UnorderedChildAligner$private fun tryMatchRemainingWrapper: List&lt;ChildAlignmentStep&gt;?</ID>
-    <ID>LongMethod:DesignSectionGrouping.kt:DesignSectionGrouping$private fun buildSection: Placed</ID>
     <ID>LongMethod:FigmaGroupingWrapperFolding.kt:GroupingFolder$fun process: FlatResult?</ID>
     <ID>LongMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun scheduleAlignedSteps</ID>
-    <ID>LongMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun visitContainerPair</ID>
-    <ID>LongMethod:RepeatNodeMatcher.kt:RepeatNodeMatcher$internal fun match: RepeatMatchResult</ID>
-    <ID>LongMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun alignHybridWithOverlays: List&lt;ChildAlignmentStep&gt;</ID>
     <ID>LongMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun alignSingleNode: Int</ID>
-    <ID>LongMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun resolveOverlayPair: ResolvedOverlayPair</ID>
     <ID>LongMethod:SpacingToleranceRule.kt:SpacingToleranceRule$private fun validatePaddingAndScrollInsets</ID>
     <ID>LongMethod:SpacingToleranceRule.kt:SpacingToleranceRule$private fun validatePaddingEdges</ID>
-    <ID>LongMethod:UnorderedChildAligner.kt:UnorderedChildAligner$fun align: ChildAlignmentResult</ID>
-    <ID>LongMethod:UnorderedChildAligner.kt:UnorderedChildAligner$private fun collectInnerDistinctFigmaMatches</ID>
     <ID>LongParameterList:DesignSectionGrouping.kt:DesignSectionGrouping$private fun findRemainingRun: Pair&lt;Int, IntRange&gt;?</ID>
     <ID>LongParameterList:FreePositionPlacement.kt:FreePositionPlacement$fun withPositionInset: ContainerNode</ID>
-    <ID>LongParameterList:PositionalColumnPairing.kt:PositionalColumnPairing$private fun assign</ID>
-    <ID>LongParameterList:ScaffoldContentAlignment.kt:ScaffoldContentAlignment$private fun projectWithoutFixedSection: ContentProjection?</ID>
-    <ID>LongParameterList:SequentialChildAligner.kt:SequentialChildAligner$private fun alignSingleNode: Int</ID>
     <ID>LongParameterList:SequentialChildAligner.kt:SequentialChildAligner$private fun appendStepsForCurrentPosition</ID>
     <ID>LongParameterList:SpacingToleranceRule.kt:SpacingToleranceRule$private fun compareSpacingGap</ID>
     <ID>LongParameterList:SpacingToleranceRule.kt:SpacingToleranceRule$private fun validatePaddingEdges</ID>
     <ID>LongParameterList:StyleTokenRule.kt:StyleTokenRule$private fun validateColor</ID>
-    <ID>LongParameterList:UnorderedChildAligner.kt:UnorderedChildAligner$private fun pairConcreteAndRepeatNodes: Int</ID>
-    <ID>LongParameterList:UnorderedChildAligner.kt:UnorderedChildAligner$private fun pairConcreteNodes: Int</ID>
-    <ID>LongParameterList:UnorderedChildAligner.kt:UnorderedChildAligner$private fun pairContainersByStructure: Int</ID>
-    <ID>LongParameterList:UnorderedChildAligner.kt:UnorderedChildAligner$private fun pairRunsByPosition: Int</ID>
   </CurrentIssues>
 </SmellBaseline>

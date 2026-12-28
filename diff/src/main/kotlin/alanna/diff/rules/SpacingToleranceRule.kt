@@ -25,7 +25,7 @@ import java.util.Locale
  * Rule 2: Spacing, Padding, and Scroll Content Insets Tolerance Evaluator (FR-08, NFR-03, NFR-07).
  *
  * Validates matched `(figma, compose)` [ContainerNode] pairs using the configurable dp tolerance
- * from `ValidationContext.toleranceDp` (default 0.9 dp):
+ * from `ValidationContext.toleranceDp` (default [ValidationContext.DEFAULT_TOLERANCE_DP]):
  * 1. **Child spacing:** Compares container gaps via [Spacing.gapDp] across `Uniform`, `Variable`,
  *    `Token`, and `WithSpacers`, skipping non-scrollable 0–1 child containers when both sides use
  *    uniform/token spacing and attributing mismatches to `SpacerContribution` or `spacingLocations`.

@@ -258,6 +258,27 @@ class StyleTokenRuleTest {
     }
 
     /**
+     * Verifies that a gradient of theme colours matches a design in the light or the dark theme, but not one that
+     * takes a colour from each theme.
+     */
+    @ParameterizedTest(name = "design {0} to {1} -> mismatch={2}")
+    @CsvSource("#FF0000AA, #FFAA0000, false", "#FF8888FF, #FFFF8888, false", "#FF0000AA, #FFFF8888, true")
+    fun `compares a gradient of theme colours within one theme`(start: String, end: String, mismatch: Boolean) {
+        val design = BackgroundStyle.Gradient(listOf(ColorValue.Literal(start), ColorValue.Literal(end)), GradientOrientation.VERTICAL)
+        val primary = ColorValue.TokenRef("primary", IrValue.Known("#FF0000AA"), IrValue.Known("#FF8888FF"))
+        val error = ColorValue.TokenRef("error", IrValue.Known("#FFAA0000"), IrValue.Known("#FFFF8888"))
+        val code = BackgroundStyle.Gradient(listOf(primary, error), GradientOrientation.VERTICAL)
+
+        val diagnostics = rule.evaluate(
+            figmaContainer(style = StyleProperties(background = IrValue.Known(design))),
+            composeContainer(style = StyleProperties(background = IrValue.Known(code))),
+            defaultContext
+        )
+
+        assertEquals(if (mismatch) listOf(StyleTokenRule.BACKGROUND_GRADIENT_MISMATCH) else emptyList(), diagnostics.map { it.ruleId })
+    }
+
+    /**
      * Verifies that fontSizeSp comparison allows sub-epsilon differences and flags larger discrepancies.
      */
     @ParameterizedTest(name = "fontSizeSp figma={0} vs compose={1} expects mismatch={2}")

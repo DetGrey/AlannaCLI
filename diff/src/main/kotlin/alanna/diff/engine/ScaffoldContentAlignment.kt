@@ -22,7 +22,6 @@ internal object ScaffoldContentAlignment {
     const val RULE_CHILD_ORDER_MISMATCH = "CHILD_ORDER_MISMATCH"
 
     private val vertical = IrValue.Known(LayoutDirection.VERTICAL)
-    private val scorer = NodeSimilarityScorer
 
     /**
      * Replaces an already paired lazy content area when there is evidence for both the fixed
@@ -51,6 +50,18 @@ internal object ScaffoldContentAlignment {
             1 -> candidates.single()
             else -> return steps
         }
+        return replaceContent(steps, replacement, bottomBar)
+    }
+
+    /**
+     * Returns [steps] with the paired content area replaced by its opened form, and the bottom bar found inside
+     * the content frame paired in its own place, or last when Compose has no unpaired bar.
+     */
+    private fun replaceContent(
+        steps: List<ChildAlignmentStep>,
+        replacement: ContentReplacement,
+        bottomBar: ContainerNode?
+    ): List<ChildAlignmentStep> {
         val bottomBarPair = replacement.projection.bottomBar
         return buildList {
             for (step in steps) {
@@ -96,10 +107,7 @@ internal object ScaffoldContentAlignment {
         val figma = pair.figma as? ContainerNode ?: return null
         val compose = pair.compose as? ContainerNode ?: return null
         if (figma.direction != vertical || compose.direction != vertical || !compose.isLazyContainer) return null
-        val shell = figma.children.singleOrNull() as? ContainerNode ?: return null
-        if (!isOpenGroupingFrame(shell, hints)) return null
-        val sections = shell.children.filterIsInstance<ContainerNode>()
-        if (sections.size != shell.children.size || sections.size !in 2..MAX_DIRECT_SECTIONS) return null
+        val sections = findGroupedSections(figma, hints) ?: return null
         val repeat = compose.children.filterIsInstance<RepeatNode>().singleOrNull() ?: return null
         val fixed = findFixedSection(sections, compose, hints)
         val repeated = findRepeatedSection(sections.filter { it !== fixed?.figma }, repeat, hints) ?: return null
@@ -107,11 +115,32 @@ internal object ScaffoldContentAlignment {
         val remaining = sections.filter { it !== fixed?.figma && it !== repeated }
         val footer = findBottomBar(remaining, bottomBar, hints)
             ?: scaffold?.let { findBottomBarByForm(remaining, it, hints) }
-        if (fixed == null) return projectWithoutFixedSection(figma, compose, repeat, repeated, remaining, footer, hints)
+        val content = ContentSections(sections, repeat, repeated, remaining, footer)
+        return if (fixed == null) projectWithoutFixedSection(figma, compose, content, hints)
+            else projectWithFixedSection(figma, compose, content, fixed, hints)
+    }
+
+    /** Returns the containers inside the neutral frame that is the only child of [figma], or `null` for other content. */
+    private fun findGroupedSections(figma: ContainerNode, hints: LayoutMatchHints): List<ContainerNode>? {
+        val shell = figma.children.singleOrNull() as? ContainerNode ?: return null
+        if (!isOpenGroupingFrame(shell, hints)) return null
+        val sections = shell.children.filterIsInstance<ContainerNode>()
+        return sections.takeIf { it.size == shell.children.size && it.size in 2..MAX_DIRECT_SECTIONS }
+    }
+
+    /** Opens the grouped list together with the fixed section beside it, and reports when the two have changed places. */
+    private fun projectWithFixedSection(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        content: ContentSections,
+        fixed: FixedSection,
+        hints: LayoutMatchHints
+    ): ContentProjection {
+        val repeated = content.repeated
         val orderedSections = orderVertically(fixed.figma, repeated, hints)
-        val orderMismatch = compareContentOrder(orderedSections, fixed, repeated, repeat, compose)
+        val orderMismatch = compareContentOrder(orderedSections, fixed, repeated, content.repeat, compose)
         val sequence = when {
-            orderedSections == null -> sections.filter { it === fixed.figma || it === repeated }
+            orderedSections == null -> content.all.filter { it === fixed.figma || it === repeated }
             // Once the move is reported, compare the real counterparts without cascading missing items.
             orderMismatch != null -> orderedSections.reversed()
             else -> orderedSections
@@ -122,7 +151,7 @@ internal object ScaffoldContentAlignment {
                 figmaChildren = sequence.flatMap { section ->
                     if (section === repeated) section.children else listOf(section)
                 },
-                unpairedSections = remaining.filter { it !== footer?.section },
+                unpairedSections = content.remaining.filter { it !== content.footer?.section },
                 siblingDirection = if (orderedSections != null) vertical
                     else IrValue.Unknown("Design sections lack a clear vertical order"),
                 orderMismatch = orderMismatch,
@@ -131,7 +160,7 @@ internal object ScaffoldContentAlignment {
                     else null,
                 sectionSpacing = findSectionSpacing(repeated, compose, hints)
             ),
-            bottomBar = footer?.pair
+            bottomBar = content.footer?.pair
         )
     }
 
@@ -139,19 +168,17 @@ internal object ScaffoldContentAlignment {
     private fun projectWithoutFixedSection(
         figma: ContainerNode,
         compose: ContainerNode,
-        repeat: RepeatNode,
-        repeated: ContainerNode,
-        remaining: List<ContainerNode>,
-        footer: BottomBarMatch?,
+        content: ContentSections,
         hints: LayoutMatchHints
     ): ContentProjection? {
-        if (footer == null || remaining.singleOrNull() !== footer.section) return null
+        val footer = content.footer
+        if (footer == null || content.remaining.singleOrNull() !== footer.section) return null
         if (compose.children.none { it is ContainerNode && it.isOptional }) return null
-        if (compose.children.any { it !== repeat && !it.isOptional }) return null
+        if (compose.children.any { it !== content.repeat && !it.isOptional }) return null
         return ContentProjection(
             content = ChildAlignmentStep.GroupedContent(
-                figma, compose, repeated.children, emptyList(), vertical, orderMismatch = null,
-                sectionSpacing = findSectionSpacing(repeated, compose, hints)
+                figma, compose, content.repeated.children, emptyList(), vertical, orderMismatch = null,
+                sectionSpacing = findSectionSpacing(content.repeated, compose, hints)
             ),
             bottomBar = footer.pair
         )
@@ -176,6 +203,7 @@ internal object ScaffoldContentAlignment {
         }.toMap()
         return if (gaps.isEmpty()) null else ProjectedSectionSpacing(gaps, listGap)
     }
+
     /**
      * Finds a fixed section by exact text first, then by a unique pair of literal template prefixes.
      * A conditional item can fill the section when its visible counterpart is unambiguous.
@@ -187,11 +215,11 @@ internal object ScaffoldContentAlignment {
     ): FixedSection? {
         val fixedItems = compose.children.filterIsInstance<ContainerNode>()
         val exact = findUniqueFixedSection(sections, fixedItems) { figma, item ->
-            scorer.countSharedKnownTexts(figma, item) > 0
+            countSharedKnownTexts(figma, item) > 0
         }
         if (exact != null) return exact
         return findUniqueFixedSection(sections, fixedItems) { figma, item ->
-            scorer.hasTwoSharedTemplatePrefixes(figma, item, hints.compose)
+            hasTwoSharedTemplatePrefixes(figma, item, hints.compose)
         }?.copy(matchedByPrefixes = true)
     }
 
@@ -224,13 +252,13 @@ internal object ScaffoldContentAlignment {
         hints: LayoutMatchHints
     ): ContainerNode? {
         val template = repeat.nodes.singleOrNull() as? ContainerNode ?: return null
-        val minimumScore = scorer.minimumRepeatTemplateScore(repeat.nodes)
+        val minimumScore = minimumRepeatTemplateScore(repeat.nodes)
         return sections.singleOrNull { section ->
             section.direction == vertical && isConfirmedUndecorated(section, hints) &&
                 section.children.size >= 2 &&
                 section.children.take(2).all { child ->
                     child is ContainerNode && child.direction == template.direction &&
-                        scorer.scoreRepeatTemplateGroup(listOf(child), repeat.nodes) >= minimumScore
+                        scoreRepeatTemplateGroup(listOf(child), repeat.nodes) >= minimumScore
                 }
         }
     }
@@ -246,7 +274,7 @@ internal object ScaffoldContentAlignment {
         if (bottomBar == null) return null
         return sections.mapNotNull { section ->
             val panel = resolveBottomBarPanel(section, hints)
-            if (scorer.countSharedKnownTexts(panel, bottomBar) < 2) return@mapNotNull null
+            if (countSharedKnownTexts(panel, bottomBar) < 2) return@mapNotNull null
             BottomBarMatch(section, ChildAlignmentStep.MatchedPair(panel, bottomBar))
         }.singleOrNull()
     }
@@ -361,6 +389,23 @@ internal object ScaffoldContentAlignment {
     private data class ContentProjection(
         val content: ChildAlignmentStep.GroupedContent,
         val bottomBar: ChildAlignmentStep.MatchedPair?
+    )
+
+    /**
+     * The sections of an opened content frame, sorted by what they stand for.
+     *
+     * @property all Every section, in layer order.
+     * @property repeat Compose loop of the lazy list.
+     * @property repeated Section holding the loop's items.
+     * @property remaining Sections that are neither the fixed one nor [repeated].
+     * @property footer Section in [remaining] paired with the bottom bar, if any.
+     */
+    private class ContentSections(
+        val all: List<ContainerNode>,
+        val repeat: RepeatNode,
+        val repeated: ContainerNode,
+        val remaining: List<ContainerNode>,
+        val footer: BottomBarMatch?
     )
 
     /**

@@ -22,7 +22,7 @@ import alanna.core.ir.knownValue
  * paired. When two layers fit the same container, or two containers fit the same layer, nothing is
  * paired, because the choice between them would be a guess.
  */
-internal class StructuralContainerPairing(private val scorer: NodeSimilarityScorer) {
+internal class StructuralContainerPairing {
 
     /**
      * A free Compose container and a free design container that may belong together, with the
@@ -59,7 +59,7 @@ internal class StructuralContainerPairing(private val scorer: NodeSimilarityScor
         val composeChildren = filterVisualComposeNodes(compose.children)
         if (design.children.isEmpty() || composeChildren.isEmpty()) return false
         if (!hasCompatibleDirection(design, compose)) return false
-        if (design.children.size !in childCountRange(composeChildren)) return false
+        if (!ChildCountRange.of(composeChildren).contains(design.children.size.toLong())) return false
         // One design child is not enough to recognise a loop.
         if (composeChildren.any { it is RepeatNode } && design.children.size < MIN_LOOP_ITEMS) return false
 
@@ -70,25 +70,7 @@ internal class StructuralContainerPairing(private val scorer: NodeSimilarityScor
     private fun hasCompatibleDirection(design: ContainerNode, compose: ContainerNode): Boolean {
         val designDirection: LayoutDirection = design.direction.knownValue() ?: return true
         val composeDirection: LayoutDirection = compose.direction.knownValue() ?: return true
-        return designDirection == composeDirection || scorer.isSingleChildStackEquivalent(design, compose)
-    }
-
-    /**
-     * Returns how many design children [children] can be drawn as. An optional child adds zero or one,
-     * a branch adds the size of its smallest to its largest alternative, and a loop without a known
-     * count adds any number.
-     */
-    private fun childCountRange(children: List<LayoutNode>): LongRange {
-        var most = 0L
-        for (child in children) {
-            most += when (child) {
-                is ChoiceNode -> child.branches.maxOfOrNull { it.nodes.size }?.toLong() ?: 0L
-                is RepeatNode -> child.count.knownValue()?.let { it.coerceAtLeast(0).toLong() * child.nodes.size }
-                    ?: Int.MAX_VALUE.toLong()
-                else -> 1L
-            }
-        }
-        return children.sumOf(RepeatNodeMatcher::minimumRequiredSlots)..most
+        return designDirection == composeDirection || isSingleChildStackEquivalent(design, compose)
     }
 
     /**
@@ -128,7 +110,7 @@ internal class StructuralContainerPairing(private val scorer: NodeSimilarityScor
             if (content is RepeatNode || content is ChoiceNode) {
                 isSameKind(design, content)
             } else {
-                scorer.isStructurallyCompatible(soleContentOf(design), content)
+                isStructurallyCompatible(soleContentOf(design), content)
             }
         }
     }

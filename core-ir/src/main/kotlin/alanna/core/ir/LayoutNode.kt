@@ -97,6 +97,9 @@ enum class ContainerRole {
     /** An icon button without its own container colour, whose only visible part is the icon. */
     ICON_BUTTON,
 
+    /** A floating action button, which a design often draws as a frame around one icon. */
+    FLOATING_ACTION_BUTTON,
+
     /** A top app bar whose direct children fill the navigation, title and action slots. */
     TOP_APP_BAR,
 
@@ -191,6 +194,9 @@ enum class LeafKind {
 
 /**
  * Leaf node representing non-textual graphical elements such as spacers, icons, dividers, and images.
+ *
+ * @property isFreeDrawing Whether the source code draws the content itself, e.g. `Canvas { drawCircle(...) }`.
+ *   Such a leaf can stand for a whole group of shapes in the design.
  */
 @Serializable
 @SerialName("leaf")
@@ -203,7 +209,8 @@ data class LeafNode(
     override val constraints: SizingConstraints = SizingConstraints(),
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false,
-    override val isOverlay: Boolean = false
+    override val isOverlay: Boolean = false,
+    val isFreeDrawing: Boolean = false
 ) : LayoutNode
 
 /**

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Named
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import java.lang.reflect.Field
@@ -43,6 +44,28 @@ class LayoutBuildingBlocksTest {
     @MethodSource("fullFillCases")
     fun `isFullFill needs a missing fraction or at least 1`(rule: SizingRule, expected: Boolean) {
         assertEquals(expected, rule.isFullFill)
+    }
+
+    /**
+     * Checks that each edge comes from the outermost bounds, also when no single one holds the others.
+     */
+    @Test
+    fun `enclosing takes the outermost edge on every side`() {
+        val icon = DesignBounds(left = 10f, top = 30f, right = 34f, bottom = 54f)
+        val text = DesignBounds(left = 50f, top = 20f, right = 120f, bottom = 40f)
+
+        assertEquals(DesignBounds(left = 10f, top = 20f, right = 120f, bottom = 54f), DesignBounds.enclosing(listOf(icon, text)))
+    }
+
+    /**
+     * Checks that bounds hold smaller bounds inside them, but neither equal bounds nor bounds that stick out.
+     */
+    @ParameterizedTest
+    @CsvSource("10, 20, 90, 80, true", "0, 0, 100, 100, false", "50, 50, 120, 80, false")
+    fun `contains only holds bounds that lie inside`(left: Float, top: Float, right: Float, bottom: Float, expected: Boolean) {
+        val background = DesignBounds(left = 0f, top = 0f, right = 100f, bottom = 100f)
+
+        assertEquals(expected, background.contains(DesignBounds(left, top, right, bottom)))
     }
 
     /**

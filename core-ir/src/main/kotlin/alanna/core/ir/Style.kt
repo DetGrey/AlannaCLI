@@ -46,6 +46,24 @@ sealed interface ColorValue {
 }
 
 /**
+ * Returns the hex values this colour can have: a literal's own value, or the light and dark theme values of a
+ * token such as `MaterialTheme.colorScheme.primary`. Empty when a token could not be resolved.
+ */
+fun ColorValue.knownHexes(): List<String> = when (this) {
+    is ColorValue.Literal -> listOf(hex)
+    is ColorValue.TokenRef -> listOfNotNull(resolvedHex.knownValue(), resolvedDarkHex.knownValue()).distinct()
+}
+
+/**
+ * Returns `true` when this Compose colour equals the [design] colour in the light or the dark theme. A design
+ * shows one of the themes, and it does not say which.
+ */
+fun ColorValue.matchesInAnyTheme(design: ColorValue): Boolean {
+    val designHex = design.hexValue.knownValue() ?: return false
+    return knownHexes().any { it.equals(designHex, ignoreCase = true) }
+}
+
+/**
  * Replaces the alpha channel of a colour hex string with [alpha].
  *
  * Example: `withAlpha("#FF112233", 0.5f)` returns `"#80112233"`.

@@ -22,7 +22,7 @@ import kotlin.test.assertEquals
  */
 class StructuralContainerPairingTest {
 
-    private val pairing = StructuralContainerPairing(NodeSimilarityScorer)
+    private val pairing = StructuralContainerPairing()
 
     /** A tab as a box around an image, e.g. `Box { Image(...) }`. */
     private fun imageTab() = ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Box", children = listOf(LeafNode(LeafKind.IMAGE)))

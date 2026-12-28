@@ -10,6 +10,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.fixedDpOrNull
+import alanna.core.ir.knownHexes
 import alanna.core.ir.knownValue
 import alanna.core.ir.withAlpha
 import alanna.diff.engine.DiagnosticSeverity
@@ -108,6 +109,7 @@ class StyleTokenRule : LayoutValidationRule {
     /**
      * Compares two linear gradients by direction, colours and stop positions. A Compose gradient
      * without stops, e.g. `Brush.verticalGradient(listOf(Black, White))`, spreads its colours evenly.
+     * Theme colours match when all of them fit in the light theme, or all of them in the dark theme.
      *
      * @param figma Design node.
      * @param compose Compose node.
@@ -124,24 +126,30 @@ class StyleTokenRule : LayoutValidationRule {
         actual: BackgroundStyle.Gradient,
         context: ValidationContext
     ): LayoutDiagnostic? {
-        val unreadable = (expected.colors + actual.colors).firstOrNull { it.hexValue.knownValue() == null }
-        if (unreadable != null) {
+        val expectedColors = expected.colors.mapNotNull { it.hexValue.knownValue() }
+        val actualThemes = listOf(actual.colors.map { it.hexValue }, actual.colors.map(::darkHexOf))
+            .map { theme -> theme.mapNotNull { it.knownValue() } }
+            .filter { it.size == actual.colors.size }
+        if (expectedColors.size < expected.colors.size || actualThemes.isEmpty()) {
+            val unreadable = (expected.colors + actual.colors).first { it.hexValue.knownValue() == null }
             context.noteNotCompared("background gradient", unreadableColorReason(unreadable), figma, compose)
             return null
         }
-        val expectedColors = expected.colors.map { it.hexValue.knownValue() ?: return null }
-        val actualColors = actual.colors.map { it.hexValue.knownValue() ?: return null }
         val sameOffsets = gradientOffsets(expected).zip(gradientOffsets(actual))
             .all { (first, second) -> abs(first - second) <= 0.001f }
-        if (expected.orientation == actual.orientation && expectedColors == actualColors && sameOffsets) return null
+        if (expected.orientation == actual.orientation && expectedColors in actualThemes && sameOffsets) return null
         return LayoutDiagnostic(
             ruleId = BACKGROUND_GRADIENT_MISMATCH,
             severity = DiagnosticSeverity.ERROR,
             message = "Linear gradient differs in color, stop position or axis.",
             expected = "${expected.orientation} ${expectedColors.zip(gradientOffsets(expected))}",
-            actual = "${actual.orientation} ${actualColors.zip(gradientOffsets(actual))}"
+            actual = "${actual.orientation} ${actualThemes.first().zip(gradientOffsets(actual))}"
         ).withNodes(figma, compose)
     }
+
+    /** Returns the dark theme value of a token, or the value of a literal, which is the same in both themes. */
+    private fun darkHexOf(color: ColorValue): IrValue<String> =
+        if (color is ColorValue.TokenRef) color.resolvedDarkHex else color.hexValue
 
     /** Resolves the uniformly distributed stops of an implicit Compose color list. */
     private fun gradientOffsets(gradient: BackgroundStyle.Gradient): List<Float> =
@@ -478,12 +486,7 @@ class StyleTokenRule : LayoutValidationRule {
         color: ColorValue,
         alphaOverride: IrValue<Float>
     ): List<String> {
-        val baseHexes = when (color) {
-            is ColorValue.Literal -> listOfNotNull(normalizeArgbHex(color.hex))
-            is ColorValue.TokenRef -> listOf(color.resolvedHex, color.resolvedDarkHex)
-                .mapNotNull { it.knownValue()?.let(::normalizeArgbHex) }
-                .distinct()
-        }
+        val baseHexes = color.knownHexes().mapNotNull(::normalizeArgbHex).distinct()
         if (baseHexes.isEmpty()) {
             return emptyList()
         }

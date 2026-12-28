@@ -20,9 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AppBarHandler` now registers `NavigationBarItem` as a top-level callee (with Material 3 equal weight and managed spacing/padding) so items inside `forEach`/`for`/`repeat` loops parse identically to direct children of `NavigationBar`.
 - `TabHandler` now supports `LeadingIconTab` (`HORIZONTAL` row with `icon` before `text`, 16dp horizontal padding, and 48dp minimum height).
 - `TextField`, `OutlinedTextField`, `SecureTextField` and `OutlinedSecureTextField` now get their Material 3 minimum size of 280dp x 56dp on the input box, unless `modifier` sets another size.
+- The IR marks floating action buttons with the container role `FLOATING_ACTION_BUTTON`, and leaves drawn by the code itself, such as `Canvas`, with `isFreeDrawing`. Both appear in the IR dump. The comparison uses them instead of Compose function names.
 
 ### Fixed
 
+- A gradient of theme colours is now compared with both the light and the dark theme, so a dark design no longer gives `BACKGROUND_GRADIENT_MISMATCH`. All colours of the gradient must fit in the same theme.
+- `if`/`when` branches inside other branches now count with all their possible sizes when children are paired. A loop no longer stops early for a following sibling that may be empty, and a container is recognised by the number of children its nested branches can draw.
+- Containers left over between the same paired neighbours are now paired in order when there are equally many in the design and in Compose, and no pair has conflicting directions, texts or child counts. Before, this only applied to a single container on each side, so consecutive lazy lists with their loop inside a branch gave `MISSING_NODE_ERROR` and `EXTRA_NODE_WARNING`.
+- Line breaks and repeated spaces no longer make a design text different from the same words in Compose when nodes are paired and branches are chosen. This includes the soft line breaks that Figma stores.
+- The dark theme colour of an icon tint now counts when a branch is chosen, as it already did when the tint was compared.
 - The upper bound of `Modifier.widthIn(max = ...)` on a text now counts when its width is compared with a fixed-width design text. The text is taken to wrap at the smaller of that bound and the width its parent leaves for it, so a bound narrower than the design is reported as `SIZING_HORIZONTAL_MISMATCH`, and a bound that matches the design is accepted also in a wider parent. A bound that cannot be read is recorded as not compared.
 - An optional text with padding, e.g. `if (error != null) Text(error, Modifier.padding(top = 4.dp))`, no longer gives `EXTRA_NODE_WARNING` and `SPACING_MISMATCH` when the design does not show it. Its margin only counts when the design draws the text. An optional column around a loop also stays optional.
 - A `Modifier.offset(...)` on an `IconButton` around a styled or sized control is no longer lost, so `HARDCODED_OFFSET_WARNING` is reported for it.

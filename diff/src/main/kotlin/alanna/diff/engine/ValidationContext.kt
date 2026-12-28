@@ -22,7 +22,7 @@ import kotlin.math.abs
  * Run-wide configuration and shared collectors that stay constant throughout a single conformance diff run.
  *
  * @property toleranceDp Maximum allowed dp delta for reported spacing, padding, sizing, and corner radius checks
- *   (default 0.9 dp). It does not change how the design is read, see [ValidationContext.DESIGN_ROUNDING_DP].
+ *   (default [ValidationContext.DEFAULT_TOLERANCE_DP]). It does not change how the design is read, see [ValidationContext.DESIGN_ROUNDING_DP].
  * @property preDiffWarnings Non-fatal warnings collected during pre-diff IR normalization passes.
  * @property matchHints Optional information used to find corresponding sections in the two layouts.
  * @property rootWidthDp Fixed screen root width in dp from Figma, or `null` when unavailable.

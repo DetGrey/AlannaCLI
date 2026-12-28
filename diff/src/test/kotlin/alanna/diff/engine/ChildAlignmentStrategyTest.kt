@@ -1,6 +1,5 @@
 package alanna.diff.engine
 
-import alanna.core.ir.CornerRadius
 import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
@@ -9,6 +8,7 @@ import alanna.core.ir.ColorValue
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.DesignSectionHints
@@ -28,8 +28,8 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
@@ -509,7 +509,7 @@ class ChildAlignmentStrategyTest {
                 TextNode("Sale", IrValue.Known(14f))
             )
         )
-        val canvas = LeafNode(LeafKind.GENERIC, name = "Canvas")
+        val canvas = LeafNode(LeafKind.GENERIC, name = "Canvas", isFreeDrawing = true)
 
         val matchedSteps = strategy.align(
             figmaChildren = listOf(textGroup, pureGraphicGroup),

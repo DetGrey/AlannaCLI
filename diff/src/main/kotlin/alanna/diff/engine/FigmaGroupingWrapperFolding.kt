@@ -115,9 +115,8 @@ private fun exposeSingleMissingText(
     val index = steps.indexOf(missing)
     val before = steps.getOrNull(index - 1) as? ChildAlignmentStep.MatchedPair ?: return null
     val after = steps.getOrNull(index + 1) as? ChildAlignmentStep.MatchedPair ?: return null
-    val scorer = NodeSimilarityScorer
-    val left = scorer.compareSiblings(before.figma, before.compose, hints.compose)
-    val right = scorer.compareSiblings(after.figma, after.compose, hints.compose)
+    val left = compareSiblings(before.figma, before.compose, hints.compose)
+    val right = compareSiblings(after.figma, after.compose, hints.compose)
     if (!left.isCompatibleWithoutConflict || !right.isCompatibleWithoutConflict ||
         (!left.hasSemanticMatch && !right.hasSemanticMatch)
     ) return null
@@ -429,7 +428,7 @@ private fun wrapsLikeComposeSlot(design: ContainerNode, compose: LayoutNode, mat
  */
 private fun unwrapToFit(design: LayoutNode, compose: LayoutNode, matchHints: LayoutMatchHints): LayoutNode? =
     unwrapUnstyledFigmaLeafWrapper(design, compose, matchHints)
-        .takeIf { NodeSimilarityScorer.isStructurallyCompatible(it, compose) }
+        .takeIf { isStructurallyCompatible(it, compose) }
 
 /**
  * Returns `true` when the design already has a child for every Compose child and the last two are always

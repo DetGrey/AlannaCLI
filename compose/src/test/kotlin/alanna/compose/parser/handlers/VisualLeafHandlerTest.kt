@@ -62,6 +62,17 @@ class VisualLeafHandlerTest {
     }
 
     /**
+     * Verifies that only a leaf whose content the code draws itself is marked as a free drawing.
+     */
+    @ParameterizedTest(name = "{0} is a free drawing: {1}")
+    @CsvSource("Canvas, true", "Image, false")
+    fun `marks a canvas as a free drawing`(calleeName: String, expected: Boolean, psi: PsiTestEnvironment) {
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, "$calleeName()", errorTheme).single())
+
+        assertEquals(expected, leaf.isFreeDrawing)
+    }
+
+    /**
      * Verifies that each selection control gets its Material 3 size without a size modifier.
      */
     @ParameterizedTest(name = "{0} is {1}dp x {2}dp")

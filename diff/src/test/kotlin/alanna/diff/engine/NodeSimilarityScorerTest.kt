@@ -2,6 +2,7 @@ package alanna.diff.engine
 
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafKind
@@ -39,7 +40,7 @@ class NodeSimilarityScorerTest {
         "'-', '_', false"
     )
     fun `hasMatchingLabel ignores case and word separators`(figmaLabel: String, composeLabel: String, expected: Boolean) {
-        assertEquals(expected, NodeSimilarityScorer.hasMatchingLabel(figmaLabel, composeLabel))
+        assertEquals(expected, hasMatchingLabel(figmaLabel, composeLabel))
     }
 
     /**
@@ -100,9 +101,9 @@ class NodeSimilarityScorerTest {
             )
         )
 
-        val score = NodeSimilarityScorer.scoreRepeatTemplateGroup(listOf(design), listOf(template))
+        val score = scoreRepeatTemplateGroup(listOf(design), listOf(template))
 
-        assertTrue(score >= NodeSimilarityScorer.MIN_REPEAT_CONTAINER_ITEM_SCORE)
+        assertTrue(score >= MIN_REPEAT_CONTAINER_ITEM_SCORE)
     }
 
     /** `repeat(3) { Box(Modifier.size(6.dp).background(color, CircleShape)) }` draws ellipses; an unpainted box draws nothing. */
@@ -115,9 +116,9 @@ class NodeSimilarityScorerTest {
             ContainerNode(IrValue.Known(LayoutDirection.STACK), name = "Box", style = StyleProperties(background = background))
         )
 
-        val score = NodeSimilarityScorer.scoreRepeatTemplateGroup(group, template)
+        val score = scoreRepeatTemplateGroup(group, template)
 
-        assertEquals(isPainted, score >= NodeSimilarityScorer.minimumRepeatTemplateScore(template, group))
+        assertEquals(isPainted, score >= minimumRepeatTemplateScore(template, group))
     }
 
     private fun fixed(dp: Float) = SizingConstraints(
@@ -137,9 +138,10 @@ class NodeSimilarityScorerTest {
     )
 
     /** Compose FAB: `FloatingActionButton(Modifier.size(56.dp)) { Icon(...) }`. */
-    private fun composeFab(name: String = "FloatingActionButton", sizeDp: Float = 56f) = ContainerNode(
+    private fun composeFab(sizeDp: Float = 56f, role: ContainerRole = ContainerRole.FLOATING_ACTION_BUTTON) = ContainerNode(
         IrValue.Known(LayoutDirection.STACK),
-        name = name,
+        name = "FloatingActionButton",
+        role = role,
         constraints = fixed(sizeDp),
         children = listOf(LeafNode(kind = LeafKind.ICON, name = "Icon"))
     )
@@ -148,19 +150,14 @@ class NodeSimilarityScorerTest {
     @ParameterizedTest(name = "design name \"{0}\"")
     @ValueSource(strings = ["FAB", "fab", "Floating action button", "FAB / Add", "FAB - primary"])
     fun `pairs a floating action button with a design layer named as one`(name: String) {
-        assertTrue(NodeSimilarityScorer.hasContainerMatchEvidence(designFab(name, sizeDp = 70f), composeFab()))
+        assertTrue(hasContainerMatchEvidence(designFab(name, sizeDp = 70f), composeFab()))
     }
 
-    /** One icon in a frame of the button's size also counts, for each Material 3 FAB variant. */
-    @ParameterizedTest(name = "{0} at {1}dp")
-    @CsvSource(
-        "FloatingActionButton, 56",
-        "SmallFloatingActionButton, 40",
-        "LargeFloatingActionButton, 96",
-        "ExtendedFloatingActionButton, 56"
-    )
-    fun `pairs a floating action button with an icon frame of its size`(name: String, sizeDp: Float) {
-        assertTrue(NodeSimilarityScorer.isFloatingActionButtonPair(designFab("Add", sizeDp), composeFab(name, sizeDp)))
+    /** One icon in a frame of the button's size also counts, also when the design is rounded by 1dp. */
+    @ParameterizedTest(name = "design {0}dp, button {1}dp")
+    @CsvSource("56, 56", "40, 40", "96, 96", "57, 56")
+    fun `pairs a floating action button with an icon frame of its size`(designDp: Float, buttonDp: Float) {
+        assertTrue(isFloatingActionButtonPair(designFab("Add", designDp), composeFab(buttonDp)))
     }
 
     /** Neither the name nor the shape fits, or the Compose node is not a FAB. */
@@ -170,11 +167,11 @@ class NodeSimilarityScorerTest {
         val (design, compose) = when (case) {
             "other size" -> designFab("Add", sizeDp = 48f) to composeFab()
             "name with fab inside" -> designFab("Prefab card", sizeDp = 48f) to composeFab()
-            "not a FAB in Compose" -> designFab("FAB") to composeFab(name = "IconButton")
+            "not a FAB in Compose" -> designFab("FAB") to composeFab(role = ContainerRole.ICON_BUTTON)
             else -> designFab("Add").let { it.copy(children = it.children + LeafNode(kind = LeafKind.ICON)) } to composeFab()
         }
 
-        assertFalse(NodeSimilarityScorer.isFloatingActionButtonPair(design, compose))
+        assertFalse(isFloatingActionButtonPair(design, compose))
     }
 
     /**
@@ -208,6 +205,6 @@ class NodeSimilarityScorerTest {
         val design = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(TextNode(designText, IrValue.Known(14f))))
         val compose = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text))
 
-        assertEquals(expected, NodeSimilarityScorer.countTextEvidence(design, compose, hints))
+        assertEquals(expected, countTextEvidence(design, compose, hints))
     }
 }
