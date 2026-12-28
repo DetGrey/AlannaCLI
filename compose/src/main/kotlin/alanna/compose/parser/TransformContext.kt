@@ -51,6 +51,14 @@ class LambdaSlot(
     fun markConsumed() {
         isConsumed = true
     }
+
+    /**
+     * Reads the UI of the lambda in the caller's context and marks the slot as consumed.
+     */
+    internal fun evaluate(): List<LayoutNode> {
+        markConsumed()
+        return callerContext.extractNodesFromBlock(body, callerContext)
+    }
 }
 
 /**

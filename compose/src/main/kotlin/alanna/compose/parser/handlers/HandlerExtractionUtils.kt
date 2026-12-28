@@ -54,8 +54,7 @@ object HandlerExtractionUtils {
         val slot = resolveForwardedSlot(call, "content", context)
             ?: resolveForwardedSlot(call, "itemContent", context)
             ?: return emptyList()
-        slot.markConsumed()
-        return context.extractNodesFromBlock(slot.body, slot.callerContext)
+        return slot.evaluate()
     }
 
     /**
@@ -82,8 +81,7 @@ object HandlerExtractionUtils {
             return context.extractNodesFromBlock(block, context)
         }
         val slot = resolveForwardedSlot(call, paramName, context) ?: return emptyList()
-        slot.markConsumed()
-        return context.extractNodesFromBlock(slot.body, slot.callerContext)
+        return slot.evaluate()
     }
 
     /**

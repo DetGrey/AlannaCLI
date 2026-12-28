@@ -6,8 +6,6 @@
     <ID>CyclomaticComplexMethod:ComposeBackgroundParser.kt:private fun extractPaint: IrValue&lt;BackgroundStyle&gt;</ID>
     <ID>CyclomaticComplexMethod:ComposeColorParser.kt:ComposeColorParser$internal fun extractColorLiteral: ColorValue.Literal?</ID>
     <ID>CyclomaticComplexMethod:ComposeColorParser.kt:ComposeColorParser$private fun resolveColorExpression: ColorValue?</ID>
-    <ID>CyclomaticComplexMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun extractStatements: List&lt;LayoutNode&gt;</ID>
-    <ID>CyclomaticComplexMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun parseCallExpression: List&lt;LayoutNode&gt;</ID>
     <ID>CyclomaticComplexMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun extractDimensions: Map&lt;String, Float&gt;</ID>
     <ID>CyclomaticComplexMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun extractPalette: Map&lt;String, String&gt;</ID>
     <ID>CyclomaticComplexMethod:ComposeTypographyParser.kt:private fun parseFontFamily: ParsedFontFamily</ID>
@@ -23,8 +21,6 @@
     <ID>LongMethod:ComposeBackgroundParser.kt:private fun extractPaint: IrValue&lt;BackgroundStyle&gt;</ID>
     <ID>LongMethod:ComposeColorParser.kt:ComposeColorParser$private fun resolveColorExpression: ColorValue?</ID>
     <ID>LongMethod:ComposeIrTransformer.kt:ComposeIrTransformer$fun transform: LayoutNode</ID>
-    <ID>LongMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun inlineComposable: List&lt;LayoutNode&gt;</ID>
-    <ID>LongMethod:ComposeIrTransformer.kt:ComposeIrTransformer$private fun parseCallExpression: List&lt;LayoutNode&gt;</ID>
     <ID>LongMethod:ExternalComposableResolver.kt:ExternalComposableLookupSession$private fun resolveTarget: ExternalComposableResolution?</ID>
     <ID>LongMethod:KotlinFileParser.kt:KotlinFileParser$fun parseFile: ParsedKotlinFile</ID>
     <ID>LongMethod:LazyListHandler.kt:LazyListHandler$override fun handle: List&lt;LayoutNode&gt;</ID>
