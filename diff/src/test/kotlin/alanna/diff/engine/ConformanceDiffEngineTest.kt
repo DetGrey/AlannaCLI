@@ -25,6 +25,7 @@ import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
@@ -684,7 +685,6 @@ class ConformanceDiffEngineTest {
                 ),
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
-                    isLazyContainer = true,
                     name = "LazyColumn", role = ContainerRole.LAZY_LIST,
                     children = listOf(
                         RepeatNode(
@@ -1679,8 +1679,7 @@ class ConformanceDiffEngineTest {
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
                     name = "LazyColumn", role = ContainerRole.LAZY_LIST,
-                    isScrollable = true,
-                    isLazyContainer = true,
+                    scroll = ScrollBehavior(),
                     constraints = SizingConstraints(
                         horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(1f))),
                         vertical = IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))
@@ -1690,8 +1689,7 @@ class ConformanceDiffEngineTest {
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
                     name = "LazyColumn", role = ContainerRole.LAZY_LIST,
-                    isScrollable = true,
-                    isLazyContainer = true,
+                    scroll = ScrollBehavior(),
                     constraints = SizingConstraints(
                         horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(1f))),
                         vertical = IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))
@@ -1823,8 +1821,7 @@ class ConformanceDiffEngineTest {
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.VERTICAL),
                     name = "LazyColumn", role = ContainerRole.LAZY_LIST,
-                    isScrollable = true,
-                    isLazyContainer = true,
+                    scroll = ScrollBehavior(),
                     constraints = SizingConstraints(
                         horizontal = IrValue.Known(SizingRule.FILL(IrValue.Known(1f))),
                         vertical = IrValue.Known(SizingRule.FILL(IrValue.Known(1f)))

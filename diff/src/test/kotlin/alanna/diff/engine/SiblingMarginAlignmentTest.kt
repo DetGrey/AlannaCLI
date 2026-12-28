@@ -123,7 +123,7 @@ class SiblingMarginAlignmentTest {
         )
         val main = column("main", listOf(grouping))
         val repeated = RepeatNode(nodes = listOf(column("list item", emptyList())))
-        val lazyList = column("compose-list", listOf(summary, repeated)).copy(isLazyContainer = true)
+        val lazyList = column("compose-list", listOf(summary, repeated)).copy(role = ContainerRole.LAZY_LIST)
         val reducedForm = column("reduced", listOf(row("upper", "Add item")), surface)
         val correctFooter = column("correct", listOf(reducedForm))
         val otherFooter = column("other", listOf(text("Other")))
@@ -167,7 +167,7 @@ class SiblingMarginAlignmentTest {
         )
         val main = column("main", listOf(grouping))
         val repeated = RepeatNode(nodes = listOf(column("list item", emptyList())))
-        val lazyList = column("compose-list", listOf(summary, repeated)).copy(isLazyContainer = true)
+        val lazyList = column("compose-list", listOf(summary, repeated)).copy(role = ContainerRole.LAZY_LIST)
         val composeCardForm = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             name = "Card", role = ContainerRole.SURFACE,

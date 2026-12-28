@@ -190,6 +190,17 @@ class LayoutBuildingBlocksTest {
     }
 
     /**
+     * Checks that only the roles of lazy lists and grids make a container lazy.
+     */
+    @ParameterizedTest
+    @EnumSource(ContainerRole::class)
+    fun `isLazyContainer follows the role`(role: ContainerRole) {
+        val lazyRoles = setOf(ContainerRole.LAZY_LIST, ContainerRole.LAZY_GRID)
+
+        assertEquals(role in lazyRoles, container().copy(role = role).isLazyContainer)
+    }
+
+    /**
      * Checks that either property is enough to keep a container from being folded.
      */
     @ParameterizedTest
@@ -301,7 +312,7 @@ class LayoutBuildingBlocksTest {
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             spacing = IrValue.Absent,
             isOverlay = isOverlay,
-            isScrollable = isScrollable
+            scroll = if (isScrollable) ScrollBehavior() else null
         )
 
         @JvmStatic

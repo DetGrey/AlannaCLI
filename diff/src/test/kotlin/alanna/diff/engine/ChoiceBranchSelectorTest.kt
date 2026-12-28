@@ -185,7 +185,7 @@ class ChoiceBranchSelectorTest {
         )
         val filledCartList = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            isLazyContainer = true,
+            role = ContainerRole.LAZY_LIST,
             children = listOf(
                 RepeatNode(nodes = listOf(text("Road Bike"))),
                 text("Checkout")

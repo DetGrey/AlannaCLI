@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `TextField`, `OutlinedTextField` and the secure variants now get their Material 3 default corners, `MaterialTheme.shapes.extraSmall`, unless `shape` is set. The filled variants are only rounded at the top. A theme that sets `extraSmall` is followed. The corners stay unknown when `colors` is set, or when the modifier or the theme shape could not be read.
 - `BACKGROUND_GRADIENT_MISMATCH` is now also given when only one side has a gradient and the other a solid color. A gradient with one color at every stop is not compared.
 - `SIZING_HORIZONTAL_MISMATCH` and `SIZING_VERTICAL_MISMATCH` are now given when the code fills only a part of the space the design fills, e.g. `Modifier.fillMaxWidth(0.5f)`. A child that shares a `Row` or `Column` with siblings on that axis, or has a minimum or maximum size, is not reported.
-- The IR has an optional `scrollInsetsLocation` on containers, with the line of `contentPadding`.
+- Breaking IR change. A container has one optional `scroll` field with `contentInsets` and `insetsLocation`, the line of `contentPadding`. It replaces the stored fields `isScrollable` and `scrollContentInsets`. `isLazyContainer` is no longer stored, but follows from the roles `LAZY_LIST` and `LAZY_GRID`.
 - The IR marks floating action buttons with the container role `FLOATING_ACTION_BUTTON`, and leaves drawn by the code itself, such as `Canvas`, with `isFreeDrawing`. Both appear in the IR dump. The comparison uses them instead of Compose function names.
 
 ### Fixed

@@ -439,7 +439,7 @@ internal class SequentialChildAligner(
         if (match != SiblingMatchEvidence.SEMANTIC_CONFLICT) return false
         if (hasContainerMatchEvidence(figma, compose)) return false
         // Material surfaces (Card/Surface/IconButton) and lazy lists carry no layer name of their own, like Row/Box.
-        if (compose.role !in GENERIC_AND_SURFACE_ROLES && compose.role !in LAZY_ROLES) return true
+        if (compose.role !in GENERIC_AND_SURFACE_ROLES && !compose.isLazyContainer) return true
         // A loop such as `Row { repeat(totalSteps) { Box(...) } }` emits any number of children, so its
         // children cannot be compared by count. The repeat matcher checks the items instead.
         // A loop inside a branch is weaker evidence, so [pairGapContainers] pairs those lists afterwards.
@@ -576,8 +576,5 @@ internal class SequentialChildAligner(
         /** Roles of containers that carry no layer name of their own, such as a row, card or icon button. */
         private val GENERIC_AND_SURFACE_ROLES: Set<ContainerRole> =
             setOf(ContainerRole.LAYOUT, ContainerRole.SURFACE, ContainerRole.ICON_BUTTON)
-
-        /** Roles of lazy lists and grids, whose child count depends on their items. */
-        private val LAZY_ROLES: Set<ContainerRole> = setOf(ContainerRole.LAZY_LIST, ContainerRole.LAZY_GRID)
     }
 }

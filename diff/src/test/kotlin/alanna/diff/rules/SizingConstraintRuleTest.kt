@@ -17,6 +17,7 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
@@ -223,7 +224,7 @@ class SizingConstraintRuleTest {
         )
         val weighted = composeLeaf(SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(fill)))))
         val actual = expected.copy(
-            name = "Row", role = ContainerRole.LAYOUT, constraints = SizingConstraints(), children = listOf(weighted), isScrollable = scrollable
+            name = "Row", role = ContainerRole.LAYOUT, constraints = SizingConstraints(), children = listOf(weighted), scroll = if (scrollable) ScrollBehavior() else null
         )
         val context = ValidationContext(parent = ParentScope(composeMaxWidthDp = if (bounded) 320f else null))
 
@@ -1128,8 +1129,7 @@ class SizingConstraintRuleTest {
             direction = IrValue.Known(direction),
             name = if (isScrollable) "LazyColumn" else "Column",
             role = if (isScrollable) ContainerRole.LAZY_LIST else ContainerRole.LAYOUT,
-            isScrollable = isScrollable,
-            isLazyContainer = isScrollable,
+            scroll = if (isScrollable) ScrollBehavior() else null,
             sourceLocation = SourceLocation("Screen.kt", 12, 5),
             constraints = SizingConstraints(
                 horizontal = parseViewportSizingRule(composeHKind),

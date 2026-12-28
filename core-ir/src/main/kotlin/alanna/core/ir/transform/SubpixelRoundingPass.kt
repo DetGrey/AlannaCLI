@@ -64,7 +64,7 @@ fun LayoutNode.roundSubpixels(
         is ContainerNode -> copy(
             spacing = spacing.map { it.roundSubpixels(step) },
             padding = padding.map { it.roundSubpixels(step) },
-            scrollContentInsets = scrollContentInsets.map { it.roundSubpixels(step) },
+            scroll = scroll?.copy(contentInsets = scroll.contentInsets.map { it.roundSubpixels(step) }),
             margin = margin.map { it.roundSubpixels(step) },
             flow = flow?.copy(lineSpacing = flow.lineSpacing.map { it.roundSubpixels(step) }),
             constraints = constraints.roundSubpixels(step),

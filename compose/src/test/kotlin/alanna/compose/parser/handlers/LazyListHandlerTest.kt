@@ -274,7 +274,7 @@ class LazyListHandlerTest {
             }
         """)
 
-        assertEquals(expectedLine, assertIs<ContainerNode>(root).scrollInsetsLocation?.line)
+        assertEquals(expectedLine, assertIs<ContainerNode>(root).scroll?.insetsLocation?.line)
     }
 
     /**

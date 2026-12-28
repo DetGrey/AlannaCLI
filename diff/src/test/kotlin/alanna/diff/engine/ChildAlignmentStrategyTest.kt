@@ -21,6 +21,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.StyleProperties
@@ -414,13 +415,12 @@ class ChildAlignmentStrategyTest {
 
         val gridWrapper = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            isLazyContainer = true,
             name = "LazyVerticalStaggeredGrid", role = ContainerRole.LAZY_GRID,
             children = listOf(promoCard, categories, repeatProducts)
         )
         val scrollWrapper = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
-            isScrollable = true,
+            scroll = ScrollBehavior(),
             name = "Column", role = ContainerRole.LAYOUT,
             children = listOf(topNav, gridWrapper)
         )

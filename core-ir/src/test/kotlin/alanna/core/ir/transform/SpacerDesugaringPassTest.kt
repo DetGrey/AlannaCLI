@@ -5,6 +5,7 @@ import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -14,6 +15,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
@@ -77,8 +79,8 @@ class SpacerDesugaringPassTest {
         val lazyList = ContainerNode(
             direction = IrValue.Known(direction),
             children = listOf(spacer),
-            isScrollable = true,
-            isLazyContainer = true
+            scroll = ScrollBehavior(),
+            role = ContainerRole.LAZY_LIST
         )
 
         assertEquals(lazyList, lazyList.desugarSpacers())
@@ -98,8 +100,8 @@ class SpacerDesugaringPassTest {
                 createFixedSpacer(direction, 16f, loc),
                 createText("Bottom")
             ),
-            isScrollable = true,
-            isLazyContainer = false
+            scroll = ScrollBehavior(),
+            role = ContainerRole.LAYOUT
         )
 
         val desugared = assertIs<ContainerNode>(scrollable.desugarSpacers())

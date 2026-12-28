@@ -42,7 +42,7 @@ internal object ThemeTokenFolding {
                 style = foldStyle(node.style, themeTokens),
                 spacing = foldSpacing(node.spacing, themeTokens),
                 padding = foldPadding(node.padding, themeTokens),
-                scrollContentInsets = foldPadding(node.scrollContentInsets, themeTokens),
+                scroll = node.scroll?.let { it.copy(contentInsets = foldPadding(it.contentInsets, themeTokens)) },
                 margin = foldPadding(node.margin, themeTokens),
                 flow = node.flow?.let { foldFlow(it, themeTokens) },
                 children = node.children.map { foldThemeTokens(it, themeTokens, matchHints) }

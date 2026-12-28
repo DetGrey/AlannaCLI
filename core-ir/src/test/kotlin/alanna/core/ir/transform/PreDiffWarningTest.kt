@@ -14,6 +14,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
@@ -178,7 +179,7 @@ class PreDiffWarningTest {
                     "scrollContentInsets padding",
                     ContainerNode(
                         direction = IrValue.Known(LayoutDirection.VERTICAL),
-                        scrollContentInsets = IrValue.Known(PaddingValues().withContribution(PaddingEdge.TOP, IrValue.Known(token))),
+                        scroll = ScrollBehavior(IrValue.Known(PaddingValues().withContribution(PaddingEdge.TOP, IrValue.Known(token)))),
                         sourceLocation = loc
                     ),
                     expected

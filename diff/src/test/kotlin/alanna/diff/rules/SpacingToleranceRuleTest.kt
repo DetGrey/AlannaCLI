@@ -16,6 +16,7 @@ import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.SpacerContribution
@@ -57,7 +58,7 @@ class SpacingToleranceRuleTest {
     private fun figmaContainer(
         spacing: IrValue<Spacing> = IrValue.Known(Spacing.Uniform(0f)),
         padding: IrValue<PaddingValues> = IrValue.Known(PaddingValues()),
-        scrollContentInsets: IrValue<PaddingValues> = IrValue.Absent,
+        scroll: ScrollBehavior? = null,
         children: List<LayoutNode> = twoItems(),
         id: String = "2:10",
         name: String = "FigmaContainer"
@@ -65,7 +66,7 @@ class SpacingToleranceRuleTest {
         direction = IrValue.Known(LayoutDirection.VERTICAL),
         spacing = spacing,
         padding = padding,
-        scrollContentInsets = scrollContentInsets,
+        scroll = scroll,
         children = children,
         id = id,
         name = name
@@ -77,21 +78,19 @@ class SpacingToleranceRuleTest {
     private fun composeContainer(
         spacing: IrValue<Spacing> = IrValue.Known(Spacing.Uniform(0f)),
         padding: IrValue<PaddingValues> = IrValue.Known(PaddingValues()),
-        scrollContentInsets: IrValue<PaddingValues> = IrValue.Absent,
+        scroll: ScrollBehavior? = null,
         spacingLocations: List<SourceLocation> = emptyList(),
         paddingLocations: Map<PaddingEdge, List<SourceLocation>> = emptyMap(),
         children: List<LayoutNode> = twoItems(),
-        isScrollable: Boolean = false,
         line: Int = 20
     ): ContainerNode = ContainerNode(
         direction = IrValue.Known(LayoutDirection.VERTICAL),
         spacing = spacing,
         padding = padding,
-        scrollContentInsets = scrollContentInsets,
+        scroll = scroll,
         spacingLocations = spacingLocations,
         paddingLocations = paddingLocations,
         children = children,
-        isScrollable = isScrollable,
         name = "Column", role = ContainerRole.LAYOUT,
         sourceLocation = SourceLocation("Screen.kt", line, 5)
     )
@@ -189,7 +188,7 @@ class SpacingToleranceRuleTest {
         val composeList = composeContainer(
             spacing = IrValue.Known(Spacing.Uniform(8f)),
             children = listOf(RepeatNode(nodes = listOf(TextNode(text = "Item", fontSizeSp = IrValue.Known(14f))))),
-            isScrollable = true
+            scroll = ScrollBehavior()
         )
 
         val diagnostics = rule.evaluate(figmaList, composeList, defaultContext)
@@ -460,13 +459,11 @@ class SpacingToleranceRuleTest {
         val figma = figmaContainer(padding = IrValue.Known(PaddingValues.all(16f)))
         val matchingLazyList = composeContainer(
             padding = IrValue.Known(PaddingValues.symmetric(horizontalDp = 8f, verticalDp = 0f)),
-            scrollContentInsets = IrValue.Known(PaddingValues.symmetric(horizontalDp = 8f, verticalDp = 16f)),
-            isScrollable = true
+            scroll = ScrollBehavior(IrValue.Known(PaddingValues.symmetric(horizontalDp = 8f, verticalDp = 16f)))
         )
         val mismatchedLazyList = composeContainer(
             padding = IrValue.Known(PaddingValues()),
-            scrollContentInsets = IrValue.Known(PaddingValues(topDp = 8f, startDp = 16f, bottomDp = 16f, endDp = 16f)),
-            isScrollable = true
+            scroll = ScrollBehavior(IrValue.Known(PaddingValues(topDp = 8f, startDp = 16f, bottomDp = 16f, endDp = 16f)))
         )
 
         assertTrue(rule.evaluate(figma, matchingLazyList, defaultContext).isEmpty())
@@ -486,8 +483,7 @@ class SpacingToleranceRuleTest {
         val content = ContainerNode(direction = direction, id = "content")
         val figma = figmaContainer(children = listOf(content), id = "viewport")
         val compose = composeContainer(
-            scrollContentInsets = IrValue.Known(PaddingValues.symmetric(horizontalDp = 16f)),
-            isScrollable = true
+            scroll = ScrollBehavior(IrValue.Known(PaddingValues.symmetric(horizontalDp = 16f)))
         )
         val context = ValidationContext(run = RunScope(matchHints = LayoutMatchHints(designSections = mapOf(
             "viewport" to DesignSectionHints(null, false, widthDp = 390f),
@@ -506,8 +502,7 @@ class SpacingToleranceRuleTest {
         val figma = figmaContainer(padding = IrValue.Known(PaddingValues.all(16f)))
         val compose = composeContainer(
             padding = IrValue.Known(PaddingValues()),
-            scrollContentInsets = IrValue.Unknown("Unreadable contentPadding"),
-            isScrollable = true
+            scroll = ScrollBehavior(IrValue.Unknown("Unreadable contentPadding"))
         )
 
         assertTrue(rule.evaluate(figma, compose, defaultContext).isEmpty())
@@ -521,12 +516,11 @@ class SpacingToleranceRuleTest {
     fun `validates padding and scrollContentInsets separately when both sides provide Known scrollContentInsets`() {
         val figma = figmaContainer(
             padding = IrValue.Known(PaddingValues(startDp = 16f)),
-            scrollContentInsets = IrValue.Known(PaddingValues(bottomDp = 24f))
+            scroll = ScrollBehavior(IrValue.Known(PaddingValues(bottomDp = 24f)))
         )
         val compose = composeContainer(
             padding = IrValue.Known(PaddingValues(startDp = 8f)),
-            scrollContentInsets = IrValue.Known(PaddingValues(bottomDp = 12f)),
-            isScrollable = true,
+            scroll = ScrollBehavior(IrValue.Known(PaddingValues(bottomDp = 12f))),
             line = 42
         )
 
@@ -558,10 +552,13 @@ class SpacingToleranceRuleTest {
         val compose = composeContainer(
             padding = IrValue.Known(PaddingValues(startDp = if (hasModifier) 4f else 0f)),
             paddingLocations = if (hasModifier) mapOf(PaddingEdge.START to listOf(SourceLocation("Screen.kt", 31, 9))) else emptyMap(),
-            scrollContentInsets = if (hasContentPadding) IrValue.Known(PaddingValues(startDp = 8f)) else IrValue.Absent,
-            isScrollable = true,
+            scroll = if (hasContentPadding) {
+                ScrollBehavior(IrValue.Known(PaddingValues(startDp = 8f)), SourceLocation("Screen.kt", 33, 9))
+            } else {
+                ScrollBehavior()
+            },
             line = 30
-        ).copy(scrollInsetsLocation = if (hasContentPadding) SourceLocation("Screen.kt", 33, 9) else null)
+        )
 
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
@@ -573,10 +570,9 @@ class SpacingToleranceRuleTest {
      */
     @Test
     fun `points scroll inset finding at contentPadding`() {
-        val figma = figmaContainer(scrollContentInsets = IrValue.Known(PaddingValues(bottomDp = 24f)))
+        val figma = figmaContainer(scroll = ScrollBehavior(IrValue.Known(PaddingValues(bottomDp = 24f))))
         val location = SourceLocation("Screen.kt", 33, 9)
-        val compose = composeContainer(scrollContentInsets = IrValue.Known(PaddingValues(bottomDp = 12f)), isScrollable = true)
-            .copy(scrollInsetsLocation = location)
+        val compose = composeContainer(scroll = ScrollBehavior(IrValue.Known(PaddingValues(bottomDp = 12f)), location))
 
         assertEquals(location, rule.evaluate(figma, compose, defaultContext).single().sourceLocation)
     }

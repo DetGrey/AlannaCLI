@@ -32,9 +32,7 @@ data class SourceLocation(
 /**
  * Container node corresponding to Column, Row, or Box in Jetpack Compose and AutoLayout in Figma.
  *
- * @property isScrollable Indicates whether this container scrolls its content (e.g. scrollable lists).
- * @property isLazyContainer Indicates whether this container is a lazy list or grid with dynamic item templates
- * rather than a regular scrollable `Column` or `Row` whose fixed spacers represent spacing/padding.
+ * @property scroll How the container scrolls its content, e.g. a scrollable list. `null` when it does not scroll.
  * @property role What the container is for, set by the source adapter. `null` when the adapter knows no
  * role, which is always the case for design layers. The diff engine reads this field instead of source names.
  * @property margin Space outside the container's painted area, e.g. the `8.dp` in
@@ -46,8 +44,6 @@ data class SourceLocation(
  * could not read, which may draw on the container, e.g. a project modifier such as
  * `Modifier.artworkLayer(R.drawable.bike, ...)` that paints an image with `drawBehind`. Design layers
  * never set it.
- * @property scrollInsetsLocation Where [scrollContentInsets] is written, e.g. the line of
- * `contentPadding = PaddingValues(16.dp)`. `null` when it is not written in the container's own file.
  */
 @Serializable
 @SerialName("container")
@@ -67,14 +63,41 @@ data class ContainerNode(
     override val isOptional: Boolean = false,
     override val isOverlay: Boolean = false,
     val flow: FlowLayout? = null,
-    val scrollContentInsets: IrValue<PaddingValues> = IrValue.Absent,
-    val isScrollable: Boolean = false,
-    val isLazyContainer: Boolean = false,
+    val scroll: ScrollBehavior? = null,
     val role: ContainerRole? = null,
     val margin: IrValue<PaddingValues> = IrValue.Absent,
-    val hasUnreadModifier: Boolean = false,
-    val scrollInsetsLocation: SourceLocation? = null
-) : LayoutNode
+    val hasUnreadModifier: Boolean = false
+) : LayoutNode {
+
+    /** `true` when the container scrolls its content. */
+    val isScrollable: Boolean
+        get() = scroll != null
+
+    /**
+     * `true` for a lazy list or grid with dynamic item templates, unlike a regular scrollable `Column` or `Row`
+     * whose fixed spacers represent spacing or padding.
+     */
+    val isLazyContainer: Boolean
+        get() = role == ContainerRole.LAZY_LIST || role == ContainerRole.LAZY_GRID
+
+    /** Padding that scrolls with the content, see [ScrollBehavior.contentInsets]. Absent when the container does not scroll. */
+    val scrollContentInsets: IrValue<PaddingValues>
+        get() = scroll?.contentInsets ?: IrValue.Absent
+}
+
+/**
+ * How a container scrolls its content.
+ *
+ * @property contentInsets Padding inside the scrolling area, e.g. `contentPadding = PaddingValues(16.dp)` on a
+ * `LazyColumn`. Absent means that none is set.
+ * @property insetsLocation Where [contentInsets] is written, e.g. the line of the `contentPadding` argument.
+ * `null` when it is not written in the container's own file.
+ */
+@Serializable
+data class ScrollBehavior(
+    val contentInsets: IrValue<PaddingValues> = IrValue.Absent,
+    val insetsLocation: SourceLocation? = null
+)
 
 /**
  * Source-neutral purpose of a [ContainerNode] (ADR-05).

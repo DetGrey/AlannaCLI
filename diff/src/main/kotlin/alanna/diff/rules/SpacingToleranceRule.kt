@@ -176,7 +176,7 @@ class SpacingToleranceRule : LayoutValidationRule {
             else -> compose.padding
         }
         // An edge without a padding modifier points at `contentPadding` when that is part of the compared padding.
-        val insetsLocation = if (composePadding == compose.padding) null else compose.scrollInsetsLocation
+        val insetsLocation = if (composePadding == compose.padding) null else compose.scroll?.insetsLocation
         validatePaddingEdges(
             figma = figma,
             compose = compose,
@@ -190,7 +190,7 @@ class SpacingToleranceRule : LayoutValidationRule {
                 figma = figma,
                 compose = compose,
                 figmaPadding = figma.scrollContentInsets,
-                composeInsets = ComposeInsets(compose.scrollContentInsets, isScrollInset = true, compose.scrollInsetsLocation),
+                composeInsets = ComposeInsets(compose.scrollContentInsets, isScrollInset = true, compose.scroll?.insetsLocation),
                 context = context,
                 diagnostics = diagnostics
             )

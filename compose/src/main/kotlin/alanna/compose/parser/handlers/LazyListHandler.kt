@@ -14,6 +14,7 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.knownOrUnknown
@@ -102,13 +103,13 @@ class LazyListHandler : ComposableCallHandler {
                 // A spacing finding points at the arrangement argument, e.g. `verticalArrangement = Arrangement.spacedBy(8.dp)`.
                 spacingLocations = listOfNotNull(explicitArrangement?.let { context.locateInFile(it) }),
                 alignment = alignment,
-                scrollContentInsets = contentPadding,
-                scrollInsetsLocation = HandlerExtractionUtils.locateContentPadding(call, context, contentPaddingIndex),
+                scroll = ScrollBehavior(
+                    contentInsets = contentPadding,
+                    insetsLocation = HandlerExtractionUtils.locateContentPadding(call, context, contentPaddingIndex)
+                ),
                 children = children,
                 sourceLocation = location,
                 name = calleeName,
-                isScrollable = true,
-                isLazyContainer = true,
                 role = if (isGrid) ContainerRole.LAZY_GRID else ContainerRole.LAZY_LIST
             )
         )
@@ -212,13 +213,13 @@ class LazyListHandler : ComposableCallHandler {
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             spacing = spacing,
             spacingLocations = listOfNotNull(spacingArg?.let { context.locateInFile(it) }),
-            scrollContentInsets = contentPadding,
-            scrollInsetsLocation = HandlerExtractionUtils.locateContentPadding(call, context),
+            scroll = ScrollBehavior(
+                contentInsets = contentPadding,
+                insetsLocation = HandlerExtractionUtils.locateContentPadding(call, context)
+            ),
             children = children,
             sourceLocation = location,
             name = calleeName,
-            isScrollable = true,
-            isLazyContainer = true,
             role = ContainerRole.LAZY_LIST
         )
     }

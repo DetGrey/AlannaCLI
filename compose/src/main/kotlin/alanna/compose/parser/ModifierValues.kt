@@ -14,6 +14,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
@@ -128,7 +129,7 @@ data class ModifierValues(
                 margin = if (margin.isZero) node.margin else IrValue.Known(
                     (node.margin.knownValue() ?: PaddingValues()) + margin
                 ),
-                isScrollable = node.isScrollable || hasHorizontalScroll,
+                scroll = node.scroll ?: if (hasHorizontalScroll) ScrollBehavior() else null,
                 constraints = mergedConstraints,
                 style = mergedStyle,
                 // A modifier that cannot be read may draw on the container, e.g. an image behind it.

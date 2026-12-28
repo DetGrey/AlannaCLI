@@ -183,7 +183,7 @@ class ScaffoldContentAlignmentTest {
         val content = if (summaryAfterItems) listOf(repeatingItem, summaryItem) else listOf(summaryItem, repeatingItem)
         val composeChildren = buildList {
             add(scaffoldHeader.copy(id = null))
-            add(section(null, "LazyColumn").copy(isLazyContainer = true, children = content))
+            add(section(null, "LazyColumn").copy(role = ContainerRole.LAZY_LIST, children = content))
             if (!omitBottomBar) {
                 val footer = section(null, "Panel", text("Add"), text("Amount"))
                 composeHints.markBottomBar(footer)

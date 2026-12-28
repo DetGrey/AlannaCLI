@@ -8,6 +8,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutWeight
+import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
@@ -107,7 +108,7 @@ class AxisSizeComparisonTest {
      */
     @Test
     fun `compares a nested scrolling container with the list before the screen`() {
-        val compose = container(LayoutDirection.VERTICAL, SizingRule.FILL()).copy(isScrollable = true)
+        val compose = container(LayoutDirection.VERTICAL, SizingRule.FILL()).copy(scroll = ScrollBehavior())
         val context = ValidationContext(
             run = RunScope(rootWidthDp = 390f),
             parent = ParentScope(
