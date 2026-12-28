@@ -122,11 +122,11 @@ object ComposeModifierParser {
         return parseExpression(findModifierExpression(call, source.locals), source)
     }
 
-    /** Reads built-in operations and preserves constraints through verified neutral extensions. */
+    /** Parses built-in operations and preserves constraints through verified neutral extensions. */
     private fun parseExpression(modifierExpr: KtExpression?, source: ModifierSource): ModifierValues {
         if (modifierExpr == null) return ModifierValues()
 
-        val state = readCalls(unrollModifierCalls(modifierExpr, source.locals), source)
+        val state = parseCalls(unrollModifierCalls(modifierExpr, source.locals), source)
         deriveAspectRatioSizes(state)
         // `Modifier.padding(8.dp).border(...)`: the padding before the first paint lies outside the
         // painted area. Without a paint, as in `Modifier.padding(8.dp)`, all padding stays inside.
@@ -168,8 +168,11 @@ object ComposeModifierParser {
         )
     }
 
-    /** Reads the calls of one chain from left to right. A call without a reader, such as `clickable`, sets nothing. */
-    private fun readCalls(calls: List<KtCallExpression>, source: ModifierSource): ModifierAccumulator {
+    /**
+     * Parses the calls of one chain from left to right into the values they set, e.g. `padding(8.dp)` and then
+     * `fillMaxWidth()`. A call without an entry in [MODIFIER_READERS], such as `clickable`, sets nothing.
+     */
+    private fun parseCalls(calls: List<KtCallExpression>, source: ModifierSource): ModifierAccumulator {
         val state = ModifierAccumulator()
         for (call in calls) {
             val name = PsiExpressionUtils.extractIdentifierName(call) ?: continue

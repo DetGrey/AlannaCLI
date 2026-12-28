@@ -238,7 +238,7 @@ class ComposeIrTransformer(
         val parameters = function.valueParameters.mapNotNull { it.name }.toSet()
         parameters.forEach(::remove)
         for (property in function.containingKtFile.declarations.filterIsInstance<KtProperty>()) {
-            if (property.isVar || property.getter != null) continue
+            if (!PsiExpressionUtils.hasFixedValue(property)) continue
             val name = property.name ?: continue
             if (name in parameters) continue
             val initializer = property.initializer ?: continue
@@ -277,7 +277,7 @@ class ComposeIrTransformer(
     ): List<LayoutNode> {
         val statements = block.statements
         val blockDeclarations = statements.filterIsInstance<KtProperty>().mapNotNull { prop ->
-            if (prop.isVar || prop.getter != null) return@mapNotNull null
+            if (!PsiExpressionUtils.hasFixedValue(prop)) return@mapNotNull null
             val name = prop.name ?: return@mapNotNull null
             val init = prop.initializer ?: return@mapNotNull null
             name to init
@@ -544,7 +544,7 @@ class ComposeIrTransformer(
 
         // Runtime wrappers such as `key(item.id) { ... }` do not introduce a layout node.
         if (calleeName in TRANSPARENT_RUNTIME_WRAPPERS) {
-            return extractCallContentNodes(call, context)
+            return extractCallContentNodes(call, context).orEmpty()
         }
 
         // Extract 1-based source code location (line, column) for precise diagnostics
@@ -567,7 +567,10 @@ class ComposeIrTransformer(
         return handleNonPrimitiveCall(calleeName, receiverName, call, location, context)
     }
 
-    /** Extracts animation content once, retaining an empty alternative for dynamic visibility. */
+    /**
+     * Extracts animation content once, retaining an empty alternative for dynamic visibility. A call without
+     * content gives no nodes.
+     */
     private fun parseAnimationWrapper(
         calleeName: String,
         call: KtCallExpression,
@@ -576,12 +579,7 @@ class ComposeIrTransformer(
     ): List<LayoutNode> {
         val visibility = if (calleeName == "AnimatedVisibility") resolveAnimationVisibility(call, context) else true
         if (visibility == false) return emptyList()
-        val children = extractCallContentNodes(call, context)
-        if (children.isEmpty() && PsiExpressionUtils.findLambda(call) == null &&
-            HandlerExtractionUtils.resolveForwardedSlot(call, "content", context) == null
-        ) {
-            return emptyList()
-        }
+        val children = extractCallContentNodes(call, context) ?: return emptyList()
         val modifierValues = ComposeModifierParser.parse(call, context)
         val visibleNodes = unwrapTransparentWrapper(calleeName, children, modifierValues, location)
         if (visibility != null || visibleNodes.isEmpty()) return visibleNodes
@@ -766,21 +764,9 @@ class ComposeIrTransformer(
         context: TransformContext
     ): List<LayoutNode> {
         if (calleeName.firstOrNull()?.isUpperCase() == true) {
-            val lambda = PsiExpressionUtils.findLambda(call)
-            val forwardedSlot = if (lambda == null) {
-                HandlerExtractionUtils.resolveForwardedSlot(call, "content", context)
-            } else {
-                null
-            }
-            if (lambda != null || forwardedSlot != null) {
-                val children = if (lambda != null) {
-                    val body = lambda.bodyExpression
-                    if (body != null) extractNodesFromBlock(body, context) else emptyList()
-                } else {
-                    forwardedSlot!!.markConsumed()
-                    extractNodesFromBlock(forwardedSlot.body, forwardedSlot.callerContext)
-                }
-
+            // A call with a content lambda or a forwarded slot is a wrapper. Without content it is a leaf, see below.
+            val children = extractCallContentNodes(call, context)
+            if (children != null) {
                 val modifierValues = ComposeModifierParser.parse(call, context)
 
                 // Keep unknown wrappers when they carry visual styling, weight, or concrete dp/token padding.
@@ -813,20 +799,23 @@ class ComposeIrTransformer(
 
     /**
      * Extracts content child nodes from an inline trailing/named lambda or a forwarded `content` slot.
+     * A call without content, e.g. `Chart(data)`, gives `null`. A call with an empty lambda, e.g. `Panel { }`,
+     * gives an empty list, so the caller can tell a leaf from an empty container.
      *
      * @param call Composable call expression whose content block or forwarded slot is evaluated.
      * @param context Active transformation context.
-     * @return Parsed [LayoutNode] children, or an empty list if neither lambda nor slot is present.
+     * @return Parsed [LayoutNode] children, or `null` if neither lambda nor slot is present.
      */
     private fun extractCallContentNodes(
         call: KtCallExpression,
         context: TransformContext
-    ): List<LayoutNode> {
-        val inlineBody = PsiExpressionUtils.findLambda(call)?.bodyExpression
-        if (inlineBody != null) {
-            return extractNodesFromBlock(inlineBody, context)
+    ): List<LayoutNode>? {
+        val lambda = PsiExpressionUtils.findLambda(call)
+        if (lambda != null) {
+            val body = lambda.bodyExpression ?: return emptyList()
+            return extractNodesFromBlock(body, context)
         }
-        val slot = HandlerExtractionUtils.resolveForwardedSlot(call, "content", context) ?: return emptyList()
+        val slot = HandlerExtractionUtils.resolveForwardedSlot(call, "content", context) ?: return null
         slot.markConsumed()
         return extractNodesFromBlock(slot.body, slot.callerContext)
     }

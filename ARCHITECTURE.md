@@ -1,22 +1,27 @@
 # Alanna CLI architecture
 
-Alanna extracts layout information from Jetpack Compose source and Figma designs into a shared intermediate representation (IR). The Compose path reads Kotlin syntax through PSI and can extract a layout without building the target Android project.
+Alanna extracts layout information from Jetpack Compose source and Figma designs into a shared intermediate representation (IR), and then compares the two. The Compose path reads Kotlin syntax through PSI and can extract a layout without building the target Android project.
 
 ## Modules and data flow
 
-| Module                | Responsibility                                                                | Main entry points                                                               |
-|-----------------------|-------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
-| `:cli` (cli/)         | Parses command-line arguments, coordinates extraction and writes IR output.   | `Main.kt`, `CheckCommand.kt`, `ValidationPipelineOrchestrator.kt`               |
-| `:compose` (compose/) | Parses Kotlin, locates the target composable and maps its layout to IR.       | `KotlinFileParser.kt`, `TargetComposableResolver.kt`, `ComposeIrTransformer.kt` |
-| `:figma` (figma/)     | Loads Figma node data and converts the selected design to IR.                 | `FigmaTargetParser.kt`, `FigmaIngestionService.kt`, `FigmaIrTransformer.kt`     |
-| `:core-ir` (core-ir/) | Defines the shared layout model and provides normalization and tree printing. | `LayoutNode.kt`, `IrValue.kt`, `transform/`, `AsciiTreePrinter.kt`              |
+| Module                | Responsibility                                                                                 | Main entry points                                                               |
+|-----------------------|------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
+| `:cli` (cli/)         | Parses command-line arguments, runs the pipeline and writes reports or IR output.              | `Main.kt`, `CheckCommand.kt`, `ValidationPipelineOrchestrator.kt`               |
+| `:compose` (compose/) | Parses Kotlin, locates the target composable and maps its layout to IR.                        | `KotlinFileParser.kt`, `TargetComposableResolver.kt`, `ComposeIrTransformer.kt` |
+| `:figma` (figma/)     | Loads Figma node data and converts the selected design to IR.                                  | `FigmaTargetParser.kt`, `FigmaIngestionService.kt`, `FigmaIrTransformer.kt`     |
+| `:diff` (diff/)       | Pairs the nodes of the two layout trees, compares each pair and formats the findings.          | `ConformanceDiffEngine.kt`, `IrConformanceDiffVisitor.kt`, `rules/`             |
+| `:core-ir` (core-ir/) | Defines the shared layout model and provides normalization, building blocks and tree printing. | `LayoutNode.kt`, `IrValue.kt`, `transform/`, `AsciiTreePrinter.kt`              |
 
-`:cli` depends on all three other modules. Both input modules depend on `:core-ir`, which has no dependency on either input module. The shared boundary between the two paths is `LayoutNode`.
+`:cli` depends on the four other modules. `:compose`, `:figma` and `:diff` depend only on `:core-ir`, which depends on none of them. The shared boundary is `LayoutNode`: `:diff` sees two layout trees and knows nothing about Kotlin syntax or Figma's API.
 
-- **Compose** — `KotlinFileParser` parses the source, `TargetComposableResolver` selects the composable and `ComposeIrTransformer` builds the layout tree. The orchestrator applies spacer desugaring and redundant-box flattening.
-- **Figma** — `FigmaIngestionService` loads the requested design. `FigmaIrTransformer` builds the layout tree and the orchestrator applies redundant-box flattening.
+`alanna check` runs these steps in order:
 
-`ValidationPipelineOrchestrator` runs the requested path or both paths. When both are requested, Compose runs first and a Compose failure ends the run before Figma ingestion. The pipeline returns the normalized trees in `PipelineResult.Success`.
+1. **Compose** — `KotlinFileParser` parses the source, `TargetComposableResolver` selects the composable and `ComposeIrTransformer` builds the layout tree. The orchestrator then applies spacer desugaring and redundant-box flattening.
+2. **Figma** — `FigmaIngestionService` loads the requested design and `FigmaIrTransformer` builds the layout tree. The orchestrator removes system UI such as the status bar and applies redundant-box flattening.
+3. **Comparison** — `ConformanceDiffEngine` starts `IrConformanceDiffVisitor`, which walks both trees. For each pair of containers it folds wrappers that draw nothing of their own, pairs the children and calls the four rules in `rules/`. The result is a `DiffReport` with the findings and the values that could not be compared.
+4. **Report** — `ReporterFactory` writes the result as terminal text or JSON.
+
+`ValidationPipelineOrchestrator` runs steps 1–3. A failure in one step ends the run and is returned as a `PipelineFailure`. With `--dump-ir` it only runs the requested side or sides, without system UI removal and without a comparison.
 
 ## Where to start by task
 
@@ -26,57 +31,104 @@ Source paths below start at the linked package directory. Each module's tests li
 
 Source root [cli/src/main/kotlin/alanna/cli](cli/src/main/kotlin/alanna/cli).
 
-| Task                                                            | Start in                                                             | Relevant tests                          |
-|-----------------------------------------------------------------|----------------------------------------------------------------------|-----------------------------------------|
-| Change a flag, argument, or CLI output format of `alanna check` | `CheckCommand.kt`                                                    | `CheckCommandTest.kt`                   |
-| Change `alanna fetch`                                           | `FetchCommand.kt`                                                    | `FetchCommandTest.kt`                   |
+| Task                                                            | Start in                                                             | Relevant tests                                 |
+|-----------------------------------------------------------------|----------------------------------------------------------------------|------------------------------------------------|
+| Change a flag, argument, or CLI output format of `alanna check` | `CheckCommand.kt`                                                    | `CheckCommandTest.kt`                          |
+| Change `alanna fetch`                                           | `FetchCommand.kt`                                                    | `FetchCommandTest.kt`                          |
 | Change `alanna cache clear` or `alanna version`                 | `CacheCommand.kt`, `VersionCommand.kt`                               | `CacheCommandTest.kt`, `VersionCommandTest.kt` |
-| Add a command or change the root command                        | `AlannaCommand.kt`                                                   | `AlannaCommandTest.kt`                  |
-| Change an option or behaviour that all commands share           | `AlannaSubcommand.kt`, `FigmaOptions.kt`                             | the test of each command                |
-| Trace which extraction steps run and how failures propagate     | `orchestrator/ValidationPipelineOrchestrator.kt`                     | `ValidationPipelineOrchestratorTest.kt` |
-| Find the inputs and results passed across the pipeline boundary | `orchestrator/ValidationConfig.kt`, `orchestrator/PipelineResult.kt` | `ValidationPipelineOrchestratorTest.kt` |
+| Add a command or change the root command                        | `AlannaCommand.kt`                                                   | `AlannaCommandTest.kt`                         |
+| Change an option or behaviour that all commands share           | `AlannaSubcommand.kt`, `FigmaOptions.kt`                             | the test of each command                       |
+| Trace which extraction steps run and how failures propagate     | `orchestrator/ValidationPipelineOrchestrator.kt`                     | `ValidationPipelineOrchestratorTest.kt`        |
+| Find the inputs and results passed across the pipeline boundary | `orchestrator/ValidationConfig.kt`, `orchestrator/PipelineResult.kt` | `ValidationPipelineOrchestratorTest.kt`        |
 
 ### Compose extraction
 
 Source root [compose/src/main/kotlin/alanna/compose](compose/src/main/kotlin/alanna/compose).
 
-| Task                                                                                     | Start in                                                                         | Relevant tests                                               |
-|------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------|--------------------------------------------------------------|
-| Parse a Kotlin file or select the target composable                                      | `psi/KotlinFileParser.kt`, `psi/TargetComposableResolver.kt`                     | `KotlinFileParserTest.kt`, `TargetComposableResolverTest.kt` |
-| Find the project's theme files                                                           | `parser/ThemeFinder.kt`                                                          | `ThemeFinderTest.kt`                                         |
-| Extract colors and shapes from theme declarations                                        | `parser/ComposeThemeParser.kt`                                                   | `ComposeThemeParserTest.kt`                                  |
-| Interpret modifier chains such as `Modifier.weight(2f)`, or read a value such as `16.dp` | `parser/ComposeModifierParser.kt`, `parser/ComposeValueParser.kt`                | `ComposeModifierParserTest.kt`, `ComposeValueParserTest.kt`  |
-| Find which modifier chain a call uses, or why part of it cannot be read                  | `parser/ModifierExpressionFinder.kt`                                             | `ComposeModifierParserTest.kt`                               |
-| Read a colour such as `Color(0xFF6750A4)` or `MaterialTheme.colorScheme.primary`         | `parser/ComposeColorParser.kt`                                                   | `ComposeColorParserTest.kt`                                  |
-| Trace how a composable becomes an IR node                                                | `parser/ComposeIrTransformer.kt`, `parser/handlers/ComposableHandlerRegistry.kt` | `ComposeIrTransformerTest.kt`                                |
-| Follow how a project composable is inlined, or how theme tokens and loops are folded     | `parser/ComposableArgumentBinder.kt`, `parser/ThemeTokenFolding.kt`, `parser/RepeatNodeFactory.kt` | `ComposeIrTransformerTest.kt`                                |
-| Follow how call-site modifiers such as `Modifier.padding(8.dp)` are applied to emitted nodes | `parser/CallSiteModifierApplier.kt`                                              | `ComposeIrTransformerTest.kt`                                |
-| Trace how children are extracted or how lazy items are represented                       | `parser/handlers/ChildExtractionUtils.kt`, `parser/handlers/LazyListHandler.kt`  | `ComposeIrTransformerTest.kt`                                |
-| Follow text and typography extraction                                                    | `parser/handlers/TextHandler.kt`, `parser/ComposeTypographyParser.kt`            | `ComposeIrTransformerTest.kt`                                |
-| Find the project's Material 3 version, or change a Material 3 default value             | `parser/Material3VersionResolver.kt`, `parser/Material3Defaults.kt`              | `Material3VersionResolverTest.kt`, `Material3VersionTest.kt` |
+| Task                                                                                         | Start in                                                                                           | Relevant tests                                                  |
+|----------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|-----------------------------------------------------------------|
+| Parse a Kotlin file or select the target composable                                          | `psi/KotlinFileParser.kt`, `psi/TargetComposableResolver.kt`                                       | `KotlinFileParserTest.kt`, `TargetComposableResolverTest.kt`    |
+| Find the project's theme files                                                               | `parser/ThemeFinder.kt`                                                                            | `ThemeFinderTest.kt`                                            |
+| Extract colors and shapes from theme declarations                                            | `parser/ComposeThemeParser.kt`                                                                     | `ComposeThemeParserTest.kt`                                     |
+| Interpret modifier chains such as `Modifier.weight(2f)`, or read a value such as `16.dp`     | `parser/ComposeModifierParser.kt`, `parser/ComposeValueParser.kt`                                  | `ComposeModifierParserTest.kt`, `ComposeValueParserTest.kt`     |
+| Find which modifier chain a call uses, or why part of it cannot be read                      | `parser/ModifierExpressionFinder.kt`                                                               | `ComposeModifierParserTest.kt`                                  |
+| Read a colour such as `Color(0xFF6750A4)` or `MaterialTheme.colorScheme.primary`             | `parser/ComposeColorParser.kt`                                                                     | `ComposeColorParserTest.kt`                                     |
+| Trace how a composable becomes an IR node                                                    | `parser/ComposeIrTransformer.kt`, `parser/handlers/ComposableHandlerRegistry.kt`                   | `ComposeIrTransformerTest.kt`                                   |
+| Follow how a project composable is inlined, or how theme tokens and loops are folded         | `parser/ComposableArgumentBinder.kt`, `parser/ThemeTokenFolding.kt`, `parser/RepeatNodeFactory.kt` | `ComposeIrTransformerTest.kt`                                   |
+| Follow how call-site modifiers such as `Modifier.padding(8.dp)` are applied to emitted nodes | `parser/CallSiteModifierApplier.kt`                                                                | `ComposeIrTransformerTest.kt`                                   |
+| Trace how children are extracted or how lazy items are represented                           | `parser/handlers/HandlerExtractionUtils.kt`, `parser/handlers/LazyListHandler.kt`                  | `LazyListHandlerTest.kt`                                        |
+| Follow text and typography extraction                                                        | `parser/handlers/TextHandler.kt`, `parser/ComposeTypographyParser.kt`                              | `TextHandlerTest.kt`                                            |
+| Read a Material component such as `Card` or `AssistChip`, or add a new one                   | the handler in `parser/handlers/`, registered in `ComposableHandlerRegistry.kt`                    | the test of each handler, `ComposableHandlerRegistryTest.kt`    |
+| Follow how a name such as `shape` in `clip(shape)` is resolved to its value                  | `parser/PsiExpressionUtils.kt` (`resolveValue`, `findValue`)                                       | `CallSiteArgumentTest.kt`, `PsiExpressionUtilsTest.kt`          |
+| Follow how a composable in another file is found                                             | `parser/ExternalComposableResolver.kt`                                                             | `ExternalComposableResolverTest.kt`, `MultiFileInliningTest.kt` |
+| Find the project's Material 3 version, or change a Material 3 default value                  | `parser/Material3VersionResolver.kt`, `parser/Material3Defaults.kt`                                | `Material3VersionResolverTest.kt`, `Material3VersionTest.kt`    |
 
 ### Figma ingestion and mapping
 
 Source root [figma/src/main/kotlin/alanna/figma](figma/src/main/kotlin/alanna/figma).
 
-| Task                                                         | Start in                                                                             | Relevant tests                                                  |
-|--------------------------------------------------------------|--------------------------------------------------------------------------------------|-----------------------------------------------------------------|
-| Interpret a Figma URL or local JSON target                   | `target/FigmaTargetParser.kt`                                                        | `FigmaTargetParserTest.kt`                                      |
-| Trace where Figma JSON comes from or how it is decoded       | `api/FigmaIngestionService.kt`, `api/FigmaRestClient.kt`, `model/FigmaJsonParser.kt` | `FigmaIngestionServiceTest.kt`                                  |
-| Find the cache directory or investigate disk cache behavior  | `cache/FigmaCachePathResolver.kt`, `cache/DiskFigmaCache.kt`                         | `DiskFigmaCacheTest.kt`                                         |
-| Investigate how Auto Layout, sizing, and alignment map to IR | `transform/FigmaIrTransformer.kt`, `transform/FigmaConstraintNormalizer.kt`          | `FigmaIrTransformerTest.kt`, `FigmaConstraintNormalizerTest.kt` |
+| Task                                                             | Start in                                                                             | Relevant tests                                                  |
+|------------------------------------------------------------------|--------------------------------------------------------------------------------------|-----------------------------------------------------------------|
+| Interpret a Figma URL or local JSON target                       | `target/FigmaTargetParser.kt`                                                        | `FigmaTargetParserTest.kt`                                      |
+| Trace where Figma JSON comes from or how it is decoded           | `api/FigmaIngestionService.kt`, `api/FigmaRestClient.kt`, `model/FigmaJsonParser.kt` | `FigmaIngestionServiceTest.kt`                                  |
+| Find the cache directory or investigate disk cache behavior      | `cache/FigmaCachePathResolver.kt`, `cache/DiskFigmaCache.kt`                         | `DiskFigmaCacheTest.kt`                                         |
+| Investigate how Auto Layout, sizing, and alignment map to IR     | `transform/FigmaIrTransformer.kt`, `transform/FigmaConstraintNormalizer.kt`          | `FigmaIrTransformerTest.kt`, `FigmaConstraintNormalizerTest.kt` |
 | Investigate how fills, strokes, text and vector layers map to IR | `transform/FigmaStyleMapper.kt`, `transform/FigmaVectorMapper.kt`                    | `FigmaIrTransformerTest.kt`                                     |
-| Find the section, bounds and shadow hints used for matching  | `transform/FigmaDesignHintsCollector.kt`                                             | `FigmaDesignHintsCollectorTest.kt`                              |
+| Find the section, bounds and shadow hints used for matching      | `transform/FigmaDesignHintsCollector.kt`                                             | `FigmaDesignHintsCollectorTest.kt`                              |
+
+### Comparison
+
+Source root [diff/src/main/kotlin/alanna/diff](diff/src/main/kotlin/alanna/diff).
+
+| Task                                                                         | Start in                                                                                                  | Relevant tests                                                       |
+|------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------|
+| Trace how the two trees are walked                                           | `engine/ConformanceDiffEngine.kt`, `engine/IrConformanceDiffVisitor.kt`                                   | `ConformanceDiffEngineTest.kt`                                       |
+| Find why a wrapper is folded or kept, or add a fold rule                     | `engine/ContainerPairPreparation.kt`, `engine/ComposeFolding.kt`, `engine/FigmaFolding.kt`                | `FoldRulesTest.kt`, `WrapperFoldingTest.kt`                          |
+| Follow how margins, edge dividers, icon boxes and grouping frames are folded | `engine/EdgeFolding.kt`, `engine/IconBoxFolding.kt`, `engine/FigmaGroupingWrapperFolding.kt`              | `WrapperFoldingTest.kt`, `FigmaGroupingWrapperFoldingTest.kt`        |
+| Find why two children are paired, or reported as missing or extra            | `engine/ChildAlignmentStrategy.kt`, `engine/SequentialChildAligner.kt`, `engine/UnorderedChildAligner.kt` | `ChildAlignmentStrategyTest.kt`, `StructuralContainerPairingTest.kt` |
+| Investigate similarity scores and match evidence                             | `engine/NodeSimilarityScorer.kt`, `engine/SiblingComparison.kt`, `engine/SubtreeEvidence.kt`              | `NodeSimilarityScorerTest.kt`, `SiblingComparisonTest.kt`            |
+| Follow how an `if`/`when` branch is chosen, or how a loop is matched         | `engine/ChoiceBranchSelector.kt`, `engine/RepeatNodeMatcher.kt`                                           | `ChoiceBranchSelectorTest.kt`, `RepeatNodeMatcherTest.kt`            |
+| Change what a rule knows about the parent, or a tolerance                    | `engine/ChildContext.kt`, `engine/ValidationContext.kt`                                                   | `ValidationContextAndCollectorTest.kt`                               |
+| Change how width and height are compared, or accept a size difference        | `rules/AxisSizeComparison.kt`, `rules/SizingConstraintRule.kt`                                            | `AxisSizeComparisonTest.kt`, `SizingConstraintRuleTest.kt`           |
+| Change how direction, alignment and child count are compared                 | `rules/TopologyRule.kt`                                                                                   | `TopologyRuleTest.kt`                                                |
+| Change how gaps and padding are compared                                     | `rules/SpacingToleranceRule.kt`                                                                           | `SpacingToleranceRuleTest.kt`                                        |
+| Change how colours, text styles, corners and borders are compared            | `rules/StyleTokenRule.kt`                                                                                 | `StyleTokenRuleTest.kt`, `TextConformanceTest.kt`                    |
+| Change the terminal or JSON report                                           | `report/TerminalConsoleReporter.kt`, `report/JsonAgentReporter.kt`                                        | `TerminalConsoleReporterTest.kt`, `JsonAgentReporterTest.kt`         |
 
 ### Shared IR
 
 Source root [core-ir/src/main/kotlin/alanna/core/ir](core-ir/src/main/kotlin/alanna/core/ir).
 
-| Task                                                                     | Start in                                                                                                            | Relevant tests                                                                                    |
-|--------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| Task                                                                                      | Start in                                                                                                            | Relevant tests                                                                                    |
+|-------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
 | Find the shared node types, container roles, value states, or layout and style properties | `LayoutNode.kt`, `IrValue.kt`, `Geometry.kt`, `Style.kt`, `LayoutAxis.kt`                                           |                                                                                                   |
-| Investigate spacer desugaring, box flattening, or subpixel rounding      | `transform/SpacerDesugaringPass.kt`, `transform/RedundantBoxFlatteningPass.kt`, `transform/SubpixelRoundingPass.kt` | `SpacerDesugaringPassTest.kt`, `RedundantBoxFlatteningPassTest.kt`, `SubpixelRoundingPassTest.kt` |
-| Change how an IR tree or its source locations appear in text output      | `dump/AsciiTreePrinter.kt`, `dump/SourceLocationFormatter.kt`                                                       | `AsciiTreePrinterTest.kt`, `SourceLocationFormatterTest.kt`                                       |
+| Investigate spacer desugaring, box flattening, or subpixel rounding                       | `transform/SpacerDesugaringPass.kt`, `transform/RedundantBoxFlatteningPass.kt`, `transform/SubpixelRoundingPass.kt` | `SpacerDesugaringPassTest.kt`, `RedundantBoxFlatteningPassTest.kt`, `SubpixelRoundingPassTest.kt` |
+| Change how an IR tree or its source locations appear in text output                       | `dump/AsciiTreePrinter.kt`, `dump/SourceLocationFormatter.kt`                                                       | `AsciiTreePrinterTest.kt`, `SourceLocationFormatterTest.kt`                                       |
+
+## Shared building blocks
+
+Use these before writing a new helper. Each answers a question that several files ask.
+
+| Question                                                                | Use                                                                    | File                                                  |
+|-------------------------------------------------------------------------|------------------------------------------------------------------------|-------------------------------------------------------|
+| Is a value known, or what is used when it is not set?                   | `knownValue`, `orElse`, `map`, `knownOrUnknown`                        | `core-ir` `IrValue.kt`                                |
+| How is the same logic written for width and height?                     | `LayoutAxis` (`sizingOf`, `minBoundOf`, `lengthOf`, `isPrimaryIn`)     | `core-ir` `LayoutAxis.kt`                             |
+| What is the fixed size, and does the node fill all the space?           | `fixedDpOrNull`, `isFullFill`                                          | `core-ir` `Geometry.kt`                               |
+| What is the padding on one edge, or on both layers together?            | `PaddingValues.plainDp`, `effectiveDp`, `knownOrZero`, `mergeWith`     | `core-ir` `Geometry.kt`                               |
+| How are the constraints of two layers merged?                           | `SizingConstraints.orElse`                                             | `core-ir` `Geometry.kt`                               |
+| Does a node draw anything of its own?                                   | `StyleProperties.isUnset`                                              | `core-ir` `Style.kt`                                  |
+| Is a node a spacer, or does it have a weight?                           | `isSpacer`, `hasPositiveWeight`                                        | `core-ir` `LayoutNode.kt`                             |
+| Which value does a name in Kotlin code have?                            | `PsiExpressionUtils.resolveValue`, `findValue`                         | `compose` `PsiExpressionUtils.kt`                     |
+| Does a property always have the value it is declared with?              | `PsiExpressionUtils.hasFixedValue`                                     | `compose` `PsiExpressionUtils.kt`                     |
+| Is a colour changed with `.copy(alpha = ...)`, and to what?             | `ColorCopy.parse`, `applyAlpha`                                        | `compose` `ColorCopy.kt`                              |
+| What are the shape, border, colours, padding or children of a call?     | `HandlerExtractionUtils`                                               | `compose` `HandlerExtractionUtils.kt`                 |
+| Does a Figma layer draw an image?                                       | `hasVisibleImage`                                                      | `figma` `FigmaValues.kt`                              |
+| Is a number or box from Figma valid?                                    | `mapNonNegative`, `nonNegativeOrNull`, `validBounds`                   | `figma` `FigmaValues.kt`                              |
+| Do two values differ, or can they not be compared?                      | `compareIrValue`, `ValidationContext.compareOrNote`, `noteNotCompared` | `diff` `IrValueComparison.kt`, `ValidationContext.kt` |
+| Is a difference large enough to report, or only rounding in the design? | `ValidationContext.isWithinTolerance`, `isWithinDesignRounding`        | `diff` `ValidationContext.kt`                         |
+| How is an "expected X, found Y" finding built?                          | `valueMismatch`, `findDpMismatch`                                      | `diff` `RuleComparisonUtils.kt`                       |
+| How are two candidates folded before they are scored?                   | `prepareCandidatePair`                                                 | `diff` `WrapperFolding.kt`                            |
+| Do two layer names mean the same?                                       | `hasMatchingLabel`                                                     | `diff` `NodeLabels.kt`                                |
 
 For a manual run, see the [README](README.md). Real-world Compose test inputs are in `compose/src/test/resources/realworld/`, and the end-to-end golden project with its Figma design is in `cli/src/test/resources/golden/planning/`. Larger third-party Figma files are kept outside the repository in a Git-ignored `figma_json_examples/` folder and are only used by an optional benchmark case.
 

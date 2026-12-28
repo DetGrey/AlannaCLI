@@ -52,10 +52,28 @@ class TextHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        // Step 1. Read the text argument (supporting conditional if/when static branches as ChoiceNode).
         val textExpr = PsiExpressionUtils.findArgumentExpression(call, "text", positionalIndex = 0)
+        return extractConditionalOrSingleText(textExpr, buildTextNode(call, location, context), context)
+    }
 
-        // Step 2. In bodyMedium.copy(...), look before .copy() to find the style name bodyMedium.
+    /**
+     * The style of a `Text` call after `style`, `.copy(...)` and the arguments set directly on `Text`.
+     *
+     * @property role Name of the theme style, e.g. `bodyMedium`, when the style comes from the theme.
+     * @property style Resolved values.
+     * @property copyCall The `.copy(...)` call on the style, if any.
+     */
+    private data class ResolvedTextStyle(
+        val role: String?,
+        val style: ComposeTextStyle,
+        val copyCall: KtCallExpression?
+    )
+
+    /**
+     * Resolves the style of a `Text` call, e.g. `style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp)`.
+     */
+    private fun resolveStyle(call: KtCallExpression, context: TransformContext): ResolvedTextStyle {
+        // Step 1. In bodyMedium.copy(...), look before .copy() to find the style name bodyMedium.
         val styleArgument = PsiExpressionUtils.findArgumentExpression(call, "style")
         val style = styleArgument as? KtDotQualifiedExpression
         val copyCall = (style?.selectorExpression as? KtCallExpression)
@@ -65,7 +83,7 @@ class TextHandler : ComposableCallHandler {
         val styleExpression = if (copyCall == null) styleArgument else style.receiverExpression
         val baseStyle = context.typographyStyles[role] ?: resolveTextStyle(styleExpression, context) ?: ComposeTextStyle()
 
-        // Step 3. Apply changes from .copy() first, then use any values set directly on Text.
+        // Step 2. Apply changes from .copy() first, then use any values set directly on Text.
         val copiedStyle = copyCall?.let {
             baseStyle.withArguments(
                 it, context.themeTokens, localDeclarations = context.effectiveDeclarations, themeFiles = context.themeFiles
@@ -78,33 +96,54 @@ class TextHandler : ComposableCallHandler {
             localDeclarations = context.effectiveDeclarations,
             themeFiles = context.themeFiles
         )
-        val fontFamily = finalStyle.fontResources?.let { context.fontResources?.resolveFamily(it) }
+        return ResolvedTextStyle(role, finalStyle, copyCall)
+    }
 
-        val maxLinesExpression = PsiExpressionUtils.findArgumentExpression(call, "maxLines")
-        val maxLines = if (maxLinesExpression == null) {
-            IrValue.Absent
-        } else {
-            mapMaxLines(ComposeValueParser.extractIntegerLiteral(maxLinesExpression, context.effectiveDeclarations))
-        }
-        val overflow = PsiExpressionUtils.findArgumentExpression(call, "overflow")
-            ?.let { extractOverflow(PsiExpressionUtils.resolveValue(it, context.effectiveDeclarations)).knownOrUnknown("Text overflow could not be read") } ?: IrValue.Absent
-        val textAlign = extractTextAlignment(
-            PsiExpressionUtils.findArgumentExpression(call, "textAlign")
-                ?: copyCall?.let { PsiExpressionUtils.findArgumentExpression(it, "textAlign") },
-            context.effectiveDeclarations
+    /**
+     * Builds the [TextNode] of a `Text` call with typography, color, line settings, and source location.
+     * Its wording is empty and is filled in by [extractConditionalOrSingleText], because
+     * `Text(if (open) "Hide" else "Show")` gives one node for each branch.
+     *
+     * @param call The `Text(...)` call.
+     * @param location Source location of [call].
+     * @param context Active transformation context.
+     * @return Node with every property except its wording.
+     */
+    private fun buildTextNode(call: KtCallExpression, location: SourceLocation, context: TransformContext): TextNode {
+        val (role, style, copyCall) = resolveStyle(call, context)
+        val possibleWeights = style.possibleFontWeights.map(style::effectiveFontWeight).toSortedSet()
+        val weight = possibleWeights.singleOrNull() ?: style.fontWeight?.let(style::effectiveFontWeight)
+        val textAlign = PsiExpressionUtils.findArgumentExpression(call, "textAlign")
+            ?: copyCall?.let { PsiExpressionUtils.findArgumentExpression(it, "textAlign") }
+        val fontFamily = style.fontResources?.let { context.fontResources?.resolveFamily(it) }
+        return TextNode(
+            text = "",
+            fontSizeSp = resolveFontSize(style),
+            fontWeight = weight.knownOrUnknown("Font weight could not be read"),
+            color = style.color.knownOrUnknown("Text color could not be read"),
+            textAlign = extractTextAlignment(textAlign, context.effectiveDeclarations),
+            sourceLocation = location,
+            name = "Text",
+            typographyRole = role,
+            maxLines = extractMaxLines(call, context),
+            overflow = extractTextOverflow(call, context),
+            hardcodedFontSizeDp = style.hardcodedFontSizeDp,
+            possibleFontWeights = if (possibleWeights.size > 1) possibleWeights else emptySet(),
+            possibleFontSizesSp = style.possibleFontSizesSp,
+            fontFamily = fontFamily?.let { IrValue.Known(it) } ?: IrValue.Absent,
+            lineHeightSp = style.lineHeightSp?.let { IrValue.Known(it) } ?: IrValue.Absent
         )
+    }
 
-        return extractConditionalOrSingleText(
-            textExpr = textExpr,
-            finalStyle = finalStyle,
-            role = role,
-            maxLines = maxLines,
-            overflow = overflow,
-            textAlign = textAlign,
-            location = location,
-            fontFamily = fontFamily,
-            context = context
-        )
+    private fun extractMaxLines(call: KtCallExpression, context: TransformContext): IrValue<Int> {
+        val expression = PsiExpressionUtils.findArgumentExpression(call, "maxLines") ?: return IrValue.Absent
+        return mapMaxLines(ComposeValueParser.extractIntegerLiteral(expression, context.effectiveDeclarations))
+    }
+
+    private fun extractTextOverflow(call: KtCallExpression, context: TransformContext): IrValue<TextOverflow> {
+        val expression = PsiExpressionUtils.findArgumentExpression(call, "overflow") ?: return IrValue.Absent
+        return extractOverflow(PsiExpressionUtils.resolveValue(expression, context.effectiveDeclarations))
+            .knownOrUnknown("Text overflow could not be read")
     }
 
     /**
@@ -113,91 +152,19 @@ class TextHandler : ComposableCallHandler {
      * or a single [TextNode] otherwise.
      *
      * @param textExpr Argument expression passed to `Text(...)`.
-     * @param finalStyle Resolved typography and color styling applied to emitted text nodes.
-     * @param role Typography role name when resolved from `MaterialTheme.typography`.
-     * @param maxLines Extracted `maxLines` constraint.
-     * @param overflow Extracted text overflow mode.
-     * @param textAlign Extracted text alignment.
-     * @param location Source location of the `Text(...)` call.
-     * @param fontFamily Resolved Android font family name.
+     * @param node The text node without its wording, copied for each alternative.
      * @param context Active transformation context with local and bound parameter declarations.
      * @return List containing either a single [TextNode] or a [ChoiceNode] over conditional text alternatives.
      */
     private fun extractConditionalOrSingleText(
         textExpr: KtExpression?,
-        finalStyle: ComposeTextStyle,
-        role: String?,
-        maxLines: IrValue<Int>,
-        overflow: IrValue<TextOverflow>,
-        textAlign: IrValue<TextAlign>,
-        location: SourceLocation,
-        fontFamily: String?,
+        node: TextNode,
         context: TransformContext
     ): List<LayoutNode> {
-        val conditionalPreviews = extractConditionalPreviews(textExpr, context)
-        if (conditionalPreviews != null) {
-            if (conditionalPreviews.size == 1) {
-                val (preview, sourceKind) = conditionalPreviews.single()
-                return listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location, fontFamily))
-            }
-            val branches = conditionalPreviews.map { (preview, sourceKind) ->
-                ChoiceBranch(listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location, fontFamily)))
-            }
-            return listOf(ChoiceNode(branches = branches, sourceLocation = location))
-        }
-
-        val (preview, sourceKind) = extractPreview(textExpr, context)
-        return listOf(buildTextNode(preview, sourceKind, finalStyle, role, maxLines, overflow, textAlign, location, fontFamily))
-    }
-
-    /**
-     * Builds a canonical [TextNode] with shared typography, color, line settings, and source location.
-     *
-     * @param preview Extracted text string or source snippet.
-     * @param sourceKind Classification of how [preview] was derived.
-     * @param finalStyle Resolved styling for the text node.
-     * @param role Optional typography role name.
-     * @param maxLines Extracted `maxLines` value.
-     * @param overflow Extracted `overflow` mode.
-     * @param textAlign Extracted text alignment.
-     * @param location Source location of the `Text` call.
-     * @param fontFamily Resolved Android font family name.
-     * @return Canonical [TextNode] instance.
-     */
-    private fun buildTextNode(
-        preview: String,
-        sourceKind: TextSourceKind?,
-        finalStyle: ComposeTextStyle,
-        role: String?,
-        maxLines: IrValue<Int>,
-        overflow: IrValue<TextOverflow>,
-        textAlign: IrValue<TextAlign>,
-        location: SourceLocation,
-        fontFamily: String?
-    ): TextNode {
-        val effectivePossibleWeights = finalStyle.possibleFontWeights
-            .map(finalStyle::effectiveFontWeight)
-            .toSortedSet()
-        val effectiveWeight = effectivePossibleWeights.singleOrNull()
-            ?: finalStyle.fontWeight?.let(finalStyle::effectiveFontWeight)
-        return TextNode(
-            text = preview,
-            fontSizeSp = resolveFontSize(finalStyle),
-            fontWeight = effectiveWeight.knownOrUnknown("Font weight could not be read"),
-            color = finalStyle.color.knownOrUnknown("Text color could not be read"),
-            textAlign = textAlign,
-            sourceLocation = location,
-            name = "Text",
-            textSourceKind = sourceKind,
-            typographyRole = role,
-            maxLines = maxLines,
-            overflow = overflow,
-            hardcodedFontSizeDp = finalStyle.hardcodedFontSizeDp,
-            possibleFontWeights = if (effectivePossibleWeights.size > 1) effectivePossibleWeights else emptySet(),
-            possibleFontSizesSp = finalStyle.possibleFontSizesSp,
-            fontFamily = fontFamily?.let { IrValue.Known(it) } ?: IrValue.Absent,
-            lineHeightSp = finalStyle.lineHeightSp?.let { IrValue.Known(it) } ?: IrValue.Absent
-        )
+        val previews = extractConditionalPreviews(textExpr, context) ?: listOf(extractPreview(textExpr, context))
+        val alternatives = previews.map { (preview, sourceKind) -> node.copy(text = preview, textSourceKind = sourceKind) }
+        if (alternatives.size == 1) return alternatives
+        return listOf(ChoiceNode(branches = alternatives.map { ChoiceBranch(listOf(it)) }, sourceLocation = node.sourceLocation))
     }
 
     /**

@@ -227,7 +227,7 @@ class ExternalComposableLookupSession(
             .mapNotNull { parseFileSafely(it.path)?.ktFile }
             .filter { it.packageFqName.asString() == packageName }
             .flatMap { file -> file.declarations.asSequence().filterIsInstance<KtProperty>() }
-            .filter { it.name == name && !it.isVar && it.getter == null && !isPrivateDeclaration(it) }
+            .filter { it.name == name && PsiExpressionUtils.hasFixedValue(it) && !isPrivateDeclaration(it) }
             .take(2).toList().singleOrNull()
     }
 

@@ -164,18 +164,9 @@ class ComposeThemeParser {
         ComposeColorParser.extractColorLiteralWithAlpha(expr)?.let { return it.hex }
 
         val unwrapped = KtPsiUtil.deparenthesize(expr) ?: expr
-        if (unwrapped is KtDotQualifiedExpression) {
-            val copyCall = PsiExpressionUtils.extractCallExpression(unwrapped.selectorExpression)
-            if (copyCall != null && PsiExpressionUtils.extractIdentifierName(copyCall) == "copy") {
-                val args = copyCall.valueArguments
-                val baseHex = resolvePaletteExpression(unwrapped.receiverExpression, palette) ?: return null
-                if (args.isEmpty()) return baseHex
-                val alphaArg = args.singleOrNull() ?: return null
-                if (PsiExpressionUtils.extractArgumentName(alphaArg) !in setOf(null, "alpha")) return null
-                val alpha = ComposeValueParser.extractFloat(alphaArg.getArgumentExpression()) ?: return null
-                if (alpha !in 0f..1f) return null
-                return withAlpha(baseHex, alpha)
-            }
+        ColorCopy.parse(unwrapped)?.let { copy ->
+            val baseHex = resolvePaletteExpression(copy.base, palette) ?: return null
+            return copy.applyAlpha(baseHex, ::withAlpha)
         }
 
         if (unwrapped is KtDotQualifiedExpression) {

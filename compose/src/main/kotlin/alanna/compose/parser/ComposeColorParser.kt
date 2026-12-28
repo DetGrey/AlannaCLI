@@ -1,7 +1,6 @@
 package alanna.compose.parser
 
 import alanna.compose.parser.ComposeColorParser.resolveColorExpression
-import alanna.compose.parser.ComposeValueParser.extractFloat
 import alanna.compose.parser.ComposeValueParser.extractTokenName
 import alanna.core.ir.ColorValue
 import alanna.core.ir.IrValue
@@ -174,22 +173,9 @@ object ComposeColorParser {
         val unwrapped = expr?.let(KtPsiUtil::deparenthesize) ?: return null
         extractColorLiteral(unwrapped)?.let { return it }
 
-        val qualified = unwrapped as? KtDotQualifiedExpression ?: return null
-        val copyCall = PsiExpressionUtils.extractCallExpression(qualified.selectorExpression) ?: return null
-        if (PsiExpressionUtils.extractIdentifierName(copyCall) != "copy") return null
-
-        val baseLiteral = extractColorLiteral(qualified.receiverExpression) ?: return null
-        val args = copyCall.valueArguments
-        // Calling `.copy()` with no overrides preserves the original literal untouched.
-        if (args.isEmpty()) return baseLiteral
-
-        // Only single-argument `.copy(alpha = ...)` overrides can be folded statically into #AARRGGBB.
-        val alphaArg = args.singleOrNull() ?: return null
-        if (PsiExpressionUtils.extractArgumentName(alphaArg) !in setOf(null, "alpha")) return null
-        val alpha = extractFloat(alphaArg.getArgumentExpression()) ?: return null
-        if (alpha !in 0f..1f) return null
-
-        return ColorValue.Literal(withAlpha(baseLiteral.hex, alpha))
+        val copy = ColorCopy.parse(unwrapped) ?: return null
+        val baseLiteral = extractColorLiteral(copy.base) ?: return null
+        return copy.applyAlpha(baseLiteral) { color, alpha -> ColorValue.Literal(withAlpha(color.hex, alpha)) }
     }
 
     /**
@@ -266,26 +252,17 @@ object ComposeColorParser {
             }
         }
 
-        extractColorLiteralWithAlpha(unwrapped)?.let { return it }
+        extractColorLiteral(unwrapped)?.let { return it }
 
         // Handle `<colorOrToken>.copy(alpha = <float>)` on both theme tokens and literals.
-        if (unwrapped is KtDotQualifiedExpression) {
-            val copyCall = PsiExpressionUtils.extractCallExpression(unwrapped.selectorExpression)
-            if (copyCall != null && PsiExpressionUtils.extractIdentifierName(copyCall) == "copy") {
-                val args = copyCall.valueArguments
-                val baseColor = resolveColorExpression(
-                    expr = unwrapped.receiverExpression,
-                    themeTokens = themeTokens,
-                    localDeclarations = localDeclarations,
-                    followLocalAlias = followLocalAlias
-                ) ?: return null
-                if (args.isEmpty()) return baseColor
-                val alphaArg = args.singleOrNull() ?: return null
-                if (PsiExpressionUtils.extractArgumentName(alphaArg) !in setOf(null, "alpha")) return null
-                val alpha = extractFloat(alphaArg.getArgumentExpression(), localDeclarations) ?: return null
-                if (alpha !in 0f..1f) return null
-                return applyAlphaToColorValue(baseColor, alpha)
-            }
+        ColorCopy.parse(unwrapped, localDeclarations)?.let { copy ->
+            val baseColor = resolveColorExpression(
+                expr = copy.base,
+                themeTokens = themeTokens,
+                localDeclarations = localDeclarations,
+                followLocalAlias = followLocalAlias
+            ) ?: return null
+            return copy.applyAlpha(baseColor, ::applyAlphaToColorValue)
         }
 
         if (!isSimpleColorReference(unwrapped)) return null

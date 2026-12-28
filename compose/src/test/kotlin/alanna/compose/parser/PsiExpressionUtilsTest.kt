@@ -2,10 +2,14 @@ package alanna.compose.parser
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import org.jetbrains.kotlin.psi.KtClass
+import org.jetbrains.kotlin.psi.KtProperty
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -219,5 +223,31 @@ class PsiExpressionUtilsTest {
         val call = psi.parseCall(callCode)
         val expr = PsiExpressionUtils.findArgumentExpression(call, "value", positionalIndex = 0)
         assertEquals(expectedText, expr?.text)
+    }
+
+    /**
+     * Verifies that only a property that always has its declared value may be read, so a value that can
+     * change when the app runs stays unknown.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "val gap = 8 | true",
+            "var gap = 8 | false",
+            "val gap get() = 8 | false",
+            "open val gap = 8 | false"
+        ]
+    )
+    fun `hasFixedValue only accepts a property that cannot change`(
+        declaration: String,
+        expected: Boolean,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val file = psi.createAndParse(tempDir, "Theme.kt", "open class Theme { $declaration }").ktFile
+        val property = (file.declarations.single() as KtClass).declarations.single() as KtProperty
+
+        assertEquals(expected, PsiExpressionUtils.hasFixedValue(property))
     }
 }

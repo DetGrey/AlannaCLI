@@ -42,9 +42,9 @@ internal object FigmaVectorMapper {
      * @return `true` if any visible paint uses [FigmaPaintType.IMAGE].
      */
     private fun hasImageFillInSubtree(node: FigmaNode): Boolean = when (node) {
-        is FigmaAutoLayoutNode -> node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE } ||
+        is FigmaAutoLayoutNode -> node.fills.hasVisibleImage() ||
             node.children.any { it.visible && hasImageFillInSubtree(it) }
-        is FigmaVectorNode -> node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE }
+        is FigmaVectorNode -> node.fills.hasVisibleImage()
         is FigmaUnknownNode -> node.children.any { it.visible && hasImageFillInSubtree(it) }
         else -> false
     }
@@ -230,7 +230,7 @@ internal object FigmaVectorMapper {
             if (!child.visible) continue
             when (child) {
                 is FigmaVectorNode -> {
-                    if (child.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE }) return false
+                    if (child.fills.hasVisibleImage()) return false
                     shapes.add(child)
                 }
                 // A boolean operation such as `Subtract` draws one path from its parts.

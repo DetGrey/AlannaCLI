@@ -75,13 +75,15 @@ data class ModifierValues(
     /** `true` when no modifier sets anything the comparison uses. */
     val isEmpty: Boolean
         get() = padding.isZero && margin.isZero && !hasHorizontalScroll &&
-            readConstraints(keepWeight = true) == SizingConstraints() && readStyle().isUnset
+            buildConstraints(keepWeight = true) == SizingConstraints() && buildStyle().isUnset
 
     /**
-     * Collects the sizes and placement set by the modifiers. A field that no modifier sets is absent, so
-     * `Modifier.heightIn(min = 56.dp)` on a `Button` replaces the button's own 40dp minimum and keeps the rest.
+     * Builds the constraints from the sizes and placement the modifiers set. A field that no modifier sets is absent,
+     * so `Modifier.heightIn(min = 56.dp)` on a `Button` replaces the button's own 40dp minimum and keeps the rest.
+     *
+     * @param keepWeight `false` leaves out the weight, because a padding wrapper around the node carries it.
      */
-    private fun readConstraints(keepWeight: Boolean): SizingConstraints = SizingConstraints(
+    private fun buildConstraints(keepWeight: Boolean): SizingConstraints = SizingConstraints(
         horizontal = horizontalSizing,
         vertical = verticalSizing,
         weight = if (keepWeight) weight else IrValue.Absent,
@@ -97,8 +99,8 @@ data class ModifierValues(
         heightLocation = heightLocation
     )
 
-    /** Collects the paint, shape and clipping set by the modifiers. */
-    private fun readStyle(): StyleProperties = StyleProperties(
+    /** Builds the style from the paint, shape and clipping the modifiers set. Other fields are absent. */
+    private fun buildStyle(): StyleProperties = StyleProperties(
         background = background,
         cornerRadius = cornerRadius,
         border = border,
@@ -114,7 +116,7 @@ data class ModifierValues(
 
         // A padding wrapper can carry the weight for its inner node.
         val existingConstraints = if (keepWeight) node.constraints else node.constraints.copy(weight = IrValue.Absent)
-        val mergedConstraints = readConstraints(keepWeight).orElse(existingConstraints)
+        val mergedConstraints = buildConstraints(keepWeight).orElse(existingConstraints)
         val mergedStyle = mergeStyle(node.style)
 
         return when (node) {

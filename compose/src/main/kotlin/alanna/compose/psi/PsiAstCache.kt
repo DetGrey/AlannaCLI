@@ -53,7 +53,7 @@ class PsiAstCache(
         get() = synchronized(lock) { entries.size }
 
     /**
-     * Returns the cached [ParsedKotlinFile] for [path] if and only if both [lastModifiedTime]
+     * Finds the cached [ParsedKotlinFile] for [path] if and only if both [lastModifiedTime]
      * and [fileSize] match the cached snapshot; removes any stale entry on mismatch.
      *
      * @param path Target Kotlin source file path.
@@ -61,7 +61,7 @@ class PsiAstCache(
      * @param fileSize Current filesystem byte size.
      * @return Fresh [ParsedKotlinFile], or `null` on cache miss or stale metadata.
      */
-    fun getIfFresh(path: Path, lastModifiedTime: FileTime, fileSize: Long): ParsedKotlinFile? {
+    fun findFreshFile(path: Path, lastModifiedTime: FileTime, fileSize: Long): ParsedKotlinFile? {
         val normalized = path.toAbsolutePath().normalize()
         return synchronized(lock) {
             val cached = entries[normalized] ?: return@synchronized null

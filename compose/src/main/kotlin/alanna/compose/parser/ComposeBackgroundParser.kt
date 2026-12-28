@@ -3,9 +3,7 @@ package alanna.compose.parser
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.IrValue
-import alanna.core.ir.knownOrUnknown
-import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtCallExpression
+import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
@@ -57,11 +55,14 @@ private fun extractPaint(
         ) {
             return IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(selector.getReferencedName())))
         }
-        if (selector is KtCallExpression && PsiExpressionUtils.extractIdentifierName(selector) == "copy") {
-            val base = extractPaint(receiver, resolveReference, localDeclarations)
-            val solid = (base as? IrValue.Known)?.value as? BackgroundStyle.Solid ?: return base
-            return applyAlphaOverride(solid, selector, localDeclarations)
-        }
+    }
+
+    ColorCopy.parse(expression, localDeclarations)?.let { copy ->
+        val base = extractPaint(copy.base, resolveReference, localDeclarations)
+        val solid = base.knownValue() as? BackgroundStyle.Solid ?: return base
+        if (copy.changesOtherChannels) return IrValue.Unknown(ColorCopy.OTHER_CHANNELS_REASON)
+        // An unreadable alpha is kept apart from the base color, which can still be compared.
+        return if (copy.alpha is IrValue.Absent) base else IrValue.Known(solid.copy(alphaOverride = copy.alpha))
     }
 
     if (isBrushExpression(expression)) {
@@ -74,11 +75,7 @@ private fun extractPaint(
             // Allow single-hop lookup for immutable locals and explicitly bound inlined parameters
             // so a background passed to an inlined composable can be resolved from its call site.
             val initializer = when (declaration) {
-                is KtProperty -> {
-                    val isImmutable = !declaration.isVar && declaration.getter == null &&
-                        !declaration.hasModifier(KtTokens.OPEN_KEYWORD)
-                    if (isImmutable) declaration.initializer else null
-                }
+                is KtProperty -> if (PsiExpressionUtils.hasFixedValue(declaration)) declaration.initializer else null
                 is KtParameter -> {
                     val paramName = (expression as? KtNameReferenceExpression)?.getReferencedName()
                     val bound = if (paramName != null) localDeclarations[paramName] else null
@@ -99,36 +96,6 @@ private fun extractPaint(
         }
     }
     return IrValue.Unknown("Background paint could not be read")
-}
-
-/**
- * Reads the alpha argument from `Color.copy(...)` and keeps it separate from the base color.
- * A copy that changes another channel leaves the paint unknown.
- *
- * @param base Resolved solid background style before alpha override.
- * @param copyCall `.copy(...)` call expression.
- * @param localDeclarations Effective local `val` and bound parameter declarations for float evaluation.
- * @return Updated [BackgroundStyle.Solid] with `alphaOverride`, or [IrValue.Unknown] on unsupported copy args.
- */
-private fun applyAlphaOverride(
-    base: BackgroundStyle.Solid,
-    copyCall: KtCallExpression,
-    localDeclarations: Map<String, KtExpression>
-): IrValue<BackgroundStyle> {
-    val arguments = copyCall.valueArguments
-    if (arguments.isEmpty()) return IrValue.Known(base)
-
-    // Color.copy takes alpha as its first positional argument.
-    val argument = arguments.singleOrNull()
-    if (argument == null || PsiExpressionUtils.extractArgumentName(argument) !in setOf(null, "alpha")) {
-        return IrValue.Unknown("Color copy changes channels other than alpha")
-    }
-
-    val alpha = ComposeValueParser.extractFloat(argument.getArgumentExpression(), localDeclarations)
-        ?.takeIf { it in 0f..1f }
-
-    // Store the replacement alpha separately from the base color.
-    return IrValue.Known(base.copy(alphaOverride = alpha.knownOrUnknown("Color alpha override could not be evaluated")))
 }
 
 private fun isBrushExpression(expression: KtExpression): Boolean {

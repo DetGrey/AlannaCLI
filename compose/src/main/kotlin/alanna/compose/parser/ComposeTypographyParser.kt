@@ -2,7 +2,6 @@ package alanna.compose.parser
 
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ThemeTokensMap
-import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
@@ -243,8 +242,7 @@ internal fun resolveTextStyle(expression: KtExpression?, context: TransformConte
 private fun resolveNamedTextStyle(expression: KtExpression, context: TransformContext): ComposeTextStyle? {
     val reference = PsiExpressionUtils.resolveSameFileDeclaration(expression) ?: findThemeProperty(expression, context.themeFiles)
     val value = when (reference) {
-        is KtProperty if !reference.isVar && reference.getter == null && !reference.hasModifier(KtTokens.OPEN_KEYWORD) ->
-            reference.initializer
+        is KtProperty if PsiExpressionUtils.hasFixedValue(reference) -> reference.initializer
         null -> expression
         else -> null
     }
@@ -263,8 +261,7 @@ private fun parseFontFamily(
     val reference = KtPsiUtil.deparenthesize(expression) ?: return ParsedFontFamily()
     val property = PsiExpressionUtils.resolveSameFileDeclaration(reference) ?: findThemeProperty(reference, files)
     val initializer = when (property) {
-        is KtProperty if !property.isVar && property.getter == null && !property.hasModifier(KtTokens.OPEN_KEYWORD) ->
-            property.initializer
+        is KtProperty if PsiExpressionUtils.hasFixedValue(property) -> property.initializer
         null -> locals[(reference as? KtNameReferenceExpression)?.getReferencedName()] ?: reference
         else -> null
     }
@@ -311,7 +308,7 @@ private fun resolveTypography(expression: KtExpression, files: Collection<KtFile
     val declaration = PsiExpressionUtils.resolveSameFileDeclaration(reference) ?: findThemeProperty(reference, files)
     val property = declaration as? KtProperty ?: return null
     // Skip properties whose value can change or is worked out when the app runs.
-    if (property.isVar || property.getter != null || property.hasModifier(KtTokens.OPEN_KEYWORD)) return null
+    if (!PsiExpressionUtils.hasFixedValue(property)) return null
     return findCallNamed(property.initializer, "Typography")
 }
 

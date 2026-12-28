@@ -193,7 +193,7 @@ object FigmaConstraintNormalizer {
 
         val growth = nonNegativeOrNull(layoutGrow)
         // Bounds provide a measurement only after the rule has established fixed sizing.
-        val fixedMeasure = readNonNegative(dimensionDp, "fixed dimension").map { DimensionValue.Literal(it) }
+        val fixedMeasure = mapNonNegative(dimensionDp, "fixed dimension").map { DimensionValue.Literal(it) }
         val rule = when (explicitSizing) {
             FigmaLayoutSizing.FILL -> SizingRule.FILL()
             FigmaLayoutSizing.HUG -> SizingRule.HUG

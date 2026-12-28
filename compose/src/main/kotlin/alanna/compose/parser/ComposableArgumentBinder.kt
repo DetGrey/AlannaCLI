@@ -26,6 +26,28 @@ internal object ComposableArgumentBinder {
     )
 
     /**
+     * One parameter of a called composable with the argument it gets.
+     *
+     * @property argument Argument without outer parentheses, or `null` when the call leaves it out.
+     */
+    private data class ParameterArgument(
+        val name: String,
+        val parameter: KtParameter,
+        val argument: KtExpression?
+    )
+
+    /**
+     * Pairs the parameters of [target] with the arguments inside the parentheses of [call], by name or by
+     * position. A lambda after the parentheses is left out, and so is `modifier`, which
+     * [ComposeModifierParser] reads.
+     */
+    private fun pairArguments(call: KtCallExpression, target: KtNamedFunction): List<ParameterArgument> =
+        target.valueParameters.mapIndexedNotNull { index, parameter ->
+            val name = parameter.name?.takeIf { it != "modifier" } ?: return@mapIndexedNotNull null
+            ParameterArgument(name, parameter, PsiExpressionUtils.findArgumentExpression(call, name, index))
+        }
+
+    /**
      * Reads the arguments of [call] whose values are known from the code, before changing to the callee's
      * scope. An expression such as `shown = !hidden` is read here, where `hidden` is visible, e.g. after
      * `Summary(hidden = false)`. Inside the callee, `when { shown -> ... }` then selects one branch.
@@ -40,11 +62,8 @@ internal object ComposableArgumentBinder {
         target: KtNamedFunction,
         caller: TransformContext
     ): JsonObject = JsonObject(buildMap {
-        for ((index, parameter) in target.valueParameters.withIndex()) {
-            val name = parameter.name ?: continue
-            if (name == "modifier") continue
-            val argument = PsiExpressionUtils.findArgumentExpression(call, name, index) ?: continue
-            StaticValues.resolve(argument, caller)?.let { put(name, it) }
+        for ((name, _, argument) in pairArguments(call, target)) {
+            argument?.let { StaticValues.resolve(it, caller) }?.let { put(name, it) }
         }
     })
 
@@ -66,41 +85,20 @@ internal object ComposableArgumentBinder {
         targetFunction: KtNamedFunction,
         callerContext: TransformContext
     ): Map<String, KtExpression> {
-        val parameters = targetFunction.valueParameters
         val bound = LinkedHashMap<String, KtExpression>()
         val callerDeclarations = callerContext.effectiveDeclarations
 
-        // Seed parameter defaults first so explicit call-site arguments override them cleanly.
-        for (param in parameters) {
-            val paramName = param.name ?: continue
-            if (paramName == "modifier" || isFunctionOrSlotParameter(param)) continue
-            val defaultExpr = param.defaultValue ?: continue
-            bound[paramName] = KtPsiUtil.deparenthesize(defaultExpr) ?: defaultExpr
-        }
-
-        val paramsByName = parameters.mapNotNull { param -> param.name?.let { it to param } }.toMap()
-        // Bind positional (unnamed) value arguments by parameter declaration order.
-        for ((index, arg) in call.valueArgumentList?.arguments.orEmpty().withIndex()) {
-            if (PsiExpressionUtils.extractArgumentName(arg) != null) continue
-            val param = parameters.getOrNull(index) ?: continue
-            val paramName = param.name ?: continue
-            if (paramName == "modifier" || isFunctionOrSlotParameter(param)) continue
-            val argExpr = arg.getArgumentExpression() ?: continue
-            bound[paramName] = PsiExpressionUtils.resolveValue(argExpr, callerDeclarations)
-        }
-
-        // Bind named value arguments (excluding modifiers and callback/content lambdas).
-        for (arg in call.valueArguments) {
-            val argName = PsiExpressionUtils.extractArgumentName(arg) ?: continue
-            if (argName == "modifier") continue
-            val targetParam = paramsByName[argName] ?: continue
-            if (isFunctionOrSlotParameter(targetParam)) continue
-            val argExpr = arg.getArgumentExpression() ?: continue
-            bound[argName] = PsiExpressionUtils.resolveValue(argExpr, callerDeclarations)
+        for ((name, parameter, argument) in pairArguments(call, targetFunction)) {
+            if (isFunctionOrSlotParameter(parameter)) continue
+            // An argument is read in the caller's scope. A default belongs to the callee and is kept as written.
+            val value = argument?.let { PsiExpressionUtils.resolveValue(it, callerDeclarations) }
+                ?: parameter.defaultValue?.let { KtPsiUtil.deparenthesize(it) ?: it }
+                ?: continue
+            bound[name] = value
         }
 
         // Forward unshadowed MaterialTheme.colorScheme aliases so passed expressions like `colors.primary` stay resolvable.
-        val parameterNames = paramsByName.keys
+        val parameterNames = targetFunction.valueParameters.mapNotNull { it.name }.toSet()
         for ((aliasName, expr) in callerDeclarations) {
             if (aliasName in parameterNames || aliasName in bound) continue
             val unwrapped = KtPsiUtil.deparenthesize(expr) ?: expr
@@ -137,35 +135,16 @@ internal object ComposableArgumentBinder {
         callerContext: TransformContext
     ): BoundLambdaSlots {
         val slots = LinkedHashMap<String, LambdaSlot>()
-        val parameters = calleeFunction.valueParameters
-        val paramsByName = parameters.mapNotNull { param -> param.name?.let { it to param } }.toMap()
-
-        // 1. Named `@Composable` lambda arguments (e.g. `loadingContent = { ... }`) and forwarded slots
-        for (arg in call.valueArguments) {
-            val paramName = PsiExpressionUtils.extractArgumentName(arg) ?: continue
-            val targetParam = paramsByName[paramName]
-            if (targetParam != null && !isComposableSlotParameter(targetParam)) continue
-            val slot = resolveArgumentLambdaSlot(arg.getArgumentExpression(), callerContext) ?: continue
-            slots[paramName] = slot
+        for ((name, parameter, argument) in pairArguments(call, calleeFunction)) {
+            if (!isComposableSlotParameter(parameter)) continue
+            resolveArgumentLambdaSlot(argument, callerContext)?.let { slots[name] = it }
         }
 
-        // 2. Positional (unnamed) `@Composable` lambda arguments aligned with parameter declaration order
-        val argumentList = call.valueArgumentList?.arguments.orEmpty()
-        for ((index, arg) in argumentList.withIndex()) {
-            if (PsiExpressionUtils.extractArgumentName(arg) != null) continue
-            val param = parameters.getOrNull(index) ?: continue
-            if (!isComposableSlotParameter(param)) continue
-            val paramName = param.name ?: continue
-            if (paramName in slots) continue
-            val slot = resolveArgumentLambdaSlot(arg.getArgumentExpression(), callerContext) ?: continue
-            slots[paramName] = slot
-        }
-
-        // 3. Trailing lambda argument binds only when the final callee parameter accepts `@Composable` content
+        // A trailing lambda argument binds only when the final callee parameter accepts `@Composable` content
         var trailingSlot: LambdaSlot? = null
         val trailingBody = call.lambdaArguments.firstOrNull()?.getLambdaExpression()?.bodyExpression
         if (trailingBody != null) {
-            val lastParam = parameters.lastOrNull()
+            val lastParam = calleeFunction.valueParameters.lastOrNull()
             val lastParamName = lastParam?.name
             if (isComposableSlotParameter(lastParam) && lastParamName != null) {
                 val slot = LambdaSlot(body = trailingBody, callerContext = callerContext)

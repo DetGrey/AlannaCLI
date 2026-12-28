@@ -801,6 +801,43 @@ class WrapperFoldingTest {
     }
 
     /**
+     * In `Column { Text("Email", Modifier.padding(horizontal = side())); Text("Bio", Modifier.padding(top = 4.dp)) }`
+     * the unknown side inset of the first text says nothing about the margin of the second.
+     */
+    @Test
+    fun `an unreadable side inset on one text does not stop the margin of another text`() {
+        val email = textBox("Email", unreadableSideInset)
+        val column = linear(LayoutDirection.VERTICAL, null, email, textBox("Bio", PaddingValues(topDp = 4f)))
+
+        val folded = foldComposeTextMainAxisMargins(column, column)
+
+        assertEquals(listOf(email, TextNode("Bio", IrValue.Known(14f))), folded.children)
+        assertEquals(IrValue.Known(Spacing.Uniform(4f)), folded.spacing)
+    }
+
+    /**
+     * Counter-test: a text whose own side inset is unknown keeps its box, so the inset is not lost.
+     */
+    @Test
+    fun `a text with an unreadable side inset keeps its own box`() {
+        val email = TextNode("Email", IrValue.Known(14f))
+        val column = linear(LayoutDirection.VERTICAL, null, email, textBox("Bio", unreadableSideInset.copy(topDp = 4f)))
+
+        assertSame(column, foldComposeTextMainAxisMargins(column, column))
+    }
+
+    private val unreadableSideInset = PaddingValues(
+        contributions = mapOf(PaddingEdge.START to listOf(IrValue.Unknown("Padding could not be read")))
+    )
+
+    private fun textBox(text: String, padding: PaddingValues) = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.STACK),
+        padding = IrValue.Known(padding),
+        role = ContainerRole.LAYOUT,
+        children = listOf(TextNode(text, IrValue.Known(14f)))
+    )
+
+    /**
      * A vertical Figma tab row containing `[Tab group, Divider]` unwraps to the tabs inside the
      * group when paired with a Material 3 tab row, which draws the bottom divider automatically.
      */

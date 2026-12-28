@@ -2,6 +2,7 @@ package alanna.compose.parser
 
 import alanna.compose.parser.PsiExpressionUtils.findValue
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -79,6 +80,15 @@ object PsiExpressionUtils {
         val unwrapped = KtPsiUtil.deparenthesize(expression) ?: expression
         return (unwrapped as? KtNameReferenceExpression)?.let { findValue(it, declarations) } ?: unwrapped
     }
+
+    /**
+     * Checks that a property always has the value it is declared with, e.g. `val Blue = Color(0xFF0000FF)`.
+     * A `var`, a property with a getter and an `open` property can have another value when the app runs.
+     *
+     * @param property Property whose initializer is about to be read.
+     */
+    internal fun hasFixedValue(property: KtProperty): Boolean =
+        !property.isVar && property.getter == null && !property.hasModifier(KtTokens.OPEN_KEYWORD)
 
     /**
      * Reads the member name of a constant on the requested Kotlin owner.

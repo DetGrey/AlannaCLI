@@ -195,14 +195,14 @@ internal object FigmaStyleMapper {
         val radius = node.cornerRadius
         val effectiveCornerRadius = if (node.rectangleCornerRadii.isNotEmpty()) {
             val radii = (0..3).map { index ->
-                readNonNegative(node.rectangleCornerRadii.getOrNull(index), "corner radius")
+                mapNonNegative(node.rectangleCornerRadii.getOrNull(index), "corner radius")
             }
             IrValue.Known(CornerRadius(radii[0], radii[1], radii[2], radii[3]))
         } else {
             when (radius) {
                 null if node.type in SQUARE_BY_DEFAULT_TYPES && hasVisiblePaint(node) -> IrValue.Known(CornerRadius.all(0f))
                 null -> IrValue.Absent
-                else -> readNonNegative(radius, "corner radius").map(CornerRadius::all)
+                else -> mapNonNegative(radius, "corner radius").map(CornerRadius::all)
             }
         }
 
@@ -210,7 +210,7 @@ internal object FigmaStyleMapper {
             IrValue.Absent -> IrValue.Absent
             else -> if (node.strokes == null) IrValue.Unknown("Figma did not provide strokes")
             else IrValue.Known(BorderStroke(
-                readNonNegative(node.strokeWeight, "stroke width"),
+                mapNonNegative(node.strokeWeight, "stroke width"),
                 color,
                 strokeEdges(node.individualStrokeWeights)
             ))
@@ -287,7 +287,7 @@ internal object FigmaStyleMapper {
     }
 
     /**
-     * Reads one visible solid fill as a color.
+     * Maps one visible solid fill to a color.
      * An empty list confirms absence. Missing or unreadable fill data stays unknown.
      *
      * @param paints The node's fills or strokes.

@@ -61,7 +61,8 @@ internal fun foldComposeTextMainAxisMargins(container: ContainerNode, design: Co
         if (wrapper.constraints != SizingConstraints()) continue
         val text = wrapper.children.singleOrNull() as? TextNode ?: continue
         val padding = wrapper.padding.knownValue() ?: continue
-        if (axis.opposite.edges.any { (padding.effectiveDp(it).knownValue() ?: return container) != 0f }) continue
+        // A side inset is no gap between siblings. Known or unreadable, it only keeps this text in its box.
+        if (axis.opposite.edges.any { padding.effectiveDp(it).knownValue() != 0f }) continue
         val leadDp = padding.effectiveDp(axis.startEdge).knownValue() ?: continue
         val trailDp = padding.effectiveDp(axis.endEdge).knownValue() ?: continue
         if (leadDp == 0f && trailDp == 0f) continue

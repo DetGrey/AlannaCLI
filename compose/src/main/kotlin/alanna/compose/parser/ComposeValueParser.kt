@@ -572,8 +572,7 @@ object ComposeValueParser {
     ): KtExpression? {
         PsiExpressionUtils.findValue(reference, localDeclarations)?.let { return it }
         val property = PsiExpressionUtils.resolveSameFileDeclaration(reference) as? KtProperty ?: return null
-        if (property.isVar || property.getter != null) return null
-        return property.initializer
+        return if (PsiExpressionUtils.hasFixedValue(property)) property.initializer else null
     }
 
     /**

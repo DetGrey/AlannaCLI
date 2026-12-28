@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A text with an unreadable side padding no longer stops the margins of the other texts in the same `Column` or `Row` from counting as spacing. Before, those texts could give `MISSING_NODE_ERROR`, `NODE_TYPE_MISMATCH` and `SPACING_MISMATCH`.
 - `ALIGNMENT_COUNTER_MISMATCH` and `ALIGNMENT_PRIMARY_MISMATCH` are no longer given for a container whose only child is a full-width text that aligns its own lines like the design container does, e.g. `Modifier.fillMaxWidth()` with `textAlign = TextAlign.Center` in a design frame that centres its text.
 - A value that a component gets as a parameter is now read like a value written in the component, e.g. `clip(shape)`, `weight(share)`, `Card(shape = shape)`, `Column(horizontalAlignment = alignment)` or `Text(text, fontSize = size)`. Before, many arguments of modifiers, containers, buttons, chips and texts became unknown and were not compared. A parameter that is only known when the app runs is still unknown.
 - A name in an argument is now looked up where it is written first, so a caller's `val size` is not mixed up with a `size` parameter of the component it is passed to.

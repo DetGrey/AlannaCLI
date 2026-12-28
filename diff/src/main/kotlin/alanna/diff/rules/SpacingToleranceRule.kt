@@ -162,16 +162,30 @@ class SpacingToleranceRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        if (compareKnown(figma.scrollContentInsets, compose.scrollContentInsets) != null) {
-            validatePaddingEdges(
-                figma = figma,
-                compose = compose,
-                figmaPadding = figma.padding,
-                composePadding = compose.padding,
-                isScrollInset = false,
-                context = context,
-                diagnostics = diagnostics
-            )
+        val comparesInsetsSeparately = compareKnown(figma.scrollContentInsets, compose.scrollContentInsets) != null
+        val scrollPadding = compose.scrollContentInsets
+        val composePadding = when {
+            comparesInsetsSeparately || !hasInsetsDrawnAsPadding(figma, compose, context) -> compose.padding
+            // Unreadable dynamic contentPadding makes the total effective inset unknown (NFR-07).
+            scrollPadding is IrValue.Unknown -> {
+                context.noteNotCompared(
+                    "padding", scrollPadding.reason ?: "Scroll content padding is unknown", figma, compose
+                )
+                return
+            }
+            scrollPadding is IrValue.Known -> compose.padding.mergeWith(scrollPadding)
+            else -> compose.padding
+        }
+        validatePaddingEdges(
+            figma = figma,
+            compose = compose,
+            figmaPadding = figma.padding,
+            composePadding = composePadding,
+            isScrollInset = false,
+            context = context,
+            diagnostics = diagnostics
+        )
+        if (comparesInsetsSeparately) {
             // TODO: Extract per-edge SourceLocation for LazyList contentPadding in LazyListHandler for finer-grained hyperlinks.
             validatePaddingEdges(
                 figma = figma,
@@ -182,55 +196,15 @@ class SpacingToleranceRule : LayoutValidationRule {
                 context = context,
                 diagnostics = diagnostics
             )
-            return
         }
-
-        if (compose.isScrollable && figma.scrollContentInsets is IrValue.Absent &&
-            !hasSeparateDesignContentFrame(figma, context)
-        ) {
-            when (val composeScroll = compose.scrollContentInsets) {
-                is IrValue.Known -> {
-                    val combinedComposePadding = compose.padding.mergeWith(composeScroll)
-                    validatePaddingEdges(
-                        figma = figma,
-                        compose = compose,
-                        figmaPadding = figma.padding,
-                        composePadding = combinedComposePadding,
-                        isScrollInset = false,
-                        context = context,
-                        diagnostics = diagnostics
-                    )
-                }
-                is IrValue.Absent -> validatePaddingEdges(
-                    figma = figma,
-                    compose = compose,
-                    figmaPadding = figma.padding,
-                    composePadding = compose.padding,
-                    isScrollInset = false,
-                    context = context,
-                    diagnostics = diagnostics
-                )
-                // Unreadable dynamic contentPadding makes the total effective inset unknown (NFR-07).
-                is IrValue.Unknown -> {
-                    context.noteNotCompared(
-                        "padding", composeScroll.reason ?: "Scroll content padding is unknown", figma, compose
-                    )
-                    return
-                }
-            }
-            return
-        }
-
-        validatePaddingEdges(
-            figma = figma,
-            compose = compose,
-            figmaPadding = figma.padding,
-            composePadding = compose.padding,
-            isScrollInset = false,
-            context = context,
-            diagnostics = diagnostics
-        )
     }
+
+    /**
+     * Checks whether the design draws the `contentPadding` of a scrollable [compose] container as ordinary
+     * padding, e.g. a frame with 16dp padding for `LazyColumn(contentPadding = PaddingValues(16.dp))`.
+     */
+    private fun hasInsetsDrawnAsPadding(figma: ContainerNode, compose: ContainerNode, context: ValidationContext): Boolean =
+        compose.isScrollable && figma.scrollContentInsets is IrValue.Absent && !hasSeparateDesignContentFrame(figma, context)
 
     /**
      * Compares all four [PaddingEdge]s in deterministic order via [PaddingValues.effectiveDp],

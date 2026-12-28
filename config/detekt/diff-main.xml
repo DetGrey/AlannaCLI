@@ -26,7 +26,6 @@
     <ID>LongMethod:FigmaGroupingWrapperFolding.kt:GroupingFolder$fun process: FlatResult?</ID>
     <ID>LongMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun scheduleAlignedSteps</ID>
     <ID>LongMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun alignSingleNode: Int</ID>
-    <ID>LongMethod:SpacingToleranceRule.kt:SpacingToleranceRule$private fun validatePaddingAndScrollInsets</ID>
     <ID>LongMethod:SpacingToleranceRule.kt:SpacingToleranceRule$private fun validatePaddingEdges</ID>
     <ID>LongParameterList:DesignSectionGrouping.kt:DesignSectionGrouping$private fun findRemainingRun: Pair&lt;Int, IntRange&gt;?</ID>
     <ID>LongParameterList:FreePositionPlacement.kt:FreePositionPlacement$fun withPositionInset: ContainerNode</ID>

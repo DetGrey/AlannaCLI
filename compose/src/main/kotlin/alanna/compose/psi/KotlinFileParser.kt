@@ -73,7 +73,7 @@ class KotlinFileParser(
 
         val activeCache = astCache
         if (activeCache != null) {
-            val cached = activeCache.getIfFresh(
+            val cached = activeCache.findFreshFile(
                 path = normalizedPath,
                 lastModifiedTime = attributes.lastModifiedTime(),
                 fileSize = attributes.size()

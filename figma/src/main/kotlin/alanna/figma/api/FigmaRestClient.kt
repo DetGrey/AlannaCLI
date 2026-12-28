@@ -97,7 +97,7 @@ class FigmaRestClient(
             HttpStatusCode.Unauthorized,
             HttpStatusCode.Forbidden -> throw authorizationException(
                 status = response.status,
-                figmaError = readFigmaError(response.bodyAsText()),
+                figmaError = parseFigmaError(response.bodyAsText()),
                 fileKey = fileKey,
                 nodeId = normalizedNodeId
             )
@@ -147,11 +147,11 @@ class FigmaRestClient(
     }
 
     /**
-     * Reads the `err` field from a Figma error body such as `{"status":403,"err":"Token expired"}`.
+     * Parses the `err` field of a Figma error body such as `{"status":403,"err":"Token expired"}`.
      *
      * @return The `err` text, or null when the body is not JSON or has no `err` string.
      */
-    private fun readFigmaError(body: String): String? = try {
+    private fun parseFigmaError(body: String): String? = try {
         ((Json.parseToJsonElement(body) as? JsonObject)?.get("err") as? JsonPrimitive)
             ?.takeIf { it.isString }
             ?.content

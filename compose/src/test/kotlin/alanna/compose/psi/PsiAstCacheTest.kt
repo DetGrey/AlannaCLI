@@ -126,14 +126,14 @@ class PsiAstCacheTest(private val psi: PsiTestEnvironment) {
         cache.put(fileA, time, 10L, parsedA)
         cache.put(fileB, time, 10L, parsedB)
         // Touch A so B becomes least recently used.
-        assertSame(parsedA, cache.getIfFresh(fileA, time, 10L))
+        assertSame(parsedA, cache.findFreshFile(fileA, time, 10L))
 
         cache.put(fileC, time, 10L, parsedC)
 
         assertEquals(2, cache.size)
-        assertSame(parsedA, cache.getIfFresh(fileA, time, 10L))
-        assertNull(cache.getIfFresh(fileB, time, 10L))
-        assertSame(parsedC, cache.getIfFresh(fileC, time, 10L))
+        assertSame(parsedA, cache.findFreshFile(fileA, time, 10L))
+        assertNull(cache.findFreshFile(fileB, time, 10L))
+        assertSame(parsedC, cache.findFreshFile(fileC, time, 10L))
     }
 
     /**

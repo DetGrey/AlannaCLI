@@ -30,7 +30,6 @@ import alanna.figma.model.FigmaLayoutMode
 import alanna.figma.model.FigmaLayoutPositioning
 import alanna.figma.model.FigmaLayoutWrap
 import alanna.figma.model.FigmaNode
-import alanna.figma.model.FigmaPaintType
 import alanna.figma.model.FigmaPrimaryAxisAlign
 import alanna.figma.model.FigmaSizedNode
 import alanna.figma.model.FigmaTextNode
@@ -115,7 +114,7 @@ object FigmaIrTransformer {
      */
     private fun isContainerCandidate(node: FigmaNode): Boolean = when (node) {
         is FigmaFrameNode -> node.type != "BOOLEAN_OPERATION" &&
-            !(node.children.isEmpty() && node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE })
+            !(node.children.isEmpty() && node.fills.hasVisibleImage())
         is FigmaInstanceNode -> true
         else -> false
     }
@@ -171,81 +170,94 @@ object FigmaIrTransformer {
         isRoot: Boolean = false,
         backdrop: FigmaColor? = null
     ): LayoutNode? = when (node) {
-        is FigmaFrameNode -> {
-            val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE }
-            when {
-                node.type == "BOOLEAN_OPERATION" -> mapBooleanOperation(node, parentLayoutMode, isRoot)
-                !isRoot && isVectorDrawing(node, backdrop) -> mapVectorDrawing(node, parentLayoutMode, backdrop)
-                node.children.isEmpty() && hasImageFill -> mapLeafImage(node, parentLayoutMode, isRoot)
-                else -> mapContainer(node, parentLayoutMode, isRoot, backdrop)
-            }
+        is FigmaFrameNode -> when {
+            node.type == "BOOLEAN_OPERATION" -> mapBooleanOperation(node, parentLayoutMode, isRoot)
+            !isRoot && isVectorDrawing(node, backdrop) -> mapVectorDrawing(node, parentLayoutMode, backdrop)
+            node.children.isEmpty() && node.fills.hasVisibleImage() -> mapLeafImage(node, parentLayoutMode, isRoot)
+            else -> mapContainer(node, parentLayoutMode, isRoot, backdrop)
         }
-
         is FigmaInstanceNode -> if (!isRoot && isVectorDrawing(node, backdrop)) {
             mapVectorDrawing(node, parentLayoutMode, backdrop)
         } else {
             mapContainer(node, parentLayoutMode, isRoot, backdrop)
         }
-
         is FigmaTextNode -> if (!isRoot && isIconGlyph(node.characters)) {
             mapIconGlyph(node, parentLayoutMode)
-        } else TextNode(
-            text = node.characters,
-            fontSizeSp = readNonNegative(node.style?.fontSize, "font size"),
-            fontWeight = mapFontWeight(node.style?.fontWeight),
-            fontFamily = mapFontFamily(node),
-            lineHeightSp = mapLineHeight(node.style),
-            // A text layer at 50% opacity draws its black fill as #80000000, like Color.Black.copy(alpha = 0.5f).
-            color = mapFillColor(node.fills, layerOpacity = node.opacity),
-            textAlign = mapEffectiveTextAlign(node),
+        } else {
+            mapText(node, parentLayoutMode, isRoot)
+        }
+        is FigmaVectorNode -> mapVector(node, parentLayoutMode, isRoot)
+        is FigmaUnknownNode -> mapUnknownNode(node, parentLayoutMode, backdrop)
+    }
+
+    /**
+     * Maps a text layer with its wording, typography and colour.
+     */
+    private fun mapText(node: FigmaTextNode, parentLayoutMode: FigmaLayoutMode?, isRoot: Boolean): TextNode = TextNode(
+        text = node.characters,
+        fontSizeSp = mapNonNegative(node.style?.fontSize, "font size"),
+        fontWeight = mapFontWeight(node.style?.fontWeight),
+        fontFamily = mapFontFamily(node),
+        lineHeightSp = mapLineHeight(node.style),
+        // A text layer at 50% opacity draws its black fill as #80000000, like Color.Black.copy(alpha = 0.5f).
+        color = mapFillColor(node.fills, layerOpacity = node.opacity),
+        textAlign = mapEffectiveTextAlign(node),
+        id = node.id,
+        name = node.name,
+        sourceLocation = null,
+        constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
+        style = StyleProperties(),
+        isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
+    )
+
+    /**
+     * Maps a drawn shape to a leaf: an image when it has an image fill, otherwise an icon for a path, a
+     * divider for a line, and a generic leaf for shapes such as a rectangle.
+     */
+    private fun mapVector(node: FigmaVectorNode, parentLayoutMode: FigmaLayoutMode?, isRoot: Boolean): LeafNode {
+        val kind = when {
+            node.fills.hasVisibleImage() -> LeafKind.IMAGE
+            node.type == "VECTOR" -> LeafKind.ICON
+            node.type == "LINE" -> LeafKind.DIVIDER
+            else -> LeafKind.GENERIC
+        }
+        val (tint, effectiveStyle) = extractLeafTintAndStyle(kind, extractStyle(node))
+        val constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode)
+        return LeafNode(
+            kind = kind,
+            tint = tint,
             id = node.id,
             name = node.name,
             sourceLocation = null,
-            constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode),
-            style = StyleProperties(),
+            constraints = if (kind == LeafKind.DIVIDER) withLineThickness(constraints, node.strokeWeight) else constraints,
+            style = effectiveStyle,
             isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
         )
+    }
 
-        is FigmaVectorNode -> {
-            val hasImageFill = node.fills.orEmpty().any { it.visible && it.type == FigmaPaintType.IMAGE }
-            val kind = when {
-                hasImageFill -> LeafKind.IMAGE
-                node.type == "VECTOR" -> LeafKind.ICON
-                node.type == "LINE" -> LeafKind.DIVIDER
-                else -> LeafKind.GENERIC
-            }
-            val (tint, effectiveStyle) = extractLeafTintAndStyle(kind, extractStyle(node))
-            val constraints = FigmaConstraintNormalizer.normalizeConstraints(node, parentLayoutMode)
-            LeafNode(
-                kind = kind,
-                tint = tint,
-                id = node.id,
-                name = node.name,
-                sourceLocation = null,
-                constraints = if (kind == LeafKind.DIVIDER) withLineThickness(constraints, node.strokeWeight) else constraints,
-                style = effectiveStyle,
-                isOverlay = isAbsoluteOverlayInAutoLayout(node, parentLayoutMode, isRoot)
-            )
+    /**
+     * Maps a node type Alanna does not know to a container without direction, so its children are still compared.
+     *
+     * @return The container, or `null` when no visible child can be represented.
+     */
+    private fun mapUnknownNode(
+        node: FigmaUnknownNode,
+        parentLayoutMode: FigmaLayoutMode?,
+        backdrop: FigmaColor?
+    ): ContainerNode? {
+        val children = node.children.mapNotNull { child ->
+            if (child.visible) mapNode(child, parentLayoutMode, backdrop = backdrop) else null
         }
-
-        is FigmaUnknownNode -> {
-            val mappedChildren = node.children.mapNotNull { child ->
-                if (child.visible) mapNode(child, parentLayoutMode, backdrop = backdrop) else null
-            }
-            if (mappedChildren.isEmpty()) {
-                null
-            } else {
-                ContainerNode(
-                    direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
-                    spacing = IrValue.Absent,
-                    padding = IrValue.Absent,
-                    alignment = Alignment(primary = IrValue.Absent, counter = IrValue.Absent),
-                    children = mappedChildren,
-                    id = node.id,
-                    name = node.name
-                )
-            }
-        }
+        if (children.isEmpty()) return null
+        return ContainerNode(
+            direction = IrValue.Unknown("Figma container lacks Auto Layout direction"),
+            spacing = IrValue.Absent,
+            padding = IrValue.Absent,
+            alignment = Alignment(primary = IrValue.Absent, counter = IrValue.Absent),
+            children = children,
+            id = node.id,
+            name = node.name
+        )
     }
 
     /**
@@ -301,7 +313,7 @@ object FigmaIrTransformer {
     private fun isInsetSurfaceShape(shape: FigmaVectorNode, parent: FigmaAutoLayoutNode): Boolean =
         shape.type in SURFACE_BACKGROUND_SHAPE_TYPES &&
             shape.fills.orEmpty().any { it.visible } &&
-            shape.fills.orEmpty().none { it.visible && it.type == FigmaPaintType.IMAGE } &&
+            !shape.fills.hasVisibleImage() &&
             !isCoextensiveBounds(shape.absoluteBoundingBox, parent.absoluteBoundingBox)
 
     /**
@@ -583,5 +595,5 @@ object FigmaIrTransformer {
     }
 
     private fun mapPaddingDimension(value: Float?): IrValue<DimensionValue> =
-        readNonNegative(value, "padding").map { DimensionValue.Literal(it) }
+        mapNonNegative(value, "padding").map { DimensionValue.Literal(it) }
 }
