@@ -52,9 +52,6 @@ class TextHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
-        if (calleeName !in supportedCallees) return emptyList()
-
         // Step 1. Read the text argument (supporting conditional if/when static branches as ChoiceNode).
         val textExpr = PsiExpressionUtils.findArgumentExpression(call, "text", positionalIndex = 0)
 
@@ -87,13 +84,14 @@ class TextHandler : ComposableCallHandler {
         val maxLines = if (maxLinesExpression == null) {
             IrValue.Absent
         } else {
-            mapMaxLines(ComposeValueParser.extractIntegerLiteral(maxLinesExpression))
+            mapMaxLines(ComposeValueParser.extractIntegerLiteral(maxLinesExpression, context.effectiveDeclarations))
         }
         val overflow = PsiExpressionUtils.findArgumentExpression(call, "overflow")
-            ?.let { extractOverflow(it).knownOrUnknown("Text overflow could not be read") } ?: IrValue.Absent
+            ?.let { extractOverflow(PsiExpressionUtils.resolveValue(it, context.effectiveDeclarations)).knownOrUnknown("Text overflow could not be read") } ?: IrValue.Absent
         val textAlign = extractTextAlignment(
             PsiExpressionUtils.findArgumentExpression(call, "textAlign")
-                ?: copyCall?.let { PsiExpressionUtils.findArgumentExpression(it, "textAlign") }
+                ?: copyCall?.let { PsiExpressionUtils.findArgumentExpression(it, "textAlign") },
+            context.effectiveDeclarations
         )
 
         return extractConditionalOrSingleText(
@@ -215,7 +213,7 @@ class TextHandler : ComposableCallHandler {
         context: TransformContext
     ): List<Pair<String, TextSourceKind?>>? {
         val unwrapped = unwrapPreviewExpression(expression) ?: return null
-        val resolved = resolveSingleHopLocalText(unwrapped, context.effectiveDeclarations)
+        val resolved = PsiExpressionUtils.resolveValue(unwrapped, context.effectiveDeclarations)
         if (resolved !is KtIfExpression && resolved !is KtWhenExpression) return null
 
         val branchExprs = collectConditionalBranchExpressions(resolved, depth = 0) ?: return null
@@ -314,7 +312,7 @@ class TextHandler : ComposableCallHandler {
         val rawPreview = unwrapPreviewExpression(expression) ?: return "" to null
 
         // Follow one local immutable `val` initializer (e.g. val label = stringResource(R.string.ok)).
-        val preview = resolveSingleHopLocalText(rawPreview, context.effectiveDeclarations)
+        val preview = PsiExpressionUtils.resolveValue(rawPreview, context.effectiveDeclarations)
 
         // For Text("Cancel"), show the words inside the quotes.
         if (preview is KtStringTemplateExpression) {
@@ -345,22 +343,6 @@ class TextHandler : ComposableCallHandler {
         if (value?.isString == true) return value.content to TextSourceKind.LITERAL
         // For other expressions, show the code as written.
         return preview.text to TextSourceKind.EXPRESSION
-    }
-
-    /**
-     * Resolves a single immutable local `val` reference to its initializer expression while leaving
-     * parameters, mutable `var`s, and arbitrary expressions unchanged.
-     */
-    private fun resolveSingleHopLocalText(
-        expression: KtExpression,
-        localDeclarations: Map<String, KtExpression>
-    ): KtExpression {
-        val ref = expression as? KtNameReferenceExpression ?: return expression
-        val declared = localDeclarations[ref.getReferencedName()]
-        if (declared != null && declared != ref) {
-            return KtPsiUtil.deparenthesize(declared) ?: declared
-        }
-        return PsiExpressionUtils.resolveLocalValInitializer(ref) ?: ref
     }
 
     /**
@@ -421,8 +403,8 @@ class TextHandler : ComposableCallHandler {
     /**
      * Reads one of the explicit Compose text alignments. A missing value may be inherited.
      */
-    private fun extractTextAlignment(expression: KtExpression?): IrValue<TextAlign> {
-        val name = PsiExpressionUtils.resolveConstantName(expression, "androidx.compose.ui.text.style.TextAlign")
+    private fun extractTextAlignment(expression: KtExpression?, declarations: Map<String, KtExpression>): IrValue<TextAlign> {
+        val name = PsiExpressionUtils.resolveConstantName(expression, "androidx.compose.ui.text.style.TextAlign", declarations)
         return when (name) {
             "Start" -> TextAlign.START
             "Center" -> TextAlign.CENTER

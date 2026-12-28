@@ -17,24 +17,29 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.core.ir.map
+import alanna.core.ir.orElse
 
 /**
  * Structured values extracted from a Jetpack Compose modifier chain (`Modifier.*`).
+ * A value that no modifier sets is [IrValue.Absent].
+ *
+ * @property unreadableChain Reason the chain could not be fully read, or `null` when every call was read.
  */
 data class ModifierValues(
     val padding: PaddingValues = PaddingValues(),
-    val horizontalSizing: IrValue<SizingRule>? = null,
-    val verticalSizing: IrValue<SizingRule>? = null,
-    val background: IrValue<BackgroundStyle>? = null,
-    val cornerRadius: IrValue<CornerRadius>? = null,
-    val border: IrValue<BorderStroke>? = null,
-    val elevationDp: IrValue<Float>? = null,
-    val weight: LayoutWeight? = null,
-    val aspectRatio: IrValue<Float>? = null,
-    val offset: IrValue<LayoutOffset>? = null,
+    val horizontalSizing: IrValue<SizingRule> = IrValue.Absent,
+    val verticalSizing: IrValue<SizingRule> = IrValue.Absent,
+    val background: IrValue<BackgroundStyle> = IrValue.Absent,
+    val cornerRadius: IrValue<CornerRadius> = IrValue.Absent,
+    val border: IrValue<BorderStroke> = IrValue.Absent,
+    val elevationDp: IrValue<Float> = IrValue.Absent,
+    val weight: IrValue<LayoutWeight> = IrValue.Absent,
+    val aspectRatio: IrValue<Float> = IrValue.Absent,
+    val offset: IrValue<LayoutOffset> = IrValue.Absent,
     val hasSelfAlignment: Boolean = false,
     val unreadableChain: IrValue.Unknown? = null,
     val hasHorizontalScroll: Boolean = false,
@@ -67,25 +72,21 @@ data class ModifierValues(
             padding.endDp != 0f ||
             padding.contributions.values.flatten().any { it is IrValue.Known }
 
+    /** `true` when no modifier sets anything the comparison uses. */
     val isEmpty: Boolean
-        get() = padding.isZero && margin.isZero &&
-            horizontalSizing == null && verticalSizing == null &&
-            background == null && cornerRadius == null && border == null &&
-            elevationDp == null && weight == null && aspectRatio == null &&
-            offset == null && !hasSelfAlignment && !hasHorizontalScroll && minimumInteractiveSizeDp == IrValue.Absent && !clipsContent &&
-            minHeight == IrValue.Absent && maxHeight == IrValue.Absent &&
-            minWidth == IrValue.Absent && maxWidth == IrValue.Absent
+        get() = padding.isZero && margin.isZero && !hasHorizontalScroll &&
+            readConstraints(keepWeight = true) == SizingConstraints() && readStyle().isUnset
 
     /**
      * Collects the sizes and placement set by the modifiers. A field that no modifier sets is absent, so
      * `Modifier.heightIn(min = 56.dp)` on a `Button` replaces the button's own 40dp minimum and keeps the rest.
      */
     private fun readConstraints(keepWeight: Boolean): SizingConstraints = SizingConstraints(
-        horizontal = horizontalSizing ?: IrValue.Absent,
-        vertical = verticalSizing ?: IrValue.Absent,
-        weight = weight?.takeIf { keepWeight }?.let { IrValue.Known(it) } ?: IrValue.Absent,
-        aspectRatio = aspectRatio ?: IrValue.Absent,
-        offset = offset ?: IrValue.Absent,
+        horizontal = horizontalSizing,
+        vertical = verticalSizing,
+        weight = if (keepWeight) weight else IrValue.Absent,
+        aspectRatio = aspectRatio,
+        offset = offset,
         hasSelfAlignment = hasSelfAlignment,
         minimumInteractiveSizeDp = minimumInteractiveSizeDp,
         minHeight = minHeight,
@@ -94,6 +95,15 @@ data class ModifierValues(
         maxWidth = maxWidth,
         widthLocation = widthLocation,
         heightLocation = heightLocation
+    )
+
+    /** Collects the paint, shape and clipping set by the modifiers. */
+    private fun readStyle(): StyleProperties = StyleProperties(
+        background = background,
+        cornerRadius = cornerRadius,
+        border = border,
+        elevationDp = elevationDp,
+        clipsContent = clipsContent
     )
 
     /**
@@ -105,50 +115,63 @@ data class ModifierValues(
         // A padding wrapper can carry the weight for its inner node.
         val existingConstraints = if (keepWeight) node.constraints else node.constraints.copy(weight = IrValue.Absent)
         val mergedConstraints = readConstraints(keepWeight).orElse(existingConstraints)
-        val mergedStyle = node.style.copy(
-            background = when {
-                background == null -> node.style.background
-                node.style.background == IrValue.Absent -> background
-                else -> IrValue.Unknown("Multiple background paints")
-            },
-            cornerRadius = cornerRadius ?: node.style.cornerRadius,
-            border = border ?: node.style.border,
-            elevationDp = elevationDp ?: node.style.elevationDp,
-            clipsContent = clipsContent || node.style.clipsContent
-        )
+        val mergedStyle = mergeStyle(node.style)
 
         return when (node) {
-            is ContainerNode -> {
-                val mergedPadding = when (val existing = node.padding) {
-                    IrValue.Absent -> if (padding.isZero) unreadableChain ?: existing else IrValue.Known(padding)
-                    is IrValue.Unknown -> if (padding.isZero) existing else IrValue.Known(
-                        padding + PaddingValues(contributions = PaddingEdge.entries.associateWith { listOf(existing) })
-                    )
-                    is IrValue.Known -> existing.map { known ->
-                        if (padding.isZero && unreadableChain != null) {
-                            known + PaddingValues(contributions = PaddingEdge.entries.associateWith { listOf(unreadableChain) })
-                        } else known + padding
-                    }
-                }
-                node.copy(
-                    padding = mergedPadding,
-                    paddingLocations = (node.paddingLocations.keys + paddingLocations.keys).associateWith { edge ->
-                        node.paddingLocations[edge].orEmpty() + paddingLocations[edge].orEmpty()
-                    },
-                    margin = if (margin.isZero) node.margin else IrValue.Known(
-                        (node.margin.knownValue() ?: PaddingValues()) + margin
-                    ),
-                    isScrollable = node.isScrollable || hasHorizontalScroll,
-                    constraints = mergedConstraints,
-                    style = mergedStyle,
-                    // A modifier that cannot be read may draw on the container, e.g. an image behind it.
-                    hasUnreadModifier = node.hasUnreadModifier || unreadableChain != null
-                )
-            }
+            is ContainerNode -> node.copy(
+                padding = mergePadding(node.padding),
+                paddingLocations = (node.paddingLocations.keys + paddingLocations.keys).associateWith { edge ->
+                    node.paddingLocations[edge].orEmpty() + paddingLocations[edge].orEmpty()
+                },
+                margin = if (margin.isZero) node.margin else IrValue.Known(
+                    (node.margin.knownValue() ?: PaddingValues()) + margin
+                ),
+                isScrollable = node.isScrollable || hasHorizontalScroll,
+                constraints = mergedConstraints,
+                style = mergedStyle,
+                // A modifier that cannot be read may draw on the container, e.g. an image behind it.
+                hasUnreadModifier = node.hasUnreadModifier || unreadableChain != null
+            )
             is LeafNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
             is TextNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
             is ChoiceNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
             is RepeatNode -> node.copy(constraints = mergedConstraints, style = mergedStyle)
         }
+    }
+
+    /**
+     * Lays the modifiers' style over [existing]. Two backgrounds paint on top of each other, e.g.
+     * `Card(Modifier.background(Color.Red))`, which one IR paint cannot describe, so the result is unknown.
+     */
+    private fun mergeStyle(existing: StyleProperties): StyleProperties = existing.copy(
+        background = if (background != IrValue.Absent && existing.background != IrValue.Absent) {
+            IrValue.Unknown(MULTIPLE_BACKGROUNDS_REASON)
+        } else {
+            background.orElse(existing.background)
+        },
+        cornerRadius = cornerRadius.orElse(existing.cornerRadius),
+        border = border.orElse(existing.border),
+        elevationDp = elevationDp.orElse(existing.elevationDp),
+        clipsContent = clipsContent || existing.clipsContent
+    )
+
+    /**
+     * Adds the modifiers' padding to a container's [existing] padding. An unread padding on either side
+     * stays part of the result, so the edges are not compared as if they were known.
+     */
+    private fun mergePadding(existing: IrValue<PaddingValues>): IrValue<PaddingValues> = when (existing) {
+        IrValue.Absent -> if (padding.isZero) unreadableChain ?: existing else IrValue.Known(padding)
+        is IrValue.Unknown -> if (padding.isZero) existing else IrValue.Known(padding + onEveryEdge(existing))
+        is IrValue.Known -> existing.map { known ->
+            if (padding.isZero && unreadableChain != null) known + onEveryEdge(unreadableChain) else known + padding
+        }
+    }
+
+    private fun onEveryEdge(value: IrValue.Unknown): PaddingValues =
+        PaddingValues(contributions = PaddingEdge.entries.associateWith { listOf(value) })
+
+    internal companion object {
+        /** Reason for a background painted by more than one source, e.g. two `background(...)` calls. */
+        const val MULTIPLE_BACKGROUNDS_REASON = "Multiple background paints"
     }
 }

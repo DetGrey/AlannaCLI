@@ -5,7 +5,6 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SourceLocation
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtExpression
 
 /**
@@ -51,12 +50,7 @@ internal object RepeatNodeFactory {
         localDeclarations: Map<String, KtExpression>
     ): Int? {
         if (expression == null) return null
-        val name = PsiExpressionUtils.extractIdentifierName(expression)
-        val source = (if (name != null) localDeclarations[name] else null)
-            ?: PsiExpressionUtils.resolveLocalValInitializer(expression)
-            ?: expression
-        val text = (source as? KtConstantExpression)?.text ?: source.text
-        return text?.toIntOrNull()?.takeIf { it >= 0 }
+        return PsiExpressionUtils.resolveValue(expression, localDeclarations).text.toIntOrNull()?.takeIf { it >= 0 }
     }
 
     /**

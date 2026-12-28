@@ -58,8 +58,7 @@ object ComposeValueParser {
             is KtPrefixExpression if source.operationReference.text == "!" ->
                 resolveBoolean(source.baseExpression, locals, depth + 1)?.not()
             is KtNameReferenceExpression -> {
-                val initializer = locals[source.getReferencedName()] ?: PsiExpressionUtils.resolveLocalValInitializer(source)
-                resolveBoolean(initializer, locals, depth + 1)
+                resolveBoolean(PsiExpressionUtils.findValue(source, locals), locals, depth + 1)
             }
             else -> null
         }
@@ -162,7 +161,7 @@ object ComposeValueParser {
             }
             null -> Unit
         }
-        val scalar = extractFloat(expr)
+        val scalar = extractFloat(expr, localDeclarations)
         if (scalar != null) {
             return ArithmeticOperand.Scalar(scalar)
         }
@@ -289,7 +288,7 @@ object ComposeValueParser {
         }
         // First check local variable / bound parameter declarations table
         if (localDeclarations.containsKey(name)) {
-            val resolved = localDeclarations[name]
+            val resolved = PsiExpressionUtils.findValue(expr, localDeclarations)
             return if (resolved != null && name !in visited) {
                 extractDimension(resolved, localDeclarations, visited + name, dimensionTokens)
             } else null
@@ -377,8 +376,8 @@ object ComposeValueParser {
         // Local variable reference resolved through `localDeclarations` without revisiting cycles.
         val name = PsiExpressionUtils.extractIdentifierName(unwrapped)
         if (name != null && unwrapped is KtNameReferenceExpression && name !in visited) {
-            val resolved = localDeclarations[name]
-            if (resolved != null && resolved != unwrapped) {
+            val resolved = PsiExpressionUtils.findValue(unwrapped, localDeclarations)
+            if (resolved != null) {
                 return extractFloat(resolved, localDeclarations, visited + name)
             }
         }
@@ -390,10 +389,11 @@ object ComposeValueParser {
      * stripping Kotlin digit separators (`_`).
      *
      * @param expression The PSI expression to inspect.
+     * @param declarations Named values visible at the call, used to follow a name one step.
      * @return Parsed [Int] value, or `null` if [expression] is not an integer constant.
      */
-    internal fun extractIntegerLiteral(expression: KtExpression?): Int? {
-        val literal = expression?.let(KtPsiUtil::deparenthesize) as? KtConstantExpression ?: return null
+    internal fun extractIntegerLiteral(expression: KtExpression?, declarations: Map<String, KtExpression>): Int? {
+        val literal = expression?.let { PsiExpressionUtils.resolveValue(it, declarations) } as? KtConstantExpression ?: return null
         val text = literal.text.replace("_", "")
         return when {
             text.startsWith("0x", ignoreCase = true) -> text.drop(2).toIntOrNull(16)
@@ -455,7 +455,7 @@ object ComposeValueParser {
         // Case 2: Call to RoundedCornerShape(...) (unpacked from direct or dot-qualified expression)
         val shapeCall = PsiExpressionUtils.extractCallExpression(unwrapped)
         if (shapeCall != null && PsiExpressionUtils.extractIdentifierName(shapeCall) == "RoundedCornerShape") {
-            return parseRoundedCornerShape(shapeCall)
+            return parseRoundedCornerShape(shapeCall, localDeclarations)
         }
 
         // Case 3 and 4: Shape token, e.g. MaterialTheme.shapes.large, AppShapes.large or CardShape
@@ -476,16 +476,18 @@ object ComposeValueParser {
      * Reads the corners of `RoundedCornerShape(16.dp)` or `RoundedCornerShape(topStart = 8.dp, ...)`.
      * Corners that are not given are 0 dp.
      *
+     * @param shapeCall The `RoundedCornerShape(...)` call.
+     * @param declarations Named values visible at the call, so `RoundedCornerShape(radius)` can be read.
      * @return The corner radius, or null for `RoundedCornerShape()` without arguments.
      */
-    private fun parseRoundedCornerShape(shapeCall: KtCallExpression): CornerRadius? {
+    private fun parseRoundedCornerShape(shapeCall: KtCallExpression, declarations: Map<String, KtExpression>): CornerRadius? {
         val args = shapeCall.valueArguments
         if (args.isEmpty()) return null
 
         // Subcase 2A: Single uniform radius argument: RoundedCornerShape(16.dp)
         if (args.size == 1 && (args.first().getArgumentName() == null ||
                     args.first().getArgumentName()?.asName?.asString() in setOf("size", "all", "corner"))) {
-            val radiusDp = extractCornerDp(args.first().getArgumentExpression())
+            val radiusDp = extractCornerDp(args.first().getArgumentExpression(), declarations)
             return CornerRadius(radiusDp, radiusDp, radiusDp, radiusDp)
         }
 
@@ -497,7 +499,7 @@ object ComposeValueParser {
 
         for ((index, arg) in args.withIndex()) {
             val name = arg.getArgumentName()?.asName?.asString()
-            val dpValue = extractCornerDp(arg.getArgumentExpression())
+            val dpValue = extractCornerDp(arg.getArgumentExpression(), declarations)
             when (name) {
                 "topStart" -> topStart = dpValue
                 "topEnd" -> topEnd = dpValue
@@ -568,8 +570,7 @@ object ComposeValueParser {
         reference: KtNameReferenceExpression,
         localDeclarations: Map<String, KtExpression>
     ): KtExpression? {
-        val bound = localDeclarations[reference.getReferencedName()]
-        if (bound != null && bound != reference) return bound
+        PsiExpressionUtils.findValue(reference, localDeclarations)?.let { return it }
         val property = PsiExpressionUtils.resolveSameFileDeclaration(reference) as? KtProperty ?: return null
         if (property.isVar || property.getter != null) return null
         return property.initializer
@@ -580,16 +581,16 @@ object ComposeValueParser {
      * invoke Compose's percentage overload rather than dp, so they yield [IrValue.Unknown].
      *
      * @param expr The corner radius argument expression.
+     * @param declarations Named values visible at the call.
      * @return [IrValue.Known] with non-negative dp, or [IrValue.Unknown] for percentages or negative values.
      */
-    private fun extractCornerDp(expr: KtExpression?): IrValue<Float> =
-        if (expr?.let(KtPsiUtil::deparenthesize) is KtConstantExpression) {
-            // Bare numbers in RoundedCornerShape(50) denote percentage corners requiring runtime layout bounds.
-            IrValue.Unknown("Corner percentage depends on the layout bounds")
-        } else {
-            val dp = extractDp(expr)
-            if ((dp as? IrValue.Known)?.value?.let { it < 0f } == true) IrValue.Unknown("Corner radius is invalid") else dp
-        }
+    private fun extractCornerDp(expr: KtExpression?, declarations: Map<String, KtExpression>): IrValue<Float> {
+        val radius = expr?.let { PsiExpressionUtils.resolveValue(it, declarations) }
+        // Bare numbers in RoundedCornerShape(50) denote percentage corners requiring runtime layout bounds.
+        if (radius is KtConstantExpression) return IrValue.Unknown("Corner percentage depends on the layout bounds")
+        val dp = extractDp(radius, declarations)
+        return if (dp is IrValue.Known && dp.value < 0f) IrValue.Unknown("Corner radius is invalid") else dp
+    }
 
     /**
      * Extracts a [BorderStroke] from expressions like `BorderStroke(1.dp, Color.Gray)`
@@ -607,12 +608,12 @@ object ComposeValueParser {
     ): BorderStroke? {
         if (expr == null) return null
 
-        val borderCall = PsiExpressionUtils.extractCallExpression(expr)
+        val borderCall = PsiExpressionUtils.extractCallExpression(PsiExpressionUtils.resolveValue(expr, localDeclarations))
         if (borderCall != null && PsiExpressionUtils.extractIdentifierName(borderCall) == "BorderStroke") {
             val widthExpr = PsiExpressionUtils.findArgumentExpression(borderCall, "width", positionalIndex = 0)
             val colorExpr = PsiExpressionUtils.findArgumentExpression(borderCall, "color", positionalIndex = 1)
 
-            val widthDp = extractDp(widthExpr, localDeclarations)
+            val widthDp = extractDp(widthExpr?.let { PsiExpressionUtils.resolveValue(it, localDeclarations) }, localDeclarations)
             val color = extractVisualColor(colorExpr, themeTokens, localDeclarations)
 
             return BorderStroke(widthDp = widthDp, color = color)

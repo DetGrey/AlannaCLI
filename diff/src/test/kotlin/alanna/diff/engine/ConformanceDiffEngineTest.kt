@@ -30,6 +30,7 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
+import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import alanna.core.ir.transform.PreDiffWarning
@@ -2691,6 +2692,41 @@ class ConformanceDiffEngineTest {
             screen.copy(children = listOf(text("Heading"), compose)),
             ValidationContext()
         )
+
+        assertEquals(isReported, report.diagnostics.any { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH })
+    }
+
+    /**
+     * `Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(text, textAlign = TextAlign.Center) }` draws
+     * its text where a filling design text with CENTER alignment is drawn. A column that places its children at the
+     * start does not, and neither does a text whose own lines are aligned to the end.
+     */
+    @ParameterizedTest(name = "column {0}, text {1} -> reported {2}")
+    @CsvSource("CENTER, CENTER, false", "START, CENTER, true", "CENTER, END, true")
+    fun `accepts a filling design text placed by its Compose column`(
+        columnAlignment: CounterAlignment,
+        textAlign: TextAlign,
+        isReported: Boolean
+    ) {
+        val engine = ConformanceDiffEngine(CompositeRuleEngine(SizingConstraintRule()))
+        val body = text("Body").copy(textAlign = IrValue.Known(textAlign))
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(
+                text("Heading"),
+                text("Body").copy(
+                    textAlign = IrValue.Known(TextAlign.CENTER),
+                    constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+                )
+            )
+        )
+        val compose = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            alignment = Alignment(counter = IrValue.Known(columnAlignment)),
+            children = listOf(text("Heading"), body)
+        )
+
+        val report = engine.check(figma, compose, ValidationContext())
 
         assertEquals(isReported, report.diagnostics.any { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH })
     }

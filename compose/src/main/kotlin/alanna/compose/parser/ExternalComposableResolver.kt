@@ -441,20 +441,7 @@ class ExternalComposableLookupSession(
         functionName: String,
         namedArguments: Set<String>
     ): ExternalComposableResolution? {
-        val candidates = parsedFile.ktFile.declarations
-            .filterIsInstance<KtNamedFunction>()
-            .filter { fn ->
-                fn.name == functionName &&
-                    !isPrivateDeclaration(fn) &&
-                    TargetComposableResolver.isComposable(fn) &&
-                    !TargetComposableResolver.isPreview(fn)
-            }
-        val selected = selectBestOverload(candidates, namedArguments) ?: return null
-        return ExternalComposableResolution(
-            parsedFile = parsedFile,
-            function = selected,
-            intraFileComposables = TargetComposableResolver.extractIntraFileComposables(parsedFile.ktFile)
-        )
+        return selectComposable(parsedFile, parsedFile.ktFile.declarations, functionName, allowPrivate = false, namedArguments)
     }
 
     /**
@@ -473,10 +460,27 @@ class ExternalComposableLookupSession(
                 obj.name == objectName && (allowPrivate || !isPrivateDeclaration(obj))
             } ?: return null
 
-        val candidates = targetObject.declarations
+        return selectComposable(parsedFile, targetObject.declarations, memberName, allowPrivate, namedArguments)
+    }
+
+    /**
+     * Selects the non-preview `@Composable` function named [functionName] among [declarations], either the
+     * top level of [parsedFile] or the members of one of its objects.
+     *
+     * @param allowPrivate Whether a private function counts, e.g. when the caller is in the same file.
+     * @param namedArguments Argument names at the call site, used to choose between overloads.
+     */
+    private fun selectComposable(
+        parsedFile: ParsedKotlinFile,
+        declarations: List<KtDeclaration>,
+        functionName: String,
+        allowPrivate: Boolean,
+        namedArguments: Set<String>
+    ): ExternalComposableResolution? {
+        val candidates = declarations
             .filterIsInstance<KtNamedFunction>()
             .filter { fn ->
-                fn.name == memberName &&
+                fn.name == functionName &&
                     (allowPrivate || !isPrivateDeclaration(fn)) &&
                     TargetComposableResolver.isComposable(fn) &&
                     !TargetComposableResolver.isPreview(fn)

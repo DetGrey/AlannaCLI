@@ -12,7 +12,6 @@ import alanna.core.ir.withAlpha
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPsiUtil
@@ -330,27 +329,10 @@ object ComposeColorParser {
         ref: KtNameReferenceExpression,
         localDeclarations: Map<String, KtExpression>
     ): KtExpression? {
-        // Prefer same-file PSI resolution so mutable `var` properties and custom getters are rejected cleanly.
+        // A property of the file or an object, e.g. `Palette.accent`, keeps its name and is looked up in the theme.
         val declaration = PsiExpressionUtils.resolveSameFileDeclaration(ref)
-        if (declaration != null) {
-            return when (declaration) {
-                is KtProperty -> {
-                    if (!declaration.isLocal || declaration.isVar || declaration.getter != null) return null
-                    declaration.initializer?.let(KtPsiUtil::deparenthesize)
-                }
-                is KtParameter -> {
-                    // Only expand a function parameter when explicitly bound by an inlined call site.
-                    val bound = localDeclarations[ref.getReferencedName()]
-                    if (bound != null && bound != ref) KtPsiUtil.deparenthesize(bound) ?: bound else null
-                }
-                else -> null
-            }
-        }
-        val declared = localDeclarations[ref.getReferencedName()]
-        if (declared != null && declared != ref) {
-            return KtPsiUtil.deparenthesize(declared) ?: declared
-        }
-        return null
+        if (declaration is KtProperty && !declaration.isLocal) return null
+        return PsiExpressionUtils.findValue(ref, localDeclarations)
     }
 
     /**

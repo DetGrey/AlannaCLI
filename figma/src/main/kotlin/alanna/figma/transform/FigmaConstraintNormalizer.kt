@@ -9,6 +9,7 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.knownOrUnknown
+import alanna.core.ir.map
 import alanna.figma.model.FigmaCounterAxisAlign
 import alanna.figma.model.FigmaLayoutAlign
 import alanna.figma.model.FigmaLayoutMode
@@ -143,7 +144,7 @@ object FigmaConstraintNormalizer {
             return IrValue.Absent
         }
 
-        val growth = validGrowthOrNull(layoutGrow)
+        val growth = nonNegativeOrNull(layoutGrow)
         val isHorizontalParent = parentLayoutMode == FigmaLayoutMode.HORIZONTAL
         val isVerticalParent = parentLayoutMode == FigmaLayoutMode.VERTICAL
 
@@ -190,14 +191,9 @@ object FigmaConstraintNormalizer {
         val isPrimaryAxis = parentLayoutMode == axisLayoutMode
         val isCounterAxis = parentLayoutMode == oppositeLayoutMode
 
-        val growth = validGrowthOrNull(layoutGrow)
+        val growth = nonNegativeOrNull(layoutGrow)
         // Bounds provide a measurement only after the rule has established fixed sizing.
-        val fixedMeasure = when {
-            dimensionDp == null -> IrValue.Unknown("Figma fixed dimension is missing")
-            !dimensionDp.isFinite() -> IrValue.Unknown("Figma fixed dimension is non-finite ($dimensionDp)")
-            dimensionDp < 0f -> IrValue.Unknown("Figma fixed dimension is negative ($dimensionDp)")
-            else -> IrValue.Known(DimensionValue.Literal(dimensionDp))
-        }
+        val fixedMeasure = readNonNegative(dimensionDp, "fixed dimension").map { DimensionValue.Literal(it) }
         val rule = when (explicitSizing) {
             FigmaLayoutSizing.FILL -> SizingRule.FILL()
             FigmaLayoutSizing.HUG -> SizingRule.HUG
@@ -213,11 +209,3 @@ object FigmaConstraintNormalizer {
         return rule.knownOrUnknown("Figma sizing rule could not be established")
     }
 }
-
-/**
- * Validates that [layoutGrow] is a finite non-negative float, returning `null` otherwise.
- *
- * @param layoutGrow Raw `layoutGrow` value from Figma.
- * @return Finite non-negative float, or `null` if absent or invalid.
- */
-private fun validGrowthOrNull(layoutGrow: Float?) = if (layoutGrow != null && layoutGrow.isFinite() && layoutGrow >= 0f) layoutGrow else null

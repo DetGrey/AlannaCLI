@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.extractBackgroundPaint
@@ -12,10 +13,6 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtConstantExpression
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtPsiUtil
 
 /**
  * Call handler for Jetpack Compose dropdown popup containers (`DropdownMenu`, `ExposedDropdownMenu`).
@@ -44,7 +41,6 @@ class DropdownMenuHandler : ComposableCallHandler {
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
-        if (calleeName !in supportedCallees) return emptyList()
         val expandedState = resolveExpandedState(call, context)
         if (expandedState == ExpandedState.FALSE) return emptyList()
 
@@ -92,25 +88,12 @@ class DropdownMenuHandler : ComposableCallHandler {
         private fun resolveExpandedState(call: KtCallExpression, context: TransformContext): ExpandedState {
             val expandedExpr = PsiExpressionUtils.findArgumentExpression(call, "expanded", positionalIndex = 0)
                 ?: return ExpandedState.DYNAMIC
-            val resolved = resolveBooleanExpression(expandedExpr, context)
-            return when ((resolved as? KtConstantExpression)?.text) {
-                "true" -> ExpandedState.TRUE
-                "false" -> ExpandedState.FALSE
-                else -> ExpandedState.DYNAMIC
+            return when (ComposeValueParser.resolveBoolean(expandedExpr, context.effectiveDeclarations)) {
+                true -> ExpandedState.TRUE
+                false -> ExpandedState.FALSE
+                null -> ExpandedState.DYNAMIC
             }
         }
 
-        /**
-         * Unwraps parentheses and resolves a simple identifier one hop via [TransformContext.effectiveDeclarations]
-         * or a local immutable `val` initializer.
-         */
-        private fun resolveBooleanExpression(expr: KtExpression, context: TransformContext): KtExpression {
-            val deparenthesized = KtPsiUtil.deparenthesize(expr) ?: expr
-            if (deparenthesized !is KtNameReferenceExpression) return deparenthesized
-            val bound = context.effectiveDeclarations[deparenthesized.getReferencedName()]
-            val resolved = bound ?: PsiExpressionUtils.resolveLocalValInitializer(deparenthesized)
-                ?: return deparenthesized
-            return KtPsiUtil.deparenthesize(resolved) ?: resolved
-        }
     }
 }

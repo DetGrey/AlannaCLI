@@ -22,6 +22,7 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
+import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.DiagnosticSeverity
@@ -936,6 +937,68 @@ class TopologyRuleTest {
             ),
             children = listOf(text("HEADING"))
         )
+
+        assertTrue(rule.evaluate(figma, compose, defaultContext).isEmpty())
+    }
+
+    /**
+     * `Box { Text(text, Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }` draws its text where a design frame
+     * that centres a hugging text does. A text that hugs its width stays at the start of the box, and a text with
+     * another alignment is drawn somewhere else, so both are still reported.
+     */
+    @ParameterizedTest(name = "design {0}, text {1} {2} -> {3}")
+    @CsvSource(
+        "VERTICAL, FILL, CENTER, ''",
+        "HORIZONTAL, FILL, CENTER, ''",
+        "VERTICAL, HUG, CENTER, ALIGNMENT_COUNTER_MISMATCH",
+        "VERTICAL, FILL, END, ALIGNMENT_COUNTER_MISMATCH",
+        "HORIZONTAL, FILL, END, ALIGNMENT_PRIMARY_MISMATCH"
+    )
+    fun `accepts a full-width text that aligns its own lines like the design container`(
+        designDirection: LayoutDirection,
+        textWidth: String,
+        textAlign: TextAlign,
+        expectedRule: String
+    ) {
+        val isRow = designDirection == LayoutDirection.HORIZONTAL
+        val figma = figmaContainer(
+            direction = IrValue.Known(designDirection),
+            alignment = Alignment(
+                primary = IrValue.Known(if (isRow) PrimaryAlignment.CENTER else PrimaryAlignment.START),
+                counter = IrValue.Known(if (isRow) CounterAlignment.START else CounterAlignment.CENTER)
+            ),
+            children = listOf(text("Log in"))
+        )
+        val width = if (textWidth == "FILL") SizingRule.FILL() else SizingRule.HUG
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            alignment = Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(CounterAlignment.START)),
+            children = listOf(
+                text("Log in").copy(
+                    textAlign = IrValue.Known(textAlign),
+                    constraints = SizingConstraints(horizontal = IrValue.Known(width))
+                )
+            )
+        )
+
+        val actualRules = rule.evaluate(figma, compose, defaultContext).map { it.ruleId }
+
+        assertEquals(listOf(expectedRule).filter { it.isNotBlank() }, actualRules)
+    }
+
+    /**
+     * A full-width text can only add a match. A design frame that places its text at the start still matches a box
+     * that does the same, although the text centres its lines. The text alignment itself is compared elsewhere.
+     */
+    @Test
+    fun `keeps a matching container alignment when a full-width text aligns its lines differently`() {
+        val start = Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(CounterAlignment.START))
+        val centered = text("Log in").copy(
+            textAlign = IrValue.Known(TextAlign.CENTER),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+        )
+        val figma = figmaContainer(IrValue.Known(LayoutDirection.VERTICAL), alignment = start, children = listOf(centered))
+        val compose = composeContainer(IrValue.Known(LayoutDirection.STACK), alignment = start, children = listOf(centered))
 
         assertTrue(rule.evaluate(figma, compose, defaultContext).isEmpty())
     }

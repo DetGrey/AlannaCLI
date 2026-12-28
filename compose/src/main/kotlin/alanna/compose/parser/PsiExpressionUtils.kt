@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.compose.parser.PsiExpressionUtils.findValue
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
@@ -48,17 +49,56 @@ object PsiExpressionUtils {
     }
 
     /**
+     * Finds the value behind a name, e.g. `RoundedCornerShape(8.dp)` for `shape` in a component called
+     * with `Cell(shape = RoundedCornerShape(8.dp))`. The name's own local `val` comes first, so a caller's
+     * `val size = 8.dp` is not mixed up with a `size` parameter of the component it is passed to.
+     *
+     * @param reference The name to look up.
+     * @param declarations Named values visible at the call: parameters bound to call-site arguments and `val`s.
+     * @return The value, or `null` for a `var`, a parameter without a known argument, or an unknown name.
+     */
+    internal fun findValue(reference: KtNameReferenceExpression, declarations: Map<String, KtExpression>): KtExpression? {
+        val declaration = resolveSameFileDeclaration(reference)
+        val value = if (declaration is KtProperty && declaration.isLocal) {
+            if (declaration.isVar) null else declaration.initializer
+        } else {
+            declarations[reference.getReferencedName()]
+        }
+        return value?.let { KtPsiUtil.deparenthesize(it) ?: it }?.takeIf { it != reference }
+    }
+
+    /**
+     * Follows a name one step to its value with [findValue]. Every parser that reads an argument uses this,
+     * so a value written at the call and a value passed as a parameter are read the same way.
+     *
+     * @param expression The argument, e.g. `2f` or `share` in `Modifier.weight(share)`.
+     * @param declarations Named values visible at the call.
+     * @return The value without parentheses, or the name itself when its value is not known.
+     */
+    internal fun resolveValue(expression: KtExpression, declarations: Map<String, KtExpression>): KtExpression {
+        val unwrapped = KtPsiUtil.deparenthesize(expression) ?: expression
+        return (unwrapped as? KtNameReferenceExpression)?.let { findValue(it, declarations) } ?: unwrapped
+    }
+
+    /**
      * Reads the member name of a constant on the requested Kotlin owner.
      * Accepts qualified names and matching imports, including imported aliases.
+     *
+     * @param expression The constant, e.g. `Alignment.End`, or a name that stands for it.
+     * @param owner Full name of the Kotlin object the constant belongs to.
+     * @param declarations Named values visible at the call.
+     * @return The member name, e.g. `End`, or `null` when the expression is no constant on [owner].
      */
-    internal fun resolveConstantName(expression: KtExpression?, owner: String): String? {
-        return when (val value = resolveLocalValInitializer(expression)) {
+    internal fun resolveConstantName(expression: KtExpression?, owner: String, declarations: Map<String, KtExpression>): String? {
+        return when (val value = expression?.let { resolveValue(it, declarations) }) {
             // In Alignment.Bottom, only read Bottom when it belongs to Alignment.
             is KtDotQualifiedExpression -> {
                 if (value.receiverExpression.text !in setOf(owner, owner.substringAfterLast('.'))) return null
                 (value.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
             }
             is KtNameReferenceExpression -> {
+                // A parameter or `var` that shares its name with an imported constant is not that constant.
+                if (resolveSameFileDeclaration(value) != null) return null
                 val name = value.getReferencedName()
                 val imports = value.containingKtFile.importDirectives.mapNotNull { it.importPath }
                 val direct = imports.singleOrNull {
@@ -340,9 +380,12 @@ object PsiExpressionUtils {
      * Extracts a literal string value from an expression, resolving string templates
      * or single-variable local constant references. Returns null if the expression
      * is not a statically resolvable string literal.
+     *
+     * @param expr The expression to read.
+     * @param declarations Named values visible at the call, used to follow a name one step.
      */
-    fun extractStringLiteral(expr: KtExpression?): String? {
-        val unwrapped = expr?.let(KtPsiUtil::deparenthesize) ?: return null
+    fun extractStringLiteral(expr: KtExpression?, declarations: Map<String, KtExpression> = emptyMap()): String? {
+        val unwrapped = expr?.let { resolveValue(it, declarations) } ?: return null
         if (unwrapped is KtStringTemplateExpression) {
             val entries = unwrapped.entries
             if (entries.isEmpty()) return ""

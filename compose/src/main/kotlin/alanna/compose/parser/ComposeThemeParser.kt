@@ -306,6 +306,10 @@ class ComposeThemeParser {
         return resolvedShapes
     }
 
+    /** Returns the dp value of a dimension written as a number, e.g. `16.dp`, or `null` for any other value. */
+    private fun literalDp(expression: KtExpression): Float? =
+        (ComposeValueParser.extractDimension(expression) as? DimensionValue.Literal)?.dp
+
     /**
      * Extracts dp dimension tokens from:
      * 1. Primary constructor defaults on spacing/dimension classes (e.g. `data class AppSpacing(val small: Dp = 8.dp)`).
@@ -323,10 +327,7 @@ class ComposeThemeParser {
         for (param in dimensionParams) {
             val name = param.name ?: continue
             val defaultValue = param.defaultValue ?: continue
-            val dim = ComposeValueParser.extractDimension(defaultValue)
-            if (dim is DimensionValue.Literal) {
-                dimensions[name] = dim.dp
-            }
+            literalDp(defaultValue)?.let { dimensions[name] = it }
         }
 
         // Pass 1b: Explicit named dp arguments on *Spacing(...) / *Dimens(...) calls override class defaults
@@ -335,10 +336,7 @@ class ComposeThemeParser {
                 val argName = PsiExpressionUtils.extractArgumentName(arg) ?: continue
                 val argExpr = arg.getArgumentExpression() ?: continue
                 if (!argExpr.text.contains(".dp")) continue
-                val dim = ComposeValueParser.extractDimension(argExpr)
-                if (dim is DimensionValue.Literal) {
-                    dimensions[argName] = dim.dp
-                }
+                literalDp(argExpr)?.let { dimensions[argName] = it }
             }
         }
 
@@ -346,10 +344,7 @@ class ComposeThemeParser {
         for (prop in properties) {
             val name = prop.name ?: continue
             val initializer = prop.initializer ?: continue
-            val dim = ComposeValueParser.extractDimension(initializer)
-            if (dim is DimensionValue.Literal) {
-                dimensions[name] = dim.dp
-            }
+            literalDp(initializer)?.let { dimensions[name] = it }
         }
 
         // Pass 2: Resolve property-to-property references (e.g. val SpacingDefault = SpacingMedium)

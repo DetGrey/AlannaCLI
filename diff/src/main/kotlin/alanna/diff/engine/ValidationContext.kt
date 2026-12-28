@@ -73,8 +73,8 @@ data class RunScope(
  *   file has them, e.g. to see that a 44dp tall child fills a 44dp tall row.
  * @property designHeightOwnerId ID of the one design child that alone sets the height of the enclosing
  *   hugging row, e.g. a 40dp button in a row that is 40dp only because of that button.
- * @property composeTextPlacement Horizontal placement of the text when the enclosing Compose container is a
- *   box holding only that text, e.g. CENTER for `Box(contentAlignment = Alignment.Center) { Text(...) }`.
+ * @property composeTextPlacement Horizontal placement of a hugging text when the enclosing Compose container is a
+ *   column, or a box holding only that text, e.g. CENTER for `Box(contentAlignment = Alignment.Center) { Text(...) }`.
  * @property surfaceBounds The [PairScope.loopItemSurface] of the enclosing loop item, passed one level down to
  *   the item's children. A row inside the item is placed from the card's edges.
  */

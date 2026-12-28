@@ -123,37 +123,13 @@ internal object FigmaStyleMapper {
      */
     internal fun hasEffectiveClipping(node: FigmaAutoLayoutNode, clipsContent: Boolean): Boolean {
         if (!clipsContent) return false
-        val parentBox = node.absoluteBoundingBox ?: return true
-        val px = parentBox.x
-        val py = parentBox.y ?: return true
-        val pw = parentBox.width ?: return true
-        val ph = parentBox.height ?: return true
-        if (!px.isFinite() || !py.isFinite() || !pw.isFinite() || !ph.isFinite() || pw < 0f || ph < 0f) {
-            return true
-        }
-
+        val frame = node.absoluteBoundingBox?.validBounds() ?: return true
         val visibleChildren = node.children.filter { it.visible }
         if (visibleChildren.isEmpty()) return true
-
-        for (child in visibleChildren) {
-            val sized = child as? FigmaSizedNode ?: return true
-            val childBox = sized.absoluteBoundingBox ?: return true
-            val cx = childBox.x
-            val cy = childBox.y ?: return true
-            val cw = childBox.width ?: return true
-            val ch = childBox.height ?: return true
-            if (!cx.isFinite() || !cy.isFinite() || !cw.isFinite() || !ch.isFinite() || cw < 0f || ch < 0f) {
-                return true
-            }
-            if (cx < px - CLIP_OVERFLOW_TOLERANCE_PX ||
-                cy < py - CLIP_OVERFLOW_TOLERANCE_PX ||
-                cx + cw > px + pw + CLIP_OVERFLOW_TOLERANCE_PX ||
-                cy + ch > py + ph + CLIP_OVERFLOW_TOLERANCE_PX
-            ) {
-                return true
-            }
+        return visibleChildren.any { child ->
+            val bounds = (child as? FigmaSizedNode)?.absoluteBoundingBox?.validBounds()
+            bounds == null || !frame.holdsWithin(bounds, CLIP_OVERFLOW_TOLERANCE_PX)
         }
-        return false
     }
 
     /**
@@ -184,20 +160,6 @@ internal object FigmaStyleMapper {
         FigmaTextAlignHorizontal.JUSTIFIED -> TextAlign.JUSTIFY
         FigmaTextAlignHorizontal.UNKNOWN, null -> null
     }.knownOrUnknown("Figma text alignment is missing or unsupported")
-
-    private fun toPositiveFloatIrValue(value: Float?, label: String): IrValue<Float> = when {
-        value == null -> IrValue.Unknown("Figma $label is missing")
-        !value.isFinite() -> IrValue.Unknown("Figma $label is non-finite ($value)")
-        value < 0f -> IrValue.Unknown("Figma $label is negative ($value)")
-        else -> IrValue.Known(value)
-    }
-
-    internal fun mapFontSize(fontSize: Float?): IrValue<Float> = when {
-        fontSize == null -> IrValue.Unknown("Figma font size is missing")
-        !fontSize.isFinite() -> IrValue.Unknown("Figma font size is non-finite ($fontSize)")
-        fontSize < 0f -> IrValue.Unknown("Figma font size is negative ($fontSize)")
-        else -> IrValue.Known(fontSize)
-    }
 
     /** Maps the base family when the text does not use per-character style overrides. */
     internal fun mapFontFamily(node: FigmaTextNode): IrValue<String> {
@@ -233,16 +195,14 @@ internal object FigmaStyleMapper {
         val radius = node.cornerRadius
         val effectiveCornerRadius = if (node.rectangleCornerRadii.isNotEmpty()) {
             val radii = (0..3).map { index ->
-                toPositiveFloatIrValue(node.rectangleCornerRadii.getOrNull(index), "corner radius")
+                readNonNegative(node.rectangleCornerRadii.getOrNull(index), "corner radius")
             }
             IrValue.Known(CornerRadius(radii[0], radii[1], radii[2], radii[3]))
         } else {
-            when {
-                radius == null && node.type in SQUARE_BY_DEFAULT_TYPES && hasVisiblePaint(node) -> IrValue.Known(CornerRadius.all(0f))
-                radius == null -> IrValue.Absent
-                !radius.isFinite() -> IrValue.Unknown("Figma corner radius is non-finite ($radius)")
-                radius < 0f -> IrValue.Unknown("Figma corner radius is negative ($radius)")
-                else -> IrValue.Known(CornerRadius.all(radius))
+            when (radius) {
+                null if node.type in SQUARE_BY_DEFAULT_TYPES && hasVisiblePaint(node) -> IrValue.Known(CornerRadius.all(0f))
+                null -> IrValue.Absent
+                else -> readNonNegative(radius, "corner radius").map(CornerRadius::all)
             }
         }
 
@@ -250,7 +210,7 @@ internal object FigmaStyleMapper {
             IrValue.Absent -> IrValue.Absent
             else -> if (node.strokes == null) IrValue.Unknown("Figma did not provide strokes")
             else IrValue.Known(BorderStroke(
-                toPositiveFloatIrValue(node.strokeWeight, "stroke width"),
+                readNonNegative(node.strokeWeight, "stroke width"),
                 color,
                 strokeEdges(node.individualStrokeWeights)
             ))

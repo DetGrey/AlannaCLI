@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ALIGNMENT_COUNTER_MISMATCH` and `ALIGNMENT_PRIMARY_MISMATCH` are no longer given for a container whose only child is a full-width text that aligns its own lines like the design container does, e.g. `Modifier.fillMaxWidth()` with `textAlign = TextAlign.Center` in a design frame that centres its text.
+- A value that a component gets as a parameter is now read like a value written in the component, e.g. `clip(shape)`, `weight(share)`, `Card(shape = shape)`, `Column(horizontalAlignment = alignment)` or `Text(text, fontSize = size)`. Before, many arguments of modifiers, containers, buttons, chips and texts became unknown and were not compared. A parameter that is only known when the app runs is still unknown.
+- A name in an argument is now looked up where it is written first, so a caller's `val size` is not mixed up with a `size` parameter of the component it is passed to.
+- `SIZING_HORIZONTAL_MISMATCH` is no longer given for a `Box` that is as wide as a child with `Modifier.fillMaxWidth()`, or for a text in a `Column` that places it like the design does, e.g. a centred text in a column with `Alignment.CenterHorizontally`.
 - A gradient of theme colours is now compared with both the light and the dark theme, so a dark design no longer gives `BACKGROUND_GRADIENT_MISMATCH`. All colours of the gradient must fit in the same theme.
 - `if`/`when` branches inside other branches now count with all their possible sizes when children are paired. A loop no longer stops early for a following sibling that may be empty, and a container is recognised by the number of children its nested branches can draw.
 - Containers left over between the same paired neighbours are now paired in order when there are equally many in the design and in Compose, and no pair has conflicting directions, texts or child counts. Before, this only applied to a single container on each side, so consecutive lazy lists with their loop inside a branch gave `MISSING_NODE_ERROR` and `EXTRA_NODE_WARNING`.

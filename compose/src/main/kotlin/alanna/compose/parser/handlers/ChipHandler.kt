@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
@@ -49,12 +50,11 @@ class ChipHandler : ComposableCallHandler {
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
-        if (calleeName !in supportedCallees) return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
         val children = extractChipChildren(call, context)
         val hasLeadingIcon = PsiExpressionUtils.findArgumentExpression(call, "leadingIcon") != null
-        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations)
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context)
         val chipPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForChip(hasLeadingIcon, context.material3)) else contentPadding
 
         return listOf(
@@ -129,11 +129,13 @@ class ChipHandler : ComposableCallHandler {
 
         val border = HandlerExtractionUtils.extractBorder(
             call = call,
-            defaultBorder = defaultBorderForChip(call, calleeName, context.material3)
+            context = context,
+            defaultBorder = defaultBorderForChip(call, calleeName, context)
         )
 
         val background = HandlerExtractionUtils.extractContainerColor(
             call = call,
+            context = context,
             defaultReason = "Chip color comes from the component"
         )
 
@@ -153,17 +155,19 @@ class ChipHandler : ComposableCallHandler {
      *
      * @param call The chip call, read for the `selected` argument.
      * @param calleeName Name of the chip composable.
-     * @param defaults Material 3 default values of the project's version.
+     * @param context Active transformation context, read for the values visible at the call and the Material 3 defaults.
      * @return The default border, [IrValue.Absent] for a selected chip, or unknown for a variable state.
      */
-    private fun defaultBorderForChip(call: KtCallExpression, calleeName: String, defaults: Material3Defaults): IrValue<BorderStroke> {
+    private fun defaultBorderForChip(call: KtCallExpression, calleeName: String, context: TransformContext): IrValue<BorderStroke> {
+        val defaults = context.material3
         if (calleeName in ELEVATED_CHIPS) return IrValue.Absent
         val unselected = IrValue.Known(BorderStroke(defaults.outline.widthDp, ColorValue.TokenRef(defaults.outline.color)))
         if (calleeName !in SELECTABLE_CHIPS) return unselected
-        return when (PsiExpressionUtils.findArgumentExpression(call, "selected")?.text) {
-            "true" -> IrValue.Absent
-            "false" -> unselected
-            else -> IrValue.Unknown("Border depends on the selected state")
+        val selected = PsiExpressionUtils.findArgumentExpression(call, "selected")
+        return when (ComposeValueParser.resolveBoolean(selected, context.effectiveDeclarations)) {
+            true -> IrValue.Absent
+            false -> unselected
+            null -> IrValue.Unknown("Border depends on the selected state")
         }
     }
 

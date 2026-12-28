@@ -25,9 +25,9 @@ import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.RunScope
 import alanna.diff.engine.PairScope
 import alanna.diff.engine.ParentScope
+import alanna.diff.engine.RunScope
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.formatDp
 import org.junit.jupiter.api.Test
@@ -1141,7 +1141,7 @@ class SizingConstraintRuleTest {
     }
 
     /**
-     * Verifies that undecorated `HUG` Compose containers (a `Column` stretched by a `FILL` child,
+     * Verifies that undecorated `HUG` Compose containers (a `Column` or `Box` stretched by a `FILL` child,
      * a `START`-aligned `Row`, and a `START`-aligned `Text`) match Figma `FILL` horizontally,
      * whereas a decorated container still reports a sizing mismatch.
      */
@@ -1150,6 +1150,8 @@ class SizingConstraintRuleTest {
         "UNDECORATED_COLUMN_WITH_FILL_CHILD, 0",
         "UNDECORATED_COLUMN_WITH_UNKNOWN_CHILD, 0",
         "UNDECORATED_STACK_WRAPPING_START_TEXT, 0",
+        "UNDECORATED_STACK_WITH_FILL_TEXT, 0",
+        "UNDECORATED_STACK_WITH_CENTERED_TEXT, 1",
         "UNDECORATED_START_ROW, 0",
         "UNDECORATED_START_TEXT, 0",
         "DECORATED_COLUMN_WITH_FILL_CHILD, 1"
@@ -1203,6 +1205,31 @@ class SizingConstraintRuleTest {
                             text = "Heading",
                             fontSizeSp = IrValue.Known(14f),
                             textAlign = IrValue.Known(TextAlign.START)
+                        )
+                    )
+                )
+            )
+            // A centred text that hugs its width does not fill the design frame. One that fills it does.
+            "UNDECORATED_STACK_WITH_FILL_TEXT", "UNDECORATED_STACK_WITH_CENTERED_TEXT" -> Pair(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+                ),
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.STACK),
+                    constraints = SizingConstraints(horizontal = IrValue.Absent),
+                    children = listOf(
+                        TextNode(
+                            text = "Heading",
+                            fontSizeSp = IrValue.Known(14f),
+                            textAlign = IrValue.Known(TextAlign.CENTER),
+                            constraints = SizingConstraints(
+                                horizontal = if (scenario == "UNDECORATED_STACK_WITH_FILL_TEXT") {
+                                    IrValue.Known(SizingRule.FILL())
+                                } else {
+                                    IrValue.Absent
+                                }
+                            )
                         )
                     )
                 )

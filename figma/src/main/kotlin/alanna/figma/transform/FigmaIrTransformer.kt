@@ -3,6 +3,7 @@ package alanna.figma.transform
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DesignBounds
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
@@ -18,10 +19,10 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
+import alanna.core.ir.map
 import alanna.core.ir.transform.RoundingGranularity
 import alanna.core.ir.transform.roundSubpixels
 import alanna.figma.model.FigmaAutoLayoutNode
-import alanna.figma.model.FigmaBoundingBox
 import alanna.figma.model.FigmaColor
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
@@ -46,7 +47,6 @@ import alanna.figma.transform.FigmaStyleMapper.hasEffectiveClipping
 import alanna.figma.transform.FigmaStyleMapper.mapEffectiveTextAlign
 import alanna.figma.transform.FigmaStyleMapper.mapFillColor
 import alanna.figma.transform.FigmaStyleMapper.mapFontFamily
-import alanna.figma.transform.FigmaStyleMapper.mapFontSize
 import alanna.figma.transform.FigmaStyleMapper.mapFontWeight
 import alanna.figma.transform.FigmaStyleMapper.mapLineHeight
 import alanna.figma.transform.FigmaVectorMapper.backdropFor
@@ -191,7 +191,7 @@ object FigmaIrTransformer {
             mapIconGlyph(node, parentLayoutMode)
         } else TextNode(
             text = node.characters,
-            fontSizeSp = mapFontSize(node.style?.fontSize),
+            fontSizeSp = readNonNegative(node.style?.fontSize, "font size"),
             fontWeight = mapFontWeight(node.style?.fontWeight),
             fontFamily = mapFontFamily(node),
             lineHeightSp = mapLineHeight(node.style),
@@ -271,7 +271,7 @@ object FigmaIrTransformer {
         while (index < visible.size) {
             val child = visible[index]
             val shape = child as? FigmaVectorNode
-            val shapeBox = shape?.absoluteBoundingBox
+            val shapeBox = shape?.absoluteBoundingBox?.validBounds()
             if (shape != null && shapeBox != null && isInsetSurfaceShape(shape, node)) {
                 // Count the layers right after the shape while they lie inside it.
                 var end = index + 1
@@ -307,18 +307,9 @@ object FigmaIrTransformer {
     /**
      * Checks whether the bounding box of [layer] lies inside [box], allowing [COEXTENSIVE_BOUNDS_TOLERANCE_PX].
      */
-    private fun liesInside(layer: FigmaNode, box: FigmaBoundingBox): Boolean {
-        val inner = (layer as? FigmaSizedNode)?.absoluteBoundingBox ?: return false
-        val top = box.y ?: return false
-        val width = box.width ?: return false
-        val height = box.height ?: return false
-        val innerTop = inner.y ?: return false
-        val innerWidth = inner.width ?: return false
-        val innerHeight = inner.height ?: return false
-        val tolerance = COEXTENSIVE_BOUNDS_TOLERANCE_PX
-        return inner.x >= box.x - tolerance && innerTop >= top - tolerance &&
-            inner.x + innerWidth <= box.x + width + tolerance &&
-            innerTop + innerHeight <= top + height + tolerance
+    private fun liesInside(layer: FigmaNode, box: DesignBounds): Boolean {
+        val inner = (layer as? FigmaSizedNode)?.absoluteBoundingBox?.validBounds() ?: return false
+        return box.holdsWithin(inner, COEXTENSIVE_BOUNDS_TOLERANCE_PX)
     }
 
     /**
@@ -591,10 +582,6 @@ object FigmaIrTransformer {
         return PaddingEdge.entries.associateWith { all }
     }
 
-    private fun mapPaddingDimension(value: Float?): IrValue<DimensionValue> = when {
-        value == null -> IrValue.Unknown("Figma padding is missing")
-        !value.isFinite() -> IrValue.Unknown("Figma padding is non-finite ($value)")
-        value < 0f -> IrValue.Unknown("Figma padding is negative ($value)")
-        else -> IrValue.Known(DimensionValue.Literal(value))
-    }
+    private fun mapPaddingDimension(value: Float?): IrValue<DimensionValue> =
+        readNonNegative(value, "padding").map { DimensionValue.Literal(it) }
 }

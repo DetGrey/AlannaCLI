@@ -53,7 +53,6 @@ class AppBarHandler : ComposableCallHandler {
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
-        if (calleeName !in supportedCallees) return emptyList()
 
         return when {
             calleeName == "NavigationBarItem" -> listOf(parseNavigationBarItem(call, location, context))

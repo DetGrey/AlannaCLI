@@ -366,8 +366,8 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
-        assertEquals(SizingRule.FIXED(expectedWidthDp), values.horizontalSizing?.knownValue())
-        assertEquals(SizingRule.FIXED(expectedHeightDp), values.verticalSizing?.knownValue())
+        assertEquals(SizingRule.FIXED(expectedWidthDp), values.horizontalSizing.knownValue())
+        assertEquals(SizingRule.FIXED(expectedHeightDp), values.verticalSizing.knownValue())
     }
 
     /**
@@ -404,11 +404,11 @@ class ComposeModifierParserTest {
 
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         if (dimension.endsWith("idth")) {
-            assertEquals(SizingRule.FIXED(expectedDp), values.horizontalSizing?.knownValue())
-            assertNull(values.verticalSizing?.knownValue())
+            assertEquals(SizingRule.FIXED(expectedDp), values.horizontalSizing.knownValue())
+            assertNull(values.verticalSizing.knownValue())
         } else {
-            assertNull(values.horizontalSizing?.knownValue())
-            assertEquals(SizingRule.FIXED(expectedDp), values.verticalSizing?.knownValue())
+            assertNull(values.horizontalSizing.knownValue())
+            assertEquals(SizingRule.FIXED(expectedDp), values.verticalSizing.knownValue())
         }
     }
 
@@ -463,8 +463,8 @@ class ComposeModifierParserTest {
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         val expectedHoriz = if (expectedHorizWeight > 0f) SizingRule.FILL(fraction = IrValue.Known(expectedHorizWeight)) else null
         val expectedVert = if (expectedVertWeight > 0f) SizingRule.FILL(fraction = IrValue.Known(expectedVertWeight)) else null
-        assertEquals(expectedHoriz, values.horizontalSizing?.knownValue())
-        assertEquals(expectedVert, values.verticalSizing?.knownValue())
+        assertEquals(expectedHoriz, values.horizontalSizing.knownValue())
+        assertEquals(expectedVert, values.verticalSizing.knownValue())
     }
 
     /**
@@ -494,11 +494,11 @@ class ComposeModifierParserTest {
     ) {
         val call = psi.parseCall("Box(modifier = Modifier.$modifier)")
 
-        assertEquals(expectedWeight(weight, weightReason, fill), ComposeModifierParser.parse(call, TEST_MATERIAL3).weight)
+        assertEquals(expectedWeight(weight, weightReason, fill), ComposeModifierParser.parse(call, TEST_MATERIAL3).weight.knownValue())
     }
 
     /**
-     * Checks that the modifier parser reads one visible local val for weight and fill.
+     * Checks that the modifier parser reads the visible local val for weight and fill, also through another val.
      */
     @ParameterizedTest
     @CsvSource(
@@ -509,11 +509,11 @@ class ComposeModifierParserTest {
             "val outside = 2f | | weight(outside) | 2 | true",
             "| val outside = 2f | weight(outside) | 4 | true",
             "var outside = 2f | | weight(outside) | | true",
-            "val alias = outside | | weight(alias) | | true",
+            "val alias = outside | | weight(alias) | 4 | true",
             "| | weight(globalShare) | | true"
         ]
     )
-    fun `reads one visible local val for weight and fill`(
+    fun `reads the visible local val for weight and fill`(
         before: String?,
         after: String?,
         modifier: String,
@@ -538,7 +538,7 @@ class ComposeModifierParserTest {
         val row = screen.bodyBlockExpression!!.statements.filterIsInstance<KtCallExpression>().single()
         val box = PsiExpressionUtils.findLambda(row)!!.bodyExpression!!.statements.filterIsInstance<KtCallExpression>().single()
 
-        assertEquals(expectedWeight(weight, "Weight could not be read", fill), ComposeModifierParser.parse(box, TEST_MATERIAL3).weight)
+        assertEquals(expectedWeight(weight, "Weight could not be read", fill), ComposeModifierParser.parse(box, TEST_MATERIAL3).weight.knownValue())
     }
 
     /**
@@ -558,7 +558,7 @@ class ComposeModifierParserTest {
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
 
         assertEquals(Triple(SizingRule.FILL(fraction = IrValue.Known(0.5f)), SizingRule.FIXED(48f), LayoutWeight(IrValue.Known(2f), IrValue.Known(true))),
-            Triple(values.horizontalSizing?.knownValue(), values.verticalSizing?.knownValue(), values.weight))
+            Triple(values.horizontalSizing.knownValue(), values.verticalSizing.knownValue(), values.weight.knownValue()))
     }
 
     /**
@@ -576,7 +576,7 @@ class ComposeModifierParserTest {
         assertEquals(
             Triple(SizingRule.HUG, min, max),
             Triple(
-                values.verticalSizing?.knownValue(),
+                values.verticalSizing.knownValue(),
                 values.minHeight.knownValue()?.valueDp?.knownValue(),
                 values.maxHeight.knownValue()?.valueDp?.knownValue()
             )
@@ -604,7 +604,7 @@ class ComposeModifierParserTest {
     fun `keeps an earlier exact height over heightIn`(psi: PsiTestEnvironment) {
         val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.height(40.dp).heightIn(min = 48.dp))"), TEST_MATERIAL3)
 
-        assertEquals(SizingRule.FIXED(40f) to IrValue.Absent, values.verticalSizing?.knownValue() to values.minHeight)
+        assertEquals(SizingRule.FIXED(40f) to IrValue.Absent, values.verticalSizing.knownValue() to values.minHeight)
     }
 
     /**
@@ -662,8 +662,8 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
-        assertEquals(if (expectsHorizHug) SizingRule.HUG else null, values.horizontalSizing?.knownValue())
-        assertEquals(if (expectsVertHug) SizingRule.HUG else null, values.verticalSizing?.knownValue())
+        assertEquals(if (expectsHorizHug) SizingRule.HUG else null, values.horizontalSizing.knownValue())
+        assertEquals(if (expectsVertHug) SizingRule.HUG else null, values.verticalSizing.knownValue())
     }
 
     /**
@@ -700,7 +700,7 @@ class ComposeModifierParserTest {
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
         val solid = assertIs<BackgroundStyle.Solid>((values.background as IrValue.Known).value)
         assertEquals(ColorValue.Literal("#FFFF0000"), solid.color)
-        assertEquals(CornerRadius.all(12f), values.cornerRadius?.knownValue())
+        assertEquals(CornerRadius.all(12f), values.cornerRadius.knownValue())
     }
 
     /**
@@ -736,11 +736,11 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
-        val border = values.border?.knownValue()
+        val border = values.border.knownValue()
         assertNotNull(border)
         assertEquals(2f, border.widthDp.knownValue())
         assertEquals(ColorValue.Literal("#FF0000FF"), border.color.knownValue())
-        assertEquals(CornerRadius.all(8f), values.cornerRadius?.knownValue())
+        assertEquals(CornerRadius.all(8f), values.cornerRadius.knownValue())
     }
 
     /**
@@ -768,7 +768,7 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
-        assertEquals(CornerRadius.Circular, values.cornerRadius?.knownValue())
+        assertEquals(CornerRadius.Circular, values.cornerRadius.knownValue())
     }
 
     /**
@@ -799,10 +799,10 @@ class ComposeModifierParserTest {
             shapes = mapOf("large" to CornerRadius.all(20f))
         )
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3, themeTokens = customTokens)
-        assertEquals(CornerRadius.all(20f), values.cornerRadius?.knownValue())
+        assertEquals(CornerRadius.all(20f), values.cornerRadius.knownValue())
 
         val defaultValues = ComposeModifierParser.parse(call, TEST_MATERIAL3)
-        assertEquals(CornerRadius.all(16f), defaultValues.cornerRadius?.knownValue())
+        assertEquals(CornerRadius.all(16f), defaultValues.cornerRadius.knownValue())
     }
 
     /**
@@ -863,7 +863,7 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
-        assertEquals(SizingRule.FIXED(24f), values.verticalSizing?.knownValue())
+        assertEquals(SizingRule.FIXED(24f), values.verticalSizing.knownValue())
     }
 
     /**
@@ -964,7 +964,7 @@ class ComposeModifierParserTest {
         )
 
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
-        assertEquals(SizingRule.FIXED(200f), values.horizontalSizing?.knownValue())
+        assertEquals(SizingRule.FIXED(200f), values.horizontalSizing.knownValue())
     }
 
     /**
@@ -1197,7 +1197,7 @@ class ComposeModifierParserTest {
 
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3, decls)
         assertEquals(PaddingValues.symmetric(horizontalDp = 16f, verticalDp = 8f), values.padding)
-        assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), values.horizontalSizing?.knownValue())
+        assertEquals(SizingRule.FILL(fraction = IrValue.Known(1f)), values.horizontalSizing.knownValue())
     }
 
     /**
@@ -1771,7 +1771,7 @@ class ComposeModifierParserTest {
         val call = psi.parseCall("Box(modifier = Modifier.offset(x = Spacing.medium, y = computeY()))")
         val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
 
-        val offset = assertIs<LayoutOffset>(values.offset?.knownValue())
+        val offset = assertIs<LayoutOffset>(values.offset.knownValue())
         val xToken = assertIs<DimensionValue.TokenRef>(offset.x.knownValue())
         assertEquals("medium", xToken.name)
         assertEquals(16f, xToken.suggestedDp)
@@ -1832,7 +1832,7 @@ class ComposeModifierParserTest {
         assertEquals(
             Triple(SizingRule.HUG, min, max),
             Triple(
-                values.horizontalSizing?.knownValue(),
+                values.horizontalSizing.knownValue(),
                 values.minWidth.knownValue()?.valueDp?.knownValue(),
                 values.maxWidth.knownValue()?.valueDp?.knownValue()
             )
@@ -1856,7 +1856,7 @@ class ComposeModifierParserTest {
 
         assertEquals(
             SizingRule.FILL(fraction = IrValue.Known(1f)) to true,
-            values.horizontalSizing?.knownValue() to (values.verticalSizing is IrValue.Unknown)
+            values.horizontalSizing.knownValue() to (values.verticalSizing is IrValue.Unknown)
         )
     }
 

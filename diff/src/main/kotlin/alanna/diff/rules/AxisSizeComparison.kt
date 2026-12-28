@@ -93,7 +93,7 @@ private fun <T : AxisPair> matchesWhen(condition: (T) -> Boolean): SizingCheck<T
 private val WRITTEN_SIZE_CHECKS: List<SizingCheck<AxisPair>> = listOf(
     AxisPair::compareVectorIconBounds,
     matchesWhen(AxisPair::isTextInSharedSlot),
-    matchesWhen(AxisPair::isTextPlacedInBox),
+    matchesWhen(AxisPair::isTextPlacedByParent),
     AxisPair::skipInferredSizeInOtherDirection,
     matchesWhen(AxisPair::isRootViewportSizingMatch)
 )
@@ -241,18 +241,19 @@ private fun AxisPair.isTextInSharedSlot(): Boolean =
 /**
  * Returns `true` when a filling design text and a hugging Compose text are drawn at the same place.
  * `Box(contentAlignment = Alignment.Center) { Text("Title", maxLines = 1) }` places its one-line text
- * in the middle of the box, as a design text that fills the frame with CENTER alignment does.
+ * in the middle of the box, as a design text that fills the frame with CENTER alignment does. A column with
+ * `horizontalAlignment = Alignment.CenterHorizontally` does the same for each of its texts.
  *
  * @return `true` when the FILL vs HUG difference does not move the text.
  */
-private fun AxisPair.isTextPlacedInBox(): Boolean {
+private fun AxisPair.isTextPlacedByParent(): Boolean {
     if (axis != LayoutAxis.HORIZONTAL) return false
     val placement = context.parent.composeTextPlacement ?: return false
     if (figma !is TextNode || compose !is TextNode) return false
     if (figma.constraints.horizontal.knownValue() !is SizingRule.FILL) return false
     val composeWidth = compose.constraints.horizontal
     if (composeWidth != IrValue.Absent && composeWidth.knownValue() != SizingRule.HUG) return false
-    // A text that can wrap uses its own alignment, so it must agree with the box.
+    // A text that can wrap uses its own alignment, so it must agree with the parent.
     if (compose.maxLines.knownValue() != 1 && compose.textAlign.knownValue() != placement) return false
     val designAlign = figma.textAlign.knownValue() ?: return false
     // Alanna compares left-to-right layouts, so a design text aligned left sits at `Alignment.Start`.
@@ -372,7 +373,9 @@ private fun KnownAxisPair.isImplicitHorizontalFillMatch(): Boolean {
  */
 private fun drawsLikeFilling(figma: LayoutNode, compose: ContainerNode, hints: LayoutMatchHints): Boolean {
     val direction = compose.direction.knownValue()
-    if (direction == LayoutDirection.VERTICAL) return hasFullWidthChild(compose.children)
+    // A `Column` or `Box` is as wide as its widest child, e.g. a `Text(Modifier.fillMaxWidth())`.
+    val takesWidthOfWidestChild = direction == LayoutDirection.VERTICAL || direction == LayoutDirection.STACK
+    if (takesWidthOfWidestChild && hasFullWidthChild(compose.children)) return true
     if (figma !is ContainerNode || !hasNoVisibleDecoration(figma, hints)) return false
     return when (direction) {
         LayoutDirection.STACK -> {

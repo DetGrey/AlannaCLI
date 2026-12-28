@@ -42,11 +42,9 @@ class StandardContainerHandler : ComposableCallHandler {
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
-        if (calleeName !in supportedCallees) return emptyList()
 
         return when (calleeName) {
-            "Column" -> listOf(parseColumn(call, calleeName, location, context))
-            "Row" -> listOf(parseRow(call, calleeName, location, context))
+            "Column", "Row" -> listOf(parseLinear(call, calleeName, location, context))
             "FlowRow", "FlowColumn" -> listOf(parseFlow(call, calleeName, location, context))
             "Box" -> parseBox(call, location, context)
             else -> emptyList()
@@ -86,7 +84,7 @@ class StandardContainerHandler : ComposableCallHandler {
             spacingLocations = arrangementLocation(call, withinLine, context),
             alignment = Alignment(
                 primary = items.alignment,
-                counter = ComposeAlignmentParser.parseCounterAlignment(call, itemAlignment, positionalIndex = 3)
+                counter = ComposeAlignmentParser.parseCounterAlignment(call, itemAlignment, positionalIndex = 3, declarations = context.effectiveDeclarations)
             ),
             children = HandlerExtractionUtils.extractChildren(call, context),
             sourceLocation = location,
@@ -94,8 +92,8 @@ class StandardContainerHandler : ComposableCallHandler {
             role = ContainerRole.LAYOUT,
             // Item alignment is at position 3. The two limits come after it.
             flow = lines.copy(
-                maxItemsPerLine = parseFlowLimit(PsiExpressionUtils.findArgument(call, itemLimit, positionalIndex = 4)),
-                maxLines = parseFlowLimit(PsiExpressionUtils.findArgument(call, "maxLines", positionalIndex = 5))
+                maxItemsPerLine = parseFlowLimit(PsiExpressionUtils.findArgument(call, itemLimit, positionalIndex = 4), context),
+                maxLines = parseFlowLimit(PsiExpressionUtils.findArgument(call, "maxLines", positionalIndex = 5), context)
             )
         )
     }
@@ -111,9 +109,9 @@ class StandardContainerHandler : ComposableCallHandler {
     }
 
     // Keep the field for an explicit limit even when its value comes from a call.
-    private fun parseFlowLimit(argument: KtValueArgument?): IrValue<Int> {
+    private fun parseFlowLimit(argument: KtValueArgument?, context: TransformContext): IrValue<Int> {
         if (argument == null) return IrValue.Absent
-        val value = ComposeValueParser.extractIntegerLiteral(argument.getArgumentExpression())
+        val value = ComposeValueParser.extractIntegerLiteral(argument.getArgumentExpression(), context.effectiveDeclarations)
         return when {
             value == null -> IrValue.Unknown("Flow limit could not be read")
             value < 0 -> IrValue.Unknown("Flow limit is negative ($value)")
@@ -122,55 +120,32 @@ class StandardContainerHandler : ComposableCallHandler {
     }
 
     /**
-     * Reads a column's children and their arrangement and alignment.
+     * Reads the children of a `Column` or `Row`, and their arrangement and alignment. A column arranges its
+     * children with `verticalArrangement` and aligns them with `horizontalAlignment`; a row does the opposite.
      */
-    private fun parseColumn(
+    private fun parseLinear(
         call: KtCallExpression,
         calleeName: String,
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
+        val isColumn = calleeName == "Column"
+        val arrangementName = if (isColumn) "verticalArrangement" else "horizontalArrangement"
+        val alignmentName = if (isColumn) "horizontalAlignment" else "verticalAlignment"
         val arrangement = ComposeArrangementParser.parse(
-            call, "verticalArrangement", positionalIndex = 1, declarations = context.effectiveDeclarations
+            call, arrangementName, positionalIndex = 1, declarations = context.effectiveDeclarations
         )
-        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment", positionalIndex = 2)
-        val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
-        val children = HandlerExtractionUtils.extractChildren(call, context)
-
         return ContainerNode(
-            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            direction = IrValue.Known(if (isColumn) LayoutDirection.VERTICAL else LayoutDirection.HORIZONTAL),
             spacing = arrangement.spacing,
-            spacingLocations = arrangementLocation(call, "verticalArrangement", context),
-            alignment = alignment,
-            children = children,
-            sourceLocation = location,
-            name = calleeName,
-            role = ContainerRole.LAYOUT
-        )
-    }
-
-    /**
-     * Reads a row's children and their arrangement and alignment.
-     */
-    private fun parseRow(
-        call: KtCallExpression,
-        calleeName: String,
-        location: SourceLocation,
-        context: TransformContext
-    ): ContainerNode {
-        val arrangement = ComposeArrangementParser.parse(
-            call, "horizontalArrangement", positionalIndex = 1, declarations = context.effectiveDeclarations
-        )
-        val counterAlignment = ComposeAlignmentParser.parseCounterAlignment(call, "verticalAlignment", positionalIndex = 2)
-        val alignment = Alignment(primary = arrangement.alignment, counter = counterAlignment)
-        val children = HandlerExtractionUtils.extractChildren(call, context)
-
-        return ContainerNode(
-            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            spacing = arrangement.spacing,
-            spacingLocations = arrangementLocation(call, "horizontalArrangement", context),
-            alignment = alignment,
-            children = children,
+            spacingLocations = arrangementLocation(call, arrangementName, context),
+            alignment = Alignment(
+                primary = arrangement.alignment,
+                counter = ComposeAlignmentParser.parseCounterAlignment(
+                    call, alignmentName, positionalIndex = 2, declarations = context.effectiveDeclarations
+                )
+            ),
+            children = HandlerExtractionUtils.extractChildren(call, context),
             sourceLocation = location,
             name = calleeName,
             role = ContainerRole.LAYOUT
@@ -188,7 +163,7 @@ class StandardContainerHandler : ComposableCallHandler {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        val alignment = ComposeAlignmentParser.parseBoxContentAlignment(call)
+        val alignment = ComposeAlignmentParser.parseBoxContentAlignment(call, context.effectiveDeclarations)
         val children = HandlerExtractionUtils.extractChildren(call, context)
 
         if (isTransparentDropdownAnchorBox(call, children, alignment, context)) {
@@ -257,13 +232,13 @@ class StandardContainerHandler : ComposableCallHandler {
      * unreadable modifier state that requires preserving the `Box` container.
      */
     private fun hasAnchorBoxDisqualifyingModifier(modifiers: ModifierValues): Boolean =
-        modifiers.background != null ||
-            modifiers.border != null ||
-            modifiers.cornerRadius != null ||
-            modifiers.elevationDp != null ||
+        modifiers.background != IrValue.Absent ||
+            modifiers.border != IrValue.Absent ||
+            modifiers.cornerRadius != IrValue.Absent ||
+            modifiers.elevationDp != IrValue.Absent ||
             modifiers.hasPadding ||
-            modifiers.offset != null ||
-            modifiers.aspectRatio != null ||
+            modifiers.offset != IrValue.Absent ||
+            modifiers.aspectRatio != IrValue.Absent ||
             modifiers.unreadableChain != null
 
     /**
@@ -274,9 +249,9 @@ class StandardContainerHandler : ComposableCallHandler {
         modifiers: ModifierValues,
         child: LayoutNode
     ): Boolean {
-        val horizontalConflict = modifiers.horizontalSizing != null &&
+        val horizontalConflict = modifiers.horizontalSizing != IrValue.Absent &&
             child.constraints.horizontal.knownValue() is SizingRule.FIXED
-        val verticalConflict = modifiers.verticalSizing != null &&
+        val verticalConflict = modifiers.verticalSizing != IrValue.Absent &&
             child.constraints.vertical.knownValue() is SizingRule.FIXED
         return horizontalConflict || verticalConflict
     }

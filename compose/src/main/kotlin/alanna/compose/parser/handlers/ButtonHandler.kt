@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.Material3Defaults
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
@@ -68,12 +69,11 @@ class ButtonHandler : ComposableCallHandler {
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
-        if (calleeName !in supportedCallees) return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
         val (rawChildren, buttonSpacing) = extractButtonChildrenAndSpacing(calleeName, call, context)
         val children = constrainIconButtonChildren(calleeName, rawChildren, context.material3)
-        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations)
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context)
         val buttonPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForButton(calleeName, call, context.material3)) else contentPadding
 
         return listOf(
@@ -286,7 +286,7 @@ class ButtonHandler : ComposableCallHandler {
             defaultRadius = defaultCornerRadiusForButton(calleeName, context.material3)
         )
 
-        val border = HandlerExtractionUtils.extractBorder(call, defaultBorderForButton(calleeName, call, context.material3))
+        val border = HandlerExtractionUtils.extractBorder(call, context, defaultBorderForButton(calleeName, call, context))
 
         val background = if (calleeName in TRANSPARENT_ICON_BUTTONS &&
             PsiExpressionUtils.findArgumentExpression(call, "colors") == null
@@ -296,6 +296,7 @@ class ButtonHandler : ComposableCallHandler {
         } else {
             HandlerExtractionUtils.extractContainerColor(
                 call = call,
+                context = context,
                 defaultReason = "Button color comes from the component"
             )
         }
@@ -338,20 +339,24 @@ class ButtonHandler : ComposableCallHandler {
      *
      * @param calleeName Name of the button composable.
      * @param call The button call, read for the `checked` argument.
-     * @param defaults Material 3 default values of the project's version.
+     * @param context Active transformation context, read for the values visible at the call and the Material 3 defaults.
      * @return The default border, or [IrValue.Absent] for buttons without a border.
      */
-    private fun defaultBorderForButton(calleeName: String, call: KtCallExpression, defaults: Material3Defaults): IrValue<BorderStroke> =
-        when (calleeName) {
+    private fun defaultBorderForButton(calleeName: String, call: KtCallExpression, context: TransformContext): IrValue<BorderStroke> {
+        val defaults = context.material3
+        return when (calleeName) {
             "OutlinedButton" -> IrValue.Known(BorderStroke(defaults.outline.widthDp, ColorValue.TokenRef(defaults.outline.color)))
             "OutlinedIconButton" -> IrValue.Known(outlinedIconButtonBorder(defaults))
-            "OutlinedIconToggleButton" -> when (PsiExpressionUtils.findArgumentExpression(call, "checked")?.text) {
-                "true" -> IrValue.Absent
-                "false" -> IrValue.Known(outlinedIconButtonBorder(defaults))
-                else -> IrValue.Unknown("Border depends on the checked state")
+            "OutlinedIconToggleButton" -> when (ComposeValueParser.resolveBoolean(
+                PsiExpressionUtils.findArgumentExpression(call, "checked"), context.effectiveDeclarations
+            )) {
+                true -> IrValue.Absent
+                false -> IrValue.Known(outlinedIconButtonBorder(defaults))
+                null -> IrValue.Unknown("Border depends on the checked state")
             }
             else -> IrValue.Absent
         }
+    }
 
     /**
      * Returns the default width and height in dp of a button whose content is a single icon:

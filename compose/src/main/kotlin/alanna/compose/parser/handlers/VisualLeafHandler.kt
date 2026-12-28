@@ -19,8 +19,6 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCallableReferenceExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtPsiUtil
 
 /**
  * Call handler for graphical visual leaf nodes in Jetpack Compose:
@@ -74,7 +72,6 @@ class VisualLeafHandler : ComposableCallHandler {
         if (calleeName == EXPOSED_DROPDOWN_TRAILING_ICON.substringAfter('.')) {
             return listOf(exposedDropdownTrailingIcon(location, context))
         }
-        if (calleeName !in supportedCallees) return emptyList()
 
         val kind = when (calleeName) {
             "Spacer" -> LeafKind.SPACER
@@ -209,7 +206,7 @@ class VisualLeafHandler : ComposableCallHandler {
         val parameter = if (calleeName == "Checkbox" || calleeName == "Switch") "onCheckedChange" else "onClick"
         val arg = PsiExpressionUtils.findArgumentExpression(call, parameter, positionalIndex = 1)
             ?: return IrValue.Unknown("$calleeName click handler could not be read")
-        val handler = resolveLocalValue(arg, context)
+        val handler = PsiExpressionUtils.resolveValue(arg, context.effectiveDeclarations)
         return when {
             handler.text == "null" -> IrValue.Absent
             handler is KtLambdaExpression || handler is KtCallableReferenceExpression ->
@@ -235,7 +232,7 @@ class VisualLeafHandler : ComposableCallHandler {
 
         val imageVectorArg = PsiExpressionUtils.findArgumentExpression(call, "imageVector")
         if (imageVectorArg != null) {
-            val resolved = resolveLocalValue(imageVectorArg, context)
+            val resolved = PsiExpressionUtils.resolveValue(imageVectorArg, context.effectiveDeclarations)
             if (isDrawableResourceCall(resolved)) {
                 return extractDrawableIconConstraints(resolved, context)
             }
@@ -244,7 +241,7 @@ class VisualLeafHandler : ComposableCallHandler {
 
         val positionalArg = PsiExpressionUtils.findArgumentExpression(call, "imageVector", positionalIndex = 0)
             ?: return defaultIconConstraints(context.material3)
-        val resolved = resolveLocalValue(positionalArg, context)
+        val resolved = PsiExpressionUtils.resolveValue(positionalArg, context.effectiveDeclarations)
         if (isMaterialIconsReference(resolved)) return defaultIconConstraints(context.material3)
         if (isDrawableResourceCall(resolved)) return extractDrawableIconConstraints(resolved, context)
         return unknownIconConstraints("Icon intrinsic size could not be read")
@@ -254,7 +251,7 @@ class VisualLeafHandler : ComposableCallHandler {
      * Resolves intrinsic dp dimensions for `painterResource(R.drawable.x)` or `vectorResource(R.drawable.x)`.
      */
     private fun extractDrawableIconConstraints(arg: KtExpression, context: TransformContext): SizingConstraints {
-        val resolved = resolveLocalValue(arg, context)
+        val resolved = PsiExpressionUtils.resolveValue(arg, context.effectiveDeclarations)
         val resourceCall = PsiExpressionUtils.extractCallExpression(resolved)
             ?: return unknownIconConstraints("Icon intrinsic size comes from painter resource")
         val callee = PsiExpressionUtils.extractIdentifierName(resourceCall)
@@ -263,7 +260,7 @@ class VisualLeafHandler : ComposableCallHandler {
         }
         val idArg = PsiExpressionUtils.findArgumentExpression(resourceCall, "id", positionalIndex = 0)
             ?: return unknownIconConstraints("Icon drawable resource id could not be read")
-        val resolvedId = resolveLocalValue(idArg, context)
+        val resolvedId = PsiExpressionUtils.resolveValue(idArg, context.effectiveDeclarations)
         val resourceName = extractDrawableResourceName(resolvedId)
             ?: return unknownIconConstraints("Icon drawable resource could not be resolved")
         val size = context.drawableResources?.resolveVectorSize(resourceName)
@@ -305,7 +302,7 @@ class VisualLeafHandler : ComposableCallHandler {
     private fun extractIconTint(call: KtCallExpression, context: TransformContext): IrValue<ColorValue> {
         val arg = PsiExpressionUtils.findArgumentExpression(call, "tint", positionalIndex = 3)
             ?: return IrValue.Unknown("Icon tint is inherited from LocalContentColor")
-        val expr = resolveLocalValue(arg, context)
+        val expr = PsiExpressionUtils.resolveValue(arg, context.effectiveDeclarations)
 
         return when (expr.text) {
             in UNSPECIFIED_COLORS -> IrValue.Absent
@@ -313,21 +310,6 @@ class VisualLeafHandler : ComposableCallHandler {
             else -> extractSemanticColor(expr, context.themeTokens, context.effectiveDeclarations)
                 .knownOrUnknown("Icon tint could not be read")
         }
-    }
-
-    /**
-     * Follows one local immutable `val` or bound parameter initializer if [expr] is a simple variable reference.
-     *
-     * @param expr Raw argument expression, e.g. the `tint` of `Icon` or the handler of `Checkbox`.
-     * @param context Active transformation context carrying effective declarations.
-     * @return Resolved initializer expression, or [expr] when no binding exists.
-     */
-    private fun resolveLocalValue(expr: KtExpression, context: TransformContext): KtExpression {
-        if (expr !is KtNameReferenceExpression) return expr
-        val resolved = context.effectiveDeclarations[expr.getReferencedName()]
-            ?: PsiExpressionUtils.resolveLocalValInitializer(expr)
-            ?: return expr
-        return KtPsiUtil.deparenthesize(resolved) ?: resolved
     }
 
     /**

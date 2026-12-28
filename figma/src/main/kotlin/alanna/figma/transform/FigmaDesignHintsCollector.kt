@@ -40,8 +40,8 @@ object FigmaDesignHintsCollector {
         while (pending.isNotEmpty()) {
             val source = pending.removeLast()
             if (source is FigmaVectorNode && source.visible && source.type == "VECTOR" && source.effects.isEmpty()) {
-                val width = extractValidDimensionDp(source.absoluteRenderBounds?.width)
-                val height = extractValidDimensionDp(source.absoluteRenderBounds?.height)
+                val width = nonNegativeOrNull(source.absoluteRenderBounds?.width)
+                val height = nonNegativeOrNull(source.absoluteRenderBounds?.height)
                 if (width != null && height != null) {
                     put(source.id, DesignSectionHints(null, false, widthDp = width, heightDp = height, isVectorDrawing = true))
                 }
@@ -51,8 +51,8 @@ object FigmaDesignHintsCollector {
             val bounds = mapVerticalBounds(node)
             val isUndecorated = isUnstyledFrame(node)
             val shadowIds = collectShadowLayerIds(node)
-            val widthDp = extractValidDimensionDp(node.absoluteBoundingBox?.width)
-            val heightDp = extractValidDimensionDp(node.absoluteBoundingBox?.height)
+            val widthDp = nonNegativeOrNull(node.absoluteBoundingBox?.width)
+            val heightDp = nonNegativeOrNull(node.absoluteBoundingBox?.height)
             if (node.id.isNotBlank() &&
                 (bounds != null || isUndecorated || shadowIds.isNotEmpty() || widthDp != null || heightDp != null)
             ) {
@@ -75,38 +75,10 @@ object FigmaDesignHintsCollector {
         while (pending.isNotEmpty()) {
             val node = pending.removeLast()
             if (!node.visible) continue
-            val bounds = (node as? FigmaSizedNode)?.let(::mapBounds)
+            val bounds = (node as? FigmaSizedNode)?.absoluteBoundingBox?.validBounds()
             if (bounds != null && node.id.isNotBlank()) put(node.id, bounds)
             if (node is FigmaAutoLayoutNode) pending.addAll(node.children.asReversed())
         }
-    }
-
-    /**
-     * Reads the full bounding box of a layer.
-     *
-     * @param node Figma layer with an absolute bounding box.
-     * @return The box edges, or `null` when the box is missing, not finite, or has a negative size.
-     */
-    private fun mapBounds(node: FigmaSizedNode): DesignBounds? {
-        val box = node.absoluteBoundingBox ?: return null
-        val top = box.y ?: return null
-        val width = box.width ?: return null
-        val height = box.height ?: return null
-        if (!box.x.isFinite() || !top.isFinite() || !width.isFinite() || !height.isFinite() || width < 0f || height < 0f) {
-            return null
-        }
-        return DesignBounds(left = box.x, top = top, right = box.x + width, bottom = top + height)
-    }
-
-    /**
-     * Returns [value] when it is finite and non-negative, or `null` otherwise.
-     *
-     * @param value Raw bounding-box dimension from Figma JSON.
-     * @return Valid non-negative dp dimension or `null`.
-     */
-    private fun extractValidDimensionDp(value: Float?): Float? {
-        if (value == null || !value.isFinite() || value < 0f) return null
-        return value
     }
 
     /**
@@ -115,7 +87,6 @@ object FigmaDesignHintsCollector {
      */
     private fun collectShadowLayerIds(parent: FigmaAutoLayoutNode): Set<String> {
         val bounds = parent.absoluteBoundingBox ?: return emptySet()
-        if (bounds.width == null || bounds.height == null || bounds.y == null) return emptySet()
         return buildSet {
             parent.children.forEachIndexed { index, child ->
                 if (child !is FigmaSizedNode || !isCoextensiveBounds(child.absoluteBoundingBox, bounds)) {
@@ -161,17 +132,12 @@ object FigmaDesignHintsCollector {
         parent: FigmaBoundingBox?,
         tolerancePx: Float = COEXTENSIVE_BOUNDS_TOLERANCE_PX
     ): Boolean {
-        if (child == null || parent == null) return false
-        val cy = child.y ?: return false
-        val py = parent.y ?: return false
-        val cw = child.width ?: return false
-        val ch = child.height ?: return false
-        val pw = parent.width ?: return false
-        val ph = parent.height ?: return false
-        return abs(child.x - parent.x) <= tolerancePx &&
-            abs(cy - py) <= tolerancePx &&
-            abs(cw - pw) <= tolerancePx &&
-            abs(ch - ph) <= tolerancePx
+        val inner = child?.validBounds() ?: return false
+        val outer = parent?.validBounds() ?: return false
+        return abs(inner.left - outer.left) <= tolerancePx &&
+            abs(inner.top - outer.top) <= tolerancePx &&
+            abs(inner.width - outer.width) <= tolerancePx &&
+            abs(inner.height - outer.height) <= tolerancePx
     }
 
     /**

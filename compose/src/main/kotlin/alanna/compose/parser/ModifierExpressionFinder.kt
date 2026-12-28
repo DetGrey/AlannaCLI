@@ -29,36 +29,27 @@ internal object ModifierExpressionFinder {
     ): KtExpression? {
         // 1. Explicit named argument: modifier = ...
         val named = PsiExpressionUtils.findArgumentExpression(call, "modifier")
-        if (named != null) {
-            if (isModifierExpression(named)) return named
-            val name = PsiExpressionUtils.extractIdentifierName(named)
-            if (name != null && localDeclarations.containsKey(name)) {
-                val resolved = localDeclarations[name]
-                if (resolved != null && isModifierExpression(resolved)) {
-                    return resolved
-                }
-            }
-            return named
-        }
+        if (named != null) return resolveModifierExpression(named, localDeclarations) ?: named
 
         // 2. Positional argument starting with Modifier or matching local val
         for (arg in call.valueArguments) {
             val expr = arg.getArgumentExpression() ?: continue
-            if (isModifierExpression(expr)) {
-                return expr
-            }
-            val name = PsiExpressionUtils.extractIdentifierName(expr)
-            if (name != null && localDeclarations.containsKey(name)) {
-                val resolved = localDeclarations[name]
-                if (resolved != null && isModifierExpression(resolved)) {
-                    return resolved
-                }
-            }
+            resolveModifierExpression(expr, localDeclarations)?.let { return it }
         }
         // Standard containers put modifier first, even when its expression cannot be inspected.
         return if (PsiExpressionUtils.extractIdentifierName(call) in STANDARD_CONTAINER_NAMES) {
             PsiExpressionUtils.findArgumentExpression(call, "modifier", 0)
         } else null
+    }
+
+    /**
+     * Returns [expression] when it is a modifier chain, or the chain of the local value it names, e.g.
+     * `rowStyle` after `val rowStyle = Modifier.padding(8.dp)`. Other expressions give `null`.
+     */
+    private fun resolveModifierExpression(expression: KtExpression, localDeclarations: Map<String, KtExpression>): KtExpression? {
+        if (isModifierExpression(expression)) return expression
+        val resolved = localDeclarations[PsiExpressionUtils.extractIdentifierName(expression)] ?: return null
+        return if (isModifierExpression(resolved)) resolved else null
     }
 
     /** Standard container composables whose first parameter is typically the modifier. */
@@ -70,100 +61,6 @@ internal object ModifierExpressionFinder {
         "FlowColumn",
         "LazyRow",
         "LazyColumn"
-    )
-
-    /**
-     * Standard Jetpack Compose modifier extension methods used to identify modifier call chains.
-     * Includes layout sizing/spacing, styling, and official platform/runtime modifiers
-     * (window insets, scroll, and interaction) that are safe to acknowledge without invalidating layout.
-     */
-    private val KNOWN_MODIFIER_METHODS: Set<String> = setOf(
-        // Sizing and alignment constraints (FR-07)
-        "padding",
-        "size",
-        "width",
-        "height",
-        "heightIn",
-        "widthIn",
-        "sizeIn",
-        "defaultMinSize",
-        "requiredSize",
-        "requiredWidth",
-        "requiredHeight",
-        "windowInsetsTopHeight",
-        "windowInsetsBottomHeight",
-        "fillMaxWidth",
-        "fillMaxHeight",
-        "fillMaxSize",
-        "matchParentSize",
-        "weight",
-        "wrapContentWidth",
-        "wrapContentHeight",
-        "wrapContentSize",
-        "aspectRatio",
-        "align",
-
-        // Styling and decoration
-        "background",
-        "border",
-        "clip",
-        "maskClip",
-        "clipToBounds",
-        "offset",
-        "absoluteOffset",
-        "shadow",
-        "alpha",
-        "zIndex",
-
-        // Drawing, transforms and animation that move no other element and keep the measured size
-        "graphicsLayer",
-        "rotate",
-        "scale",
-        "drawBehind",
-        "drawWithCache",
-        "drawWithContent",
-        "blur",
-        "animateContentSize",
-
-        // Scroll and container gestures
-        "verticalScroll",
-        "minimumInteractiveComponentSize",
-        "horizontalScroll",
-        "scrollable",
-
-        // Official platform Window Insets padding and consumption
-        "imePadding",
-        "systemBarsPadding",
-        "navigationBarsPadding",
-        "statusBarsPadding",
-        "captionBarPadding",
-        "waterfallPadding",
-        "displayCutoutPadding",
-        "safeDrawingPadding",
-        "safeGesturesPadding",
-        "safeContentPadding",
-        "systemGesturesPadding",
-        "mandatorySystemGesturesPadding",
-        "windowInsetsPadding",
-        "consumeWindowInsets",
-        "imeNestedScroll",
-
-        // Interaction, accessibility, and testing
-        "clickable",
-        "combinedClickable",
-        "toggleable",
-        "triStateToggleable",
-        "selectable",
-        "selectableGroup",
-        "focusable",
-        "focusRequester",
-        "onFocusChanged",
-        "focusTarget",
-        "pointerInput",
-        "testTag",
-        "semantics",
-        "clearAndSetSemantics",
-        "menuAnchor"
     )
 
     /**
@@ -187,6 +84,56 @@ internal object ModifierExpressionFinder {
         "clearAndSetSemantics",
         "menuAnchor"
     )
+
+    /**
+     * Known modifiers whose effect is not read, because they move no other element and keep the measured
+     * size, or because it depends on the device, such as the window insets.
+     */
+    private val RECOGNISED_MODIFIERS: Set<String> = setOf(
+        // Styling and decoration
+        "alpha",
+        "zIndex",
+
+        // Drawing, transforms and animation that move no other element and keep the measured size
+        "graphicsLayer",
+        "rotate",
+        "scale",
+        "drawBehind",
+        "drawWithCache",
+        "drawWithContent",
+        "blur",
+        "animateContentSize",
+
+        // Scroll and container gestures
+        "verticalScroll",
+        "scrollable",
+
+        // Official platform Window Insets padding and consumption
+        "imePadding",
+        "systemBarsPadding",
+        "navigationBarsPadding",
+        "statusBarsPadding",
+        "captionBarPadding",
+        "waterfallPadding",
+        "displayCutoutPadding",
+        "safeDrawingPadding",
+        "safeGesturesPadding",
+        "safeContentPadding",
+        "systemGesturesPadding",
+        "mandatorySystemGesturesPadding",
+        "windowInsetsPadding",
+        "consumeWindowInsets",
+        "imeNestedScroll"
+    )
+
+    /**
+     * Standard Jetpack Compose modifier extension methods used to identify modifier call chains.
+     * Includes layout sizing/spacing, styling, and official platform/runtime modifiers
+     * (window insets, scroll, and interaction) that are safe to acknowledge without invalidating layout.
+     * Every modifier the parser reads is included.
+     */
+    private val KNOWN_MODIFIER_METHODS: Set<String> =
+        ComposeModifierParser.READ_MODIFIERS + LAYOUT_NEUTRAL_MODIFIERS + RECOGNISED_MODIFIERS
 
     /**
      * Checks whether an expression looks like a modifier or modifier chain.
@@ -241,9 +188,14 @@ internal object ModifierExpressionFinder {
             expr.text == "androidx.compose.ui.Modifier"
     }
 
-    private fun isReferenceCandidate(expr: KtExpression): Boolean =
-        expr is KtNameReferenceExpression ||
+    /** Checks whether [expr] names a function parameter that receives the caller's modifier. */
+    private fun isIncomingModifier(expr: KtExpression): Boolean {
+        val isReference = expr is KtNameReferenceExpression ||
             (expr is KtDotQualifiedExpression && expr.selectorExpression is KtNameReferenceExpression)
+        if (!isReference) return false
+        val declaration = PsiExpressionUtils.resolveSameFileDeclaration(expr)
+        return declaration is KtParameter && isModifierParameter(declaration)
+    }
 
     /**
      * Recursively verifies that an expression consists solely of layout-neutral modifiers
@@ -267,10 +219,7 @@ internal object ModifierExpressionFinder {
         if (isBaseModifierReference(unwrapped)) return true
 
         // Function parameter forwarding an incoming modifier
-        if (isReferenceCandidate(unwrapped)) {
-            val declaration = PsiExpressionUtils.resolveSameFileDeclaration(unwrapped)
-            if (declaration is KtParameter && isModifierParameter(declaration)) return true
-        }
+        if (isIncomingModifier(unwrapped)) return true
 
         if (unwrapped != expression && unwrapped in visited) return false
         val addedExpr = visited.add(expression)
@@ -302,9 +251,7 @@ internal object ModifierExpressionFinder {
             }
 
             // Local variable reference resolving to a modifier expression
-            val refName = (unwrapped as? KtNameReferenceExpression)?.getReferencedName()
-            val initializer = (if (refName != null) locals[refName] else null)
-                ?: PsiExpressionUtils.resolveLocalValInitializer(unwrapped)
+            val initializer = (unwrapped as? KtNameReferenceExpression)?.let { PsiExpressionUtils.findValue(it, locals) }
             return initializer != null && initializer != unwrapped && isLayoutNeutralModifier(initializer, locals, visited)
         } finally {
             if (addedUnwrapped) visited.remove(unwrapped)
@@ -324,10 +271,7 @@ internal object ModifierExpressionFinder {
         if (expression in visited) return true
         val unwrapped = unwrapBranchExpression(expression) ?: expression
         if (isBaseModifierReference(unwrapped)) return false
-        if (isReferenceCandidate(unwrapped)) {
-            val declaration = PsiExpressionUtils.resolveSameFileDeclaration(unwrapped)
-            if (declaration is KtParameter && isModifierParameter(declaration)) return false
-        }
+        if (isIncomingModifier(unwrapped)) return false
         if (unwrapped != expression && unwrapped in visited) return true
 
         val addedExpr = visited.add(expression)
@@ -353,9 +297,7 @@ internal object ModifierExpressionFinder {
                 }
                 return hasUnreadableModifier(unwrapped.receiverExpression, locals, visited, context)
             }
-            val refName = (unwrapped as? KtNameReferenceExpression)?.getReferencedName()
-            val initializer = (if (refName != null) locals[refName] else null)
-                ?: PsiExpressionUtils.resolveLocalValInitializer(unwrapped)
+            val initializer = (unwrapped as? KtNameReferenceExpression)?.let { PsiExpressionUtils.findValue(it, locals) }
             return initializer == null || initializer == unwrapped ||
                 hasUnreadableModifier(initializer, locals, visited, context)
         } finally {

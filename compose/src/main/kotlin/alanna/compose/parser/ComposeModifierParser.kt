@@ -1,6 +1,5 @@
 package alanna.compose.parser
 
-import alanna.compose.parser.ComposeModifierParser.applyHeightBounds
 import alanna.compose.parser.ModifierExpressionFinder.findModifierExpression
 import alanna.compose.parser.ModifierExpressionFinder.hasUnreadableModifier
 import alanna.compose.parser.ModifierExpressionFinder.unrollModifierCalls
@@ -19,14 +18,73 @@ import alanna.core.ir.SourceLocation
 import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
+import alanna.core.ir.orElse
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtPsiUtil
+
+/**
+ * What the arguments of a modifier call are read with.
+ *
+ * @property locals Local `val`s and parameters bound at the call site.
+ * @property themeTokens Colours, shapes and dimensions of the project's theme.
+ * @property material3 Material 3 default values of the project's version.
+ * @property context Context of the file being read, or `null` when a chain is read on its own.
+ */
+private class ModifierSource(
+    val locals: Map<String, KtExpression>,
+    val themeTokens: ThemeTokensMap,
+    val material3: Material3Defaults,
+    val context: TransformContext? = null
+)
+
+/**
+ * Size collected for one axis: the sizing rule, its bounds, and the line of the call that set the rule.
+ */
+private class AxisSize {
+    var sizing: IrValue<SizingRule> = IrValue.Absent
+    var min: IrValue<DimensionValue> = IrValue.Absent
+    var max: IrValue<DimensionValue> = IrValue.Absent
+    var location: SourceLocation? = null
+}
+
+/**
+ * Values collected while walking one modifier chain from left to right.
+ * An absent value means no modifier in the chain set it.
+ */
+private class ModifierAccumulator {
+    var hasPaddingCall = false
+    // Padding read before the first background, border or clip, and padding read after it.
+    var leadingPadding = PaddingValues()
+    var padding = PaddingValues()
+    var hasPaint = false
+    val width = AxisSize()
+    val height = AxisSize()
+    val axes = listOf(width, height)
+    var weight: IrValue<LayoutWeight> = IrValue.Absent
+    var background: IrValue<BackgroundStyle> = IrValue.Absent
+    var cornerRadius: IrValue<CornerRadius> = IrValue.Absent
+    var border: IrValue<BorderStroke> = IrValue.Absent
+    var elevation: IrValue<Float> = IrValue.Absent
+    var aspectRatio: IrValue<Float> = IrValue.Absent
+    var offset: IrValue<LayoutOffset> = IrValue.Absent
+    var hasSelfAlignment = false
+    var clipsContent = false
+    var minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent
+    // Source location of the call being read.
+    var currentLocation: SourceLocation? = null
+    val leadingPaddingLocations = mutableMapOf<PaddingEdge, List<SourceLocation>>()
+    val paddingLocations = mutableMapOf<PaddingEdge, List<SourceLocation>>()
+    var hasHorizontalScroll = false
+    var matchHeightConstraintsFirst = false
+}
+
+/** Reads one modifier call into the values collected for its chain. */
+private typealias ModifierReader = (ModifierAccumulator, KtCallExpression, ModifierSource) -> Unit
 
 /**
  * Parser for Jetpack Compose modifier chains (`Modifier.*`).
@@ -44,75 +102,31 @@ object ComposeModifierParser {
     private val PAINT_MODIFIERS: Set<String> = setOf("background", "border", "clip", "maskClip")
 
     /**
-     * Parses the modifier chain from the given composable [call], if present.
+     * Parses the modifier chain from the given composable [call], if present,
+     * e.g. `Modifier.padding(16.dp).fillMaxWidth()`.
      *
      * @param material3 Material 3 default values of the project's version, e.g. for
      * `Modifier.clip(MaterialTheme.shapes.large)`.
-     */
-    fun parse(call: KtCallExpression, material3: Material3Defaults): ModifierValues {
-        val modifierExpr = findModifierExpression(call) ?: return ModifierValues()
-        return parseExpression(modifierExpr, material3)
-    }
-
-    /**
-     * Parses a modifier expression (e.g. `Modifier.padding(16.dp).fillMaxWidth()`).
-     *
-     * @param material3 Material 3 default values of the project's version.
      */
     fun parse(
         call: KtCallExpression,
         material3: Material3Defaults,
         localDeclarations: Map<String, KtExpression> = emptyMap(),
         themeTokens: ThemeTokensMap = ThemeTokensMap()
-    ): ModifierValues {
-        val modifierExpr = findModifierExpression(call, localDeclarations)
-        return parseExpression(modifierExpr, material3, localDeclarations, themeTokens)
-    }
-
-    /**
-     * Parses a modifier expression chain directly.
-     *
-     * @param material3 Material 3 default values of the project's version.
-     */
-    fun parseExpression(
-        modifierExpr: KtExpression?,
-        material3: Material3Defaults,
-        localDeclarations: Map<String, KtExpression> = emptyMap(),
-        themeTokens: ThemeTokensMap = ThemeTokensMap()
-    ): ModifierValues = parseExpression(modifierExpr, localDeclarations, themeTokens, material3, null)
+    ): ModifierValues =
+        parseExpression(findModifierExpression(call, localDeclarations), ModifierSource(localDeclarations, themeTokens, material3))
 
     /** Parses a composable's modifier using the active project's source lookup, when available. */
     internal fun parse(call: KtCallExpression, context: TransformContext): ModifierValues {
-        val declarations = context.effectiveDeclarations
-        return parseExpression(findModifierExpression(call, declarations), declarations, context.themeTokens, context.material3, context)
+        val source = ModifierSource(context.effectiveDeclarations, context.themeTokens, context.material3, context)
+        return parseExpression(findModifierExpression(call, source.locals), source)
     }
 
     /** Reads built-in operations and preserves constraints through verified neutral extensions. */
-    private fun parseExpression(
-        modifierExpr: KtExpression?,
-        localDeclarations: Map<String, KtExpression>,
-        themeTokens: ThemeTokensMap,
-        material3: Material3Defaults,
-        context: TransformContext?
-    ): ModifierValues {
+    private fun parseExpression(modifierExpr: KtExpression?, source: ModifierSource): ModifierValues {
         if (modifierExpr == null) return ModifierValues()
 
-        val state = ModifierAccumulator()
-        for (call in unrollModifierCalls(modifierExpr, localDeclarations)) {
-            val name = PsiExpressionUtils.extractIdentifierName(call) ?: continue
-            state.currentLocation = context?.locateInFile(call)
-            val horizontalBefore = state.horizontalSizing
-            val verticalBefore = state.verticalSizing
-            // Each call belongs to at most one group. Non-layout modifiers such as `clickable` match none.
-            if (applySizingCall(state, name, call, localDeclarations)) {
-                // Remember the line of the call that set each axis, e.g. `.height(40.dp)` on its own line.
-                if (state.horizontalSizing !== horizontalBefore) state.widthLocation = state.currentLocation
-                if (state.verticalSizing !== verticalBefore) state.heightLocation = state.currentLocation
-                continue
-            }
-            if (applyStyleCall(state, name, call, localDeclarations, themeTokens, material3)) continue
-            applyPlacementCall(state, name, call, localDeclarations, themeTokens)
-        }
+        val state = readCalls(unrollModifierCalls(modifierExpr, source.locals), source)
         deriveAspectRatioSizes(state)
         // `Modifier.padding(8.dp).border(...)`: the padding before the first paint lies outside the
         // painted area. Without a paint, as in `Modifier.padding(8.dp)`, all padding stays inside.
@@ -121,7 +135,7 @@ object ComposeModifierParser {
         val paddingLocations = if (state.hasPaint) state.paddingLocations
             else mergeLocations(state.leadingPaddingLocations, state.paddingLocations)
 
-        val unreadable = if (hasUnreadableModifier(modifierExpr, localDeclarations, mutableSetOf(), context)) {
+        val unreadable = if (hasUnreadableModifier(modifierExpr, source.locals, mutableSetOf(), source.context)) {
             IrValue.Unknown("Modifier chain could not be fully read")
         } else null
         return ModifierValues(
@@ -130,8 +144,8 @@ object ComposeModifierParser {
                 innerPadding + unknownPadding("Modifier padding is incomplete")
             } else innerPadding,
             margin = margin,
-            horizontalSizing = unreadable ?: state.horizontalSizing,
-            verticalSizing = unreadable ?: state.verticalSizing,
+            horizontalSizing = unreadable ?: state.width.sizing,
+            verticalSizing = unreadable ?: state.height.sizing,
             background = state.background,
             cornerRadius = state.cornerRadius,
             border = state.border,
@@ -143,15 +157,33 @@ object ComposeModifierParser {
             hasHorizontalScroll = state.hasHorizontalScroll,
             minimumInteractiveSizeDp = state.minimumInteractiveSizeDp,
             clipsContent = state.clipsContent,
-            minHeight = state.minHeight,
-            maxHeight = state.maxHeight,
-            minWidth = state.minWidth,
-            maxWidth = state.maxWidth,
-            widthLocation = state.widthLocation,
-            heightLocation = state.heightLocation,
+            minHeight = state.height.min,
+            maxHeight = state.height.max,
+            minWidth = state.width.min,
+            maxWidth = state.width.max,
+            widthLocation = state.width.location,
+            heightLocation = state.height.location,
             paddingLocations = paddingLocations,
             unreadableChain = unreadable
         )
+    }
+
+    /** Reads the calls of one chain from left to right. A call without a reader, such as `clickable`, sets nothing. */
+    private fun readCalls(calls: List<KtCallExpression>, source: ModifierSource): ModifierAccumulator {
+        val state = ModifierAccumulator()
+        for (call in calls) {
+            val name = PsiExpressionUtils.extractIdentifierName(call) ?: continue
+            val reader = MODIFIER_READERS[name] ?: continue
+            state.currentLocation = source.context?.locateInFile(call)
+            if (name in PAINT_MODIFIERS) state.hasPaint = true
+            val before = state.axes.map { it.sizing }
+            reader(state, call, source)
+            // Remember the line of the call that set each axis, e.g. `.height(40.dp)` on its own line.
+            state.axes.forEachIndexed { index, axis ->
+                if (axis.sizing !== before[index]) axis.location = state.currentLocation
+            }
+        }
+        return state
     }
 
     /** Joins the source locations of two padding groups edge by edge, keeping their order. */
@@ -162,107 +194,122 @@ object ComposeModifierParser {
         (first.keys + second.keys).associateWith { edge -> first[edge].orEmpty() + second[edge].orEmpty() }
 
     /**
-     * Values collected while walking one modifier chain from left to right.
-     * A null field means no modifier in the chain set it.
+     * Reads size modifiers, e.g. `Modifier.width(120.dp)`, `fillMaxWidth()` or `weight(1f)`.
      */
-    private class ModifierAccumulator {
-        var hasPaddingCall = false
-        // Padding read before the first background, border or clip, and padding read after it.
-        var leadingPadding = PaddingValues()
-        var padding = PaddingValues()
-        var hasPaint = false
-        var horizontalSizing: IrValue<SizingRule>? = null
-        var verticalSizing: IrValue<SizingRule>? = null
-        var weight: LayoutWeight? = null
-        var background: IrValue<BackgroundStyle>? = null
-        var cornerRadius: IrValue<CornerRadius>? = null
-        var border: IrValue<BorderStroke>? = null
-        var elevation: IrValue<Float>? = null
-        var aspectRatio: IrValue<Float>? = null
-        var offset: IrValue<LayoutOffset>? = null
-        var hasSelfAlignment = false
-        var clipsContent = false
-        var minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent
-        var minHeight: IrValue<DimensionValue> = IrValue.Absent
-        var maxHeight: IrValue<DimensionValue> = IrValue.Absent
-        var minWidth: IrValue<DimensionValue> = IrValue.Absent
-        var maxWidth: IrValue<DimensionValue> = IrValue.Absent
-        // Source location of the call being read, and of the calls that set each value.
-        var currentLocation: SourceLocation? = null
-        var widthLocation: SourceLocation? = null
-        var heightLocation: SourceLocation? = null
-        val leadingPaddingLocations = mutableMapOf<PaddingEdge, List<SourceLocation>>()
-        val paddingLocations = mutableMapOf<PaddingEdge, List<SourceLocation>>()
-        var hasHorizontalScroll = false
-        var matchHeightConstraintsFirst = false
+    private val SIZE_READERS: Map<String, ModifierReader> = buildMap {
+        for (name in listOf("size", "requiredSize")) put(name) { state, call, source ->
+            val (width, height) = parseSize(call, source.locals)
+            if (width != null) state.width.sizing = IrValue.Known(width)
+            if (height != null) state.height.sizing = IrValue.Known(height)
+        }
+        for (name in listOf("width", "requiredWidth")) put(name) { state, call, source ->
+            val width = parseSingleDimension(call, "width", source.locals)
+            if (width != null) state.width.sizing = IrValue.Known(width)
+        }
+        for (name in listOf("height", "requiredHeight")) put(name) { state, call, source ->
+            val height = parseSingleDimension(call, "height", source.locals)
+            if (height != null) state.height.sizing = IrValue.Known(height)
+        }
+        put("heightIn") { state, call, source -> applyBounds(state.height, call, BoundArguments("min", 0, "max", 1), source) }
+        put("widthIn") { state, call, source -> applyBounds(state.width, call, BoundArguments("min", 0, "max", 1), source) }
+        put("sizeIn") { state, call, source ->
+            applyBounds(state.width, call, BoundArguments("minWidth", 0, "maxWidth", 2), source)
+            applyBounds(state.height, call, BoundArguments("minHeight", 1, "maxHeight", 3), source)
+        }
+        // A default minimum only applies when the parent sets none, so it is read like a lower bound.
+        put("defaultMinSize") { state, call, source ->
+            applyBounds(state.width, call, BoundArguments("minWidth", 0), source)
+            applyBounds(state.height, call, BoundArguments("minHeight", 1), source)
+        }
+        // `windowInsetsTopHeight(WindowInsets.statusBars)` depends on the device, but sets no width or padding.
+        for (name in listOf("windowInsetsTopHeight", "windowInsetsBottomHeight")) put(name) { state, _, _ ->
+            state.height.sizing = IrValue.Unknown("Height comes from the window insets")
+        }
+        put("fillMaxWidth") { state, call, source -> fill(parseFraction(call, source.locals), state.width) }
+        put("fillMaxHeight") { state, call, source -> fill(parseFraction(call, source.locals), state.height) }
+        put("fillMaxSize") { state, call, source -> fill(parseFraction(call, source.locals), state.width, state.height) }
+        // `Modifier.matchParentSize()` in a `Box` takes the box's size, like `fillMaxSize()`,
+        // but without making the box larger, e.g. a background `Canvas` behind the content.
+        put("matchParentSize") { state, _, _ -> fill(IrValue.Known(1f), state.width, state.height) }
+        put("wrapContentWidth") { state, call, source -> state.width.sizing = parseWrappingWidth(call, source.locals) }
+        put("wrapContentHeight") { state, _, _ -> state.height.sizing = IrValue.Known(SizingRule.HUG) }
+        put("wrapContentSize") { state, call, source ->
+            state.width.sizing = parseWrappingWidth(call, source.locals)
+            state.height.sizing = IrValue.Known(SizingRule.HUG)
+        }
+        // Only the first weight call counts, as in Compose.
+        put("weight") { state, call, source ->
+            if (state.weight == IrValue.Absent) state.weight = IrValue.Known(parseWeight(call, source.locals))
+        }
+        put("minimumInteractiveComponentSize") { state, _, _ ->
+            state.minimumInteractiveSizeDp = IrValue.Unknown("Minimum interactive size depends on Material composition locals")
+        }
+        put("aspectRatio") { state, call, source -> applyAspectRatio(state, call, source.locals) }
     }
 
     /**
-     * Applies a size modifier, e.g. `Modifier.width(120.dp)`, `fillMaxWidth()` or `weight(1f)`.
-     *
-     * @return True when [name] is a size modifier.
+     * Reads paint and shape modifiers, e.g. `Modifier.background(Color.Red, CircleShape)` or `clip(shape)`.
      */
-    private fun applySizingCall(
-        state: ModifierAccumulator,
-        name: String,
-        call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression>
-    ): Boolean {
-        when (name) {
-            "size", "requiredSize" -> {
-                val (width, height) = parseSize(call, localDeclarations)
-                if (width != null) state.horizontalSizing = IrValue.Known(width)
-                if (height != null) state.verticalSizing = IrValue.Known(height)
-            }
-            "width", "requiredWidth" -> {
-                val width = parseSingleDimension(call, "width", localDeclarations)
-                if (width != null) state.horizontalSizing = IrValue.Known(width)
-            }
-            "height", "requiredHeight" -> {
-                val height = parseSingleDimension(call, "height", localDeclarations)
-                if (height != null) state.verticalSizing = IrValue.Known(height)
-            }
-            "heightIn" -> applyHeightBounds(state, call, localDeclarations)
-            "widthIn" -> applyWidthBounds(state, call, localDeclarations)
-            "sizeIn" -> {
-                applyWidthBounds(state, call, localDeclarations, minName = "minWidth", maxName = "maxWidth", maxIndex = 2)
-                applyHeightBounds(state, call, localDeclarations, minName = "minHeight", maxName = "maxHeight", minIndex = 1, maxIndex = 3)
-            }
-            // A default minimum only applies when the parent sets none, so it is read like a lower bound.
-            "defaultMinSize" -> {
-                applyWidthBounds(state, call, localDeclarations, minName = "minWidth", maxName = null)
-                applyHeightBounds(state, call, localDeclarations, minName = "minHeight", maxName = null, minIndex = 1)
-            }
-            // `windowInsetsTopHeight(WindowInsets.statusBars)` depends on the device, but sets no width or padding.
-            "windowInsetsTopHeight", "windowInsetsBottomHeight" ->
-                state.verticalSizing = IrValue.Unknown("Height comes from the window insets")
-            "fillMaxWidth" -> state.horizontalSizing = IrValue.Known(SizingRule.FILL(fraction = parseFraction(call)))
-            "fillMaxHeight" -> state.verticalSizing = IrValue.Known(SizingRule.FILL(fraction = parseFraction(call)))
-            "fillMaxSize" -> {
-                val fraction = parseFraction(call)
-                state.horizontalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
-                state.verticalSizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
-            }
-            // `Modifier.matchParentSize()` in a `Box` takes the box's size, like `fillMaxSize()`,
-            // but without making the box larger, e.g. a background `Canvas` behind the content.
-            "matchParentSize" -> {
-                state.horizontalSizing = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f)))
-                state.verticalSizing = IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f)))
-            }
-            "wrapContentWidth" -> state.horizontalSizing = parseWrappingWidth(call)
-            "wrapContentHeight" -> state.verticalSizing = IrValue.Known(SizingRule.HUG)
-            "wrapContentSize" -> {
-                state.horizontalSizing = parseWrappingWidth(call)
-                state.verticalSizing = IrValue.Known(SizingRule.HUG)
-            }
-            // Only the first weight call counts, as in Compose.
-            "weight" -> if (state.weight == null) state.weight = parseWeight(call)
-            "minimumInteractiveComponentSize" -> state.minimumInteractiveSizeDp =
-                IrValue.Unknown("Minimum interactive size depends on Material composition locals")
-            "aspectRatio" -> applyAspectRatio(state, call, localDeclarations)
-            else -> return false
+    private val STYLE_READERS: Map<String, ModifierReader> = buildMap {
+        put("background") { state, call, source ->
+            val (background, shapeRadius) = parseBackground(call, source)
+            // Two background calls paint on top of each other, which one IR paint cannot describe.
+            state.background = if (state.background == IrValue.Absent) background
+                else IrValue.Unknown(ModifierValues.MULTIPLE_BACKGROUNDS_REASON)
+            state.cornerRadius = shapeRadius.orElse(state.cornerRadius)
         }
-        return true
+        put("border") { state, call, source ->
+            val (border, shapeRadius) = parseBorder(call, source)
+            state.border = border
+            state.cornerRadius = shapeRadius.orElse(state.cornerRadius)
+        }
+        put("clipToBounds") { state, _, _ -> state.clipsContent = true }
+        for (name in listOf("clip", "maskClip")) put(name) { state, call, source ->
+            state.cornerRadius = parseClip(call, source)
+        }
+        put("shadow") { state, call, source ->
+            val value = PsiExpressionUtils.findArgumentExpression(call, "elevation", 0)
+            state.elevation = ComposeValueParser.extractDp(value, source.locals)
+        }
+    }
+
+    /**
+     * Reads modifiers that place the content, e.g. `Modifier.padding(16.dp)`, `offset(x = 4.dp)`,
+     * `align(Alignment.End)` or `horizontalScroll(state)`.
+     */
+    private val PLACEMENT_READERS: Map<String, ModifierReader> = buildMap {
+        put("padding", ::applyPadding)
+        for (name in listOf("offset", "absoluteOffset")) put(name) { state, call, source ->
+            state.offset = mergeOffset(state.offset, parseOffset(call, source.locals))
+        }
+        put("align") { state, _, _ -> state.hasSelfAlignment = true }
+        put("horizontalScroll") { state, _, _ -> state.hasHorizontalScroll = true }
+    }
+
+    /** Reader for each modifier that sets a value, by the modifier's name. */
+    private val MODIFIER_READERS: Map<String, ModifierReader> = SIZE_READERS + STYLE_READERS + PLACEMENT_READERS
+
+    /** Names of the modifiers this parser reads. [ModifierExpressionFinder] uses them to recognise a chain. */
+    internal val READ_MODIFIERS: Set<String> = MODIFIER_READERS.keys
+
+    /** Fills [axes] with the same share of the parent's size, e.g. both for `fillMaxSize(0.5f)`. */
+    private fun fill(fraction: IrValue<Float>, vararg axes: AxisSize) {
+        for (axis in axes) axis.sizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
+    }
+
+    /** Reads `Modifier.padding(...)` and remembers the line for each edge the call sets. */
+    private fun applyPadding(state: ModifierAccumulator, call: KtCallExpression, source: ModifierSource) {
+        state.hasPaddingCall = true
+        val padding = parsePadding(call, source.locals, source.themeTokens.dimensions)
+        if (state.hasPaint) state.padding += padding else state.leadingPadding += padding
+        // Point each edge the call sets at its line, e.g. `.padding(horizontal = 16.dp)` gives start and end.
+        val location = state.currentLocation ?: return
+        val locations = if (state.hasPaint) state.paddingLocations else state.leadingPaddingLocations
+        for (edge in PaddingEdge.entries) {
+            if (padding.baseLiteralDp(edge) != 0f || !padding.contributions[edge].isNullOrEmpty()) {
+                locations[edge] = locations[edge].orEmpty() + location
+            }
+        }
     }
 
     /**
@@ -274,8 +321,9 @@ object ComposeModifierParser {
         localDeclarations: Map<String, KtExpression>
     ) {
         val ratioExpr = PsiExpressionUtils.findArgumentExpression(call, "ratio", 0)
-        val ratioSource = PsiExpressionUtils.resolveLocalValInitializer(ratioExpr) ?: ratioExpr
-        val ratio = ComposeValueParser.extractFloat(ratioSource, localDeclarations)
+        val ratio = ComposeValueParser.extractFloat(
+            ratioExpr?.let { PsiExpressionUtils.resolveValue(it, localDeclarations) }, localDeclarations
+        )
         state.aspectRatio = if (ratio != null && ratio.isFinite() && ratio > 0f) {
             IrValue.Known(ratio)
         } else {
@@ -283,79 +331,7 @@ object ComposeModifierParser {
         }
 
         val matchHeightExpr = PsiExpressionUtils.findArgumentExpression(call, "matchHeightConstraintsFirst", 1)
-        val matchHeightConstant = matchHeightExpr?.let { PsiExpressionUtils.resolveLocalValInitializer(it) ?: it } as? KtConstantExpression
-        state.matchHeightConstraintsFirst = matchHeightConstant?.text?.toBooleanStrictOrNull() ?: false
-    }
-
-    /**
-     * Applies a paint or shape modifier, e.g. `Modifier.background(Color.Red, CircleShape)` or `clip(shape)`.
-     * [material3] gives the theme shapes the theme does not define, e.g. `MaterialTheme.shapes.large`.
-     *
-     * @return True when [name] is a paint or shape modifier.
-     */
-    private fun applyStyleCall(
-        state: ModifierAccumulator,
-        name: String,
-        call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression>,
-        themeTokens: ThemeTokensMap,
-        material3: Material3Defaults
-    ): Boolean {
-        if (name in PAINT_MODIFIERS) state.hasPaint = true
-        when (name) {
-            "background" -> {
-                val (background, shapeRadius) = parseBackground(call, themeTokens, localDeclarations, material3)
-                // Two background calls paint on top of each other, which one IR paint cannot describe.
-                state.background = if (state.background == null) background else IrValue.Unknown("Multiple background paints")
-                if (shapeRadius != null) state.cornerRadius = shapeRadius
-            }
-            "border" -> {
-                val (border, shapeRadius) = parseBorder(call, themeTokens, localDeclarations, material3)
-                state.border = border
-                if (shapeRadius != null) state.cornerRadius = shapeRadius
-            }
-            "clipToBounds" -> state.clipsContent = true
-            "clip", "maskClip" -> state.cornerRadius = parseClip(call, themeTokens, material3)
-            "shadow" -> {
-                val value = PsiExpressionUtils.findArgumentExpression(call, "elevation", 0)
-                state.elevation = ComposeValueParser.extractDp(value, localDeclarations)
-            }
-            else -> return false
-        }
-        return true
-    }
-
-    /**
-     * Applies a modifier that places the content, e.g. `Modifier.padding(16.dp)`, `offset(x = 4.dp)`,
-     * `align(Alignment.End)` or `horizontalScroll(state)`. Other names are ignored.
-     */
-    private fun applyPlacementCall(
-        state: ModifierAccumulator,
-        name: String,
-        call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression>,
-        themeTokens: ThemeTokensMap
-    ) {
-        when (name) {
-            "padding" -> {
-                state.hasPaddingCall = true
-                val padding = parsePadding(call, localDeclarations, themeTokens.dimensions)
-                if (state.hasPaint) state.padding += padding else state.leadingPadding += padding
-                // Point each edge the call sets at its line, e.g. `.padding(horizontal = 16.dp)` gives start and end.
-                val location = state.currentLocation
-                if (location != null) {
-                    val locations = if (state.hasPaint) state.paddingLocations else state.leadingPaddingLocations
-                    for (edge in PaddingEdge.entries) {
-                        if (padding.baseLiteralDp(edge) != 0f || !padding.contributions[edge].isNullOrEmpty()) {
-                            locations[edge] = locations[edge].orEmpty() + location
-                        }
-                    }
-                }
-            }
-            "offset", "absoluteOffset" -> state.offset = mergeOffset(state.offset, parseOffset(call, localDeclarations))
-            "align" -> state.hasSelfAlignment = true
-            "horizontalScroll" -> state.hasHorizontalScroll = true
-        }
+        state.matchHeightConstraintsFirst = ComposeValueParser.resolveBoolean(matchHeightExpr, localDeclarations) ?: false
     }
 
     /**
@@ -364,19 +340,19 @@ object ComposeModifierParser {
      * With `matchHeightConstraintsFirst = true` the width is derived first, as in Compose.
      */
     private fun deriveAspectRatioSizes(state: ModifierAccumulator) {
-        val knownRatio = state.aspectRatio?.knownValue() ?: return
+        val knownRatio = state.aspectRatio.knownValue() ?: return
         if (knownRatio <= 0f) return
-        val hFixedDp = state.horizontalSizing.fixedLiteralDp
-        val vFixedDp = state.verticalSizing.fixedLiteralDp
+        val hFixedDp = state.width.sizing.fixedLiteralDp
+        val vFixedDp = state.height.sizing.fixedLiteralDp
 
         fun deriveHeight() {
-            if (hFixedDp != null && (state.verticalSizing == null || state.verticalSizing == IrValue.Absent)) {
-                state.verticalSizing = IrValue.Known(SizingRule.FIXED(hFixedDp / knownRatio))
+            if (hFixedDp != null && state.height.sizing == IrValue.Absent) {
+                state.height.sizing = IrValue.Known(SizingRule.FIXED(hFixedDp / knownRatio))
             }
         }
         fun deriveWidth() {
-            if (vFixedDp != null && (state.horizontalSizing == null || state.horizontalSizing == IrValue.Absent)) {
-                state.horizontalSizing = IrValue.Known(SizingRule.FIXED(vFixedDp * knownRatio))
+            if (vFixedDp != null && state.width.sizing == IrValue.Absent) {
+                state.width.sizing = IrValue.Known(SizingRule.FIXED(vFixedDp * knownRatio))
             }
         }
 
@@ -390,11 +366,12 @@ object ComposeModifierParser {
     }
 
     /** Marks a wrapping modifier that can remove the finite horizontal constraint. */
-    private fun parseWrappingWidth(call: KtCallExpression): IrValue<SizingRule> {
+    private fun parseWrappingWidth(call: KtCallExpression, locals: Map<String, KtExpression>): IrValue<SizingRule> {
         val unbounded = PsiExpressionUtils.findArgumentExpression(call, "unbounded", 1) ?: return IrValue.Known(SizingRule.HUG)
-        if (unbounded.text == "false") return IrValue.Known(SizingRule.HUG)
+        if (ComposeValueParser.resolveBoolean(unbounded, locals) == false) return IrValue.Known(SizingRule.HUG)
         return IrValue.Unknown("Wrapping modifier can allow unbounded width")
     }
+
     /**
      * Parses padding directly from a KtCallExpression (e.g. contentPadding = PaddingValues(...)).
      */
@@ -424,8 +401,7 @@ object ComposeModifierParser {
         }
         val uniform = all ?: positional
         if (uniform != null) {
-            val bound = (uniform as? KtNameReferenceExpression)?.getReferencedName()?.let(localDeclarations::get)
-            val source = bound ?: PsiExpressionUtils.resolveLocalValInitializer(uniform) ?: uniform
+            val source = PsiExpressionUtils.resolveValue(uniform, localDeclarations)
             val constructor = PsiExpressionUtils.extractCallExpression(source)
             if (constructor != null && PsiExpressionUtils.extractIdentifierName(constructor) == "PaddingValues") {
                 return parsePadding(constructor, localDeclarations, dimensionTokens, visited + call)
@@ -512,67 +488,41 @@ object ComposeModifierParser {
     }
 
     /**
-     * Reads `Modifier.heightIn(min = 48.dp, max = 56.dp)`, and the height part of `sizeIn` and
-     * `defaultMinSize`. The height still follows the content, so it is stored as `HUG` with the bounds
-     * the call gives. An earlier exact height wins, as in Compose: `Modifier.height(40.dp).heightIn(min = 48.dp)`
-     * stays 40dp. A bound that cannot be read, such as `heightIn(min = minHeight())`, is stored as
-     * unknown so the height is not compared.
+     * Where a call takes the bounds of one axis.
      *
-     * @param state Values collected so far from the chain.
-     * @param call The `heightIn`, `sizeIn` or `defaultMinSize` call.
-     * @param localDeclarations Local values the bounds may refer to.
-     * @param minName Name of the lower-bound argument.
-     * @param maxName Name of the upper-bound argument, or `null` when the call has none. Only
+     * @property minName Name of the lower-bound argument.
+     * @property minIndex Position of the lower bound when it is passed without a name.
+     * @property maxName Name of the upper-bound argument, or `null` when the call has none. Only
      *   `defaultMinSize(minWidth, minHeight)` has no upper bound; every supported call has a lower one.
-     * @param minIndex Position of the lower bound when it is passed without a name.
-     * @param maxIndex Position of the upper bound when it is passed without a name.
+     * @property maxIndex Position of the upper bound when it is passed without a name.
      */
-    private fun applyHeightBounds(
-        state: ModifierAccumulator,
-        call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression>,
-        minName: String = "min",
-        maxName: String? = "max",
-        minIndex: Int = 0,
-        maxIndex: Int = 1
-    ) {
-        if (state.verticalSizing != null) return
-        val min = PsiExpressionUtils.findArgumentExpression(call, minName, positionalIndex = minIndex)
-        val max = maxName?.let { PsiExpressionUtils.findArgumentExpression(call, it, positionalIndex = maxIndex) }
-        if (min == null && max == null) return
-        state.verticalSizing = IrValue.Known(SizingRule.HUG)
-        if (min != null) state.minHeight = parseSizeBound(min, localDeclarations)
-        if (max != null) state.maxHeight = parseSizeBound(max, localDeclarations)
-    }
+    private class BoundArguments(
+        val minName: String,
+        val minIndex: Int,
+        val maxName: String? = null,
+        val maxIndex: Int = 0
+    )
 
     /**
-     * Reads `Modifier.widthIn(min = 112.dp, max = 280.dp)`, and the width part of `sizeIn` and
-     * `defaultMinSize`, like [applyHeightBounds] does for the height. The width is stored as `HUG`
-     * with the bounds. An earlier exact width, such as `width(120.dp)` or `fillMaxWidth()`, wins.
+     * Reads `Modifier.heightIn(min = 48.dp, max = 56.dp)` or `widthIn(...)`, and one axis of `sizeIn` and
+     * `defaultMinSize`. The size still follows the content, so it is stored as `HUG` with the bounds
+     * the call gives. An earlier exact size wins, as in Compose: `Modifier.height(40.dp).heightIn(min = 48.dp)`
+     * stays 40dp. A bound that cannot be read, such as `heightIn(min = minHeight())`, is stored as
+     * unknown so the size is not compared.
      *
-     * @param state Values collected so far from the chain.
-     * @param call The `widthIn`, `sizeIn` or `defaultMinSize` call.
-     * @param localDeclarations Local values the bounds may refer to.
-     * @param minName Name of the lower-bound argument.
-     * @param maxName Name of the upper-bound argument, or `null` when the call has none. Only
-     *   `defaultMinSize(minWidth, minHeight)` has no upper bound; every supported call has a lower one.
-     * @param maxIndex Position of the upper bound when it is passed without a name.
+     * @param axis Size collected so far for the axis.
+     * @param call The `heightIn`, `widthIn`, `sizeIn` or `defaultMinSize` call.
+     * @param arguments Arguments holding the bounds of the axis.
+     * @param source Local values the bounds may refer to.
      */
-    private fun applyWidthBounds(
-        state: ModifierAccumulator,
-        call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression>,
-        minName: String = "min",
-        maxName: String? = "max",
-        maxIndex: Int = 1
-    ) {
-        if (state.horizontalSizing != null) return
-        val min = PsiExpressionUtils.findArgumentExpression(call, minName, positionalIndex = 0)
-        val max = maxName?.let { PsiExpressionUtils.findArgumentExpression(call, it, positionalIndex = maxIndex) }
+    private fun applyBounds(axis: AxisSize, call: KtCallExpression, arguments: BoundArguments, source: ModifierSource) {
+        if (axis.sizing != IrValue.Absent) return
+        val min = PsiExpressionUtils.findArgumentExpression(call, arguments.minName, arguments.minIndex)
+        val max = arguments.maxName?.let { PsiExpressionUtils.findArgumentExpression(call, it, arguments.maxIndex) }
         if (min == null && max == null) return
-        state.horizontalSizing = IrValue.Known(SizingRule.HUG)
-        if (min != null) state.minWidth = parseSizeBound(min, localDeclarations)
-        if (max != null) state.maxWidth = parseSizeBound(max, localDeclarations)
+        axis.sizing = IrValue.Known(SizingRule.HUG)
+        if (min != null) axis.min = parseSizeBound(min, source.locals)
+        if (max != null) axis.max = parseSizeBound(max, source.locals)
     }
 
     /**
@@ -642,10 +592,12 @@ object ComposeModifierParser {
         return SizingRule.FIXED(IrValue.Unknown("Fixed measure depends on a condition or could not be read"), candidates)
     }
 
-    private fun parseFraction(call: KtCallExpression): IrValue<Float> {
+    private fun parseFraction(call: KtCallExpression, locals: Map<String, KtExpression>): IrValue<Float> {
         val argument = PsiExpressionUtils.findArgument(call, "fraction", positionalIndex = 0)
             ?: return IrValue.Known(1f)
-        val fraction = ComposeValueParser.extractFloat(PsiExpressionUtils.resolveLocalValInitializer(argument.getArgumentExpression()))
+        val fraction = ComposeValueParser.extractFloat(
+            argument.getArgumentExpression()?.let { PsiExpressionUtils.resolveValue(it, locals) }, locals
+        )
         return if (fraction != null && fraction in 0f..1f) {
             IrValue.Known(fraction)
         } else {
@@ -656,9 +608,9 @@ object ComposeModifierParser {
     /**
      * Reads `Modifier.weight`, including the default fill flag and any values that cannot be read.
      */
-    private fun parseWeight(call: KtCallExpression): LayoutWeight {
+    private fun parseWeight(call: KtCallExpression, locals: Map<String, KtExpression>): LayoutWeight {
         val valueExpr = PsiExpressionUtils.findArgumentExpression(call, "weight", positionalIndex = 0)
-        val rawWeight = ComposeValueParser.extractFloat(PsiExpressionUtils.resolveLocalValInitializer(valueExpr))
+        val rawWeight = ComposeValueParser.extractFloat(valueExpr?.let { PsiExpressionUtils.resolveValue(it, locals) }, locals)
         val value: IrValue<Float> = when {
             rawWeight == null -> IrValue.Unknown("Weight could not be read")
             !rawWeight.isFinite() -> IrValue.Unknown("Weight is non-finite ($rawWeight)")
@@ -671,8 +623,7 @@ object ComposeModifierParser {
         val fill = if (fillArg == null) {
             true
         } else {
-            val literal = PsiExpressionUtils.resolveLocalValInitializer(fillArg.getArgumentExpression()) as? KtConstantExpression
-            literal?.text?.toBooleanStrictOrNull()
+            ComposeValueParser.resolveBoolean(fillArg.getArgumentExpression(), locals)
         }
         return LayoutWeight(value, fill.knownOrUnknown("Weight fill flag could not be read"))
     }
@@ -682,32 +633,34 @@ object ComposeModifierParser {
      */
     private fun parseBackground(
         call: KtCallExpression,
-        themeTokens: ThemeTokensMap,
-        localDeclarations: Map<String, KtExpression>,
-        material3: Material3Defaults
-    ): Pair<IrValue<BackgroundStyle>, IrValue<CornerRadius>?> {
+        source: ModifierSource
+    ): Pair<IrValue<BackgroundStyle>, IrValue<CornerRadius>> {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 0)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
 
         val brush = PsiExpressionUtils.findArgumentExpression(call, "brush") ?: colorExpr
-        val gradient = parseLinearGradient(brush, themeTokens, localDeclarations)
+        val gradient = parseLinearGradient(brush, source.themeTokens, source.locals)
         val bg = gradient ?: if (PsiExpressionUtils.findArgument(call, "brush") != null) {
             IrValue.Unknown("Brush background is unsupported")
         } else {
-            val original = extractBackgroundPaint(colorExpr, localDeclarations)
+            val original = extractBackgroundPaint(colorExpr, source.locals)
             // A colour parameter, e.g. `.background(iconBackground)` in a cell called with
             // `iconBackground = AppColors.Blue`, is read from its call-site argument.
-            val paintExpr = boundArgument(colorExpr, localDeclarations) ?: colorExpr
+            val paintExpr = boundArgument(colorExpr, source.locals) ?: colorExpr
             if (original is IrValue.Known || paintExpr !is KtDotQualifiedExpression) original
             else {
-                val known = ComposeColorParser.extractVisualColor(paintExpr, themeTokens, localDeclarations).knownValue()
+                val known = ComposeColorParser.extractVisualColor(paintExpr, source.themeTokens, source.locals).knownValue()
                 if (known?.hexValue?.knownValue() == null) original else IrValue.Known(BackgroundStyle.Solid(known))
             }
         }
-        val shapeRadius = shapeExpr?.let {
-            ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations, material3 = material3).knownOrUnknown("Shape could not be read")
-        }
-        return Pair(bg, shapeRadius)
+        return bg to parseShapeRadius(shapeExpr, source)
+    }
+
+    /** Reads the corner radius of an optional `shape` argument, or [IrValue.Absent] when the call has none. */
+    private fun parseShapeRadius(shape: KtExpression?, source: ModifierSource): IrValue<CornerRadius> {
+        if (shape == null) return IrValue.Absent
+        return ComposeValueParser.extractCornerRadius(shape, source.themeTokens, source.locals, material3 = source.material3)
+            .knownOrUnknown("Shape could not be read")
     }
 
     /**
@@ -721,9 +674,7 @@ object ComposeModifierParser {
     private fun boundArgument(expression: KtExpression?, localDeclarations: Map<String, KtExpression>): KtExpression? {
         val reference = expression?.let(KtPsiUtil::deparenthesize) as? KtNameReferenceExpression ?: return null
         if (PsiExpressionUtils.resolveSameFileDeclaration(reference) !is KtParameter) return null
-        val bound = localDeclarations[reference.getReferencedName()]
-        if (bound == null || bound == reference) return null
-        return KtPsiUtil.deparenthesize(bound) ?: bound
+        return PsiExpressionUtils.findValue(reference, localDeclarations)
     }
 
     /**
@@ -768,19 +719,14 @@ object ComposeModifierParser {
      */
     private fun parseBorder(
         call: KtCallExpression,
-        themeTokens: ThemeTokensMap,
-        localDeclarations: Map<String, KtExpression>,
-        material3: Material3Defaults
-    ): Pair<IrValue<BorderStroke>, IrValue<CornerRadius>?> {
+        source: ModifierSource
+    ): Pair<IrValue<BorderStroke>, IrValue<CornerRadius>> {
         // 1. Direct BorderStroke call or argument: border(border = BorderStroke(...))
         val borderArg = PsiExpressionUtils.findArgumentExpression(call, "border", positionalIndex = 0)
-        val directBorder = ComposeValueParser.extractBorder(borderArg, themeTokens, localDeclarations)
+        val directBorder = ComposeValueParser.extractBorder(borderArg, source.themeTokens, source.locals)
         if (directBorder != null) {
             val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 1)
-            val shapeRadius = shapeExpr?.let {
-                ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations, material3 = material3).knownOrUnknown("Shape could not be read")
-            }
-            return Pair(IrValue.Known(directBorder), shapeRadius)
+            return IrValue.Known(directBorder) to parseShapeRadius(shapeExpr, source)
         }
 
         // 2. Exploded border parameters: border(width: Dp, color: Color, shape: Shape = RectangleShape)
@@ -788,27 +734,21 @@ object ComposeModifierParser {
         val colorExpr = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 1)
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 2)
 
-        val widthDp = ComposeValueParser.extractDp(widthExpr, localDeclarations)
-        val color = ComposeColorParser.extractVisualColor(colorExpr, themeTokens, localDeclarations)
+        val widthDp = ComposeValueParser.extractDp(widthExpr, source.locals)
+        val color = ComposeColorParser.extractVisualColor(colorExpr, source.themeTokens, source.locals)
 
         val border = if (colorExpr != null) IrValue.Known(BorderStroke(widthDp, color))
         else IrValue.Unknown("Border could not be read")
-        val shapeRadius = shapeExpr?.let {
-            ComposeValueParser.extractCornerRadius(it, themeTokens, localDeclarations, material3 = material3).knownOrUnknown("Shape could not be read")
-        }
-        return Pair(border, shapeRadius)
+        return border to parseShapeRadius(shapeExpr, source)
     }
 
     /**
      * Reads the corner radius of `Modifier.clip(shape)`, e.g. `clip(MaterialTheme.shapes.large)`.
      */
-    private fun parseClip(
-        call: KtCallExpression,
-        themeTokens: ThemeTokensMap,
-        material3: Material3Defaults
-    ): IrValue<CornerRadius> {
+    private fun parseClip(call: KtCallExpression, source: ModifierSource): IrValue<CornerRadius> {
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape", positionalIndex = 0)
-        return ComposeValueParser.extractCornerRadius(shapeExpr, themeTokens, material3 = material3).knownOrUnknown("Clip shape could not be read")
+        return ComposeValueParser.extractCornerRadius(shapeExpr, source.themeTokens, source.locals, material3 = source.material3)
+            .knownOrUnknown("Clip shape could not be read")
     }
 
     /**
@@ -848,10 +788,12 @@ object ComposeModifierParser {
         localDeclarations: Map<String, KtExpression>
     ): IrValue<DimensionValue> {
         if (expr == null) return IrValue.Known(DimensionValue.Literal(0f))
-        if (PsiExpressionUtils.resolveSameFileDeclaration(expr) is KtParameter) {
+        // An unbound parameter is a runtime value. A parameter with a known call-site argument is read.
+        val value = PsiExpressionUtils.resolveValue(expr, localDeclarations)
+        if (PsiExpressionUtils.resolveSameFileDeclaration(value) is KtParameter) {
             return IrValue.Unknown("Offset comes from a runtime parameter")
         }
-        return ComposeValueParser.extractDimension(expr, localDeclarations)
+        return ComposeValueParser.extractDimension(value, localDeclarations)
             .knownOrUnknown("Offset value could not be read")
     }
 
@@ -859,10 +801,10 @@ object ComposeModifierParser {
      * Combines consecutive `.offset(...)` calls in the same modifier chain into a single [LayoutOffset].
      */
     private fun mergeOffset(
-        existing: IrValue<LayoutOffset>?,
+        existing: IrValue<LayoutOffset>,
         next: IrValue<LayoutOffset>
     ): IrValue<LayoutOffset> {
-        if (existing == null) return next
+        if (existing == IrValue.Absent) return next
         if (existing !is IrValue.Known || next !is IrValue.Known) {
             return IrValue.Unknown("Multiple offsets include a dynamic or unreadable offset")
         }
@@ -897,6 +839,6 @@ object ComposeModifierParser {
         return IrValue.Unknown("Combined offset could not be simplified")
     }
 
-    private val IrValue<SizingRule>?.fixedLiteralDp: Float?
-        get() = ((this?.knownValue() as? SizingRule.FIXED)?.measure?.knownValue() as? DimensionValue.Literal)?.dp
+    private val IrValue<SizingRule>.fixedLiteralDp: Float?
+        get() = ((this.knownValue() as? SizingRule.FIXED)?.measure?.knownValue() as? DimensionValue.Literal)?.dp
 }

@@ -71,7 +71,7 @@ internal fun contextForPairedChildren(
             parentCompose.direction.knownValue() == LayoutDirection.HORIZONTAL &&
             parentCompose.alignment.counter.knownValue() == CounterAlignment.CENTER,
         freePositionParent = FreePositionPlacement.parentFor(parentFigma, parentCompose, context.run.matchHints),
-        composeTextPlacement = soleTextPlacement(parentCompose),
+        composeTextPlacement = childTextPlacement(parentCompose),
         surfaceBounds = context.pair.loopItemSurface,
         figmaWeightCount = parentFigma.children.count { it.constraints.weight is IrValue.Known },
         isScaffold = (parentCompose as? ContainerNode)?.role == ContainerRole.SCAFFOLD
@@ -130,14 +130,20 @@ private fun designHeightOwnerId(parentFigma: ContainerNode, context: ValidationC
 }
 
 /**
- * Returns where a `Box` that holds only one text places it horizontally, e.g. CENTER for
- * `Box(contentAlignment = Alignment.Center) { Text("Title") }`, or `null` for any other container.
+ * Returns where a container places a hugging text horizontally, e.g. CENTER for
+ * `Box(contentAlignment = Alignment.Center) { Text("Title") }` or for a text in
+ * `Column(horizontalAlignment = Alignment.CenterHorizontally) { ... }`. A box must hold only that text.
+ * A column places each child on its own, so other children do not matter. Other containers give `null`.
  *
  * @param parentCompose Compose parent of the pair being scheduled.
  */
-private fun soleTextPlacement(parentCompose: LayoutNode): TextAlign? {
-    if (parentCompose !is ContainerNode || parentCompose.direction.knownValue() != LayoutDirection.STACK) return null
-    if (filterVisualComposeNodes(parentCompose.children).singleOrNull() !is TextNode) return null
-    // A `Box` keeps its horizontal placement in the counter alignment.
-    return parentCompose.alignment.counter.knownValue()?.toTextAlign()
+private fun childTextPlacement(parentCompose: LayoutNode): TextAlign? {
+    if (parentCompose !is ContainerNode) return null
+    val placesText = when (parentCompose.direction.knownValue()) {
+        LayoutDirection.STACK -> filterVisualComposeNodes(parentCompose.children).singleOrNull() is TextNode
+        LayoutDirection.VERTICAL -> true
+        else -> false
+    }
+    // Both a `Box` and a `Column` keep their horizontal placement in the counter alignment.
+    return if (placesText) parentCompose.alignment.counter.knownValue()?.toTextAlign() else null
 }

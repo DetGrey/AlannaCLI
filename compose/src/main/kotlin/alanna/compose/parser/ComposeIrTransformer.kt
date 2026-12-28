@@ -6,7 +6,6 @@ import alanna.compose.parser.CallSiteModifierApplier.unwrapTransparentWrapper
 import alanna.compose.parser.ComposableArgumentBinder.bindKnownArguments
 import alanna.compose.parser.ComposableArgumentBinder.bindLambdaSlots
 import alanna.compose.parser.ComposableArgumentBinder.bindParameterArguments
-import alanna.compose.parser.ComposableArgumentBinder.resolveBoundArgumentExpression
 import alanna.compose.parser.ComposeIrTransformer.Companion.MAX_CROSS_FILE_INLINING_DEPTH
 import alanna.compose.parser.RepeatNodeFactory.createRepeatNode
 import alanna.compose.parser.RepeatNodeFactory.extractItemsCount
@@ -36,7 +35,6 @@ import org.jetbrains.kotlin.diagnostics.PsiDiagnosticUtils
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
@@ -378,96 +376,92 @@ class ComposeIrTransformer(
     private fun parseExpression(
         expr: KtExpression,
         context: TransformContext
-    ): List<LayoutNode> {
+    ): List<LayoutNode> = when (expr) {
         // Unwrap annotations on composable calls (e.g. `@Suppress("DEPRECATION") TabRow(...)`).
-        if (expr is KtAnnotatedExpression) {
-            return expr.baseExpression?.let { parseExpression(it, context) }.orEmpty()
-        }
+        is KtAnnotatedExpression -> expr.baseExpression?.let { parseExpression(it, context) }.orEmpty()
+        is KtForExpression -> parseForLoop(expr, context)
+        is KtIfExpression -> parseIf(expr, context)
+        is KtWhenExpression -> parseWhen(expr, context)
+        is KtSafeQualifiedExpression -> parseSafeCall(expr, context)
+        // Composable function calls (direct or dot-qualified). Non-call expressions (e.g. variable
+        // assignments) do not produce layout nodes.
+        else -> PsiExpressionUtils.extractCallExpression(expr)?.let { parseCallExpression(it, context) }.orEmpty()
+    }
 
-        // Case 1: For-in collection loop (Single Template Extraction jf. FR-01)
-        if (expr is KtForExpression) {
-            val bodyNodes = when (val body = expr.body) {
-                is KtBlockExpression -> extractNodesFromBlock(body, context)
-                is KtExpression -> parseExpression(body, context)
-                else -> emptyList()
-            }
-            val location = extractSourceLocation(expr, context.filePath, context.document)
-            return createRepeatNode(bodyNodes, IrValue.Unknown("Dynamic collection size"), location)
+    /** Reads the body of `for (item in items) { ... }` as the template of a repeat (Single Template Extraction, FR-01). */
+    private fun parseForLoop(expr: KtForExpression, context: TransformContext): List<LayoutNode> {
+        val bodyNodes = when (val body = expr.body) {
+            is KtBlockExpression -> extractNodesFromBlock(body, context)
+            is KtExpression -> parseExpression(body, context)
+            else -> emptyList()
         }
+        val location = extractSourceLocation(expr, context.filePath, context.document)
+        return createRepeatNode(bodyNodes, IrValue.Unknown("Dynamic collection size"), location)
+    }
 
-        // Case 2: Conditional branching via an if expression.
-        if (expr is KtIfExpression) {
-            val condition = StaticValues.resolveCondition(expr.condition, context)
-            if (condition != null) {
-                val branch = if (condition) expr.then else expr.`else`
-                return branch?.let { parseBranchExpression(it, context) }.orEmpty()
-            }
-            val thenNodes = expr.then?.let { parseBranchExpression(it, context) }.orEmpty()
-            val (thenIsLoading, elseIsLoading) = classifyIfLoadingBranches(expr.condition)
-            // Without else, one node is optional and multiple nodes share a choice with an empty alternative.
-            val elseExpr = expr.`else` ?: return wrapInConditionalNodes(expr, thenNodes, context, isLoading = thenIsLoading)
-            // With else, preserve both mutually exclusive alternatives, including an empty branch.
-            return createChoiceFromBranches(
-                expr,
-                listOf(
-                    ChoiceBranch(thenNodes, isLoading = thenIsLoading),
-                    ChoiceBranch(parseBranchExpression(elseExpr, context), isLoading = elseIsLoading)
-                ),
-                context
+    /**
+     * Reads an `if` expression as the branch that runs, when the code proves it, or as a choice between
+     * its branches. Without `else`, one node is optional and several share a choice with an empty alternative.
+     */
+    private fun parseIf(expr: KtIfExpression, context: TransformContext): List<LayoutNode> {
+        val condition = StaticValues.resolveCondition(expr.condition, context)
+        if (condition != null) {
+            val branch = if (condition) expr.then else expr.`else`
+            return branch?.let { parseBranchExpression(it, context) }.orEmpty()
+        }
+        val thenNodes = expr.then?.let { parseBranchExpression(it, context) }.orEmpty()
+        val (thenIsLoading, elseIsLoading) = classifyIfLoadingBranches(expr.condition)
+        val elseExpr = expr.`else` ?: return wrapInConditionalNodes(expr, thenNodes, context, isLoading = thenIsLoading)
+        // With else, preserve both mutually exclusive alternatives, including an empty branch.
+        return createChoiceFromBranches(
+            expr,
+            listOf(
+                ChoiceBranch(thenNodes, isLoading = thenIsLoading),
+                ChoiceBranch(parseBranchExpression(elseExpr, context), isLoading = elseIsLoading)
+            ),
+            context
+        )
+    }
+
+    /**
+     * Reads a `when` expression as the entry that runs, when the code proves it, or as a choice with one
+     * branch per entry, including entries that emit no UI.
+     */
+    private fun parseWhen(expr: KtWhenExpression, context: TransformContext): List<LayoutNode> {
+        val selected = selectKnownWhenEntry(expr, context)
+        if (selected != null) return selected.expression?.let { parseBranchExpression(it, context) }.orEmpty()
+        val branches = expr.entries.map { entry ->
+            ChoiceBranch(
+                nodes = entry.expression?.let { parseBranchExpression(it, context) }.orEmpty(),
+                isLoading = entry.conditions.any(::isLoadingWhenCondition)
             )
         }
+        // Without else, the choice may be absent when no entry matches.
+        return createChoiceFromBranches(expr, branches, context, isOptional = expr.elseExpression == null)
+    }
 
-        // Case 3: Preserve each when entry as a separate choice branch, including entries that emit no UI.
-        if (expr is KtWhenExpression) {
-            val selected = selectKnownWhenEntry(expr, context)
-            if (selected != null) return selected.expression?.let { parseBranchExpression(it, context) }.orEmpty()
-            val branches = expr.entries.map { entry ->
-                ChoiceBranch(
-                    nodes = entry.expression?.let { parseBranchExpression(it, context) }.orEmpty(),
-                    isLoading = entry.conditions.any(::isLoadingWhenCondition)
-                )
-            }
-            // Without else, the choice may be absent when no entry matches.
-            return createChoiceFromBranches(expr, branches, context, isOptional = expr.elseExpression == null)
+    /**
+     * Reads a safe call that emits UI: `value?.let { ... }`, a nullable composable slot such as
+     * `subtitle?.invoke()`, or a loop such as `items?.forEach { ... }`. Other selectors emit nothing.
+     */
+    private fun parseSafeCall(expr: KtSafeQualifiedExpression, context: TransformContext): List<LayoutNode> {
+        if (StaticValues.resolve(expr.receiverExpression, context) == JsonNull) return emptyList()
+        val call = expr.selectorExpression as? KtCallExpression ?: return emptyList()
+        val selectorName = PsiExpressionUtils.extractIdentifierName(call)
+        if (selectorName == "invoke") {
+            val receiverName = (expr.receiverExpression as? KtNameReferenceExpression)?.getReferencedName()
+            val slot = context.lambdaSlots[receiverName] ?: return emptyList()
+            return wrapInConditionalNodes(expr, evaluateLambdaSlot(slot), slot.callerContext)
         }
-
-        // Case 4: Safe-call `let` or nullable composable slot invocation (e.g. `subtitle?.invoke()`).
-        if (expr is KtSafeQualifiedExpression) {
-            if (StaticValues.resolve(expr.receiverExpression, context) == JsonNull) return emptyList()
-            val call = expr.selectorExpression as? KtCallExpression ?: return emptyList()
-            val selectorName = PsiExpressionUtils.extractIdentifierName(call)
-            if (selectorName == "invoke") {
-                val receiverName = (expr.receiverExpression as? KtNameReferenceExpression)?.getReferencedName()
-                val slot = if (receiverName != null) context.lambdaSlots[receiverName] else null
-                if (slot != null) {
-                    return wrapInConditionalNodes(expr, evaluateLambdaSlot(slot), slot.callerContext)
-                }
-                return emptyList()
-            }
-            // Safe-call loops (e.g. `items?.forEach { ... }`) produce an optional RepeatNode.
-            if (selectorName in SAFE_LOOP_CALLEE_NAMES) {
-                val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
-                val location = extractSourceLocation(call, context.filePath, context.document)
-                return createRepeatNode(
-                    nodes = extractNodesFromBlock(body, context),
-                    count = IrValue.Unknown("Dynamic collection size"),
-                    location = location
-                ).map { it.markOptional() }
-            }
-            // Other safe-call selectors are outside the supported UI pattern.
-            if (selectorName != "let") return emptyList()
-            val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
-            return wrapInConditionalNodes(expr, extractNodesFromBlock(body, context), context)
-        }
-
-        // Case 5: Composable function calls (direct or dot-qualified)
-        val call = PsiExpressionUtils.extractCallExpression(expr)
-        if (call != null) {
-            return parseCallExpression(call, context)
-        }
-
-        // Non-call expressions (e.g. variable assignments) do not produce layout nodes
-        return emptyList()
+        val isLoop = selectorName in SAFE_LOOP_CALLEE_NAMES
+        // Other safe-call selectors are outside the supported UI pattern.
+        if (!isLoop && selectorName != "let") return emptyList()
+        val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
+        val nodes = extractNodesFromBlock(body, context)
+        if (!isLoop) return wrapInConditionalNodes(expr, nodes, context)
+        // Safe-call loops (e.g. `items?.forEach { ... }`) produce an optional RepeatNode.
+        val location = extractSourceLocation(call, context.filePath, context.document)
+        return createRepeatNode(nodes, IrValue.Unknown("Dynamic collection size"), location).map { it.markOptional() }
     }
 
     /**
@@ -602,8 +596,7 @@ class ComposeIrTransformer(
     /** Reads a fixed Boolean for AnimatedVisibility; runtime values leave both states possible. */
     private fun resolveAnimationVisibility(call: KtCallExpression, context: TransformContext): Boolean? {
         val visible = PsiExpressionUtils.findArgumentExpression(call, "visible", positionalIndex = 0) ?: return null
-        val resolved = resolveBoundArgumentExpression(visible, context.effectiveDeclarations) as? KtConstantExpression
-        return resolved?.text?.toBooleanStrictOrNull()
+        return ComposeValueParser.resolveBoolean(visible, context.effectiveDeclarations)
     }
 
     /**
@@ -792,7 +785,7 @@ class ComposeIrTransformer(
 
                 // Keep unknown wrappers when they carry visual styling, weight, or concrete dp/token padding.
                 // Unstyled wrappers with only unresolved runtime padding (e.g. Scaffold innerPadding) unwrap transparently.
-                return if (hasVisualStyling(modifierValues) || modifierValues.hasConcretePadding || modifierValues.weight != null) {
+                return if (hasVisualStyling(modifierValues) || modifierValues.hasConcretePadding || modifierValues.weight != IrValue.Absent) {
                     val container = ContainerNode(
                         direction = IrValue.Known(LayoutDirection.STACK),
                         name = calleeName,

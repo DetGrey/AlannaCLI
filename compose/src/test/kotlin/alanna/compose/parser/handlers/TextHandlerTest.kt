@@ -240,18 +240,6 @@ class TextHandlerTest {
         assertEquals(expectedSp.knownOrUnknown("Font size could not be read"), text.fontSizeSp)
     }
 
-    /**
-     * Checks that the handler returns empty list when callee is not Text.
-     */
-    @Test
-    fun `returns empty list when callee is not Text`(
-        psi: PsiTestEnvironment
-    ) {
-        val call = psi.parseCall("Button {}")
-        val nodes = handler.handle(call, dummyLocation, context())
-        assertTrue(nodes.isEmpty())
-    }
-
     private fun extractText(callCode: String, psi: PsiTestEnvironment): TextNode {
         val nodes = handler.handle(psi.parseCall(callCode), dummyLocation, context())
         return assertIs<TextNode>(nodes.single())

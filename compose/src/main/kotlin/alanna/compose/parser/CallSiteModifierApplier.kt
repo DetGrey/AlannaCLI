@@ -11,6 +11,7 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
+import alanna.core.ir.orElse
 
 /**
  * Applies the modifiers written at a call site, such as `Modifier.padding(8.dp).weight(1f)`, to the
@@ -48,9 +49,9 @@ internal object CallSiteModifierApplier {
      * @return `true` if background, border, or corner radius is present.
      */
     internal fun hasVisualStyling(modifierValues: ModifierValues): Boolean =
-        modifierValues.background != null ||
-            modifierValues.border != null ||
-            modifierValues.cornerRadius != null
+        modifierValues.background != IrValue.Absent ||
+            modifierValues.border != IrValue.Absent ||
+            modifierValues.cornerRadius != IrValue.Absent
 
     /**
      * Transparently unwraps [children] from an animation or logical wrapper while preserving layout semantics:
@@ -141,7 +142,7 @@ internal object CallSiteModifierApplier {
         location: SourceLocation
     ): ContainerNode {
         // The parent lays out the padding wrapper, so it carries the weight and self-alignment for the child.
-        val weight = modifiers.weight?.let { IrValue.Known(it) } ?: child.constraints.weight
+        val weight = modifiers.weight.orElse(child.constraints.weight)
         val selfAligned = modifiers.hasSelfAlignment || child.constraints.hasSelfAlignment
         val innerNode = modifiers.copy(padding = PaddingValues(), margin = PaddingValues(), hasSelfAlignment = false)
             .applyTo(child, keepWeight = false)

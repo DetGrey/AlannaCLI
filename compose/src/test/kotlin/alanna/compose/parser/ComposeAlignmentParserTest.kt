@@ -45,7 +45,7 @@ class ComposeAlignmentParserTest {
             "Column(horizontalAlignment = $alignmentConstant) {}"
         )
 
-        val result = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment")
+        val result = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment", declarations = emptyMap())
 
         val expected = expectedAlignment?.let { IrValue.Known(it) }
             ?: IrValue.Unknown("Unknown horizontalAlignment counter alignment")
@@ -78,7 +78,7 @@ class ComposeAlignmentParserTest {
             "Box(contentAlignment = $alignmentConstant) {}"
         )
 
-        val alignment = ComposeAlignmentParser.parseBoxContentAlignment(call)
+        val alignment = ComposeAlignmentParser.parseBoxContentAlignment(call, declarations = emptyMap())
 
         val expPrimary = expectedPrimary?.let { IrValue.Known(it) }
             ?: IrValue.Unknown("Unknown Box primary alignment")
@@ -100,7 +100,7 @@ class ComposeAlignmentParserTest {
             "Column {}"
         )
 
-        val result = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment")
+        val result = ComposeAlignmentParser.parseCounterAlignment(call, "horizontalAlignment", declarations = emptyMap())
 
         assertEquals(IrValue.Known(CounterAlignment.START), result)
     }

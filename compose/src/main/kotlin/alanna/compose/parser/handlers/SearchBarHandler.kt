@@ -1,5 +1,6 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.ComposeValueParser
 import alanna.compose.parser.PsiExpressionUtils
 import alanna.compose.parser.TransformContext
 import alanna.core.ir.Alignment
@@ -67,25 +68,9 @@ class SearchBarHandler : ComposableCallHandler {
         val trailing = HandlerExtractionUtils.extractSlot(call, "trailingIcon", context)
         val placeholder = HandlerExtractionUtils.extractSlot(call, "placeholder", context)
         val textContent = placeholder.ifEmpty {
-            extractStaticQueryText(call, location)
+            extractStaticQueryText(call, location, context)
         }
-        return ContainerNode(
-            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-            spacing = IrValue.Unknown(SEARCH_BAR_SPACING_REASON),
-            padding = IrValue.Unknown(SEARCH_BAR_PADDING_REASON),
-            alignment = Alignment(
-                primary = IrValue.Known(PrimaryAlignment.START),
-                counter = IrValue.Known(CounterAlignment.CENTER)
-            ),
-            children = leading + textContent + trailing,
-            constraints = SizingConstraints(
-                horizontal = IrValue.Known(SizingRule.FILL()),
-                vertical = IrValue.Known(SizingRule.FIXED(context.material3.searchBar.inputFieldHeightDp))
-            ),
-            style = defaultSearchBarStyle(call, context),
-            sourceLocation = location,
-            name = "InputField"
-        )
+        return collapsedBar("InputField", leading + textContent + trailing, call, location, context)
     }
 
     /**
@@ -100,7 +85,8 @@ class SearchBarHandler : ComposableCallHandler {
         context: TransformContext
     ): ContainerNode {
         val inputFieldNodes = HandlerExtractionUtils.extractSlot(call, "inputField", context)
-        val isExpanded = PsiExpressionUtils.findArgumentExpression(call, "expanded")?.text == "true"
+        val expanded = PsiExpressionUtils.findArgumentExpression(call, "expanded")
+        val isExpanded = ComposeValueParser.resolveBoolean(expanded, context.effectiveDeclarations) == true
         val resultsContent = if (isExpanded) HandlerExtractionUtils.extractChildren(call, context) else emptyList()
 
         if (resultsContent.isEmpty()) {
@@ -112,23 +98,7 @@ class SearchBarHandler : ComposableCallHandler {
                     style = defaultSearchBarStyle(call, context)
                 )
             }
-            return ContainerNode(
-                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                spacing = IrValue.Unknown(SEARCH_BAR_SPACING_REASON),
-                padding = IrValue.Unknown(SEARCH_BAR_PADDING_REASON),
-                alignment = Alignment(
-                    primary = IrValue.Known(PrimaryAlignment.START),
-                    counter = IrValue.Known(CounterAlignment.CENTER)
-                ),
-                children = inputFieldNodes,
-                constraints = SizingConstraints(
-                    horizontal = IrValue.Known(SizingRule.FILL()),
-                    vertical = IrValue.Known(SizingRule.FIXED(context.material3.searchBar.inputFieldHeightDp))
-                ),
-                style = defaultSearchBarStyle(call, context),
-                sourceLocation = location,
-                name = calleeName
-            )
+            return collapsedBar(calleeName, inputFieldNodes, call, location, context)
         }
 
         return ContainerNode(
@@ -140,6 +110,31 @@ class SearchBarHandler : ComposableCallHandler {
             name = calleeName
         )
     }
+
+    /** Builds the full-width bar with Material 3's height that holds a search field's icons and text. */
+    private fun collapsedBar(
+        name: String,
+        children: List<LayoutNode>,
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): ContainerNode = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        spacing = IrValue.Unknown(SEARCH_BAR_SPACING_REASON),
+        padding = IrValue.Unknown(SEARCH_BAR_PADDING_REASON),
+        alignment = Alignment(
+            primary = IrValue.Known(PrimaryAlignment.START),
+            counter = IrValue.Known(CounterAlignment.CENTER)
+        ),
+        children = children,
+        constraints = SizingConstraints(
+            horizontal = IrValue.Known(SizingRule.FILL()),
+            vertical = IrValue.Known(SizingRule.FIXED(context.material3.searchBar.inputFieldHeightDp))
+        ),
+        style = defaultSearchBarStyle(call, context),
+        sourceLocation = location,
+        name = name
+    )
 
     /**
      * Reads `ExpandedFullScreenSearchBar` as an optional overlay so closed search screens skip it.
@@ -165,9 +160,9 @@ class SearchBarHandler : ComposableCallHandler {
         )
     }
 
-    private fun extractStaticQueryText(call: KtCallExpression, location: SourceLocation): List<LayoutNode> {
+    private fun extractStaticQueryText(call: KtCallExpression, location: SourceLocation, context: TransformContext): List<LayoutNode> {
         val queryExpr = PsiExpressionUtils.findArgumentExpression(call, "query") ?: return emptyList()
-        val literal = PsiExpressionUtils.extractStringLiteral(queryExpr)
+        val literal = PsiExpressionUtils.extractStringLiteral(queryExpr, context.effectiveDeclarations)
         if (literal.isNullOrEmpty()) return emptyList()
         return listOf(
             TextNode(

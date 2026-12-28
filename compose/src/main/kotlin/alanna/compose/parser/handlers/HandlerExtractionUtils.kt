@@ -18,7 +18,6 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
-import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -147,33 +146,23 @@ object HandlerExtractionUtils {
      * (e.g. `LazyColumn(contentPadding = PaddingValues(...))` or `Button(contentPadding = ...)`).
      *
      * @param call The composable call expression.
-     * @param localDeclarations Map of resolved local variable declarations in scope.
+     * @param context Active transformation context, read for the values visible at the call.
      * @param positionalIndex Optional 0-based positional fallback index for the parameter.
      * @return Resolved [IrValue] containing [PaddingValues], or [IrValue.Absent] if omitted.
      */
     fun extractContentPadding(
         call: KtCallExpression,
-        localDeclarations: Map<String, KtExpression> = emptyMap(),
+        context: TransformContext,
         positionalIndex: Int? = null
     ): IrValue<PaddingValues> {
-        // 1. Locate the 'contentPadding' argument expression on the composable call
-        val argExpr = PsiExpressionUtils.findArgumentExpression(call, "contentPadding", positionalIndex)
+        val argument = PsiExpressionUtils.findArgumentExpression(call, "contentPadding", positionalIndex)
             ?: return IrValue.Absent
 
-        // 2. Direct inline call: contentPadding = PaddingValues(...)
-        val callExpr = PsiExpressionUtils.extractCallExpression(argExpr)
-        if (callExpr != null && PsiExpressionUtils.extractIdentifierName(callExpr) == "PaddingValues") {
-            return IrValue.Known(ComposeModifierParser.parsePadding(callExpr, localDeclarations))
-        }
-
-        // 3. Local variable reference: contentPadding = myPaddingValues
-        val name = PsiExpressionUtils.extractIdentifierName(argExpr)
-        if (name != null && localDeclarations.containsKey(name)) {
-            val resolved = localDeclarations[name]
-            val resolvedCall = PsiExpressionUtils.extractCallExpression(resolved)
-            if (resolvedCall != null && PsiExpressionUtils.extractIdentifierName(resolvedCall) == "PaddingValues") {
-                return IrValue.Known(ComposeModifierParser.parsePadding(resolvedCall, localDeclarations))
-            }
+        // `contentPadding = PaddingValues(...)`, or a name that stands for such a call.
+        val declarations = context.effectiveDeclarations
+        val padding = PsiExpressionUtils.extractCallExpression(PsiExpressionUtils.resolveValue(argument, declarations))
+        if (padding != null && PsiExpressionUtils.extractIdentifierName(padding) == "PaddingValues") {
+            return IrValue.Known(ComposeModifierParser.parsePadding(padding, declarations))
         }
 
         // A forwarded or calculated inset can depend on the runtime layout.
@@ -198,7 +187,8 @@ object HandlerExtractionUtils {
     ): IrValue<CornerRadius> {
         val shapeExpr = PsiExpressionUtils.findArgumentExpression(call, "shape")
         return if (shapeExpr != null) {
-            ComposeValueParser.extractCornerRadius(shapeExpr, context.themeTokens, material3 = context.material3)
+            ComposeValueParser
+                .extractCornerRadius(shapeExpr, context.themeTokens, context.effectiveDeclarations, material3 = context.material3)
                 .knownOrUnknown("Shape could not be read")
         } else if (defaultRadius != null) {
             IrValue.Known(defaultRadius)
@@ -211,18 +201,20 @@ object HandlerExtractionUtils {
      * Resolves the `border` parameter of a composable call into a [BorderStroke] [IrValue].
      *
      * @param call The composable call expression.
+     * @param context Active transformation context, read for the theme tokens and the values visible at the call.
      * @param defaultBorder Default border stroke when the parameter is omitted.
      * @return [IrValue] holding the resolved [BorderStroke], or [IrValue.Absent] if omitted or null.
      */
     fun extractBorder(
         call: KtCallExpression,
-        defaultBorder: IrValue<BorderStroke> = IrValue.Absent,
-        themeTokens: ThemeTokensMap = ThemeTokensMap(),
-        localDeclarations: Map<String, KtExpression> = emptyMap()
+        context: TransformContext,
+        defaultBorder: IrValue<BorderStroke> = IrValue.Absent
     ): IrValue<BorderStroke> {
-        val borderExpr = PsiExpressionUtils.findArgumentExpression(call, "border") ?: return defaultBorder
+        val declarations = context.effectiveDeclarations
+        val argument = PsiExpressionUtils.findArgumentExpression(call, "border") ?: return defaultBorder
+        val borderExpr = PsiExpressionUtils.resolveValue(argument, declarations)
         if (borderExpr.text == "null") return IrValue.Absent
-        return ComposeValueParser.extractBorder(borderExpr, themeTokens, localDeclarations)
+        return ComposeValueParser.extractBorder(borderExpr, context.themeTokens, declarations)
             .knownOrUnknown("Border could not be read")
     }
 
@@ -231,20 +223,20 @@ object HandlerExtractionUtils {
      * or `CardDefaults.cardColors(containerColor = ...)`).
      *
      * @param call The composable call expression.
+     * @param context Active transformation context, read for the values visible at the call.
      * @param defaultReason Fallback reason for [IrValue.Unknown] when omitted or unparseable.
      * @param allowedFactoryCalls Optional whitelist of factory function names allowed for the colors call.
-     * @param localDeclarations In-scope local variable declarations.
      * @return [IrValue] holding the resolved [BackgroundStyle].
      */
     fun extractContainerColor(
         call: KtCallExpression,
+        context: TransformContext,
         defaultReason: String,
-        allowedFactoryCalls: Set<String>? = null,
-        localDeclarations: Map<String, KtExpression> = emptyMap()
+        allowedFactoryCalls: Set<String>? = null
     ): IrValue<BackgroundStyle> {
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
             ?: return IrValue.Unknown(defaultReason)
-        val colorsCall = PsiExpressionUtils.extractCallExpression(colorsExpr)
+        val colorsCall = PsiExpressionUtils.extractCallExpression(PsiExpressionUtils.resolveValue(colorsExpr, context.effectiveDeclarations))
         if (colorsCall != null) {
             val calleeName = PsiExpressionUtils.extractIdentifierName(colorsCall)
             if (allowedFactoryCalls != null && calleeName !in allowedFactoryCalls) {
@@ -252,7 +244,7 @@ object HandlerExtractionUtils {
             }
             val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "containerColor", positionalIndex = 0)
             if (containerColorExpr != null) {
-                return extractBackgroundPaint(containerColorExpr, localDeclarations)
+                return extractBackgroundPaint(containerColorExpr, context.effectiveDeclarations)
             }
         }
         return IrValue.Unknown(defaultReason)

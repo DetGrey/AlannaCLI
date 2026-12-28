@@ -42,7 +42,6 @@ class BadgeHandler : ComposableCallHandler {
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
-        if (calleeName !in supportedCallees) return emptyList()
 
         return if (calleeName == "BadgedBox") {
             handleBadgedBox(call, location, context)

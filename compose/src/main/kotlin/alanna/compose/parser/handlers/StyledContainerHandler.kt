@@ -41,7 +41,6 @@ class StyledContainerHandler : ComposableCallHandler {
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
-        if (calleeName !in supportedCallees) return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
         val children = HandlerExtractionUtils.extractChildren(call, context)
@@ -76,9 +75,8 @@ class StyledContainerHandler : ComposableCallHandler {
         }
         val border = HandlerExtractionUtils.extractBorder(
             call = call,
-            defaultBorder = defaultBorder,
-            themeTokens = context.themeTokens,
-            localDeclarations = context.effectiveDeclarations
+            context = context,
+            defaultBorder = defaultBorder
         )
 
         val background = extractBackground(call, calleeName, context)
@@ -87,7 +85,7 @@ class StyledContainerHandler : ComposableCallHandler {
             background = background,
             cornerRadius = cornerRadius,
             border = border,
-            elevationDp = extractElevation(call, calleeName)
+            elevationDp = extractElevation(call, calleeName, context)
         )
     }
 
@@ -112,20 +110,20 @@ class StyledContainerHandler : ComposableCallHandler {
 
         return HandlerExtractionUtils.extractContainerColor(
             call = call,
+            context = context,
             defaultReason = "Card color comes from the component",
-            allowedFactoryCalls = setOf("cardColors", "elevatedCardColors", "outlinedCardColors"),
-            localDeclarations = context.effectiveDeclarations
+            allowedFactoryCalls = setOf("cardColors", "elevatedCardColors", "outlinedCardColors")
         )
     }
 
     /**
      * Extracts the geometric shadow elevation. A card's elevation can depend on its state.
      */
-    private fun extractElevation(call: KtCallExpression, calleeName: String): IrValue<Float> {
+    private fun extractElevation(call: KtCallExpression, calleeName: String, context: TransformContext): IrValue<Float> {
         if (calleeName == "Surface") {
             val argument = PsiExpressionUtils.findArgument(call, "shadowElevation")
                 ?: return IrValue.Known(0f)
-            return ComposeValueParser.extractDp(argument.getArgumentExpression())
+            return ComposeValueParser.extractDp(argument.getArgumentExpression(), context.effectiveDeclarations)
         }
         return IrValue.Unknown("Card elevation comes from component state")
     }

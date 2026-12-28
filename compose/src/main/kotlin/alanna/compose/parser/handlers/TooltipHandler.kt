@@ -71,7 +71,7 @@ class TooltipHandler : ComposableCallHandler {
         val background = if (PsiExpressionUtils.findArgument(call, "colors") == null) {
             IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(tooltipDefaults.richContainerColor)))
         } else {
-            HandlerExtractionUtils.extractContainerColor(call, "RichTooltip color could not be read")
+            HandlerExtractionUtils.extractContainerColor(call, context, "RichTooltip color could not be read")
         }
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),

@@ -19,7 +19,6 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 
@@ -54,7 +53,6 @@ class LazyListHandler : ComposableCallHandler {
         context: TransformContext
     ): List<LayoutNode> {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
-        if (calleeName !in supportedCallees) return emptyList()
         if (calleeName in CAROUSEL_CALLEES) {
             return listOf(parseCarousel(calleeName, call, location, context))
         }
@@ -82,21 +80,21 @@ class LazyListHandler : ComposableCallHandler {
             IrValue.Absent
         } else {
             val alignmentArg = if (isVertical) "horizontalAlignment" else "verticalAlignment"
-            ComposeAlignmentParser.parseCounterAlignment(call, alignmentArg, positionalIndex = 5)
+            ComposeAlignmentParser.parseCounterAlignment(call, alignmentArg, positionalIndex = 5, declarations = context.effectiveDeclarations)
         }
 
         // reverseLayout only changes the default. A written arrangement always takes precedence.
         val primary = if (explicitArrangement != null) {
             arrangement.alignment
         } else {
-            defaultPrimaryAlignment(call, positionalIndex = if (isGrid) null else 3)
+            defaultPrimaryAlignment(call, context, positionalIndex = if (isGrid) null else 3)
         }
         val alignment = Alignment(primary = primary, counter = counterAlignment)
 
         val children = extractLazyChildren(call, context)
         val contentPadding = HandlerExtractionUtils.extractContentPadding(
             call,
-            context.effectiveDeclarations,
+            context,
             positionalIndex = if (isGrid) null else 2
         )
 
@@ -154,15 +152,15 @@ class LazyListHandler : ComposableCallHandler {
      */
     private fun defaultPrimaryAlignment(
         call: KtCallExpression,
+        context: TransformContext,
         positionalIndex: Int?
     ): IrValue<PrimaryAlignment> {
         val reverse = PsiExpressionUtils.findArgument(call, "reverseLayout", positionalIndex = positionalIndex)
             ?: return IrValue.Known(PrimaryAlignment.START)
-        val value = PsiExpressionUtils.resolveLocalValInitializer(reverse.getArgumentExpression()) as? KtConstantExpression
-        return when (value?.text) {
-            "true" -> IrValue.Known(PrimaryAlignment.END)
-            "false" -> IrValue.Known(PrimaryAlignment.START)
-            else -> IrValue.Unknown("reverseLayout value could not be read")
+        return when (ComposeValueParser.resolveBoolean(reverse.getArgumentExpression(), context.effectiveDeclarations)) {
+            true -> IrValue.Known(PrimaryAlignment.END)
+            false -> IrValue.Known(PrimaryAlignment.START)
+            null -> IrValue.Unknown("reverseLayout value could not be read")
         }
     }
 
@@ -205,7 +203,7 @@ class LazyListHandler : ComposableCallHandler {
             val dp = ComposeValueParser.extractDp(spacingArg.getArgumentExpression(), context.effectiveDeclarations).knownValue()
             dp?.let { IrValue.Known(Spacing.Uniform(it)) } ?: IrValue.Unknown("Carousel itemSpacing could not be read")
         }
-        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations)
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context)
         val itemNodes = HandlerExtractionUtils.extractChildren(call, context)
         val children = if (itemNodes.isEmpty()) {
             emptyList()

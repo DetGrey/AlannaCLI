@@ -1,0 +1,44 @@
+type | value | body
+Shape | RoundedCornerShape(8.dp) | Box(Modifier.size(40.dp).clip(value)) { Text("Title") }
+Float | 2f | Box(Modifier.weight(value)) { Text("Title") }
+Boolean | false | Box(Modifier.weight(1f, fill = value)) { Text("Title") }
+Float | 0.5f | Box(Modifier.fillMaxWidth(value)) { Text("Title") }
+Float | 2f | Box(Modifier.width(40.dp).aspectRatio(value)) { Text("Title") }
+Shape | RoundedCornerShape(9.dp) | Card(shape = value) { Text("Title") }
+Shape | RoundedCornerShape(9.dp) | Button({}, shape = value) { Text("Title") }
+Dp | 9.dp | Box(Modifier.background(Color.Red, RoundedCornerShape(value))) { Text("Title") }
+BorderStroke | BorderStroke(1.dp, Color.Red) | Card(border = value) { Text("Title") }
+BorderStroke | BorderStroke(1.dp, Color.Red) | Button({}, border = value) { Text("Title") }
+Dp | 2.dp | Button({}, border = BorderStroke(value, Color.Red)) { Text("Title") }
+Color | Color.Red | Card(colors = CardDefaults.cardColors(containerColor = value)) { Text("Title") }
+Color | Color.Red | ListItem({ Text("Title") }, colors = ListItemDefaults.colors(containerColor = value))
+Color | Color.Red | Button({}, colors = ButtonDefaults.buttonColors(containerColor = value)) { Text("Title") }
+Color | Color.Red | Surface(color = value) { Text("Title") }
+Dp | 6.dp | Surface(shadowElevation = value) { Text("Title") }
+Alignment.Horizontal | Alignment.End | Column(horizontalAlignment = value) { Text("Title") }
+Alignment | Alignment.BottomEnd | Box(contentAlignment = value) { Text("Title") }
+Arrangement.Horizontal | Arrangement.SpaceBetween | Row(horizontalArrangement = value) { Text("Title") }
+Arrangement.Vertical | Arrangement.spacedBy(7.dp) | Column(verticalArrangement = value) { Text("Title") }
+Dp | 7.dp | Column(verticalArrangement = Arrangement.spacedBy(value)) { Text("Title") }
+PaddingValues | PaddingValues(7.dp) | Button({}, contentPadding = value) { Text("Title") }
+Int | 2 | Text("Title", maxLines = value)
+TextAlign | TextAlign.End | Text("Title", textAlign = value)
+FontWeight | FontWeight.Bold | Text("Title", fontWeight = value)
+TextUnit | 18.sp | Text("Title", fontSize = value)
+TextUnit | 18.sp | Text("Title", fontSize = 12.sp, lineHeight = value)
+Color | Color.Red | Text("Title", color = value)
+Color | Color.Red | Icon(Icons.Default.Add, null, tint = value)
+Float | 0.5f | Text("Title", color = Color.Red.copy(alpha = value))
+Dp | 3.dp | HorizontalDivider(thickness = value)
+String | "Hello" | OutlinedTextField(value, {})
+Int | 3 | FlowRow(maxItemsInEachRow = value) { Text("Title") }
+TextOverflow | TextOverflow.Ellipsis | Text("Title", overflow = value)
+Float | 18f | Text("Title", lineHeight = (value).sp)
+Int | 550 | Text("Title", fontWeight = FontWeight(value))
+Boolean | false | FilterChip(onClick = {}, label = { Text("Title") }, selected = value)
+Boolean | false | OutlinedIconToggleButton(onCheckedChange = {}, checked = value) { Text("Title") }
+Dp | 5.dp | Box(Modifier.offset(value)) { Text("Title") }
+Boolean | true | LazyColumn(reverseLayout = value) { item { Text("Title") } }
+Boolean | false | Box(Modifier.wrapContentWidth(unbounded = value)) { Text("Title") }
+PaddingValues | PaddingValues(7.dp) | Box(Modifier.padding(value)) { Text("Title") }
+Shape | RoundedCornerShape(9.dp) | Snackbar(shape = value) { Text("Title") }

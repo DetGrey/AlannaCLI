@@ -97,7 +97,7 @@ class ListRowHandler : ComposableCallHandler {
         val background = if (PsiExpressionUtils.findArgument(call, "colors") == null) {
             IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(listItemDefaults.containerColor)))
         } else {
-            HandlerExtractionUtils.extractContainerColor(call, "ListItem color could not be read")
+            HandlerExtractionUtils.extractContainerColor(call, context, "ListItem color could not be read")
         }
 
         val item = ContainerNode(
@@ -202,7 +202,7 @@ class ListRowHandler : ComposableCallHandler {
         val text = HandlerExtractionUtils.extractSlot(call, "text", context, positionalIndex = 0)
             .map(HandlerExtractionUtils::fillFreeWidth)
         val trailing = HandlerExtractionUtils.extractSlot(call, "trailingIcon", context, positionalIndex = 4)
-        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context.effectiveDeclarations, positionalIndex = 7)
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context, positionalIndex = 7)
         val padding = if (contentPadding == IrValue.Absent) {
             IrValue.Known(PaddingValues(startDp = menuItemDefaults.sidePaddingDp, endDp = menuItemDefaults.sidePaddingDp))
         } else {

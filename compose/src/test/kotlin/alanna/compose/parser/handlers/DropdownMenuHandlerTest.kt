@@ -134,20 +134,6 @@ class DropdownMenuHandlerTest {
     }
 
     /**
-     * Verifies that unsupported callee names return an empty list without throwing.
-     */
-    @Test
-    fun `returns empty list for unsupported callee`(
-        psi: PsiTestEnvironment
-    ) {
-        val call = psi.parseCall("Box {}")
-
-        val nodes = handler.handle(call, dummyLocation, emptyContext())
-
-        assertTrue(nodes.isEmpty())
-    }
-
-    /**
      * Creates a context with no composables in scope and an optional block extractor.
      */
     private fun emptyContext(

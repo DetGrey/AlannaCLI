@@ -12,11 +12,14 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
+import alanna.core.ir.TextNode
 import alanna.core.ir.fixedDpOrNull
+import alanna.core.ir.isFullFill
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.core.ir.map
 import alanna.core.ir.toPrimary
+import alanna.core.ir.toTextAlign
 import alanna.diff.engine.ChildCountRange
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
@@ -76,9 +79,9 @@ class TopologyRule : LayoutValidationRule {
             val directionsCompatible = directionMismatch == null && axisSwapped == null
             when {
                 directionMismatch != null -> add(directionMismatch)
-                axisSwapped != null -> validateAlignment(figma, axisSwapped, context, this)
+                axisSwapped != null -> validateAlignment(figma, withOwnTextPlacement(figma, axisSwapped), context, this)
                 // Skip axis alignment when container directions disagree to avoid swapped-axis noise (NFR-07).
-                else -> validateAlignment(figma, compose, context, this)
+                else -> validateAlignment(figma, withOwnTextPlacement(figma, compose), context, this)
             }
             validateFlow(figma, compose, directionsCompatible, context, this)
             validateChildCount(figma, compose, context, this)
@@ -149,6 +152,36 @@ class TopologyRule : LayoutValidationRule {
                 }
             )
         )
+    }
+
+    /**
+     * Returns [compose] with the design's horizontal alignment when its only child is a full-width text that draws
+     * its lines at that position itself. `Box { Text(text, Modifier.fillMaxWidth(), textAlign = TextAlign.Center) }`
+     * draws the text where a design frame that centres a hugging text does, although the box places it at the start.
+     *
+     * @param figma Design container.
+     * @param compose Compose container paired with [figma].
+     * @return [compose] unchanged when the text is not full width or is drawn at another position than in the design.
+     */
+    private fun withOwnTextPlacement(figma: ContainerNode, compose: ContainerNode): ContainerNode {
+        val text = filterVisualComposeNodes(compose.children).singleOrNull() as? TextNode ?: return compose
+        if (text.constraints.horizontal.knownValue()?.isFullFill != true) return compose
+        val textAlign = text.textAlign.knownValue() ?: return compose
+        val placement = CounterAlignment.entries.firstOrNull { it.toTextAlign() == textAlign } ?: return compose
+
+        // A row keeps its horizontal placement in the primary alignment. A column and a box keep it in the counter one.
+        val isDrawnLikeDesign = if (LayoutAxis.HORIZONTAL.isPrimaryIn(figma.direction)) {
+            figma.alignment.primary.knownValue() == placement.toPrimary()
+        } else {
+            figma.alignment.counter.knownValue() == placement
+        }
+        if (!isDrawnLikeDesign) return compose
+        val alignment = if (LayoutAxis.HORIZONTAL.isPrimaryIn(compose.direction)) {
+            compose.alignment.copy(primary = IrValue.Known(placement.toPrimary()))
+        } else {
+            compose.alignment.copy(counter = IrValue.Known(placement))
+        }
+        return compose.copy(alignment = alignment)
     }
 
     /**

@@ -51,36 +51,36 @@ data class ComposeTextStyle(
         localDeclarations: Map<String, KtExpression> = emptyMap(),
         themeFiles: Collection<KtFile> = emptyList()
     ): ComposeTextStyle {
-        val size = PsiExpressionUtils.findArgumentExpression(call, "fontSize")
-        val weight = PsiExpressionUtils.findArgumentExpression(call, "fontWeight")
-        val color = PsiExpressionUtils.findArgumentExpression(call, "color")
-        val inheritWeight = weight == null || directTextArguments && weight.text == "null"
-        val weights = if (inheritWeight) possibleFontWeights else resolveFontWeights(weight, localDeclarations)
+        // Returns null when the style's own value is kept: the argument is missing, or a Text argument is set to
+        // its default, e.g. fontWeight = null. A parameter is replaced by its call-site argument first.
+        fun explicitArgument(name: String, defaults: Set<String>): KtExpression? =
+            PsiExpressionUtils.findArgumentExpression(call, name)
+                ?.let { PsiExpressionUtils.resolveValue(it, localDeclarations) }
+                ?.takeUnless { directTextArguments && it.text in defaults }
 
-        val inheritSize = size == null || directTextArguments && size.text in unspecifiedSizes
-        val parsedSize = if (size == null || inheritSize) {
-            ParsedFontSize(sp = fontSizeSp, hardcodedDp = hardcodedFontSizeDp)
-        } else {
-            parseFontSize(size)
-        }
+        val size = explicitArgument("fontSize", unspecifiedSizes)
+        val weight = explicitArgument("fontWeight", nullDefault)
+        val color = explicitArgument("color", unspecifiedColors)
+        val family = explicitArgument("fontFamily", nullDefault)
+        val lineHeight = explicitArgument("lineHeight", unspecifiedSizes)
+
+        val weights = if (weight == null) possibleFontWeights else resolveFontWeights(weight, localDeclarations)
+        val parsedSize = size?.let { parseFontSize(it, localDeclarations) }
+            ?: ParsedFontSize(sp = fontSizeSp, hardcodedDp = hardcodedFontSizeDp)
+        val resolvedFamily = family?.let { parseFontFamily(it, themeFiles, localDeclarations) }
+            ?: ParsedFontFamily(fontResources, availableFontWeights)
 
         // Keep the style's value when an argument is missing. If we cannot read an argument, only its own value becomes unknown.
-        // Text also keeps its style when a direct argument is set to a default like fontWeight = null.
-        val resolvedFamily = resolveFontFamily(call, directTextArguments, themeFiles, localDeclarations)
         return copy(
             fontSizeSp = parsedSize.sp,
-            possibleFontSizesSp = if (inheritSize) possibleFontSizesSp else emptySet(),
+            possibleFontSizesSp = if (size == null) possibleFontSizesSp else emptySet(),
             hardcodedFontSizeDp = parsedSize.hardcodedDp,
-            fontWeight = if (inheritWeight) fontWeight else weights.singleOrNull(),
+            fontWeight = if (weight == null) fontWeight else weights.singleOrNull(),
             possibleFontWeights = if (weights.size > 1) weights else emptySet(),
-            color = if (color == null || directTextArguments && color.text in unspecifiedColors) {
-                this.color
-            } else {
-                extractSemanticColor(color, themeTokens, localDeclarations)
-            },
+            color = if (color == null) this.color else extractSemanticColor(color, themeTokens, localDeclarations),
             fontResources = resolvedFamily.resources,
             availableFontWeights = resolvedFamily.weights,
-            lineHeightSp = resolveLineHeight(call, directTextArguments)
+            lineHeightSp = if (lineHeight == null) lineHeightSp else parseLineHeight(lineHeight, localDeclarations)
         )
     }
 
@@ -109,30 +109,13 @@ data class ComposeTextStyle(
                 ?: requestedWeight
         }
     }
+}
 
-    /** Applies a declared family or inherits the existing family when Text leaves it unspecified. */
-    private fun resolveFontFamily(
-        call: KtCallExpression,
-        directTextArguments: Boolean,
-        files: Collection<KtFile>,
-        locals: Map<String, KtExpression>
-    ): ParsedFontFamily {
-        val argument = PsiExpressionUtils.findArgumentExpression(call, "fontFamily")
-            ?: return ParsedFontFamily(fontResources, availableFontWeights)
-        if (directTextArguments && argument.text == "null") {
-            return ParsedFontFamily(fontResources, availableFontWeights)
-        }
-        return parseFontFamily(argument, files, locals)
-    }
-
-    /** Reads an explicit scalable line height, preserving the style when Text has no override. */
-    private fun resolveLineHeight(call: KtCallExpression, directTextArguments: Boolean): Float? {
-        val argument = PsiExpressionUtils.findArgumentExpression(call, "lineHeight") ?: return lineHeightSp
-        if (directTextArguments && argument.text in unspecifiedSizes) return lineHeightSp
-        val qualified = KtPsiUtil.deparenthesize(argument) as? KtDotQualifiedExpression ?: return null
-        if (qualified.selectorExpression?.text != "sp") return null
-        return extractNonNegativeFloat(qualified.receiverExpression)?.takeIf { it > 0f }
-    }
+/** Reads an explicit scalable line height above zero, e.g. `20.sp`. */
+private fun parseLineHeight(expression: KtExpression, locals: Map<String, KtExpression>): Float? {
+    val qualified = expression as? KtDotQualifiedExpression ?: return null
+    if (qualified.selectorExpression?.text != "sp") return null
+    return extractNonNegativeFloat(qualified.receiverExpression, locals)?.takeIf { it > 0f }
 }
 
 /**
@@ -155,6 +138,7 @@ private const val NORMAL_FONT_WEIGHT = 400
 private const val MEDIUM_FONT_WEIGHT = 500
 private const val FAKE_BOLD_MIN_WEIGHT = 600
 
+private val nullDefault = setOf("null")
 private val unspecifiedSizes = setOf("TextUnit.Unspecified", "androidx.compose.ui.unit.TextUnit.Unspecified")
 private val unspecifiedColors = setOf("Color.Unspecified", "androidx.compose.ui.graphics.Color.Unspecified")
 
@@ -300,7 +284,7 @@ private fun parseFontFamily(
         resources.add(name)
 
         val weightExpr = PsiExpressionUtils.findArgumentExpression(font, "weight", positionalIndex = 1)
-        val entryWeight = if (weightExpr == null) NORMAL_FONT_WEIGHT else extractFontWeight(weightExpr)
+        val entryWeight = if (weightExpr == null) NORMAL_FONT_WEIGHT else extractFontWeight(weightExpr, locals)
         if (entryWeight != null) {
             weights.add(entryWeight)
         } else {
@@ -416,28 +400,28 @@ private fun findCallNamed(expression: KtExpression?, name: String): KtCallExpres
  * hardcoded `.dp` code-smells (FR-13) such as `16.dp`, `16.dp.toSp()`, `16.dp.value.sp`,
  * and `with(LocalDensity.current) { 16.dp.toSp() }`.
  */
-private fun parseFontSize(expression: KtExpression): ParsedFontSize {
+private fun parseFontSize(expression: KtExpression, locals: Map<String, KtExpression>): ParsedFontSize {
     val qualified = unwrapDensityScope(expression) as? KtDotQualifiedExpression ?: return ParsedFontSize()
     val receiver = KtPsiUtil.deparenthesize(qualified.receiverExpression) ?: return ParsedFontSize()
     val selector = qualified.selectorExpression
 
     return when (selector?.text) {
         // Direct hardcoded dp literal: 16.dp
-        "dp" -> ParsedFontSize(hardcodedDp = extractNonNegativeFloat(receiver))
+        "dp" -> ParsedFontSize(hardcodedDp = extractNonNegativeFloat(receiver, locals))
 
         // Scalable sp (16.sp) or anti-pattern (16.dp.value.sp)
         "sp" -> {
-            val dpFromValue = extractDpFromValue(receiver)
+            val dpFromValue = extractDpFromValue(receiver, locals)
             if (dpFromValue != null) {
                 ParsedFontSize(hardcodedDp = dpFromValue)
             } else {
-                ParsedFontSize(sp = extractNonNegativeFloat(receiver))
+                ParsedFontSize(sp = extractNonNegativeFloat(receiver, locals))
             }
         }
 
         // Density conversion call: 16.dp.toSp()
         else -> if (isZeroArgToSpCall(selector)) {
-            ParsedFontSize(hardcodedDp = extractDpLiteral(receiver))
+            ParsedFontSize(hardcodedDp = extractDpLiteral(receiver, locals))
         } else {
             ParsedFontSize()
         }
@@ -462,20 +446,20 @@ private fun isZeroArgToSpCall(selector: KtExpression?): Boolean {
     return PsiExpressionUtils.extractIdentifierName(call) == "toSp" && call.valueArguments.isEmpty()
 }
 
-private fun extractDpFromValue(expression: KtExpression): Float? {
+private fun extractDpFromValue(expression: KtExpression, locals: Map<String, KtExpression>): Float? {
     val qualified = expression as? KtDotQualifiedExpression ?: return null
     if (qualified.selectorExpression?.text != "value") return null
-    return extractDpLiteral(qualified.receiverExpression)
+    return extractDpLiteral(qualified.receiverExpression, locals)
 }
 
-private fun extractDpLiteral(expression: KtExpression): Float? {
+private fun extractDpLiteral(expression: KtExpression, locals: Map<String, KtExpression>): Float? {
     val qualified = KtPsiUtil.deparenthesize(expression) as? KtDotQualifiedExpression ?: return null
     if (qualified.selectorExpression?.text != "dp") return null
-    return extractNonNegativeFloat(qualified.receiverExpression)
+    return extractNonNegativeFloat(qualified.receiverExpression, locals)
 }
 
-private fun extractNonNegativeFloat(expression: KtExpression): Float? {
-    val value = ComposeValueParser.extractFloat(expression) ?: return null
+private fun extractNonNegativeFloat(expression: KtExpression, locals: Map<String, KtExpression>): Float? {
+    val value = ComposeValueParser.extractFloat(PsiExpressionUtils.resolveValue(expression, locals), locals) ?: return null
     return if (value.isFinite() && value >= 0f) value else null
 }
 
@@ -505,22 +489,21 @@ private fun resolveFontWeights(
         }
     }
     if (unwrapped is KtNameReferenceExpression) {
-        val initializer = locals[unwrapped.getReferencedName()] ?: PsiExpressionUtils.resolveLocalValInitializer(unwrapped)
-        return resolveFontWeights(initializer, locals, depth + 1)
+        return resolveFontWeights(PsiExpressionUtils.findValue(unwrapped, locals), locals, depth + 1)
     }
-    return extractFontWeight(unwrapped)?.let(::setOf).orEmpty()
+    return extractFontWeight(unwrapped, locals)?.let(::setOf).orEmpty()
 }
 
 /**
  * Reads a Compose font weight from a recognized constant or supported number.
  */
-private fun extractFontWeight(expression: KtExpression): Int? {
+private fun extractFontWeight(expression: KtExpression, locals: Map<String, KtExpression>): Int? {
     val call = PsiExpressionUtils.extractCallExpression(expression)
     // Handle weights written as a number, such as FontWeight(550).
     if (call != null) {
         if (PsiExpressionUtils.extractIdentifierName(call) != "FontWeight") return null
         val argument = PsiExpressionUtils.findArgumentExpression(call, "weight", positionalIndex = 0)
-        val weightVal = ComposeValueParser.extractIntegerLiteral(argument)
+        val weightVal = ComposeValueParser.extractIntegerLiteral(argument, locals)
         return if (weightVal != null && weightVal in 1..1000) weightVal else null
     }
 

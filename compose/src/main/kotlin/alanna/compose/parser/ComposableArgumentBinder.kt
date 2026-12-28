@@ -86,7 +86,7 @@ internal object ComposableArgumentBinder {
             val paramName = param.name ?: continue
             if (paramName == "modifier" || isFunctionOrSlotParameter(param)) continue
             val argExpr = arg.getArgumentExpression() ?: continue
-            bound[paramName] = resolveBoundArgumentExpression(argExpr, callerDeclarations)
+            bound[paramName] = PsiExpressionUtils.resolveValue(argExpr, callerDeclarations)
         }
 
         // Bind named value arguments (excluding modifiers and callback/content lambdas).
@@ -96,7 +96,7 @@ internal object ComposableArgumentBinder {
             val targetParam = paramsByName[argName] ?: continue
             if (isFunctionOrSlotParameter(targetParam)) continue
             val argExpr = arg.getArgumentExpression() ?: continue
-            bound[argName] = resolveBoundArgumentExpression(argExpr, callerDeclarations)
+            bound[argName] = PsiExpressionUtils.resolveValue(argExpr, callerDeclarations)
         }
 
         // Forward unshadowed MaterialTheme.colorScheme aliases so passed expressions like `colors.primary` stay resolvable.
@@ -110,26 +110,6 @@ internal object ComposableArgumentBinder {
         }
 
         return bound
-    }
-
-    /**
-     * Resolves a call-site argument identifier one hop through [callerDeclarations] or a same-file
-     * immutable local `val`, preserving arbitrary expressions as deparenthesized AST nodes.
-     *
-     * @param expr Argument expression passed at the call site.
-     * @param callerDeclarations Effective declarations in the enclosing caller scope.
-     * @return Deparenthesized resolved expression, or the deparenthesized original expression.
-     */
-    internal fun resolveBoundArgumentExpression(
-        expr: KtExpression,
-        callerDeclarations: Map<String, KtExpression>
-    ): KtExpression {
-        val unwrapped = KtPsiUtil.deparenthesize(expr) ?: expr
-        if (unwrapped !is KtNameReferenceExpression) return unwrapped
-        val resolved = callerDeclarations[unwrapped.getReferencedName()]
-            ?: PsiExpressionUtils.resolveLocalValInitializer(unwrapped)
-            ?: return unwrapped
-        return KtPsiUtil.deparenthesize(resolved) ?: resolved
     }
 
     /**
