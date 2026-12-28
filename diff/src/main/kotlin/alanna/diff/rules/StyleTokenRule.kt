@@ -7,9 +7,9 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
-import alanna.core.ir.SizingRule
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
+import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownValue
 import alanna.core.ir.withAlpha
 import alanna.diff.engine.DiagnosticSeverity
@@ -36,9 +36,9 @@ import kotlin.math.abs
  *    (`TextNode.hardcodedFontSizeDp`) as
  *    [HARDCODED_TEXT_DP_WARNING] (`WARNING`).
  * 3. **Corner radii & circular shapes:** Compares uniform and per-corner radii within
- *    [ValidationContext.toleranceDp], and recognizes circle/pill equivalence when only one side
+ *    `ValidationContext.toleranceDp`, and recognizes circle/pill equivalence when only one side
  *    uses [CornerRadius.isCircular] and the other specifies a pill-sized uniform dp radius.
- * 4. **Border strokes:** Compares `BorderStroke.widthDp` within [ValidationContext.toleranceDp] and
+ * 4. **Border strokes:** Compares `BorderStroke.widthDp` within `ValidationContext.toleranceDp` and
  *    `BorderStroke.color` when both sides provide `IrValue.Known` values.
  */
 class StyleTokenRule : LayoutValidationRule {
@@ -252,13 +252,7 @@ class StyleTokenRule : LayoutValidationRule {
         }
         if (values.any { abs(expected - it) <= FONT_SIZE_SP_TOLERANCE }) return null
         val actual = values.joinToString(" or ", transform = ::formatSp)
-        return LayoutDiagnostic(
-            ruleId = FONT_SIZE_MISMATCH,
-            severity = DiagnosticSeverity.ERROR,
-            message = "Expected font size ${formatSp(expected)}, found $actual.",
-            expected = formatSp(expected),
-            actual = actual
-        ).withNodes(figma, compose)
+        return valueMismatch(FONT_SIZE_MISMATCH, "font size", formatSp(expected), actual, figma, compose)
     }
 
     /** Reports a font-weight mismatch only when every known Compose alternative differs. */
@@ -277,13 +271,7 @@ class StyleTokenRule : LayoutValidationRule {
             if (expected in candidates) return null
             candidates.sorted().joinToString(" or ")
         }
-        return LayoutDiagnostic(
-            ruleId = FONT_WEIGHT_MISMATCH,
-            severity = DiagnosticSeverity.ERROR,
-            message = "Expected font weight $expected, found $actual.",
-            expected = expected.toString(),
-            actual = actual
-        ).withNodes(figma, compose)
+        return valueMismatch(FONT_WEIGHT_MISMATCH, "font weight", expected.toString(), actual, figma, compose)
     }
 
     /** Reports different known family names while ignoring differences in capitalization. */
@@ -291,13 +279,7 @@ class StyleTokenRule : LayoutValidationRule {
         val (expected, actual) = context.compareOrNote("font family", figma, compose, figma.fontFamily, compose.fontFamily)
             ?: return null
         if (expected.equals(actual, ignoreCase = true)) return null
-        return LayoutDiagnostic(
-            ruleId = FONT_FAMILY_MISMATCH,
-            severity = DiagnosticSeverity.ERROR,
-            message = "Expected font family $expected, found $actual.",
-            expected = expected,
-            actual = actual
-        ).withNodes(figma, compose)
+        return valueMismatch(FONT_FAMILY_MISMATCH, "font family", expected, actual, figma, compose)
     }
 
     /** Reports an explicit nominal line-height difference beyond the text measurement tolerance. */
@@ -305,13 +287,7 @@ class StyleTokenRule : LayoutValidationRule {
         val (expected, actual) = context.compareOrNote("line height", figma, compose, figma.lineHeightSp, compose.lineHeightSp)
             ?: return null
         if (abs(expected - actual) <= FONT_SIZE_SP_TOLERANCE) return null
-        return LayoutDiagnostic(
-            ruleId = LINE_HEIGHT_MISMATCH,
-            severity = DiagnosticSeverity.ERROR,
-            message = "Expected line height ${formatSp(expected)}, found ${formatSp(actual)}.",
-            expected = formatSp(expected),
-            actual = formatSp(actual)
-        ).withNodes(figma, compose)
+        return valueMismatch(LINE_HEIGHT_MISMATCH, "line height", formatSp(expected), formatSp(actual), figma, compose)
     }
 
     /**
@@ -371,15 +347,7 @@ class StyleTokenRule : LayoutValidationRule {
             val mismatch = findDpMismatch(
                 figmaRadius.topStartDp, composeRadius.topStartDp, context, "corner radius", figma, compose
             ) ?: return
-            diagnostics.add(
-                LayoutDiagnostic(
-                    ruleId = CORNER_RADIUS_MISMATCH,
-                    severity = DiagnosticSeverity.ERROR,
-                    message = "Expected corner radius ${formatDp(mismatch.expectedDp)}, found ${formatDp(mismatch.actualDp)}.",
-                    expected = formatDp(mismatch.expectedDp),
-                    actual = formatDp(mismatch.actualDp)
-                ).withNodes(figma, compose)
-            )
+            diagnostics.add(valueMismatch(CORNER_RADIUS_MISMATCH, "corner radius", formatDp(mismatch.expectedDp), formatDp(mismatch.actualDp), figma, compose))
             return
         }
 
@@ -387,15 +355,7 @@ class StyleTokenRule : LayoutValidationRule {
             val mismatch = findDpMismatch(
                 corner.select(figmaRadius), corner.select(composeRadius), context, "${corner.label} corner radius", figma, compose
             ) ?: continue
-            diagnostics.add(
-                LayoutDiagnostic(
-                    ruleId = corner.ruleId,
-                    severity = DiagnosticSeverity.ERROR,
-                    message = "Expected ${corner.label} corner radius ${formatDp(mismatch.expectedDp)}, found ${formatDp(mismatch.actualDp)}.",
-                    expected = formatDp(mismatch.expectedDp),
-                    actual = formatDp(mismatch.actualDp)
-                ).withNodes(figma, compose)
-            )
+            diagnostics.add(valueMismatch(corner.ruleId, "${corner.label} corner radius", formatDp(mismatch.expectedDp), formatDp(mismatch.actualDp), figma, compose))
         }
     }
 
@@ -431,15 +391,7 @@ class StyleTokenRule : LayoutValidationRule {
 
         val expectedLabel = formatCornerRadius(figmaRadius)
         val actualLabel = formatCornerRadius(composeRadius)
-        diagnostics.add(
-            LayoutDiagnostic(
-                ruleId = CORNER_RADIUS_MISMATCH,
-                severity = DiagnosticSeverity.ERROR,
-                message = "Expected corner radius $expectedLabel, found $actualLabel.",
-                expected = expectedLabel,
-                actual = actualLabel
-            ).withNodes(figma, compose)
-        )
+        diagnostics.add(valueMismatch(CORNER_RADIUS_MISMATCH, "corner radius", expectedLabel, actualLabel, figma, compose))
     }
 
     /**
@@ -456,15 +408,7 @@ class StyleTokenRule : LayoutValidationRule {
         ) ?: return
 
         findDpMismatch(figmaBorder.widthDp, composeBorder.widthDp, context, "border width", figma, compose)?.let { mismatch ->
-            diagnostics.add(
-                LayoutDiagnostic(
-                    ruleId = BORDER_WIDTH_MISMATCH,
-                    severity = DiagnosticSeverity.ERROR,
-                    message = "Expected border width ${formatDp(mismatch.expectedDp)}, found ${formatDp(mismatch.actualDp)}.",
-                    expected = formatDp(mismatch.expectedDp),
-                    actual = formatDp(mismatch.actualDp)
-                ).withNodes(figma, compose)
-            )
+            diagnostics.add(valueMismatch(BORDER_WIDTH_MISMATCH, "border width", formatDp(mismatch.expectedDp), formatDp(mismatch.actualDp), figma, compose))
         }
 
         context.compareOrNote("border color", figma, compose, figmaBorder.color, composeBorder.color)?.let { (expectedColor, actualColor) ->
@@ -523,15 +467,7 @@ class StyleTokenRule : LayoutValidationRule {
 
         val expectedLabel = formatColorForDiagnostic(figmaColor, figmaHexes)
         val actualLabel = formatColorForDiagnostic(composeColor, composeHexes)
-        diagnostics.add(
-            LayoutDiagnostic(
-                ruleId = diagnosticRuleId,
-                severity = DiagnosticSeverity.ERROR,
-                message = "Expected $propertyLabel $expectedLabel, found $actualLabel.",
-                expected = expectedLabel,
-                actual = actualLabel
-            ).withNodes(figma, compose)
-        )
+        diagnostics.add(valueMismatch(diagnosticRuleId, propertyLabel, expectedLabel, actualLabel, figma, compose))
     }
 
     /**
@@ -627,8 +563,7 @@ class StyleTokenRule : LayoutValidationRule {
 
     private fun extractPositiveFixedDps(node: LayoutNode): List<Float> =
         listOf(node.constraints.horizontal, node.constraints.vertical).mapNotNull { axis ->
-            val fixed = axis.knownValue() as? SizingRule.FIXED ?: return@mapNotNull null
-            val dp = fixed.measure.resolveDp().knownValue() ?: return@mapNotNull null
+            val dp = axis.fixedDpOrNull() ?: return@mapNotNull null
             dp.takeIf { it.isFinite() && it > 0f }
         }
 

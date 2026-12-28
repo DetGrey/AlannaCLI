@@ -6,14 +6,15 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
-import alanna.core.ir.LeafKind
-import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
-import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
+import alanna.core.ir.fixedDpOrNull
+import alanna.core.ir.isSpacer
+import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.diff.engine.isWithinDesignRounding
+import alanna.diff.rules.ContentHeight.isSingleLineDesign
 
 /**
  * Computes the height of a Compose node from its content, for nodes whose height is not set in code.
@@ -38,7 +39,7 @@ internal object ContentHeight {
             IrValue.Absent -> Unit
             is IrValue.Unknown -> return null
             is IrValue.Known -> when (val value = rule.value) {
-                is SizingRule.FIXED -> return value.measure.knownValue()?.valueDp?.knownValue()
+                is SizingRule.FIXED -> return value.fixedDpOrNull()
                 SizingRule.HUG -> Unit
                 else -> return null
             }
@@ -94,7 +95,7 @@ internal object ContentHeight {
         is TextNode -> {
             val lineHeight = figma.lineHeightSp.knownValue()
             val bounds = hints.findDesignBounds(figma)
-            lineHeight != null && bounds != null && bounds.bottom - bounds.top < lineHeight * 1.5f
+            lineHeight != null && bounds != null && bounds.height < lineHeight * 1.5f
         }
         is ContainerNode -> figma.children.all { isSingleLineDesign(it, hints) }
         else -> true
@@ -105,17 +106,12 @@ internal object ContentHeight {
      * the tallest child; a column adds its children and the gaps between them.
      */
     private fun containerContentHeightDp(container: ContainerNode): Float? {
-        val padding = when (val value = container.padding) {
-            IrValue.Absent -> PaddingValues()
-            is IrValue.Unknown -> return null
-            is IrValue.Known -> value.value
-        }
+        val padding = container.padding.knownOrZero() ?: return null
         val top = padding.layoutDp(PaddingEdge.TOP).knownValue() ?: return null
         val bottom = padding.layoutDp(PaddingEdge.BOTTOM).knownValue() ?: return null
         // A `Spacer` in a row only adds width, so it has no height of its own.
         val children = container.children.filterNot { child ->
-            child.isOverlay ||
-                (child is LeafNode && child.kind == LeafKind.SPACER && child.constraints.vertical == IrValue.Absent)
+            child.isOverlay || (child.isSpacer && child.constraints.vertical == IrValue.Absent)
         }
         // A child that is only shown under a condition can change the height.
         if (children.any { it.isOptional }) return null

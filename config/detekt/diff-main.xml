@@ -8,13 +8,11 @@
     <ID>CyclomaticComplexMethod:DesignSectionGrouping.kt:DesignSectionGrouping$private fun findRun: Run?</ID>
     <ID>CyclomaticComplexMethod:DesignSectionGrouping.kt:DesignSectionGrouping$private fun groupPlaced: List&lt;FoundSection&gt;</ID>
     <ID>CyclomaticComplexMethod:FigmaGroupingWrapperFolding.kt:GroupingFolder$fun process: FlatResult?</ID>
-    <ID>CyclomaticComplexMethod:FigmaGroupingWrapperFolding.kt:internal fun findFigmaMarginWrapper: MarginWrapper?</ID>
     <ID>CyclomaticComplexMethod:FigmaGroupingWrapperFolding.kt:internal fun foldFigmaGroupingWrappers: FigmaGroupingFold</ID>
     <ID>CyclomaticComplexMethod:FigmaGroupingWrapperFolding.kt:private fun foldPaddedFirstGroupWithOuterExtras: FigmaGroupingFold?</ID>
     <ID>CyclomaticComplexMethod:FigmaGroupingWrapperFolding.kt:private fun splitFlatTrailingGroup: ContainerNode</ID>
     <ID>CyclomaticComplexMethod:FreePositionPlacement.kt:FreePositionPlacement$fun withPositionInset: ContainerNode</ID>
     <ID>CyclomaticComplexMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun hasCenteredTextSlot: Boolean</ID>
-    <ID>CyclomaticComplexMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun unwrapStyledChildWithMissingTextSlot: Pair&lt;ContainerNode, LayoutNode&gt;?</ID>
     <ID>CyclomaticComplexMethod:NodeSimilarityScorer.kt:NodeSimilarityScorer$internal fun isSingleChildStackEquivalent: Boolean</ID>
     <ID>CyclomaticComplexMethod:NodeSimilarityScorer.kt:NodeSimilarityScorer$internal fun scoreForUnorderedMatch: Int</ID>
     <ID>CyclomaticComplexMethod:RepeatNodeMatcher.kt:RepeatNodeMatcher$internal fun match: RepeatMatchResult</ID>
@@ -26,7 +24,6 @@
     <ID>CyclomaticComplexMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun matchesContentAcrossDirections: Boolean</ID>
     <ID>CyclomaticComplexMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun resolveOverlayPair: ResolvedOverlayPair</ID>
     <ID>CyclomaticComplexMethod:SiblingMarginAlignment.kt:SiblingMarginAlignment$private fun compareOuterGap: LayoutDiagnostic?</ID>
-    <ID>CyclomaticComplexMethod:SizingConstraintRule.kt:SizingConstraintRule$private fun compareHeightBounds</ID>
     <ID>CyclomaticComplexMethod:SizingConstraintRule.kt:SizingConstraintRule$private fun hasFillingRowWeights: Boolean</ID>
     <ID>CyclomaticComplexMethod:SizingConstraintRule.kt:SizingConstraintRule$private fun isImplicitHorizontalFillMatch: Boolean</ID>
     <ID>CyclomaticComplexMethod:SizingConstraintRule.kt:SizingConstraintRule$private fun isWrapWidthText: Boolean</ID>
@@ -46,7 +43,6 @@
     <ID>CyclomaticComplexMethod:WrapperFolding.kt:internal fun normalizeFigmaIconBoxContainer: ContainerNode</ID>
     <ID>CyclomaticComplexMethod:WrapperFolding.kt:internal fun unwrapUnstyledFigmaLeafWrapper: LayoutNode</ID>
     <ID>CyclomaticComplexMethod:WrapperFolding.kt:private fun moveInset: ContainerNode</ID>
-    <ID>CyclomaticComplexMethod:WrapperFolding.kt:private fun unwrapPaddedComposeText: TextNode?</ID>
     <ID>LongMethod:DesignSectionGrouping.kt:DesignSectionGrouping$private fun buildSection: Placed</ID>
     <ID>LongMethod:FigmaGroupingWrapperFolding.kt:GroupingFolder$fun process: FlatResult?</ID>
     <ID>LongMethod:IrConformanceDiffVisitor.kt:IrConformanceDiffVisitor.Traversal$private fun prepareContainerPair: PreparedContainerPair</ID>
@@ -56,16 +52,11 @@
     <ID>LongMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun alignHybridWithOverlays: List&lt;ChildAlignmentStep&gt;</ID>
     <ID>LongMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun alignSingleNode: Int</ID>
     <ID>LongMethod:SequentialChildAligner.kt:SequentialChildAligner$private fun resolveOverlayPair: ResolvedOverlayPair</ID>
-    <ID>LongMethod:SizingConstraintRule.kt:SizingConstraintRule$private fun compareFixedMeasures</ID>
     <ID>LongMethod:SizingConstraintRule.kt:SizingConstraintRule$private fun validateAxisSizing</ID>
-    <ID>LongMethod:SizingConstraintRule.kt:SizingConstraintRule$private fun validateWeight</ID>
     <ID>LongMethod:SpacingToleranceRule.kt:SpacingToleranceRule$private fun validatePaddingAndScrollInsets</ID>
     <ID>LongMethod:SpacingToleranceRule.kt:SpacingToleranceRule$private fun validatePaddingEdges</ID>
-    <ID>LongMethod:StyleTokenRule.kt:StyleTokenRule$private fun validateCornerRadius</ID>
-    <ID>LongMethod:TopologyRule.kt:TopologyRule$private fun validateAlignment</ID>
     <ID>LongMethod:UnorderedChildAligner.kt:UnorderedChildAligner$fun align: ChildAlignmentResult</ID>
     <ID>LongMethod:UnorderedChildAligner.kt:UnorderedChildAligner$private fun collectInnerDistinctFigmaMatches</ID>
-    <ID>LongMethod:WrapperFolding.kt:internal fun foldComposeTextMainAxisMargins: ContainerNode</ID>
     <ID>LongMethod:WrapperFolding.kt:internal fun foldSingleChildComposeContainer: LayoutNode</ID>
     <ID>LongMethod:WrapperFolding.kt:internal fun foldSingleChildFigmaContainer: LayoutNode</ID>
     <ID>LongParameterList:DesignSectionGrouping.kt:DesignSectionGrouping$private fun findRemainingRun: Pair&lt;Int, IntRange&gt;?</ID>

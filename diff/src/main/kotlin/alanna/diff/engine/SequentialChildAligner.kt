@@ -12,12 +12,13 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
-import alanna.core.ir.isAbsentOrZero
-import alanna.core.ir.mergeWith
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
+import alanna.core.ir.isAbsentOrZero
+import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
+import alanna.core.ir.mergeWith
 import alanna.diff.engine.NodeSimilarityScorer.SiblingMatchEvidence
 import alanna.diff.engine.SequentialChildAligner.Companion.MAX_GENERIC_CONTAINER_CHILD_DELTA
 import java.util.Locale
@@ -64,13 +65,8 @@ internal class SequentialChildAligner(
         }
         val (composeOverlays, composeFlow) = visualCompose.partition { it.isOverlay }
         return alignSequentialOnly(figma, composeFlow, matchHints, isTopAppBarParent) +
-            composeOverlays.map(::unpairedComposeOverlay)
+            composeOverlays.map(::unmatchedComposeStep)
     }
-
-    /** Skips an optional Compose overlay that has no design partner, or reports a required one as extra. */
-    private fun unpairedComposeOverlay(compose: LayoutNode): ChildAlignmentStep =
-        if (compose.isOptional) ChildAlignmentStep.SkippedOptionalCompose(compose)
-        else ChildAlignmentStep.UnmatchedCompose(compose)
 
     /**
      * Unwraps a single neutral, zero-padded flow container (such as a top-level `Content` frame
@@ -143,7 +139,7 @@ internal class SequentialChildAligner(
             addAll(unmatchedOverlayWrapperSiblings)
             for (composeIndex in expandedCompose.indices) {
                 val compose = expandedCompose[composeIndex]
-                if (compose.isOverlay && !overlayMatchedCompose[composeIndex]) add(unpairedComposeOverlay(compose))
+                if (compose.isOverlay && !overlayMatchedCompose[composeIndex]) add(unmatchedComposeStep(compose))
             }
             for (figmaIndex in figma.indices) {
                 if (figma[figmaIndex].isOverlay && !overlayMatchedFigma[figmaIndex]) {
@@ -661,7 +657,7 @@ internal class SequentialChildAligner(
         isTopAppBarParent: Boolean
     ): List<LayoutNode>? {
         if (composeNode !is ContainerNode || composeNode.role != ContainerRole.LAYOUT) return null
-        if (!composeNode.style.drawsNothing || composeNode.isOverlay || composeNode.isScrollable) return null
+        if (!composeNode.style.drawsNothing || composeNode.isOverlayOrScrollable) return null
         val children = filterVisualComposeNodes(composeNode.children)
         if (children.size < 2 || figmaIndex + children.size > figma.size) return null
         if (children.any { it is ChoiceNode || it is RepeatNode || it.isOptional }) return null

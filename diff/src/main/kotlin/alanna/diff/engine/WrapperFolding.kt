@@ -7,6 +7,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
@@ -15,8 +16,6 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
-import alanna.core.ir.isAbsentOrZero
-import alanna.core.ir.mergeWith
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
@@ -24,10 +23,19 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
-import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
+import alanna.core.ir.fixedDpOrNull
+import alanna.core.ir.isAbsentOrZero
+import alanna.core.ir.isOverlayOrScrollable
+import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
+import alanna.core.ir.mergeWith
+import alanna.core.ir.orElse
+import alanna.core.ir.toTextAlign
 import kotlin.math.abs
+
+/** Gaps closer than this are treated as the same distance. */
+private const val GAP_EQUALITY_EPSILON_DP: Float = 0.001f
 
 private const val MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH: Int = 2
 private const val MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH: Int = 2
@@ -54,8 +62,7 @@ internal fun isDividerNode(node: LayoutNode): Boolean =
  * untouched so they are not silently dropped.
  */
 internal fun foldComposeTextMainAxisMargins(container: ContainerNode): ContainerNode {
-    val direction = container.direction.knownValue() ?: return container
-    if (direction != LayoutDirection.VERTICAL && direction != LayoutDirection.HORIZONTAL) return container
+    val axis = LayoutAxis.of(container.direction.knownValue()) ?: return container
     if (container.children.size < 2 || container.spacing is IrValue.Unknown) return container
     if (container.children.any { it is RepeatNode }) return container
     val baseGaps: MutableList<Float?> = when (val spacing = container.spacing) {
@@ -70,24 +77,19 @@ internal fun foldComposeTextMainAxisMargins(container: ContainerNode): Container
         }
         is IrValue.Unknown -> return container
     }
-    val (leadEdge, trailEdge, crossEdges) = if (direction == LayoutDirection.VERTICAL) {
-        Triple(PaddingEdge.TOP, PaddingEdge.BOTTOM, listOf(PaddingEdge.START, PaddingEdge.END))
-    } else {
-        Triple(PaddingEdge.START, PaddingEdge.END, listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM))
-    }
     var changed = false
     val newChildren = container.children.toMutableList()
     for ((index, child) in container.children.withIndex()) {
         val wrapper = child as? ContainerNode ?: continue
         if (wrapper.direction.knownValue() != LayoutDirection.STACK) continue
         if (wrapper.role != null && wrapper.role != ContainerRole.LAYOUT) continue
-        if (wrapper.isOverlay || wrapper.isScrollable || wrapper.style != StyleProperties()) continue
+        if (wrapper.isOverlayOrScrollable || !wrapper.style.isUnset) continue
         if (wrapper.constraints != SizingConstraints()) continue
         val text = wrapper.children.singleOrNull() as? TextNode ?: continue
         val padding = wrapper.padding.knownValue() ?: continue
-        if (crossEdges.any { (padding.effectiveDp(it).knownValue() ?: return container) != 0f }) continue
-        val leadDp = padding.effectiveDp(leadEdge).knownValue() ?: continue
-        val trailDp = padding.effectiveDp(trailEdge).knownValue() ?: continue
+        if (axis.opposite.edges.any { (padding.effectiveDp(it).knownValue() ?: return container) != 0f }) continue
+        val leadDp = padding.effectiveDp(axis.startEdge).knownValue() ?: continue
+        val trailDp = padding.effectiveDp(axis.endEdge).knownValue() ?: continue
         if (leadDp == 0f && trailDp == 0f) continue
         if ((leadDp > 0f && index == 0) || (trailDp > 0f && index == container.children.lastIndex)) continue
         if (leadDp > 0f) baseGaps[index - 1] = (baseGaps[index - 1] ?: 0f) + leadDp
@@ -96,13 +98,19 @@ internal fun foldComposeTextMainAxisMargins(container: ContainerNode): Container
         changed = true
     }
     if (!changed) return container
-    val firstGap = baseGaps.first()
-    val newSpacing: Spacing = if (firstGap != null && baseGaps.all { it != null && abs(it - firstGap) < 0.001f }) {
-        Spacing.Uniform(firstGap)
-    } else {
-        Spacing.Variable(baseGaps)
-    }
-    return container.copy(children = newChildren, spacing = IrValue.Known(newSpacing))
+    return container.copy(children = newChildren, spacing = IrValue.Known(spacingFromGaps(baseGaps)))
+}
+
+/**
+ * Returns one distance when every gap is known and equal, e.g. `[8, 8]` gives 8dp between all children, and
+ * otherwise the distance of each gap. A `null` gap has no fixed distance.
+ *
+ * @param gaps Distance between each pair of neighbours, in child order.
+ */
+internal fun spacingFromGaps(gaps: List<Float?>): Spacing {
+    val firstGap = gaps.firstOrNull() ?: return Spacing.Variable(gaps)
+    val isUniform = gaps.all { it != null && abs(it - firstGap) < GAP_EQUALITY_EPSILON_DP }
+    return if (isUniform) Spacing.Uniform(firstGap) else Spacing.Variable(gaps)
 }
 
 /**
@@ -164,7 +172,7 @@ private fun isRedundantRepeatWrapper(
 ): Boolean {
     if (wrapper.direction.knownValue() != parentDirection) return false
     if (wrapper.role != null && wrapper.role != ContainerRole.LAYOUT) return false
-    if (wrapper.isOverlay || wrapper.isScrollable || wrapper.style != StyleProperties()) return false
+    if (wrapper.isOverlayOrScrollable || !wrapper.style.isUnset) return false
     if (!wrapper.padding.isAbsentOrZero() || wrapper.constraints != SizingConstraints()) return false
     return when (wrapper.spacing) {
         parentSpacing -> true
@@ -213,7 +221,7 @@ private fun foldTabRowGroupAndDivider(
     if (shell.children.size != 2) return null
     val group = shell.children[0] as? ContainerNode ?: return null
     if (!isDividerNode(shell.children[1])) return null
-    if (group.children.isEmpty() || group.style != StyleProperties() || !group.padding.isAbsentOrZero()) return null
+    if (group.children.isEmpty() || !group.style.isUnset || !group.padding.isAbsentOrZero()) return null
     val groupDirection = group.direction.knownValue()
     if (groupDirection != null && groupDirection != LayoutDirection.HORIZONTAL) return null
     val effectiveAlignment = if (groupDirection == LayoutDirection.HORIZONTAL) {
@@ -258,7 +266,7 @@ private fun projectNavigationRow(
     if (row.direction.knownValue() != LayoutDirection.HORIZONTAL) return null
     if (shell.padding is IrValue.Unknown || shell.style.clipsContent || shell.constraints.offset != IrValue.Absent) return null
     val padding = projectedRowPadding(shell, row) ?: return null
-    val background = if (row.style.background == IrValue.Absent) shell.style.background else row.style.background
+    val background = row.style.background.orElse(shell.style.background)
     return row.copy(padding = padding, style = row.style.copy(background = background))
 }
 
@@ -323,9 +331,9 @@ internal fun unwrapUnstyledFigmaLeafWrapper(
     if (compose is TextNode && current is TextNode) return current
     if (compose is LeafNode && current is LeafNode) {
         return when {
-            current.kind == LeafKind.ICON -> adoptOuterIconBoxSize(current, figma, matchHints)
+            current.kind == LeafKind.ICON -> adoptOuterBoxSize(current, figma, matchHints, useFrameSizing = false)
             compose.kind == LeafKind.GENERIC && current.kind == LeafKind.GENERIC ->
-                adoptOuterGenericBoxSize(current, figma, matchHints)
+                adoptOuterBoxSize(current, figma, matchHints, useFrameSizing = true)
             else -> current
         }
     }
@@ -334,7 +342,7 @@ internal fun unwrapUnstyledFigmaLeafWrapper(
     ) {
         val soleChild = figma.children.single()
         if (soleChild is LeafNode && soleChild.kind == LeafKind.GENERIC) {
-            return adoptOuterGenericBoxSize(soleChild, figma, matchHints)
+            return adoptOuterBoxSize(soleChild, figma, matchHints, useFrameSizing = true)
         }
     }
     return figma
@@ -356,7 +364,7 @@ internal fun normalizeFigmaIconBoxContainer(
     compose: ContainerNode,
     matchHints: LayoutMatchHints
 ): ContainerNode {
-    if (figma.isOverlay || figma.isScrollable || figma.children.size != 1) return figma
+    if (figma.isOverlayOrScrollable || figma.children.size != 1) return figma
     if (figma.constraints.horizontal.knownValue() != SizingRule.HUG ||
         figma.constraints.vertical.knownValue() != SizingRule.HUG
     ) return figma
@@ -365,8 +373,8 @@ internal fun normalizeFigmaIconBoxContainer(
     if (!hint.isUndecoratedFrame || hint.widthDp == null || hint.heightDp == null) return figma
     if (!reachesSingleIconLeaf(figma)) return figma
 
-    if (compose.isOverlay || compose.isScrollable) return figma
-    if (compose.direction.knownValue() != LayoutDirection.STACK || compose.style != StyleProperties()) return figma
+    if (compose.isOverlayOrScrollable) return figma
+    if (compose.direction.knownValue() != LayoutDirection.STACK || !compose.style.isUnset) return figma
     if (!compose.padding.isAbsentOrZero()) return figma
     if (compose.constraints.horizontal.knownValue() !is SizingRule.FIXED ||
         compose.constraints.vertical.knownValue() !is SizingRule.FIXED
@@ -394,17 +402,10 @@ internal fun normalizeFigmaIconBoxContainer(
  */
 private fun alignmentFromIconPadding(figma: ContainerNode): Alignment {
     val padding = figma.padding.knownValue() ?: PaddingValues()
-    fun isCentred(first: PaddingEdge, second: PaddingEdge): Boolean {
-        val firstDp = padding.effectiveDp(first).knownValue() ?: return false
-        val secondDp = padding.effectiveDp(second).knownValue() ?: return false
-        return isWithinDesignRounding(firstDp, secondDp)
-    }
-    val horizontalCentred = isCentred(PaddingEdge.START, PaddingEdge.END)
-    val verticalCentred = isCentred(PaddingEdge.TOP, PaddingEdge.BOTTOM)
-    // In a row the primary axis is horizontal; in a column or a stack it is vertical.
-    val primaryIsHorizontal = figma.direction.knownValue() == LayoutDirection.HORIZONTAL
-    val primaryCentred = if (primaryIsHorizontal) horizontalCentred else verticalCentred
-    val counterCentred = if (primaryIsHorizontal) verticalCentred else horizontalCentred
+    // A frame with an unread direction is read like a stack.
+    val primaryAxis = LayoutAxis.ofPrimaryAlignment(figma.direction.knownValue()) ?: LayoutAxis.VERTICAL
+    val primaryCentred = hasEqualPadding(padding, primaryAxis)
+    val counterCentred = hasEqualPadding(padding, primaryAxis.opposite)
     return Alignment(
         primary = if (primaryCentred) IrValue.Known(PrimaryAlignment.CENTER) else figma.alignment.primary,
         counter = if (counterCentred) IrValue.Known(CounterAlignment.CENTER) else figma.alignment.counter
@@ -426,63 +427,39 @@ internal fun reachesSingleIconLeaf(container: ContainerNode): Boolean {
 }
 
 /**
- * Adopts [outerFrame]'s known constraints or bounding-box dimensions onto an unwrapped `GENERIC`
- * leaf when [leaf] itself has unresolved constraints (for example a progress bar track wrapping
- * a fill bar).
+ * Gives an unwrapped [leaf] the size of the frame around it on each axis where its own size is not known.
+ * - A `GENERIC` leaf, e.g. the fill bar inside a progress bar track, takes the frame's sizing rule when it
+ *   is known, and otherwise the frame's measured size.
+ * - An `ICON` leaf takes only the measured size, so a 20dp vector in a 24dp frame with optical padding is
+ *   compared with `Icon(Modifier.size(24.dp))`.
+ *
+ * @param leaf Leaf found inside [outerFrame].
+ * @param outerFrame Outermost frame that was unwrapped.
+ * @param matchHints Hints holding the measured size of the frame.
+ * @param useFrameSizing `true` when the frame's own sizing rule is used before its measured size.
+ * @return [leaf] with the adopted size, or the same instance when nothing changes.
  */
-private fun adoptOuterGenericBoxSize(
+private fun adoptOuterBoxSize(
     leaf: LeafNode,
     outerFrame: ContainerNode,
-    matchHints: LayoutMatchHints
+    matchHints: LayoutMatchHints,
+    useFrameSizing: Boolean
 ): LeafNode {
     val hint = matchHints.findDesignSection(outerFrame)
-    val horizontal = when {
-        leaf.constraints.horizontal is IrValue.Known -> leaf.constraints.horizontal
-        outerFrame.constraints.horizontal is IrValue.Known -> outerFrame.constraints.horizontal
-        hint?.widthDp != null -> IrValue.Known(SizingRule.FIXED(hint.widthDp!!))
-        else -> leaf.constraints.horizontal
-    }
-    val vertical = when {
-        leaf.constraints.vertical is IrValue.Known -> leaf.constraints.vertical
-        outerFrame.constraints.vertical is IrValue.Known -> outerFrame.constraints.vertical
-        hint?.heightDp != null -> IrValue.Known(SizingRule.FIXED(hint.heightDp!!))
-        else -> leaf.constraints.vertical
-    }
-    return if (horizontal == leaf.constraints.horizontal && vertical == leaf.constraints.vertical) {
-        leaf
-    } else {
-        leaf.copy(constraints = leaf.constraints.copy(horizontal = horizontal, vertical = vertical))
-    }
-}
 
-/**
- * When an icon wrapper frame with optical padding is unwrapped to a raw vector [LeafNode] whose
- * own axis constraints are `Unknown` or `Absent`, adopts the outermost frame's bounding-box size
- * (`widthDp`/`heightDp` from `DesignSectionHints`) so Compose `Icon(Modifier.size(...))` compares
- * against the intended icon box size.
- */
-private fun adoptOuterIconBoxSize(
-    leaf: LeafNode,
-    outerFrame: ContainerNode,
-    matchHints: LayoutMatchHints
-): LeafNode {
-    if (leaf.kind != LeafKind.ICON) return leaf
-    val hint = matchHints.findDesignSection(outerFrame) ?: return leaf
-    val horizontal = if (leaf.constraints.horizontal !is IrValue.Known && hint.widthDp != null) {
-        IrValue.Known(SizingRule.FIXED(hint.widthDp!!))
-    } else {
-        leaf.constraints.horizontal
+    fun sizingOn(axis: LayoutAxis, measuredDp: Float?): IrValue<SizingRule> {
+        val own = axis.sizingOf(leaf)
+        if (own is IrValue.Known) return own
+        val frameSizing = axis.sizingOf(outerFrame)
+        if (useFrameSizing && frameSizing is IrValue.Known) return frameSizing
+        return measuredDp?.let { IrValue.Known(SizingRule.FIXED(it)) } ?: own
     }
-    val vertical = if (leaf.constraints.vertical !is IrValue.Known && hint.heightDp != null) {
-        IrValue.Known(SizingRule.FIXED(hint.heightDp!!))
-    } else {
-        leaf.constraints.vertical
-    }
-    return if (horizontal == leaf.constraints.horizontal && vertical == leaf.constraints.vertical) {
-        leaf
-    } else {
-        leaf.copy(constraints = leaf.constraints.copy(horizontal = horizontal, vertical = vertical))
-    }
+
+    val constraints = leaf.constraints.copy(
+        horizontal = sizingOn(LayoutAxis.HORIZONTAL, hint?.widthDp),
+        vertical = sizingOn(LayoutAxis.VERTICAL, hint?.heightDp)
+    )
+    return if (constraints == leaf.constraints) leaf else leaf.copy(constraints = constraints)
 }
 
 /**
@@ -524,7 +501,7 @@ internal fun foldSingleChildFigmaContainer(
         val outerHasNoPadding = current.padding.isAbsentOrZero() || outerHadNoOwnPadding
         val isNeutralInner = isNeutralInnerContainer(inner, matchHints)
         val isPaddedStateLayer = !isNeutralInner &&
-            isUndecoratedInnerContainer(inner, matchHints) &&
+            isUnstyledStaticContainer(inner, matchHints) &&
             (outerHasNoPadding || (foldedPaddedInner && hasOrthogonalPadding(current.padding, inner.padding)))
         current = when {
             (isNeutralInner || isPaddedStateLayer) && inner.direction is IrValue.Known -> {
@@ -550,7 +527,7 @@ internal fun foldSingleChildFigmaContainer(
             (isNeutralInnerContainer(current, matchHints) ||
                 isPaddedOuterAroundStyledComponent(current, inner, effectiveCompose, matchHints)) &&
                 !current.isOverlay &&
-                !inner.isOverlay && !inner.isScrollable && inner.direction is IrValue.Known -> {
+                !inner.isOverlayOrScrollable && inner.direction is IrValue.Known -> {
                 // Promote a styled/padded inner container through a structural outer wrapper,
                 // combining any outer wrapper padding onto the promoted inner container.
                 val combinedPadding = if (current.padding.isAbsentOrZero()) {
@@ -670,7 +647,7 @@ internal fun foldSingleChildComposeContainer(
                     paddingLocations = mergePaddingLocations(current.paddingLocations, inner.paddingLocations),
                     children = inner.children,
                     flow = inner.flow,
-                    constraints = mergeComposeSurfaceConstraints(current.constraints, inner.constraints),
+                    constraints = current.constraints.orElse(inner.constraints),
                     isOptional = current.isOptional || inner.isOptional
                 )
             }
@@ -717,7 +694,7 @@ internal fun foldSingleChildComposeContainer(
  */
 private fun foldCollapsedSection(compose: ContainerNode, figma: LayoutNode?): ContainerNode? {
     if (figma !is ContainerNode || compose.role != ContainerRole.LAYOUT) return null
-    if (compose.isOverlay || compose.isScrollable) return null
+    if (compose.isOverlayOrScrollable) return null
     val children = filterVisualComposeNodes(compose.children)
     if (children.size < 2) return null
     val shown = children.filterNot { it.isOptional || (it is ChoiceNode && it.hasEmptyAlternative) }
@@ -732,7 +709,7 @@ private fun foldCollapsedSection(compose: ContainerNode, figma: LayoutNode?): Co
         paddingLocations = mergePaddingLocations(compose.paddingLocations, body.paddingLocations),
         children = body.children,
         flow = body.flow,
-        constraints = mergeComposeSurfaceConstraints(compose.constraints, body.constraints)
+        constraints = compose.constraints.orElse(body.constraints)
     )
     // Look past design frames that only wrap one frame, e.g. a section around its header row.
     var shownDesign: ContainerNode = figma
@@ -763,21 +740,16 @@ private fun foldCollapsedSection(compose: ContainerNode, figma: LayoutNode?): Co
  * @return The wrapped [TextNode], with the slot's placement in the second case, or `null`.
  */
 private fun unwrapPaddedComposeText(compose: ContainerNode): TextNode? {
-    if (compose.style != StyleProperties() || compose.isOverlay || compose.isScrollable) return null
+    if (!compose.style.isUnset || compose.isOverlayOrScrollable) return null
     val isStack = compose.direction.knownValue() == LayoutDirection.STACK
     val visual = filterVisualComposeNodes(compose.children)
     // Optional layers only sit on top of the text in a `Box`; in a `Row` or `Column` they move it.
     val required = if (isStack) visual.filterNot { it.isOptional } else visual
     val text = required.singleOrNull() as? TextNode ?: return null
     if (!isStack && visual.size != 1) return null
-    val padding = when (val value = compose.padding) {
-        IrValue.Absent -> PaddingValues()
-        else -> value.knownValue() ?: return null
-    }
+    val padding = compose.padding.knownOrZero() ?: return null
     // Only side insets are allowed, e.g. `padding(horizontal = 16.dp)`.
-    val top = padding.effectiveDp(PaddingEdge.TOP).knownValue()
-    val bottom = padding.effectiveDp(PaddingEdge.BOTTOM).knownValue()
-    if (top != 0f || bottom != 0f) return null
+    if (!padding.isZeroOn(LayoutAxis.VERTICAL)) return null
     val box = compose.constraints
     // A plain `Box` takes the text's size, whatever its `contentAlignment`.
     // A plain `Column { Text("A") }` with no insets is left to the other folds.
@@ -801,12 +773,7 @@ private fun textInWidthSlot(box: ContainerNode, text: TextNode, padding: Padding
     val fillsWidth = slot.weight is IrValue.Known || slot.horizontal.knownValue() is SizingRule.FILL
     if (!fillsWidth || text.constraints.horizontal != IrValue.Absent || text.constraints.weight != IrValue.Absent) return null
     // A `Box` keeps its horizontal placement in the counter alignment, e.g. `Alignment.Center` gives CENTER.
-    val placement = when (box.alignment.counter.knownValue()) {
-        CounterAlignment.START -> TextAlign.START
-        CounterAlignment.CENTER -> TextAlign.CENTER
-        CounterAlignment.END -> TextAlign.END
-        null -> return null
-    }
+    val placement = box.alignment.counter.knownValue()?.toTextAlign() ?: return null
     // A one-line text that hugs its width is drawn where the slot puts it, whatever its own alignment.
     // A text that can wrap keeps its own alignment, so the slot's placement must agree with it.
     val textAlign = when {
@@ -867,19 +834,13 @@ private fun moveInset(
     val childPadding = child.padding.knownValue() ?: return design
     val inset = childPadding.plainDp(edge) ?: return design
     if (inset <= 0f) return design
-    val parentPadding = when (val value = design.padding) {
-        IrValue.Absent -> PaddingValues()
-        else -> value.knownValue() ?: return design
-    }
+    val parentPadding = design.padding.knownOrZero() ?: return design
     if (parentPadding.plainDp(edge) != 0f) return design
     val composeInset = compose.padding.knownValue()?.effectiveDp(edge)?.knownValue() ?: return design
     if (abs(composeInset - inset) > roundingDp) return design
     // The Compose edge child must not hold the inset as well, e.g. `Row(Modifier.padding(end = 16.dp))`.
     val composeChildInset = when (composeChild) {
-        is ContainerNode -> when (val value = composeChild.padding) {
-            IrValue.Absent -> 0f
-            else -> value.knownValue()?.effectiveDp(edge)?.knownValue() ?: return design
-        }
+        is ContainerNode -> composeChild.padding.knownOrZero()?.effectiveDp(edge)?.knownValue() ?: return design
         else -> 0f
     }
     if (composeChildInset != 0f) return design
@@ -888,25 +849,6 @@ private fun moveInset(
         padding = IrValue.Known(parentPadding.withEdge(edge, inset)),
         children = design.children.toMutableList().also { it[index] = movedChild }
     )
-}
-
-/** Returns the plain dp value on [edge], or `null` when the edge also has named or unreadable terms. */
-private fun PaddingValues.plainDp(edge: PaddingEdge): Float? {
-    if (!contributions[edge].isNullOrEmpty()) return null
-    return when (edge) {
-        PaddingEdge.TOP -> topDp
-        PaddingEdge.START -> startDp
-        PaddingEdge.BOTTOM -> bottomDp
-        PaddingEdge.END -> endDp
-    }
-}
-
-/** Returns these padding values with [edge] set to [dp]. */
-private fun PaddingValues.withEdge(edge: PaddingEdge, dp: Float): PaddingValues = when (edge) {
-    PaddingEdge.TOP -> copy(topDp = dp)
-    PaddingEdge.START -> copy(startDp = dp)
-    PaddingEdge.BOTTOM -> copy(bottomDp = dp)
-    PaddingEdge.END -> copy(endDp = dp)
 }
 
 /**
@@ -941,8 +883,7 @@ internal fun foldEdgeDividerIntoBorder(compose: LayoutNode, figma: LayoutNode): 
     val edge = if (divider === visual.last()) PaddingEdge.BOTTOM else PaddingEdge.TOP
     val designBorder = (figma.style.border as IrValue.Known).value
     if (designBorder.edges != setOf(edge)) return compose
-    val thickness = (divider.constraints.vertical.knownValue() as? SizingRule.FIXED)
-        ?.measure?.knownValue()?.valueDp?.knownValue()
+    val thickness = divider.constraints.vertical.fixedDpOrNull()
     val border = BorderStroke(
         widthDp = thickness?.let { IrValue.Known(it) } ?: IrValue.Unknown("Divider thickness could not be read"),
         color = IrValue.Unknown("Divider colour is not read"),
@@ -1012,15 +953,13 @@ private fun isStyledContainerWithLayoutBody(
 ): Boolean {
     val isSurface = outer.role == ContainerRole.SURFACE
     val isStyledBoxMatchingDesignDirection = outer.isPlainStack &&
-        outer.style != StyleProperties() &&
+        !outer.style.isUnset &&
         (figma == null || (figma is ContainerNode && figma.direction == inner.direction))
     return (isSurface || isStyledBoxMatchingDesignDirection) &&
-        !outer.isOverlay &&
-        !outer.isScrollable &&
+        !outer.isOverlayOrScrollable &&
         inner.isPlainLayout &&
-        !inner.isOverlay &&
-        !inner.isScrollable &&
-        inner.style == StyleProperties() &&
+        !inner.isOverlayOrScrollable &&
+        inner.style.isUnset &&
         inner.direction is IrValue.Known
 }
 
@@ -1036,11 +975,11 @@ private fun isTransparentIconButtonWrapper(
     outer: ContainerNode,
     inner: ContainerNode
 ): Boolean {
-    if (outer.role != ContainerRole.ICON_BUTTON || outer.isOverlay || outer.isScrollable) return false
+    if (outer.role != ContainerRole.ICON_BUTTON || outer.isOverlayOrScrollable) return false
     if (outer.style.background != IrValue.Absent || outer.style.border != IrValue.Absent) return false
     if (!outer.padding.isAbsentOrZero()) return false
     if (outer.constraints.horizontal != IrValue.Absent || outer.constraints.vertical != IrValue.Absent) return false
-    return inner.style != StyleProperties() ||
+    return !inner.style.isUnset ||
         inner.constraints.horizontal is IrValue.Known ||
         inner.constraints.vertical is IrValue.Known
 }
@@ -1059,8 +998,8 @@ private fun isTopAppBarSlotInsetWrapper(
     isTopAppBarSlot: Boolean
 ): Boolean {
     if (!isTopAppBarSlot || !outer.isPlainStack) return false
-    if (outer.direction.knownValue() != LayoutDirection.STACK || outer.isOverlay || outer.isScrollable) return false
-    if (outer.style != StyleProperties()) return false
+    if (outer.direction.knownValue() != LayoutDirection.STACK || outer.isOverlayOrScrollable) return false
+    if (!outer.style.isUnset) return false
     if (outer.constraints.horizontal != IrValue.Absent || outer.constraints.vertical != IrValue.Absent) return false
     return hasOnlyHorizontalOrZeroPadding(outer.padding)
 }
@@ -1079,7 +1018,7 @@ private fun promoteInnerComposeControl(
 ): ContainerNode = inner.copy(
     isOptional = outer.isOptional || inner.isOptional,
     constraints = inner.constraints.copy(
-        weight = if (outer.constraints.weight != IrValue.Absent) outer.constraints.weight else inner.constraints.weight,
+        weight = outer.constraints.weight.orElse(inner.constraints.weight),
         hasSelfAlignment = outer.constraints.hasSelfAlignment || inner.constraints.hasSelfAlignment
     )
 )
@@ -1116,40 +1055,6 @@ private fun mergePaddingLocations(
 }
 
 /**
- * Merges dimensional constraints between an outer `Card`/`Surface` and an inner `Column`/`Row`,
- * giving priority to non-Absent outer constraints while adopting inner `FIXED` sizing when the outer
- * surface left that axis unconstrained. Width bounds, height bounds and the touch target are kept the
- * same way, so `Card { Row(Modifier.heightIn(min = 84.dp)) }` stays at least 84dp tall after folding.
- *
- * @param outer Constraints declared on the outer surface.
- * @param inner Constraints declared on the inner linear body.
- * @return Effective [SizingConstraints] for the folded container.
- */
-private fun mergeComposeSurfaceConstraints(
-    outer: SizingConstraints,
-    inner: SizingConstraints
-): SizingConstraints = SizingConstraints(
-    horizontal = if (outer.horizontal != IrValue.Absent) outer.horizontal else inner.horizontal,
-    vertical = if (outer.vertical != IrValue.Absent) outer.vertical else inner.vertical,
-    weight = if (outer.weight != IrValue.Absent) outer.weight else inner.weight,
-    aspectRatio = if (outer.aspectRatio != IrValue.Absent) outer.aspectRatio else inner.aspectRatio,
-    offset = if (outer.offset != IrValue.Absent) outer.offset else inner.offset,
-    hasSelfAlignment = outer.hasSelfAlignment || inner.hasSelfAlignment,
-    minimumInteractiveSizeDp = if (outer.minimumInteractiveSizeDp != IrValue.Absent) {
-        outer.minimumInteractiveSizeDp
-    } else {
-        inner.minimumInteractiveSizeDp
-    },
-    minHeight = if (outer.minHeight != IrValue.Absent) outer.minHeight else inner.minHeight,
-    maxHeight = if (outer.maxHeight != IrValue.Absent) outer.maxHeight else inner.maxHeight,
-    minWidth = if (outer.minWidth != IrValue.Absent) outer.minWidth else inner.minWidth,
-    maxWidth = if (outer.maxWidth != IrValue.Absent) outer.maxWidth else inner.maxWidth,
-    // A finding points at the modifier that sets the size, so the line comes from the same layer as the size.
-    widthLocation = if (outer.horizontal != IrValue.Absent) outer.widthLocation else inner.widthLocation,
-    heightLocation = if (outer.vertical != IrValue.Absent) outer.heightLocation else inner.heightLocation
-)
-
-/**
  * Returns `true` when [padding] introduces no concrete top or bottom inset (`0dp` or absent vertical edges).
  *
  * @param padding Padding [IrValue] from a `TopAppBar` slot `Box`.
@@ -1167,6 +1072,7 @@ private fun hasOnlyHorizontalOrZeroPadding(padding: IrValue<PaddingValues>): Boo
 /**
  * Merges sizing and layout constraints when folding a neutral outer Figma wrapper into its inner
  * container, preserving concrete outer placement while promoting inner `FIXED` bounds over wrapper `HUG`.
+ * The aspect ratio and offset come from the inner container first, and all other fields from the wrapper first.
  *
  * @param outer Constraints on the outer neutral Figma wrapper.
  * @param inner Constraints on the inner Figma container being promoted.
@@ -1175,13 +1081,11 @@ private fun hasOnlyHorizontalOrZeroPadding(padding: IrValue<PaddingValues>): Boo
 private fun mergeFoldedWrapperConstraints(
     outer: SizingConstraints,
     inner: SizingConstraints
-): SizingConstraints = SizingConstraints(
+): SizingConstraints = outer.orElse(inner).copy(
     horizontal = mergeFoldedAxis(outer.horizontal, inner.horizontal),
     vertical = mergeFoldedAxis(outer.vertical, inner.vertical),
-    weight = if (outer.weight != IrValue.Absent) outer.weight else inner.weight,
-    aspectRatio = if (inner.aspectRatio != IrValue.Absent) inner.aspectRatio else outer.aspectRatio,
-    offset = if (inner.offset != IrValue.Absent) inner.offset else outer.offset,
-    hasSelfAlignment = outer.hasSelfAlignment || inner.hasSelfAlignment
+    aspectRatio = inner.aspectRatio.orElse(outer.aspectRatio),
+    offset = inner.offset.orElse(outer.offset)
 )
 
 /**
@@ -1196,8 +1100,7 @@ private fun mergeFoldedAxis(
     inner: IrValue<SizingRule>
 ): IrValue<SizingRule> = when {
     outer.knownValue() == SizingRule.HUG && inner.knownValue() is SizingRule.FIXED -> inner
-    outer != IrValue.Absent -> outer
-    else -> inner
+    else -> outer.orElse(inner)
 }
 
 /**
@@ -1212,7 +1115,7 @@ internal fun isNeutralInnerContainer(
     container: ContainerNode,
     matchHints: LayoutMatchHints
 ): Boolean {
-    if (!isUndecoratedInnerContainer(container, matchHints)) return false
+    if (!isUnstyledStaticContainer(container, matchHints)) return false
     return container.padding.isAbsentOrZero()
 }
 
@@ -1221,15 +1124,20 @@ internal fun isNeutralInnerContainer(
  * scrollability — even if it carries edge padding (for example a Design Kit `State-layer` or
  * `Content` frame inside a styled component).
  */
-internal fun isUndecoratedInnerContainer(
+internal fun isUnstyledStaticContainer(
     container: ContainerNode,
     matchHints: LayoutMatchHints
-): Boolean {
-    if (container.isOverlay || container.isScrollable) return false
-    val sectionHint = matchHints.findDesignSection(container)
-    if (sectionHint != null) return sectionHint.isUndecoratedFrame
-    return container.style == StyleProperties()
-}
+): Boolean = !container.isOverlayOrScrollable && isUnstyledFrame(container, matchHints)
+
+/**
+ * Returns `true` when [container] has no styling of its own. Figma's own metadata decides when there is any.
+ * Otherwise no style may be set, see [StyleProperties.isUnset].
+ *
+ * This is stricter than [drawsNothing], which allows clipping, and than the check in the sizing rule, which
+ * only looks for a visible background, border or rounded corners.
+ */
+internal fun isUnstyledFrame(container: ContainerNode, matchHints: LayoutMatchHints): Boolean =
+    matchHints.findDesignSection(container)?.isUndecoratedFrame ?: container.style.isUnset
 
 /**
  * Returns `true` when [outer] is an undecorated padded wrapper frame (such as a `SearchBarWrapper`
@@ -1243,15 +1151,11 @@ private fun isPaddedOuterAroundStyledComponent(
     compose: ContainerNode,
     matchHints: LayoutMatchHints
 ): Boolean {
-    if (!isUndecoratedInnerContainer(outer, matchHints)) return false
-    if (inner.style == StyleProperties()) return false
+    if (!isUnstyledStaticContainer(outer, matchHints)) return false
+    if (inner.style.isUnset) return false
     if (compose.padding.isAbsentOrZero()) return false
     val padding = outer.padding.knownValue() ?: return false
-    val crossEdges = when (outer.direction.knownValue()) {
-        LayoutDirection.VERTICAL -> listOf(PaddingEdge.START, PaddingEdge.END)
-        LayoutDirection.HORIZONTAL -> listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM)
-        else -> PaddingEdge.entries
-    }
+    val crossEdges = LayoutAxis.of(outer.direction.knownValue())?.opposite?.edges ?: PaddingEdge.entries
     return crossEdges.any { (padding.effectiveDp(it).knownValue() ?: 0f) > 0f }
 }
 
@@ -1278,10 +1182,7 @@ private fun isUnstyledSingleChildLeafWrapper(
         allowTrailingTextPadding -> hasZeroOrTrailingTextPadding(container.padding)
         else -> container.padding.isAbsentOrZero()
     }
-    if (!hasValidPadding) return false
-    val sectionHint = matchHints.findDesignSection(container)
-    if (sectionHint != null) return sectionHint.isUndecoratedFrame
-    return container.style == StyleProperties()
+    return hasValidPadding && isUnstyledFrame(container, matchHints)
 }
 
 /**

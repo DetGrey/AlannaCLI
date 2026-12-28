@@ -6,16 +6,20 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
-import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
+import alanna.core.ir.fixedDpOrNull
+import alanna.core.ir.hasPositiveWeight
+import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.core.ir.map
+import alanna.core.ir.toPrimary
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.NodeSimilarityScorer
@@ -182,17 +186,9 @@ class TopologyRule : LayoutValidationRule {
         if (primary != null &&
             primary.figma != primary.compose &&
             !isPrimaryAlignmentEquivalent(figma, compose, primary.figma, primary.compose, context) &&
-            !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figmaDir), context)
+            !hasNoFreeSpace(figma, LayoutAxis.ofPrimaryAlignment(figmaDir), context)
         ) {
-            diagnostics.add(
-                LayoutDiagnostic(
-                    ruleId = ALIGNMENT_PRIMARY_MISMATCH,
-                    severity = DiagnosticSeverity.ERROR,
-                    message = "Expected primary alignment ${primary.figma.name}, found ${primary.compose.name}.",
-                    expected = primary.figma.name,
-                    actual = primary.compose.name
-                ).withNodes(figma, compose)
-            )
+            diagnostics.add(valueMismatch(ALIGNMENT_PRIMARY_MISMATCH, "primary alignment", primary.figma.name, primary.compose.name, figma, compose))
         }
 
         val counter = context.compareOrNote(
@@ -201,17 +197,9 @@ class TopologyRule : LayoutValidationRule {
         if (counter != null &&
             counter.figma != counter.compose &&
             !isCounterAlignmentNoOp(figma, compose) &&
-            !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figmaDir)?.not(), context)
+            !hasNoFreeSpace(figma, LayoutAxis.ofPrimaryAlignment(figmaDir)?.opposite, context)
         ) {
-            diagnostics.add(
-                LayoutDiagnostic(
-                    ruleId = ALIGNMENT_COUNTER_MISMATCH,
-                    severity = DiagnosticSeverity.ERROR,
-                    message = "Expected counter alignment ${counter.figma.name}, found ${counter.compose.name}.",
-                    expected = counter.figma.name,
-                    actual = counter.compose.name
-                ).withNodes(figma, compose)
-            )
+            diagnostics.add(valueMismatch(ALIGNMENT_COUNTER_MISMATCH, "counter alignment", counter.figma.name, counter.compose.name, figma, compose))
         }
     }
 
@@ -269,13 +257,7 @@ class TopologyRule : LayoutValidationRule {
         } else {
             "${arrangement.name}(edges ${formatDp(edgeDp)}, between ${formatDp(betweenDp)})"
         }
-        val diagnostic = LayoutDiagnostic(
-            ruleId = ALIGNMENT_PRIMARY_MISMATCH,
-            severity = DiagnosticSeverity.ERROR,
-            message = "Expected gaps $expected, found $actual.",
-            expected = expected,
-            actual = actual
-        ).withNodes(figma, compose)
+        val diagnostic = valueMismatch(ALIGNMENT_PRIMARY_MISMATCH, "gaps", expected, actual, figma, compose)
         diagnostics.add(compose.spacingLocations.firstOrNull()?.let { diagnostic.copy(sourceLocation = it) } ?: diagnostic)
     }
 
@@ -293,39 +275,21 @@ class TopologyRule : LayoutValidationRule {
         direction: LayoutDirection?,
         context: ValidationContext
     ): Pair<List<Float>, List<Float>>? {
-        val horizontal = when (direction) {
-            LayoutDirection.HORIZONTAL -> true
-            LayoutDirection.VERTICAL -> false
-            else -> return null
-        }
+        val axis = LayoutAxis.of(direction) ?: return null
         val children = figma.children.filterNot { it.isOverlay }
         if (children.size < 2) return null
         val parent = context.run.matchHints.findDesignBounds(figma) ?: return null
-        val padding = when (val value = figma.padding) {
-            IrValue.Absent -> PaddingValues()
-            else -> value.knownValue()?.takeIf { it.contributions.isEmpty() } ?: return null
-        }
+        val padding = figma.padding.knownOrZero()?.takeIf { it.contributions.isEmpty() } ?: return null
         // Each child's start and end on the primary axis, in order of position.
         val spans = children.map { child ->
             val bounds = context.run.matchHints.findDesignBounds(child) ?: return null
-            if (horizontal) bounds.left to bounds.right else bounds.top to bounds.bottom
+            axis.startOf(bounds) to axis.endOf(bounds)
         }.sortedBy { it.first }
-        val start = if (horizontal) parent.left + padding.startDp else parent.top + padding.topDp
-        val end = if (horizontal) parent.right - padding.endDp else parent.bottom - padding.bottomDp
+        val start = axis.startOf(parent) + padding.baseLiteralDp(axis.startEdge)
+        val end = axis.endOf(parent) - padding.baseLiteralDp(axis.endEdge)
         val edgeGaps = listOf(spans.first().first - start, end - spans.last().second)
         val betweenGaps = spans.zipWithNext { previous, next -> next.first - previous.second }
         return edgeGaps to betweenGaps
-    }
-
-    /**
-     * Returns `true` when the primary axis of a design container with [direction] runs left to right.
-     * A stack keeps its vertical placement in `primary`, so it counts as top to bottom.
-     * Returns `null` when the direction is not known.
-     */
-    private fun primaryAxisIsHorizontal(direction: LayoutDirection?): Boolean? = when (direction) {
-        LayoutDirection.HORIZONTAL -> true
-        LayoutDirection.VERTICAL, LayoutDirection.STACK -> false
-        null -> null
     }
 
     /**
@@ -338,35 +302,29 @@ class TopologyRule : LayoutValidationRule {
      * The check uses the measured design bounds and the container's padding on that axis.
      *
      * @param figma Design container.
-     * @param horizontal `true` for the left-right axis, `false` for top-bottom, `null` when unknown.
+     * @param axis Physical axis to check, or `null` when unknown.
      * @param context Validation context with the design bounds and the dp tolerance.
      * @return `true` when the free space on that axis is within tolerance of zero.
      */
-    private fun hasNoFreeSpace(figma: ContainerNode, horizontal: Boolean?, context: ValidationContext): Boolean {
-        if (horizontal == null) return false
-        val direction = figma.direction.knownValue()
-        val isPrimaryAxis = (direction == LayoutDirection.HORIZONTAL && horizontal) ||
-            (direction == LayoutDirection.VERTICAL && !horizontal)
-        val children = if (isPrimaryAxis) {
+    private fun hasNoFreeSpace(
+        figma: ContainerNode,
+        axis: LayoutAxis?,
+        context: ValidationContext
+    ): Boolean {
+        if (axis == null) return false
+        val children = if (axis.isPrimaryIn(figma.direction)) {
             listOfNotNull(figma.children.singleOrNull())
         } else {
             figma.children.filterNot { it.isOverlay }
         }
         if (children.isEmpty()) return false
         val parentBounds = context.run.matchHints.findDesignBounds(figma) ?: return false
-        val padding = when (val value = figma.padding) {
-            IrValue.Absent -> PaddingValues()
-            else -> value.knownValue()?.takeIf { it.contributions.isEmpty() } ?: return false
-        }
-        val space = if (horizontal) {
-            parentBounds.right - parentBounds.left - padding.startDp - padding.endDp
-        } else {
-            parentBounds.bottom - parentBounds.top - padding.topDp - padding.bottomDp
-        }
+        val padding = figma.padding.knownOrZero()?.takeIf { it.contributions.isEmpty() } ?: return false
+        val space = axis.lengthOf(parentBounds) -
+            padding.baseLiteralDp(axis.startEdge) - padding.baseLiteralDp(axis.endEdge)
         return children.all { child ->
             val childBounds = context.run.matchHints.findDesignBounds(child) ?: return false
-            val childSize = if (horizontal) childBounds.right - childBounds.left else childBounds.bottom - childBounds.top
-            isWithinDesignRounding(space, childSize)
+            isWithinDesignRounding(space, axis.lengthOf(childBounds))
         }
     }
 
@@ -408,14 +366,9 @@ class TopologyRule : LayoutValidationRule {
      * any child. Overlays placed absolutely do not take part in the layout and are skipped.
      */
     private fun hasChildFillingPrimaryAxis(container: ContainerNode): Boolean {
-        val horizontal = when (container.direction.knownValue()) {
-            LayoutDirection.HORIZONTAL -> true
-            LayoutDirection.VERTICAL -> false
-            else -> return false
-        }
+        val axis = LayoutAxis.of(container.direction.knownValue()) ?: return false
         return container.children.any { child ->
-            val rule = if (horizontal) child.constraints.horizontal else child.constraints.vertical
-            !child.isOverlay && rule.knownValue() is SizingRule.FILL
+            !child.isOverlay && axis.sizingOf(child).knownValue() is SizingRule.FILL
         }
     }
 
@@ -424,12 +377,8 @@ class TopologyRule : LayoutValidationRule {
      * when [allowAbsent] is `true`, omitted `Absent`).
      */
     private fun isHugOnPrimaryAxis(container: ContainerNode, allowAbsent: Boolean): Boolean {
-        val rule = when (container.direction.knownValue()) {
-            LayoutDirection.HORIZONTAL -> container.constraints.horizontal
-            LayoutDirection.VERTICAL -> container.constraints.vertical
-            else -> return false
-        }
-        return isHugOrImplicitHug(rule, allowAbsent = allowAbsent)
+        val axis = LayoutAxis.of(container.direction.knownValue()) ?: return false
+        return isHugOrImplicitHug(axis.sizingOf(container), allowAbsent = allowAbsent)
     }
 
     /**
@@ -450,13 +399,8 @@ class TopologyRule : LayoutValidationRule {
      * [allowAbsent] is `true`, omitted `Absent`).
      */
     private fun isHugOnCounterAxis(container: ContainerNode, allowAbsent: Boolean): Boolean {
-        val rule = when (container.direction.knownValue()) {
-            LayoutDirection.HORIZONTAL -> container.constraints.vertical
-            LayoutDirection.VERTICAL -> container.constraints.horizontal
-            LayoutDirection.STACK -> container.constraints.horizontal
-            null -> return false
-        }
-        return isHugOrImplicitHug(rule, allowAbsent = allowAbsent)
+        val counterAxis = LayoutAxis.ofPrimaryAlignment(container.direction.knownValue())?.opposite ?: return false
+        return isHugOrImplicitHug(counterAxis.sizingOf(container), allowAbsent = allowAbsent)
     }
 
     /**
@@ -483,19 +427,14 @@ class TopologyRule : LayoutValidationRule {
         if (figma.children.size == 1) {
             return true
         }
-        val composeDir = compose.direction.knownValue() ?: return false
-        val visualChildren = compose.children.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
+        val counterAxis = LayoutAxis.ofPrimaryAlignment(compose.direction.knownValue())?.opposite ?: return false
+        val visualChildren = filterVisualComposeNodes(compose.children)
         if (visualChildren.size < 2) {
             return false
         }
         val fixedSizes = visualChildren.map { child ->
             if (child is ChoiceNode || child is RepeatNode) return false
-            val counterRule = when (composeDir) {
-                LayoutDirection.HORIZONTAL -> child.constraints.vertical
-                LayoutDirection.VERTICAL, LayoutDirection.STACK -> child.constraints.horizontal
-            }
-            val fixed = counterRule.knownValue() as? SizingRule.FIXED ?: return false
-            fixed.measure.knownValue()?.valueDp?.knownValue() ?: return false
+            counterAxis.sizingOf(child).fixedDpOrNull() ?: return false
         }
         val first = fixedSizes.first()
         return fixedSizes.all { isWithinDesignRounding(first, it) }
@@ -510,14 +449,11 @@ class TopologyRule : LayoutValidationRule {
         if (direction != LayoutDirection.HORIZONTAL && direction != LayoutDirection.VERTICAL) {
             return false
         }
-        val visualChildren = compose.children.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
+        val visualChildren = filterVisualComposeNodes(compose.children)
         if (visualChildren.size < 2) {
             return false
         }
-        return visualChildren.any { child ->
-            val weight = child.constraints.weight.knownValue()?.value?.knownValue()
-            weight != null && weight.isFinite() && weight > 0f
-        }
+        return visualChildren.any { it.hasPositiveWeight }
     }
 
     /**
@@ -536,17 +472,9 @@ class TopologyRule : LayoutValidationRule {
             composeCounter != null &&
             figmaPrimary != composeCounter.toPrimary() &&
             !isPrimaryAlignmentEquivalent(figma, compose, figmaPrimary, composeCounter.toPrimary(), context) &&
-            !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figma.direction.knownValue()), context)
+            !hasNoFreeSpace(figma, LayoutAxis.ofPrimaryAlignment(figma.direction.knownValue()), context)
         ) {
-            diagnostics.add(
-                LayoutDiagnostic(
-                    ruleId = ALIGNMENT_PRIMARY_MISMATCH,
-                    severity = DiagnosticSeverity.ERROR,
-                    message = "Expected primary alignment ${figmaPrimary.name}, found ${composeCounter.name}.",
-                    expected = figmaPrimary.name,
-                    actual = composeCounter.name
-                ).withNodes(figma, compose)
-            )
+            diagnostics.add(valueMismatch(ALIGNMENT_PRIMARY_MISMATCH, "primary alignment", figmaPrimary.name, composeCounter.name, figma, compose))
         }
 
         val figmaCounter = figma.alignment.counter.knownValue()
@@ -555,27 +483,10 @@ class TopologyRule : LayoutValidationRule {
             composePrimary != null &&
             figmaCounter.toPrimary() != composePrimary &&
             !isCounterAlignmentNoOp(figma, compose) &&
-            !hasNoFreeSpace(figma, primaryAxisIsHorizontal(figma.direction.knownValue())?.not(), context)
+            !hasNoFreeSpace(figma, LayoutAxis.ofPrimaryAlignment(figma.direction.knownValue())?.opposite, context)
         ) {
-            diagnostics.add(
-                LayoutDiagnostic(
-                    ruleId = ALIGNMENT_COUNTER_MISMATCH,
-                    severity = DiagnosticSeverity.ERROR,
-                    message = "Expected counter alignment ${figmaCounter.name}, found ${composePrimary.name}.",
-                    expected = figmaCounter.name,
-                    actual = composePrimary.name
-                ).withNodes(figma, compose)
-            )
+            diagnostics.add(valueMismatch(ALIGNMENT_COUNTER_MISMATCH, "counter alignment", figmaCounter.name, composePrimary.name, figma, compose))
         }
-    }
-
-    /**
-     * Converts a 3-position [CounterAlignment] to its matching [PrimaryAlignment] for cross-axis checks.
-     */
-    private fun CounterAlignment.toPrimary(): PrimaryAlignment = when (this) {
-        CounterAlignment.START -> PrimaryAlignment.START
-        CounterAlignment.CENTER -> PrimaryAlignment.CENTER
-        CounterAlignment.END -> PrimaryAlignment.END
     }
 
     /**

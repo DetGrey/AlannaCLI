@@ -3,6 +3,7 @@ package alanna.diff.engine
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
@@ -10,13 +11,10 @@ import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.Spacing
-import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.isAbsentOrZero
+import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
-import kotlin.math.abs
-
-private const val GAP_EQUALITY_EPSILON_DP: Float = 0.001f
 
 /** A comparison-only Figma container, with the specific missing label if folding exposed one. */
 internal data class FigmaGroupingFold(val container: ContainerNode, val missingLabel: TextNode? = null)
@@ -45,17 +43,17 @@ internal fun foldFigmaGroupingWrappers(
     matchHints: LayoutMatchHints
 ): FigmaGroupingFold {
     val original = FigmaGroupingFold(figma)
-    val direction = figma.direction.knownValue() ?: return original
-    if (direction == LayoutDirection.STACK || direction != compose.direction.knownValue() || figma.children.isEmpty()) return original
+    val axis = LayoutAxis.of(figma.direction.knownValue()) ?: return original
+    if (!axis.isPrimaryIn(compose.direction) || figma.children.isEmpty()) return original
     // Scaffold sections are projected by ScaffoldContentAlignment, which needs the original wrappers.
     if (compose.role == ContainerRole.SCAFFOLD) return original
     val composeChildren = filterVisualComposeNodes(compose.children)
     val hasRepeat = composeChildren.any { it is RepeatNode }
     val flattenAllowed = hasRepeat || (composeChildren.size >= 2 && composeChildren.size >= figma.children.size)
-    val marginsAllowed = !composeChildrenHaveMainAxisPadding(composeChildren, direction)
+    val marginsAllowed = !composeChildrenHaveMainAxisPadding(composeChildren, axis)
 
     fun run(flatten: Boolean): FlatResult? =
-        GroupingFolder(direction, matchHints, marginsAllowed, flatten, hasRepeat).process(figma, allowEdgeMargins = false)
+        GroupingFolder(axis, matchHints, marginsAllowed, flatten, hasRepeat).process(figma, allowEdgeMargins = false)
 
     val candidate = if (flattenAllowed) run(true) else null
     // A flattened result only counts when it has no margin before the first or after the last piece.
@@ -80,13 +78,7 @@ internal fun foldFigmaGroupingWrappers(
     }
 
     val gaps = result.gaps
-    val firstGap = gaps.firstOrNull()
-    val spacing: IrValue<Spacing> = when {
-        gaps.isEmpty() -> figma.spacing
-        firstGap != null && gaps.all { it != null && abs(it - firstGap) < GAP_EQUALITY_EPSILON_DP } ->
-            IrValue.Known(Spacing.Uniform(firstGap))
-        else -> IrValue.Known(Spacing.Variable(gaps))
-    }
+    val spacing = if (gaps.isEmpty()) figma.spacing else IrValue.Known(spacingFromGaps(gaps))
     return FigmaGroupingFold(figma.copy(children = result.pieces.map { it.node }, spacing = spacing), result.missingLabel)
 }
 
@@ -180,7 +172,7 @@ private fun foldPaddedFirstGroupWithOuterExtras(
     if (!figma.padding.isAbsentOrZero() || figma.children.size < 2 || composeChildren.size < 2) return null
     val first = figma.children.first() as? ContainerNode ?: return null
     if (first.direction != figma.direction || first.children.size < 2) return null
-    if (first.padding.isAbsentOrZero() || !isUndecoratedInnerContainer(first, matchHints)) return null
+    if (first.padding.isAbsentOrZero() || !isUnstyledStaticContainer(first, matchHints)) return null
     val flattenedChildren = first.children + figma.children.drop(1)
     val dummyPieces = flattenedChildren.map { Piece(it, 0f, 0f) }
     val innerGaps = (first.spacing.knownValue() as? Spacing.Uniform)?.let { s ->
@@ -192,13 +184,7 @@ private fun foldPaddedFirstGroupWithOuterExtras(
     val allGaps = innerGaps + outerGaps
     val candidate = FlatResult(dummyPieces, allGaps, changed = true)
     if (!fitsFlattenedWithOuterExtras(candidate, composeChildren, figma, matchHints)) return null
-    val firstGap = allGaps.firstOrNull()
-    val spacing: IrValue<Spacing> = when {
-        allGaps.isEmpty() -> figma.spacing
-        firstGap != null && allGaps.all { it != null && abs(it - firstGap) < GAP_EQUALITY_EPSILON_DP } ->
-            IrValue.Known(Spacing.Uniform(firstGap))
-        else -> IrValue.Known(Spacing.Variable(allGaps))
-    }
+    val spacing = if (allGaps.isEmpty()) figma.spacing else IrValue.Known(spacingFromGaps(allGaps))
     return FigmaGroupingFold(
         figma.copy(children = flattenedChildren, padding = first.padding, spacing = spacing)
     )
@@ -233,16 +219,14 @@ private fun fitsChildSequence(
  */
 private fun composeChildrenHaveMainAxisPadding(
     children: List<LayoutNode>,
-    direction: LayoutDirection
+    axis: LayoutAxis
 ): Boolean {
     val nodes = children.flatMap { if (it is RepeatNode) it.nodes else listOf(it) }
-    val mainEdges = if (direction == LayoutDirection.VERTICAL) setOf(PaddingEdge.TOP, PaddingEdge.BOTTOM)
-    else setOf(PaddingEdge.START, PaddingEdge.END)
     return nodes.any { node ->
         val padding = (node as? ContainerNode)?.padding?.knownValue() ?: return@any false
         val edgeValues = PaddingEdge.entries.associateWith { padding.effectiveDp(it).knownValue() }
         val paddedEdge = edgeValues.entries.singleOrNull { (it.value ?: 0f) > 0f }
-        paddedEdge?.key in mainEdges && edgeValues.values.none { it == null }
+        paddedEdge?.key in axis.edges && edgeValues.values.none { it == null }
     }
 }
 
@@ -265,7 +249,7 @@ internal class MarginWrapper(val start: Float, val end: Float, val inner: Layout
  * accumulating the effective gap between every pair of resulting siblings.
  */
 private class GroupingFolder(
-    private val direction: LayoutDirection,
+    private val axis: LayoutAxis,
     private val matchHints: LayoutMatchHints,
     private val marginsAllowed: Boolean,
     private val flattenAllowed: Boolean,
@@ -275,7 +259,7 @@ private class GroupingFolder(
     /**
      * Folds the children of [container].
      *
-     * @param container Container whose direction equals [direction].
+     * @param container Container whose direction is the main direction of [axis].
      * @param allowEdgeMargins Whether margins on the first or last child may be handed to the caller.
      * @return Folded pieces and gaps, or `null` when spacing cannot be resolved statically.
      */
@@ -289,7 +273,7 @@ private class GroupingFolder(
             var node = child
             var lead = 0f
             var trail = 0f
-            val margin = if (marginsAllowed) findFigmaMarginWrapper(child, direction, matchHints) else null
+            val margin = if (marginsAllowed) findFigmaMarginWrapper(child, axis, matchHints) else null
             // A margin on the outer edge of the first/last child has no sibling gap to join.
             if (margin != null &&
                 (margin.start == 0f || if (index > 0) baseGaps[index - 1] != null else allowEdgeMargins) &&
@@ -339,10 +323,10 @@ private class GroupingFolder(
 
     /** Returns `true` when [node] is a neutral container with this fold's direction and a plain start alignment. */
     private fun canFlatten(node: ContainerNode): Boolean {
-        if (node.isOverlay || node.isScrollable || node.children.isEmpty()) return false
+        if (node.isOverlayOrScrollable || node.children.isEmpty()) return false
         // With a loop, a single-child container is a loop item; only multi-item containers are lists.
         if (hasRepeat && node.children.size < 2) return false
-        if (node.direction.knownValue() != direction) return false
+        if (node.direction.knownValue() != axis.direction) return false
         if (!isNeutralInnerContainer(node, matchHints)) return false
         val primary = node.alignment.primary.knownValue()
         return primary == null || primary == PrimaryAlignment.START
@@ -352,19 +336,16 @@ private class GroupingFolder(
 /** Finds an undecorated single-child frame with positive padding on one main-axis edge. */
 internal fun findFigmaMarginWrapper(
     node: LayoutNode,
-    direction: LayoutDirection,
+    axis: LayoutAxis,
     matchHints: LayoutMatchHints
 ): MarginWrapper? {
-    if (node !is ContainerNode || node.children.size != 1 || node.isOverlay || node.isScrollable) return null
-    val undecorated = matchHints.findDesignSection(node)?.isUndecoratedFrame ?: (node.style == StyleProperties())
-    if (!undecorated) return null
+    if (node !is ContainerNode || node.children.size != 1 || node.isOverlayOrScrollable) return null
+    if (!isUnstyledFrame(node, matchHints)) return null
     val padding = node.padding.knownValue() ?: return null
-    val vertical = direction == LayoutDirection.VERTICAL
-    val start = padding.effectiveDp(if (vertical) PaddingEdge.TOP else PaddingEdge.START).knownValue() ?: return null
-    val end = padding.effectiveDp(if (vertical) PaddingEdge.BOTTOM else PaddingEdge.END).knownValue() ?: return null
-    val crossA = padding.effectiveDp(if (vertical) PaddingEdge.START else PaddingEdge.TOP).knownValue()
-    val crossB = padding.effectiveDp(if (vertical) PaddingEdge.END else PaddingEdge.BOTTOM).knownValue()
-    if (crossA != 0f || crossB != 0f || start < 0f || end < 0f || (start == 0f) == (end == 0f)) return null
+    if (!padding.isZeroOn(axis.opposite)) return null
+    val start = padding.effectiveDp(axis.startEdge).knownValue() ?: return null
+    val end = padding.effectiveDp(axis.endEdge).knownValue() ?: return null
+    if (start < 0f || end < 0f || (start == 0f) == (end == 0f)) return null
     return MarginWrapper(start, end, node.children.single())
 }
 
@@ -384,12 +365,11 @@ internal fun separateTrailingGroup(
     compose: ContainerNode,
     matchHints: LayoutMatchHints
 ): ContainerNode {
-    val direction = figma.direction.knownValue() ?: return figma
-    if (direction != LayoutDirection.HORIZONTAL && direction != LayoutDirection.VERTICAL) return figma
-    if (compose.direction.knownValue() != direction || figma.children.isEmpty()) return figma
+    val axis = LayoutAxis.of(figma.direction.knownValue()) ?: return figma
+    if (!axis.isPrimaryIn(compose.direction) || figma.children.isEmpty()) return figma
 
     val design = figma.children.lastOrNull() as? ContainerNode ?: return figma
-    if (!isPlainTrailingGroup(design, direction, matchHints)) return figma
+    if (!isPlainTrailingGroup(design, axis, matchHints)) return figma
 
     val visualCompose = filterVisualComposeNodes(compose.children)
     if (visualCompose.isEmpty()) return figma
@@ -397,7 +377,7 @@ internal fun separateTrailingGroup(
     return when {
         design.children.size == 1 -> unwrapTrailingSingle(figma, design, visualCompose, matchHints)
         design.children.size == 2 -> splitTwoChildTrailingGroup(figma, design, visualCompose, matchHints)
-        else -> splitFlatTrailingGroup(figma, design, visualCompose, direction, matchHints)
+        else -> splitFlatTrailingGroup(figma, design, visualCompose, axis.direction, matchHints)
     }
 }
 
@@ -517,15 +497,14 @@ private fun splitFlatTrailingGroup(
 /** Confirms an undecorated trailing group with at most a leading main-axis inset. */
 private fun isPlainTrailingGroup(
     group: ContainerNode,
-    direction: LayoutDirection,
+    axis: LayoutAxis,
     matchHints: LayoutMatchHints
 ): Boolean {
-    if (group.isScrollable || group.isOverlay || group.children.isEmpty()) return false
+    if (group.isOverlayOrScrollable || group.children.isEmpty()) return false
     if (matchHints.findDesignSection(group)?.isUndecoratedFrame != true) return false
-    if (group.children.size > 1 && group.direction.knownValue() != direction) return false
-    val leadingEdge = if (direction == LayoutDirection.VERTICAL) PaddingEdge.TOP else PaddingEdge.START
+    if (group.children.size > 1 && !axis.isPrimaryIn(group.direction)) return false
     val padding = group.padding.knownValue() ?: return group.padding == IrValue.Absent
-    return PaddingEdge.entries.all { it == leadingEdge || padding.effectiveDp(it).knownValue() == 0f }
+    return PaddingEdge.entries.all { it == axis.startEdge || padding.effectiveDp(it).knownValue() == 0f }
 }
 
 /** Preserves declared sibling gaps and moves the group's inner gap out with the lead child. */

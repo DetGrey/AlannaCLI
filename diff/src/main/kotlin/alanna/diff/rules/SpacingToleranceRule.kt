@@ -4,18 +4,20 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
-import alanna.core.ir.LeafKind
-import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
+import alanna.core.ir.hasPositiveWeight
+import alanna.core.ir.isOverlayOrScrollable
+import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.compareKnown
+import alanna.diff.engine.filterVisualComposeNodes
 import alanna.diff.engine.formatDp
 import alanna.diff.engine.isWithinDesignRounding
 import java.util.Locale
@@ -295,7 +297,7 @@ class SpacingToleranceRule : LayoutValidationRule {
     /** Recognizes one plain grouping frame that carries content separately from the scroll viewport. */
     private fun hasSeparateDesignContentFrame(figma: ContainerNode, context: ValidationContext): Boolean {
         val content = figma.children.singleOrNull() as? ContainerNode ?: return false
-        if (content.isOverlay || content.isScrollable) return false
+        if (content.isOverlayOrScrollable) return false
         if (content.direction is IrValue.Unknown) return true
         val contentHints = context.run.matchHints.findDesignSection(content) ?: return false
         if (!contentHints.isUndecoratedFrame) return false
@@ -328,11 +330,8 @@ class SpacingToleranceRule : LayoutValidationRule {
         val gapDp = figmaSpacing.gapDp(0).knownValue() ?: return false
         if (!gapDp.isFinite() || gapDp < LARGE_SIMULATED_SPACE_BETWEEN_DP) return false
         if (compose.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN) return true
-        val visualChildren = compose.children.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
-        return visualChildren.size >= 2 && visualChildren.any { child ->
-            val weight = child.constraints.weight.knownValue()?.value?.knownValue()
-            weight != null && weight.isFinite() && weight > 0f
-        }
+        val visualChildren = filterVisualComposeNodes(compose.children)
+        return visualChildren.size >= 2 && visualChildren.any { it.hasPositiveWeight }
     }
 
     /**
@@ -342,8 +341,7 @@ class SpacingToleranceRule : LayoutValidationRule {
     private fun hasVisibleGaps(figma: ContainerNode, compose: ContainerNode): Boolean =
         compose.isScrollable || figma.children.size > 1 || compose.children.size > 1
 
-    private fun isResidualSpacer(node: LayoutNode?): Boolean =
-        node is LeafNode && node.kind == LeafKind.SPACER
+    private fun isResidualSpacer(node: LayoutNode?): Boolean = node?.isSpacer == true
 
     private fun hasIntermediateResidualSpacer(compose: ContainerNode): Boolean {
         val children = compose.children

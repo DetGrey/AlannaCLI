@@ -3,7 +3,7 @@ package alanna.diff.engine
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
-import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
@@ -156,7 +156,7 @@ class RepeatNodeMatcher(
         hints: LayoutMatchHints
     ): Boolean {
         if (template !is ContainerNode || following !is ContainerNode) return false
-        val wrapped = findFigmaMarginWrapper(figma, LayoutDirection.VERTICAL, hints)?.inner as? ContainerNode
+        val wrapped = findFigmaMarginWrapper(figma, LayoutAxis.VERTICAL, hints)?.inner as? ContainerNode
             ?: return false
         val heading = filterVisualComposeNodes(following.children).firstOrNull() as? ContainerNode ?: return false
         val direction = wrapped.direction.knownValue() ?: return false

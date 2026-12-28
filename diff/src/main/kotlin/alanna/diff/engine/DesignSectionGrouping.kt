@@ -8,8 +8,6 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
-import alanna.core.ir.LeafKind
-import alanna.core.ir.LeafNode
 import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
@@ -18,6 +16,7 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
+import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
 import alanna.diff.engine.DesignSectionGrouping.AMBIGUOUS
 import alanna.diff.engine.DesignSectionGrouping.MAX_DEPTH
@@ -190,7 +189,7 @@ internal object DesignSectionGrouping {
     ): Pair<Int, IntRange>? {
         val placed = compose.indices.filter { index ->
             val node = compose[index]
-            !(node is LeafNode && node.kind == LeafKind.SPACER) &&
+            !node.isSpacer &&
                 !(node is ContainerNode && hints.compose.navigationRegion(node) != null)
         }
         // A loop or a condition can take any number of layers, so the others cannot be counted.

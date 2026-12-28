@@ -12,12 +12,16 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
+import alanna.core.ir.fixedDpOrNull
+import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
+import alanna.diff.engine.NodeSimilarityScorer.FAB_SIZE_TOLERANCE_DP
 import alanna.diff.engine.NodeSimilarityScorer.MAX_OVERLAP_DEPTH
 import alanna.diff.engine.NodeSimilarityScorer.MAX_OVERLAP_NAMES
 import alanna.diff.engine.NodeSimilarityScorer.MAX_OVERLAP_TEXTS
 import alanna.diff.engine.NodeSimilarityScorer.MAX_SCORING_DEPTH
 import alanna.diff.engine.NodeSimilarityScorer.MAX_TEXT_SCAN_DEPTH
+import alanna.diff.engine.NodeSimilarityScorer.asShapeLeafFor
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
@@ -369,14 +373,10 @@ object NodeSimilarityScorer {
     }
 
     private fun hasMatchingFixedSize(figma: ContainerNode, compose: ContainerNode): Boolean {
-        val fw = (figma.constraints.horizontal.knownValue() as? SizingRule.FIXED)
-            ?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
-        val fh = (figma.constraints.vertical.knownValue() as? SizingRule.FIXED)
-            ?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
-        val cw = (compose.constraints.horizontal.knownValue() as? SizingRule.FIXED)
-            ?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
-        val ch = (compose.constraints.vertical.knownValue() as? SizingRule.FIXED)
-            ?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+        val fw = figma.constraints.horizontal.fixedDpOrNull() ?: return false
+        val fh = figma.constraints.vertical.fixedDpOrNull() ?: return false
+        val cw = compose.constraints.horizontal.fixedDpOrNull() ?: return false
+        val ch = compose.constraints.vertical.fixedDpOrNull() ?: return false
         return abs(fw - cw) <= FAB_SIZE_TOLERANCE_DP && abs(fh - ch) <= FAB_SIZE_TOLERANCE_DP
     }
 
@@ -775,7 +775,7 @@ object NodeSimilarityScorer {
         }
         if (figma.direction !is IrValue.Known) return score
         val figmaHead = figmaChildren.firstOrNull()
-        val templateHead = templateChildren.firstOrNull { !(it is LeafNode && it.kind == LeafKind.SPACER) }
+        val templateHead = templateChildren.firstOrNull { !it.isSpacer }
         if (figmaHead != null && templateHead != null && !isStructurallyCompatible(figmaHead, templateHead)) {
             score += REPEAT_HEAD_MISMATCH_PENALTY
         }
@@ -1103,8 +1103,8 @@ object NodeSimilarityScorer {
 
     /** Compares two fixed sizes within [FAB_SIZE_TOLERANCE_DP]; any other sizing is no evidence. */
     private fun hasSameFixedSize(figma: IrValue<SizingRule>, compose: IrValue<SizingRule>): Boolean {
-        val designDp = (figma.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
-        val composeDp = (compose.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+        val designDp = figma.fixedDpOrNull() ?: return false
+        val composeDp = compose.fixedDpOrNull() ?: return false
         return abs(designDp - composeDp) <= FAB_SIZE_TOLERANCE_DP
     }
 

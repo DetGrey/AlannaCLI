@@ -18,7 +18,19 @@ data class DesignVerticalBounds(val top: Float, val bottom: Float)
  * @property right Right edge of the layer's bounding box.
  * @property bottom Bottom edge of the layer's bounding box.
  */
-data class DesignBounds(val left: Float, val top: Float, val right: Float, val bottom: Float)
+data class DesignBounds(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    /**
+     * Distance from the left to the right edge.
+     */
+    val width: Float
+        get() = right - left
+
+    /**
+     * Distance from the top to the bottom edge.
+     */
+    val height: Float
+        get() = bottom - top
+}
 
 /**
  * Information about a design section, indexed by its existing layer ID.

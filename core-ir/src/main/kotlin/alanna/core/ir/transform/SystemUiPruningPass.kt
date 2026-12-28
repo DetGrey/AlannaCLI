@@ -9,8 +9,8 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.NavigationRegion
 import alanna.core.ir.RepeatNode
-import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
+import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownValue
 import java.util.Locale
 import kotlin.math.abs
@@ -147,7 +147,7 @@ private fun isGestureBar(node: LayoutNode, hints: LayoutMatchHints): Boolean {
 /** Reads a height from the original design bounds or from a fixed vertical size. */
 private fun heightOf(node: LayoutNode, hints: LayoutMatchHints): Float? =
     hints.findDesignSection(node)?.heightDp
-        ?: (node.constraints.vertical.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue()
+        ?: node.constraints.vertical.fixedDpOrNull()
 /** Largest height of a status band that sits above a top bar's own row, e.g. a 54 dp inset area. */
 private const val MAX_INSET_BAND_HEIGHT_DP: Float = 64f
 
@@ -243,10 +243,7 @@ private fun ContainerNode.isAtScreenTop(
 /** Checks for one clock and at least one icon, with no other visible content. */
 private fun isClockStatusBar(node: LayoutNode, matchHints: LayoutMatchHints): Boolean {
     if (node !is ContainerNode) return false
-    val fixed = node.constraints.vertical.knownValue() as? SizingRule.FIXED
-    val heightDp = matchHints.findDesignSection(node)?.heightDp
-        ?: fixed?.measure?.knownValue()?.valueDp?.knownValue()
-        ?: return false
+    val heightDp = heightOf(node, matchHints) ?: return false
     if (!heightDp.isFinite() || heightDp <= 0f || heightDp > MAX_STATUS_BAR_HEIGHT_DP) return false
     val leaves = statusBarLeaves(node).toList()
     val text = leaves.filterIsInstance<TextNode>().singleOrNull() ?: return false

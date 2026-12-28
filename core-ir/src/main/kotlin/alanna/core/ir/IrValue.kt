@@ -47,6 +47,12 @@ fun <T : Any> T?.knownOrUnknown(reason: String? = null): IrValue<T> =
 fun <T : Any> IrValue<T>.knownValue(): T? = (this as? IrValue.Known)?.value
 
 /**
+ * Returns [fallback] when this value is absent. A value that could not be read stays unknown, because
+ * the source does set it.
+ */
+fun <T : Any> IrValue<T>.orElse(fallback: IrValue<T>): IrValue<T> = if (this == IrValue.Absent) fallback else this
+
+/**
  * Serializes [IrValue] states to JSON in the compact or the verbose profile.
  */
 internal class IrValueSerializer<T : Any>(private val valueSerializer: KSerializer<T>) : KSerializer<IrValue<T>> {

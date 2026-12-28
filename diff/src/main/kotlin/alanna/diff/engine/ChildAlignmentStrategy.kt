@@ -5,14 +5,16 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
-import alanna.core.ir.SizingRule
 import alanna.core.ir.StyleProperties
+import alanna.core.ir.isFullFill
+import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
 
 /**
@@ -229,7 +231,7 @@ internal val ContainerNode.isPlainStack: Boolean
  * Filters out non-visual residual `Spacer` leaves from [composeChildren] before sibling matching.
  */
 internal fun filterVisualComposeNodes(composeChildren: List<LayoutNode>): List<LayoutNode> =
-    composeChildren.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
+    composeChildren.filterNot { it.isSpacer }
 
 /**
  * Returns the single content child of a stacking [container] whose other children are background
@@ -262,17 +264,14 @@ internal fun isBackdropLayer(node: LayoutNode): Boolean = when (node) {
 }
 
 private fun fillsParent(node: LayoutNode): Boolean =
-    isFullFill(node.constraints.horizontal.knownValue()) && isFullFill(node.constraints.vertical.knownValue())
-
-private fun isFullFill(rule: SizingRule?): Boolean =
-    rule is SizingRule.FILL && (rule.fraction is IrValue.Absent || rule.fraction.knownValue() == 1f)
+    LayoutAxis.entries.all { it.sizingOf(node).knownValue()?.isFullFill == true }
 
 /**
  * `true` when this style draws nothing of its own. Clipping alone counts as nothing drawn, e.g. the
  * `Modifier.clipToBounds()` of a screen viewport, because it only cuts off what the children draw.
  */
 internal val StyleProperties.drawsNothing: Boolean
-    get() = copy(clipsContent = false) == StyleProperties()
+    get() = copy(clipsContent = false).isUnset
 
 /** Leaf kinds that can draw a background layer. */
 private val BACKDROP_LEAF_KINDS: Set<LeafKind> = setOf(LeafKind.IMAGE, LeafKind.GENERIC)

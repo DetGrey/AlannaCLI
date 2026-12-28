@@ -15,6 +15,7 @@ import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingRule
+import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.diff.engine.FreePositionPlacement.MAX_WRAPPER_DEPTH
 import alanna.diff.engine.FreePositionPlacement.glyphEdgeInset
@@ -98,17 +99,9 @@ internal object FreePositionPlacement {
         sectionBounds: DesignBounds? = null
     ): ContainerNode {
         val bounds = sectionBounds ?: hints.findDesignBounds(design) ?: return design
-        val ownPadding = if (sectionBounds != null) PaddingValues() else when (val padding = design.padding) {
-            IrValue.Absent -> PaddingValues()
-            is IrValue.Known -> padding.value
-            is IrValue.Unknown -> return design
-        }
+        val ownPadding = if (sectionBounds != null) PaddingValues() else design.padding.knownOrZero() ?: return design
         val column = parent.composeParent
-        val columnPadding = when (val padding = column.padding) {
-            IrValue.Absent -> PaddingValues()
-            is IrValue.Known -> padding.value
-            is IrValue.Unknown -> null
-        }
+        val columnPadding = column.padding.knownOrZero()
         // `Column(horizontalAlignment = Alignment.CenterHorizontally)` moves children away from the start edge.
         val startsAtEdge = column.alignment.counter.let { it == IrValue.Absent || it.knownValue() == CounterAlignment.START } &&
             !effectiveCompose.constraints.hasSelfAlignment &&
@@ -225,7 +218,7 @@ internal object FreePositionPlacement {
         // `Icon(Modifier.size(20.dp))` has a fixed 20dp box.
         val box = (icon.constraints.horizontal.knownValue() as? SizingRule.FIXED)?.measure?.knownValue()
             as? DimensionValue.Literal ?: return inset
-        val slack = box.dp - (glyphBounds.right - glyphBounds.left)
+        val slack = box.dp - glyphBounds.width
         if (slack <= 0f) return inset
         return composeInset.coerceIn((inset - slack).coerceAtLeast(0f), inset)
     }

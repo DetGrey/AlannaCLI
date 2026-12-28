@@ -289,3 +289,26 @@ fun LayoutNode.markOptionalOverlay(): LayoutNode = when (this) {
     is ChoiceNode -> copy(isOptional = true)
     is RepeatNode -> copy(isOptional = true)
 }
+
+/**
+ * `true` for a `Spacer`, which takes up space but draws nothing.
+ */
+val LayoutNode.isSpacer: Boolean
+    get() = this is LeafNode && kind == LeafKind.SPACER
+
+/**
+ * `true` when the node takes a share of its parent's free space, e.g. `Modifier.weight(1f)`. A weight that could
+ * not be read does not count.
+ */
+val LayoutNode.hasPositiveWeight: Boolean
+    get() {
+        val weight = constraints.weight.knownValue()?.value?.knownValue() ?: return false
+        return weight.isFinite() && weight > 0f
+    }
+
+/**
+ * `true` when the container floats above its siblings or scrolls. Such a container is never just a wrapper, so it
+ * is not folded away.
+ */
+val ContainerNode.isOverlayOrScrollable: Boolean
+    get() = isOverlay || isScrollable

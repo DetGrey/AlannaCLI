@@ -24,6 +24,7 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
+import alanna.core.ir.fixedDpOrNull
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -174,8 +175,7 @@ class ButtonHandler : ComposableCallHandler {
     }
 
     private fun capFixedSizing(sizing: IrValue<SizingRule>, maxDp: Float): IrValue<SizingRule> {
-        val fixed = (sizing as? IrValue.Known)?.value as? SizingRule.FIXED ?: return sizing
-        val dp = ((fixed.measure as? IrValue.Known)?.value?.valueDp as? IrValue.Known)?.value ?: return sizing
+        val dp = sizing.fixedDpOrNull() ?: return sizing
         return if (dp > maxDp) IrValue.Known(SizingRule.FIXED(maxDp)) else sizing
     }
 

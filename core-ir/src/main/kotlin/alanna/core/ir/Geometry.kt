@@ -91,7 +91,34 @@ data class SizingConstraints(
     val maxWidth: IrValue<DimensionValue> = IrValue.Absent,
     val widthLocation: SourceLocation? = null,
     val heightLocation: SourceLocation? = null
-)
+) {
+    /**
+     * Fills every absent field from [fallback], e.g. when two layers are folded into one. For
+     * `Card { Row(Modifier.heightIn(min = 84.dp)) }`, the card's constraints with the row's as fallback
+     * stay at least 84dp tall. Self-alignment on either layer is kept.
+     *
+     * A finding points at the modifier that sets the size, so each location comes from the same layer as
+     * the size on that axis.
+     *
+     * @param fallback Constraints used where this layer sets nothing.
+     * @return The combined constraints of both layers.
+     */
+    fun orElse(fallback: SizingConstraints): SizingConstraints = SizingConstraints(
+        horizontal = horizontal.orElse(fallback.horizontal),
+        vertical = vertical.orElse(fallback.vertical),
+        weight = weight.orElse(fallback.weight),
+        aspectRatio = aspectRatio.orElse(fallback.aspectRatio),
+        offset = offset.orElse(fallback.offset),
+        hasSelfAlignment = hasSelfAlignment || fallback.hasSelfAlignment,
+        minimumInteractiveSizeDp = minimumInteractiveSizeDp.orElse(fallback.minimumInteractiveSizeDp),
+        minHeight = minHeight.orElse(fallback.minHeight),
+        maxHeight = maxHeight.orElse(fallback.maxHeight),
+        minWidth = minWidth.orElse(fallback.minWidth),
+        maxWidth = maxWidth.orElse(fallback.maxWidth),
+        widthLocation = if (horizontal != IrValue.Absent) widthLocation else fallback.widthLocation,
+        heightLocation = if (vertical != IrValue.Absent) heightLocation else fallback.heightLocation
+    )
+}
 
 /**
  * Coordinate offset applied to a node along the horizontal and vertical axes (FR-07).
@@ -142,6 +169,26 @@ sealed interface SizingRule {
         constructor(valueDp: Float) : this(IrValue.Known(DimensionValue.Literal(valueDp)))
     }
 }
+
+/**
+ * `true` when the rule takes all the space on its axis: `FILL` without a fraction or with a fraction of at
+ * least 1. A fraction that could not be read gives `false`, so a caller that accepts it must check for it.
+ */
+val SizingRule.isFullFill: Boolean
+    get() = this is SizingRule.FILL && (fraction == IrValue.Absent || fraction.knownValue()?.let { it >= 1f } == true)
+
+/**
+ * Returns the dp value of a fixed size, e.g. 48 for `Modifier.height(48.dp)`. A token counts when its value
+ * was found in the theme. Any other rule, and a size that could not be read, gives `null`.
+ *
+ * [SizingRule.FIXED.possibleDp] is not looked at, so a caller that needs the only possible size must check it.
+ */
+fun SizingRule.fixedDpOrNull(): Float? = (this as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue()
+
+/**
+ * Returns the dp value of a known fixed size, or `null` when the rule is absent, unknown or not fixed.
+ */
+fun IrValue<SizingRule>.fixedDpOrNull(): Float? = knownValue()?.fixedDpOrNull()
 
 /**
  * Spacing between child elements within a layout container.
@@ -272,6 +319,21 @@ data class PaddingValues(
     }
 
     /**
+     * Returns the plain dp value on [edge], or `null` when the edge also has named or unreadable terms.
+     */
+    fun plainDp(edge: PaddingEdge): Float? = if (contributions[edge].isNullOrEmpty()) baseLiteralDp(edge) else null
+
+    /**
+     * Returns these padding values with the literal on [edge] set to [dp]. Contributions are kept.
+     */
+    fun withEdge(edge: PaddingEdge, dp: Float): PaddingValues = when (edge) {
+        PaddingEdge.TOP -> copy(topDp = dp)
+        PaddingEdge.START -> copy(startDp = dp)
+        PaddingEdge.BOTTOM -> copy(bottomDp = dp)
+        PaddingEdge.END -> copy(endDp = dp)
+    }
+
+    /**
      * Adds resolved contributions to the base literal. An unreadable term leaves the total unknown.
      */
     fun effectiveDp(edge: PaddingEdge): IrValue<Float> {
@@ -293,6 +355,12 @@ data class PaddingValues(
             IrValue.Unknown("Calculated padding on edge $edge is non-finite: $total")
         }
     }
+
+    /**
+     * Returns `true` when both edges of [axis] are known to add up to 0dp, e.g. the vertical axis of
+     * `padding(horizontal = 16.dp)`. An edge that could not be read gives `false`.
+     */
+    fun isZeroOn(axis: LayoutAxis): Boolean = axis.edges.all { effectiveDp(it).knownValue() == 0f }
 
     /**
      * Reads the inset that counts towards the layout size on [edge]. Works like [effectiveDp], but
@@ -325,12 +393,7 @@ data class PaddingValues(
         if (value == IrValue.Absent) return this
         val literal = value.knownValue() as? DimensionValue.Literal
             ?: return copy(contributions = contributions + (edge to (contributions[edge].orEmpty() + value)))
-        return when (edge) {
-            PaddingEdge.TOP -> copy(topDp = topDp + literal.dp)
-            PaddingEdge.START -> copy(startDp = startDp + literal.dp)
-            PaddingEdge.BOTTOM -> copy(bottomDp = bottomDp + literal.dp)
-            PaddingEdge.END -> copy(endDp = endDp + literal.dp)
-        }
+        return withEdge(edge, baseLiteralDp(edge) + literal.dp)
     }
 
     companion object {
@@ -400,10 +463,39 @@ enum class CounterAlignment {
 }
 
 /**
+ * Returns the main-axis placement with the same position, used when two containers keep the same physical
+ * axis in different alignment fields, e.g. a `Row` and a `Box`.
+ */
+fun CounterAlignment.toPrimary(): PrimaryAlignment = when (this) {
+    CounterAlignment.START -> PrimaryAlignment.START
+    CounterAlignment.CENTER -> PrimaryAlignment.CENTER
+    CounterAlignment.END -> PrimaryAlignment.END
+}
+
+/**
+ * Returns the text alignment that draws a one-line text at the same horizontal position, e.g. `CENTER` for a
+ * text in `Box(contentAlignment = Alignment.Center)`.
+ */
+fun CounterAlignment.toTextAlign(): TextAlign = when (this) {
+    CounterAlignment.START -> TextAlign.START
+    CounterAlignment.CENTER -> TextAlign.CENTER
+    CounterAlignment.END -> TextAlign.END
+}
+
+/**
  * Returns `true` when this padding value is either [IrValue.Absent] or a known all-zero [PaddingValues].
  */
 fun IrValue<PaddingValues>.isAbsentOrZero(): Boolean =
     this == IrValue.Absent || this == IrValue.Known(PaddingValues())
+
+/**
+ * Returns the padding with [IrValue.Absent] read as no padding, or `null` when it could not be read.
+ */
+fun IrValue<PaddingValues>.knownOrZero(): PaddingValues? = when (this) {
+    IrValue.Absent -> PaddingValues()
+    is IrValue.Known -> value
+    is IrValue.Unknown -> null
+}
 
 /**
  * Combines two [PaddingValues] additively when folded across a wrapper pair, preserving

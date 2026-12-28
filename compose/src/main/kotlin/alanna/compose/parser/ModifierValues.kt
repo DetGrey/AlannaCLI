@@ -77,30 +77,34 @@ data class ModifierValues(
             minWidth == IrValue.Absent && maxWidth == IrValue.Absent
 
     /**
+     * Collects the sizes and placement set by the modifiers. A field that no modifier sets is absent, so
+     * `Modifier.heightIn(min = 56.dp)` on a `Button` replaces the button's own 40dp minimum and keeps the rest.
+     */
+    private fun readConstraints(keepWeight: Boolean): SizingConstraints = SizingConstraints(
+        horizontal = horizontalSizing ?: IrValue.Absent,
+        vertical = verticalSizing ?: IrValue.Absent,
+        weight = weight?.takeIf { keepWeight }?.let { IrValue.Known(it) } ?: IrValue.Absent,
+        aspectRatio = aspectRatio ?: IrValue.Absent,
+        offset = offset ?: IrValue.Absent,
+        hasSelfAlignment = hasSelfAlignment,
+        minimumInteractiveSizeDp = minimumInteractiveSizeDp,
+        minHeight = minHeight,
+        maxHeight = maxHeight,
+        minWidth = minWidth,
+        maxWidth = maxWidth,
+        widthLocation = widthLocation,
+        heightLocation = heightLocation
+    )
+
+    /**
      * Applies these modifier values to an existing [LayoutNode], merging with or overriding its defaults.
      */
     fun applyTo(node: LayoutNode, keepWeight: Boolean = true): LayoutNode {
         if (isEmpty && (keepWeight || node.constraints.weight == IrValue.Absent)) return node
 
         // A padding wrapper can carry the weight for its inner node.
-        val mergedConstraints = SizingConstraints(
-            horizontal = horizontalSizing ?: node.constraints.horizontal,
-            vertical = verticalSizing ?: node.constraints.vertical,
-            weight = if (keepWeight) weight?.let { IrValue.Known(it) } ?: node.constraints.weight else IrValue.Absent,
-            aspectRatio = aspectRatio ?: node.constraints.aspectRatio,
-            offset = offset ?: node.constraints.offset,
-            hasSelfAlignment = hasSelfAlignment || node.constraints.hasSelfAlignment,
-            minimumInteractiveSizeDp = if (minimumInteractiveSizeDp == IrValue.Absent) node.constraints.minimumInteractiveSizeDp
-                else minimumInteractiveSizeDp,
-            // `Modifier.heightIn(min = 56.dp)` on a `Button` replaces the button's own 40dp minimum.
-            minHeight = if (minHeight == IrValue.Absent) node.constraints.minHeight else minHeight,
-            maxHeight = if (maxHeight == IrValue.Absent) node.constraints.maxHeight else maxHeight,
-            minWidth = if (minWidth == IrValue.Absent) node.constraints.minWidth else minWidth,
-            maxWidth = if (maxWidth == IrValue.Absent) node.constraints.maxWidth else maxWidth,
-            // Keep the line of the modifier that sets each axis, so a finding points at `.height(40.dp)`.
-            widthLocation = if (horizontalSizing != null) widthLocation else node.constraints.widthLocation,
-            heightLocation = if (verticalSizing != null) heightLocation else node.constraints.heightLocation
-        )
+        val existingConstraints = if (keepWeight) node.constraints else node.constraints.copy(weight = IrValue.Absent)
+        val mergedConstraints = readConstraints(keepWeight).orElse(existingConstraints)
         val mergedStyle = node.style.copy(
             background = when {
                 background == null -> node.style.background

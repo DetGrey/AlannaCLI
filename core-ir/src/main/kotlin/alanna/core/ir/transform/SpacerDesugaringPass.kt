@@ -3,6 +3,7 @@ package alanna.core.ir.transform
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
@@ -10,12 +11,12 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
-import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.SpacerContribution
 import alanna.core.ir.Spacing
-import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
+import alanna.core.ir.fixedDpOrNull
+import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
 import alanna.core.ir.map
 
@@ -200,18 +201,11 @@ private fun ContainerNode.keepEdgeSpacersAsChildren(
  * Returns `null` if [node] is not a spacer, is flexible (e.g. `Modifier.weight(...)`), or [direction] is [LayoutDirection.STACK].
  */
 private fun extractFixedSpacerDp(node: LayoutNode, direction: LayoutDirection): Float? {
-    if (node !is LeafNode || node.kind != LeafKind.SPACER) return null
+    if (!node.isSpacer) return null
     if (node.constraints.weight != IrValue.Absent) return null
-    if (node.style != StyleProperties()) return null
+    if (!node.style.isUnset) return null
 
-    val constraint = when (direction) {
-        LayoutDirection.VERTICAL -> node.constraints.vertical
-        LayoutDirection.HORIZONTAL -> node.constraints.horizontal
-        LayoutDirection.STACK -> return null
-    }
-
-    val fixed = constraint.knownValue() as? SizingRule.FIXED ?: return null
-    return fixed.measure.knownValue()?.valueDp?.knownValue()
+    return LayoutAxis.of(direction)?.sizingOf(node)?.fixedDpOrNull()
 }
 
 /**
@@ -365,7 +359,7 @@ private fun MutableMap<PaddingEdge, List<SourceLocation>>.appendLocations(
  */
 private fun LayoutNode.asSpacerWhenInvisible(onNodeReplaced: ((LayoutNode, LayoutNode) -> Unit)?): LayoutNode {
     val container = this as? ContainerNode ?: return this
-    if (container.children.isNotEmpty() || container.style != StyleProperties() ||
+    if (container.children.isNotEmpty() || !container.style.isUnset ||
         container.isScrollable || container.isLazyContainer || container.isOverlay
     ) return this
     val padding = container.padding

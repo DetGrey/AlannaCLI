@@ -7,6 +7,7 @@ import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
@@ -14,15 +15,20 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
-import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
+import alanna.core.ir.fixedDpOrNull
+import alanna.core.ir.isAbsentOrZero
+import alanna.core.ir.isOverlayOrScrollable
+import alanna.core.ir.isSpacer
+import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.core.ir.markOptional
+import alanna.core.ir.toTextAlign
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectDirectSuggestedTokenWarnings
 import alanna.diff.engine.IrConformanceDiffVisitor.Companion.MAX_ROOT_UNWRAP_HOPS
@@ -213,8 +219,7 @@ class IrConformanceDiffVisitor(
          * @return Resolved finite non-negative dp value, or `null` otherwise.
          */
         private fun extractKnownFixedDp(rule: IrValue<SizingRule>): Float? {
-            val fixed = rule.knownValue() as? SizingRule.FIXED ?: return null
-            val dp = fixed.measure.knownValue()?.valueDp?.knownValue() ?: return null
+            val dp = rule.fixedDpOrNull() ?: return null
             return if (dp.isFinite() && dp >= 0f) dp else null
         }
 
@@ -234,7 +239,7 @@ class IrConformanceDiffVisitor(
                 val inner = extractUnwrappablePrimaryContainer(figma, outer) ?: return current
                 val innerBetterScore = NodeSimilarityScorer.scoreNodePair(figma, inner) >=
                     NodeSimilarityScorer.scoreNodePair(figma, outer)
-                val innerExpandsSiblings = inner.children.size > 1 && outer.style == StyleProperties()
+                val innerExpandsSiblings = inner.children.size > 1 && outer.style.isUnset
                 if (!innerBetterScore && !innerExpandsSiblings) return current
                 current = inner
             }
@@ -253,7 +258,7 @@ class IrConformanceDiffVisitor(
             if (outer.children.size == 1) {
                 return outer.children.single() as? ContainerNode
             }
-            if (outer.style != StyleProperties()) return null
+            if (!outer.style.isUnset) return null
             if (!outer.padding.isAbsentOrZero()) {
                 return null
             }
@@ -261,7 +266,7 @@ class IrConformanceDiffVisitor(
             var primary: ContainerNode? = null
             val optionalSiblings = mutableListOf<LayoutNode>()
             for (child in outer.children) {
-                if (child is LeafNode && child.kind == LeafKind.SPACER) continue
+                if (child.isSpacer) continue
                 // Partition children into optional dialog/choice siblings vs. the single primary container.
                 when (child) {
                     is ChoiceNode if child.hasEmptyAlternative -> optionalSiblings.add(child)
@@ -471,15 +476,15 @@ class IrConformanceDiffVisitor(
             if (stripped.size != 2) return null
             val primary = stripped[0] as? ContainerNode ?: return null
             val auxiliary = stripped[1]
-            if (primary.style == StyleProperties()) return null
+            if (primary.style.isUnset) return null
             if (!isTextOnlyAuxiliaryLayer(auxiliary, matchHints, maxDepth = 2)) return null
-            if (compose.style == StyleProperties() || compose.isOverlay || compose.isScrollable) return null
+            if (compose.style.isUnset || compose.isOverlayOrScrollable) return null
             // Keep items like NavigationRailItem (`[Icon, Text]`) paired with `[ActivePill, Label]`
             // rather than treating the label as a missing supporting-text slot.
             val composeVisual = filterVisualComposeNodes(compose.children)
             if (auxiliary is TextNode && composeVisual.lastOrNull() is TextNode) return null
             // Keep 2-layer Compose containers that already model [inputBox, supportingText].
-            if (composeVisual.size == 2 && composeVisual[0] is ContainerNode && (composeVisual[0] as ContainerNode).style != StyleProperties()) {
+            if (composeVisual.size == 2 && composeVisual[0] is ContainerNode && !(composeVisual[0] as ContainerNode).style.isUnset) {
                 return null
             }
             return primary to auxiliary
@@ -493,7 +498,7 @@ class IrConformanceDiffVisitor(
             is TextNode -> true
             is ContainerNode -> maxDepth > 0 &&
                 !node.isOverlay &&
-                isUndecoratedInnerContainer(node, matchHints) &&
+                isUnstyledStaticContainer(node, matchHints) &&
                 node.children.isNotEmpty() &&
                 node.children.all { isTextOnlyAuxiliaryLayer(it, matchHints, maxDepth - 1) }
             else -> false
@@ -627,12 +632,8 @@ class IrConformanceDiffVisitor(
             val label = pair.compose as? TextNode ?: return false
             if (!label.isOptional || design.text != label.text || label.text.isBlank()) return false
             val padding = figma.padding.knownValue() ?: return false
-            if (padding.effectiveDp(PaddingEdge.START).knownValue() != 0f ||
-                padding.effectiveDp(PaddingEdge.END).knownValue() != 0f
-            ) return false
-            val top = padding.effectiveDp(PaddingEdge.TOP).knownValue() ?: return false
-            val bottom = padding.effectiveDp(PaddingEdge.BOTTOM).knownValue() ?: return false
-            return top >= 0f && bottom >= 0f && isWithinDesignRounding(top, bottom)
+            return padding.isZeroOn(LayoutAxis.HORIZONTAL) && hasEqualPadding(padding, LayoutAxis.VERTICAL) &&
+                LayoutAxis.VERTICAL.edges.none { edge -> padding.effectiveDp(edge).knownValue()?.let { it < 0f } == true }
         }
 
         /** Removes the symmetric space supplied by the surrounding row's center alignment. */
@@ -675,12 +676,9 @@ class IrConformanceDiffVisitor(
             val composeVertical = compose.constraints.vertical
             if (composeVertical != IrValue.Absent && composeVertical.knownValue() != SizingRule.HUG) return false
             val figmaPadding = figma.padding.knownValue() ?: return false
-            if (!hasEqualVerticalPadding(figmaPadding)) return false
-            val composePadding = when (val padding = compose.padding) {
-                IrValue.Absent -> PaddingValues()
-                else -> padding.knownValue() ?: return false
-            }
-            return hasEqualVerticalPadding(composePadding)
+            if (!hasEqualPadding(figmaPadding, LayoutAxis.VERTICAL)) return false
+            val composePadding = compose.padding.knownOrZero() ?: return false
+            return hasEqualPadding(composePadding, LayoutAxis.VERTICAL)
         }
 
         /**
@@ -696,10 +694,10 @@ class IrConformanceDiffVisitor(
             if (parentFigma.direction.knownValue() != LayoutDirection.HORIZONTAL) return null
             if (parentFigma.constraints.vertical.knownValue() != SizingRule.HUG) return null
             val inner = innerDesignBounds(parentFigma, context.run.matchHints) ?: return null
-            val rowHeight = inner.bottom - inner.top
+            val rowHeight = inner.height
             val tallest = parentFigma.children.filter { child ->
                 val bounds = context.run.matchHints.findDesignBounds(child) ?: return@filter false
-                isWithinDesignRounding(bounds.bottom - bounds.top, rowHeight)
+                isWithinDesignRounding(bounds.height, rowHeight)
             }
             return tallest.singleOrNull()?.id
         }
@@ -714,10 +712,7 @@ class IrConformanceDiffVisitor(
          */
         private fun innerDesignBounds(parentFigma: ContainerNode, hints: LayoutMatchHints): DesignBounds? {
             val bounds = hints.findDesignBounds(parentFigma) ?: return null
-            val padding = when (val value = parentFigma.padding) {
-                IrValue.Absent -> PaddingValues()
-                else -> value.knownValue()?.takeIf { it.contributions.isEmpty() } ?: return null
-            }
+            val padding = parentFigma.padding.knownOrZero()?.takeIf { it.contributions.isEmpty() } ?: return null
             return DesignBounds(
                 left = bounds.left + padding.startDp,
                 top = bounds.top + padding.topDp,
@@ -736,12 +731,7 @@ class IrConformanceDiffVisitor(
             if (parentCompose !is ContainerNode || parentCompose.direction.knownValue() != LayoutDirection.STACK) return null
             if (filterVisualComposeNodes(parentCompose.children).singleOrNull() !is TextNode) return null
             // A `Box` keeps its horizontal placement in the counter alignment.
-            return when (parentCompose.alignment.counter.knownValue()) {
-                CounterAlignment.START -> TextAlign.START
-                CounterAlignment.CENTER -> TextAlign.CENTER
-                CounterAlignment.END -> TextAlign.END
-                null -> null
-            }
+            return parentCompose.alignment.counter.knownValue()?.toTextAlign()
         }
 
         /**
@@ -756,22 +746,10 @@ class IrConformanceDiffVisitor(
         private fun fillsParentHeight(figma: ContainerNode, context: ValidationContext): Boolean {
             val vertical = figma.constraints.vertical.knownValue()
             if (vertical is SizingRule.FILL) return true
-            val fixedDp = (vertical as? SizingRule.FIXED)?.measure?.knownValue()?.valueDp?.knownValue() ?: return false
+            val fixedDp = vertical?.fixedDpOrNull() ?: return false
             if (figma.id != null && figma.id == context.parent.designHeightOwnerId) return false
             val parent = context.parent.designBounds ?: return false
-            return isWithinDesignRounding(fixedDp, parent.bottom - parent.top)
-        }
-
-        /**
-         * Returns `true` when the top and bottom padding are both readable and equal within
-         * [ValidationContext.DESIGN_ROUNDING_DP], e.g. 2dp above and 3dp below a centred text.
-         *
-         * @param padding Padding to check.
-         */
-        private fun hasEqualVerticalPadding(padding: PaddingValues): Boolean {
-            val top = padding.effectiveDp(PaddingEdge.TOP).knownValue() ?: return false
-            val bottom = padding.effectiveDp(PaddingEdge.BOTTOM).knownValue() ?: return false
-            return isWithinDesignRounding(top, bottom)
+            return isWithinDesignRounding(fixedDp, parent.height)
         }
 
         /**

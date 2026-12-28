@@ -93,7 +93,7 @@ private fun ContainerNode.isRedundantBox(flattenedChildren: List<LayoutNode>): B
     if (flattenedChildren.size != 1) return false
     if (isOptional) return false
     if (isScrollable) return false
-    if (style != StyleProperties()) return false
+    if (!style.isUnset) return false
     if (!padding.isAbsentOrZero()) return false
     // A wrapper that holds the margin of `Text(Modifier.padding(8.dp).background(...))` keeps that space.
     if (margin != IrValue.Absent && margin.knownValue()?.isZero != true) return false

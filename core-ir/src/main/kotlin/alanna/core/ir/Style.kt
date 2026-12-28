@@ -116,7 +116,17 @@ data class StyleProperties(
     val border: IrValue<BorderStroke> = IrValue.Absent,
     val elevationDp: IrValue<Float> = IrValue.Absent,
     val clipsContent: Boolean = false
-)
+) {
+    /**
+     * `true` when no style is set at all. A known radius of 0 and clipping both count as set.
+     */
+    val isUnset: Boolean
+        get() = this == UNSET
+
+    companion object {
+        private val UNSET = StyleProperties()
+    }
+}
 
 /**
  * Background styling extracted from a design or UI declaration.

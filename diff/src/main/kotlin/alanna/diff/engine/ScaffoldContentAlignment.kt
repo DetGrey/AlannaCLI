@@ -3,6 +3,7 @@ package alanna.diff.engine
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
@@ -169,7 +170,7 @@ internal object ScaffoldContentAlignment {
         val listGap = listSpacing.gapDp(0).knownValue() ?: return null
         val gaps = design.children.drop(1).mapNotNull { child ->
             val id = child.id ?: return@mapNotNull null
-            val margin = findFigmaMarginWrapper(child, LayoutDirection.VERTICAL, hints) ?: return@mapNotNull null
+            val margin = findFigmaMarginWrapper(child, LayoutAxis.VERTICAL, hints) ?: return@mapNotNull null
             if (margin.start == 0f) return@mapNotNull null
             id to (designGap + margin.start)
         }.toMap()

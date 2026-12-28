@@ -4,6 +4,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
@@ -15,10 +16,14 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
+import alanna.core.ir.fixedDpOrNull
+import alanna.core.ir.hasPositiveWeight
+import alanna.core.ir.isFullFill
 import alanna.core.ir.knownValue
 import alanna.diff.engine.DiagnosticSeverity
 import alanna.diff.engine.LayoutDiagnostic
 import alanna.diff.engine.ValidationContext
+import alanna.diff.engine.filterVisualComposeNodes
 import alanna.diff.engine.formatDecimal
 import alanna.diff.engine.formatDp
 import alanna.diff.engine.isPlainLayout
@@ -72,11 +77,11 @@ class SizingConstraintRule(
         compose: LayoutNode,
         context: ValidationContext
     ): List<LayoutDiagnostic> = buildList {
-        val axes = if (noteDrawingSizedImage(figma, compose, context)) emptyList() else SizingAxis.entries
+        val axes = if (noteDrawingSizedImage(figma, compose, context)) emptyList() else LayoutAxis.entries
         for (axis in axes) {
             val start = size
             validateAxisSizing(figma, compose, axis, context, this)
-            pointAtSizingModifier(this, start, compose, axis.selectLocation(compose))
+            pointAtSizingModifier(this, start, compose, axis.sizeLocationOf(compose))
         }
         validateWeight(figma, compose, context, this)
         validateAspectRatio(figma, compose, context, this)
@@ -90,19 +95,19 @@ class SizingConstraintRule(
     private fun validateAxisSizing(
         figma: LayoutNode,
         compose: LayoutNode,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
         if (compareVectorIconBounds(figma, compose, axis, context, diagnostics)) return
-        if (context.pair.compareTextInSharedSlot && axis == SizingAxis.HORIZONTAL &&
+        if (context.pair.compareTextInSharedSlot && axis == LayoutAxis.HORIZONTAL &&
             figma is TextNode && compose is TextNode &&
             figma.constraints.horizontal.knownValue() is SizingRule.FILL &&
             compose.constraints.horizontal == IrValue.Absent
         ) return
-        if (axis == SizingAxis.HORIZONTAL && isTextPlacedInBox(figma, compose, context)) return
-        val figmaAxis = axis.select(figma)
-        val composeAxis = axis.select(compose)
+        if (axis == LayoutAxis.HORIZONTAL && isTextPlacedInBox(figma, compose, context)) return
+        val figmaAxis = axis.sizingOf(figma)
+        val composeAxis = axis.sizingOf(compose)
         // A direction change can invalidate inferred sizing. Explicit constraints stay comparable.
         if (composeAxis == IrValue.Absent && hasDifferentAutoLayoutDirection(figma, compose)) return
         if (isRootViewportSizingMatch(figma, compose, figmaAxis, composeAxis, context)) return
@@ -112,9 +117,9 @@ class SizingConstraintRule(
             context.compareOrNote("${axis.label} sizing", figma, compose, figmaAxis, effectiveComposeAxis) ?: return
         val availableWidth = context.parent.composeMaxWidthDp
         val isBoundedPlacement = context.parent.isVerticalLazyList || context.run.matchHints.compose.isBottomBar(compose)
-        if (axis == SizingAxis.HORIZONTAL && isBoundedPlacement && availableWidth != null &&
+        if (axis == LayoutAxis.HORIZONTAL && isBoundedPlacement && availableWidth != null &&
             figmaRule is SizingRule.FIXED && composeRule is SizingRule.FILL &&
-            composeRule.fraction !is IrValue.Unknown && isFullFill(composeRule)
+            composeRule.isFullFill
         ) {
             compareFixedMeasures(figma, compose, axis, figmaRule, SizingRule.FIXED(availableWidth), context, diagnostics)
             return
@@ -134,16 +139,9 @@ class SizingConstraintRule(
         if (isFixedParentSpace(axis, figmaRule, composeRule, context)) return
         if (isWrapWidthText(figma, compose, axis, figmaRule, composeRule, context)) return
         if (isRemainingRowSpace(figma, compose, axis, figmaRule, composeRule, context)) return
-        if (axis == SizingAxis.VERTICAL && figmaRule is SizingRule.FIXED &&
-            composeRule == SizingRule.HUG && hasHeightBounds(compose)
-        ) {
-            compareHeightBounds(figma, compose, figmaRule, context, diagnostics)
-            return
-        }
-        if (axis == SizingAxis.HORIZONTAL && figmaRule is SizingRule.FIXED &&
-            composeRule == SizingRule.HUG && hasWidthBounds(compose)
-        ) {
-            compareWidthBounds(figma, compose, figmaRule, context, diagnostics)
+        val hasBounds = axis.minBoundOf(compose) != IrValue.Absent || axis.maxBoundOf(compose) != IrValue.Absent
+        if (figmaRule is SizingRule.FIXED && composeRule == SizingRule.HUG && hasBounds) {
+            findBoundsMismatch(figma, compose, axis, figmaRule, context)?.let(diagnostics::add)
             return
         }
         when (figmaRule) {
@@ -156,20 +154,12 @@ class SizingConstraintRule(
             }
 
             is SizingRule.HUG if composeRule is SizingRule.HUG -> {
-                if (axis == SizingAxis.VERTICAL) compareTouchTargetHeight(figma, compose, context, diagnostics)
+                if (axis == LayoutAxis.VERTICAL) compareTouchTargetHeight(figma, compose, context, diagnostics)
             }
             else -> {
                 val expected = formatSizingRule(figmaRule)
                 val actual = formatSizingRule(composeRule)
-                diagnostics.add(
-                    LayoutDiagnostic(
-                        ruleId = axis.ruleId,
-                        severity = DiagnosticSeverity.ERROR,
-                        message = "Expected ${axis.label} sizing $expected, found $actual.",
-                        expected = expected,
-                        actual = actual
-                    ).withNodes(figma, compose)
-                )
+                diagnostics.add(axis.sizingMismatch(expected, actual, figma, compose))
             }
         }
     }
@@ -193,126 +183,83 @@ class SizingConstraintRule(
         }
     }
 
-    private fun hasWidthBounds(compose: LayoutNode): Boolean =
-        compose.constraints.minWidth != IrValue.Absent || compose.constraints.maxWidth != IrValue.Absent
-
     /**
-     * Compares a fixed design width with a Compose width that follows its content within bounds,
-     * e.g. `Modifier.widthIn(max = 80.dp)`. A design width outside the bounds is reported: a 100dp
-     * design layer gives `Expected FIXED(100dp), found HUG(max 80dp)`. Inside the bounds the width
-     * depends on the content, such as the width of a text, so it is recorded as not compared, and so
-     * is a bound that cannot be read.
-     *
-     * @param figma Design node.
-     * @param compose Compose node with at least one width bound.
-     * @param figmaRule Fixed design width.
-     * @param context Context holding the tolerance and the record of values not compared.
-     * @param diagnostics Output list for a finding.
-     */
-    private fun compareWidthBounds(
-        figma: LayoutNode,
-        compose: LayoutNode,
-        figmaRule: SizingRule.FIXED,
-        context: ValidationContext,
-        diagnostics: MutableList<LayoutDiagnostic>
-    ) {
-        val minBound = compose.constraints.minWidth.resolveDp()
-        val maxBound = compose.constraints.maxWidth.resolveDp()
-        val unknownBound = (minBound as? IrValue.Unknown) ?: (maxBound as? IrValue.Unknown)
-        if (unknownBound != null) {
-            context.noteNotCompared("horizontal sizing", unknownBound.reason ?: "A width bound is unknown", figma, compose)
-            return
-        }
-        val widthDp = figmaRule.measure.resolveDp().knownValue() ?: return
-        val minDp = minBound.knownValue()
-        val maxDp = maxBound.knownValue()
-        val belowMin = minDp != null && widthDp < minDp && !context.isWithinTolerance(widthDp, minDp)
-        val aboveMax = maxDp != null && widthDp > maxDp && !context.isWithinTolerance(widthDp, maxDp)
-        if (!belowMin && !aboveMax) {
-            context.noteNotCompared(
-                "horizontal sizing",
-                "The Compose width follows its content within the width bounds, so the drawn width is not known",
-                figma,
-                compose
-            )
-            return
-        }
-        val bounds = listOfNotNull(minDp?.let { "min ${formatDp(it)}" }, maxDp?.let { "max ${formatDp(it)}" })
-        val expected = formatSizingRule(figmaRule)
-        val actual = "HUG(${bounds.joinToString(", ")})"
-        diagnostics.add(
-            LayoutDiagnostic(
-                ruleId = SIZING_HORIZONTAL_MISMATCH,
-                severity = DiagnosticSeverity.ERROR,
-                message = "Expected horizontal sizing $expected, found $actual.",
-                expected = expected,
-                actual = actual
-            ).withNodes(figma, compose)
-        )
-    }
-
-    private fun hasHeightBounds(compose: LayoutNode): Boolean =
-        compose.constraints.minHeight != IrValue.Absent || compose.constraints.maxHeight != IrValue.Absent
-
-    /**
-     * Compares a fixed design height with a Compose height that follows its content within bounds,
-     * e.g. `Modifier.heightIn(min = 48.dp)` or the 40dp minimum height of a `Button`.
-     * - A design height below the minimum or above the maximum is reported: a 40dp design button
-     *   against `heightIn(min = 48.dp)` gives `Expected FIXED(40dp), found HUG(min 48dp)`.
+     * Compares a fixed design size with a Compose size that follows its content within bounds, e.g.
+     * `Modifier.widthIn(max = 80.dp)`, `Modifier.heightIn(min = 48.dp)` or the 40dp minimum height of a `Button`.
+     * - A design size outside the bounds is reported: a 100dp design width against `widthIn(max = 80.dp)` gives
+     *   `Expected FIXED(100dp), found HUG(max 80dp)`, and a 40dp design button against `heightIn(min = 48.dp)`
+     *   gives `Expected FIXED(40dp), found HUG(min 48dp)`.
      * - A design height inside the bounds is compared with the height computed from the content, e.g.
      *   a `Button` with 8dp vertical padding and a 20sp line height is 40dp tall, so a 44dp design button
      *   gives `Expected FIXED(44dp), found HUG(40dp)`. This needs every design text to be on one line.
-     * - When a bound or the content height cannot be read, the height is not compared.
+     * - A design width inside the bounds depends on the content, such as the width of a text, so it is not compared.
+     * - When a bound or the content height cannot be read, the size is not compared.
      *
-     * A height that is not compared is recorded in [context].
+     * A size that is not compared is recorded in [context].
      *
      * @param figma Design node.
-     * @param compose Compose node with at least one height bound.
-     * @param figmaRule Fixed design height.
+     * @param compose Compose node with at least one bound on [axis].
+     * @param axis Axis being compared.
+     * @param figmaRule Fixed design size on [axis].
      * @param context Context holding the tolerance and the record of values not compared.
-     * @param diagnostics Output list for a finding.
+     * @return A finding, or `null` when the sizes agree or cannot be compared.
      */
-    private fun compareHeightBounds(
+    private fun findBoundsMismatch(
         figma: LayoutNode,
         compose: LayoutNode,
+        axis: LayoutAxis,
         figmaRule: SizingRule.FIXED,
-        context: ValidationContext,
-        diagnostics: MutableList<LayoutDiagnostic>
-    ) {
+        context: ValidationContext
+    ): LayoutDiagnostic? {
         // A token that the theme pass could not resolve, e.g. `sizing.touchTarget`, has no dp value.
-        val minBound = compose.constraints.minHeight.resolveDp()
-        val maxBound = compose.constraints.maxHeight.resolveDp()
+        val minBound = axis.minBoundOf(compose).resolveDp()
+        val maxBound = axis.maxBoundOf(compose).resolveDp()
         val unknownBound = (minBound as? IrValue.Unknown) ?: (maxBound as? IrValue.Unknown)
         if (unknownBound != null) {
-            context.noteNotCompared("vertical sizing", unknownBound.reason ?: "A height bound is unknown", figma, compose)
-            return
+            val reason = unknownBound.reason ?: "A ${axis.sizeName} bound is unknown"
+            context.noteNotCompared("${axis.label} sizing", reason, figma, compose)
+            return null
         }
-        val heightDp = figmaRule.measure.resolveDp().knownValue() ?: return
-        val minDp = minBound.knownValue()
-        val maxDp = maxBound.knownValue()
-        val belowMin = minDp != null && heightDp < minDp && !context.isWithinTolerance(heightDp, minDp)
-        val aboveMax = maxDp != null && heightDp > maxDp && !context.isWithinTolerance(heightDp, maxDp)
-        if (!belowMin && !aboveMax) {
-            // Inside the bounds the content sets the height, e.g. 8 + 20 + 8 = 36dp, raised to 40dp.
-            val contentDp = ContentHeight.drawnHeightDp(compose)
-                ?.takeIf { ContentHeight.isSingleLineDesign(figma, context.run.matchHints) }
-            if (contentDp != null) {
-                if (!context.isWithinTolerance(heightDp, contentDp)) {
-                    addVerticalMismatch(figma, compose, formatSizingRule(figmaRule), "HUG(${formatDp(contentDp)})", diagnostics)
-                }
-                return
-            }
+        val designDp = figmaRule.fixedDpOrNull() ?: return null
+        val expected = formatSizingRule(figmaRule)
+        if (isOutsideBounds(designDp, minBound.knownValue(), maxBound.knownValue(), context)) {
+            val bounds = listOfNotNull(
+                minBound.knownValue()?.let { "min ${formatDp(it)}" },
+                maxBound.knownValue()?.let { "max ${formatDp(it)}" }
+            )
+            return axis.sizingMismatch(expected, "HUG(${bounds.joinToString(", ")})", figma, compose)
+        }
+        // Inside the bounds the content sets the height, e.g. 8 + 20 + 8 = 36dp, raised to 40dp.
+        val contentDp = if (axis == LayoutAxis.VERTICAL) singleLineContentHeightDp(figma, compose, context) else null
+        if (contentDp == null) {
             context.noteNotCompared(
-                "vertical sizing",
-                "The Compose height follows its content within the height bounds, so the drawn height is not known",
+                "${axis.label} sizing",
+                "The Compose ${axis.sizeName} follows its content within the ${axis.sizeName} bounds, " +
+                    "so the drawn ${axis.sizeName} is not known",
                 figma,
                 compose
             )
-            return
+            return null
         }
-        val bounds = listOfNotNull(minDp?.let { "min ${formatDp(it)}" }, maxDp?.let { "max ${formatDp(it)}" })
-        addVerticalMismatch(figma, compose, formatSizingRule(figmaRule), "HUG(${bounds.joinToString(", ")})", diagnostics)
+        if (context.isWithinTolerance(designDp, contentDp)) return null
+        return axis.sizingMismatch(expected, "HUG(${formatDp(contentDp)})", figma, compose)
     }
+
+    /**
+     * Returns `true` when [designDp] is below [minDp] or above [maxDp] by more than the tolerance.
+     */
+    private fun isOutsideBounds(designDp: Float, minDp: Float?, maxDp: Float?, context: ValidationContext): Boolean {
+        val belowMin = minDp != null && designDp < minDp && !context.isWithinTolerance(designDp, minDp)
+        val aboveMax = maxDp != null && designDp > maxDp && !context.isWithinTolerance(designDp, maxDp)
+        return belowMin || aboveMax
+    }
+
+    /**
+     * Returns the drawn height computed from the content of [compose], or `null` when it cannot be computed or a
+     * design text wraps onto more lines.
+     */
+    private fun singleLineContentHeightDp(figma: LayoutNode, compose: LayoutNode, context: ValidationContext): Float? =
+        ContentHeight.drawnHeightDp(compose)?.takeIf { ContentHeight.isSingleLineDesign(figma, context.run.matchHints) }
 
     /**
      * Compares the height of a design layer and a Compose container that both follow their content,
@@ -336,8 +283,7 @@ class SizingConstraintRule(
     ) {
         if (compose !is ContainerNode || !ContentHeight.hasTallerTouchTarget(compose)) return
         val bounds = context.run.matchHints.findDesignBounds(figma)
-        val contentDp = ContentHeight.drawnHeightDp(compose)
-            ?.takeIf { ContentHeight.isSingleLineDesign(figma, context.run.matchHints) }
+        val contentDp = singleLineContentHeightDp(figma, compose, context)
         if (bounds == null || contentDp == null) {
             context.noteNotCompared(
                 "vertical sizing",
@@ -347,27 +293,10 @@ class SizingConstraintRule(
             )
             return
         }
-        val designDp = bounds.bottom - bounds.top
+        val designDp = bounds.height
         if (context.isWithinTolerance(designDp, contentDp)) return
-        addVerticalMismatch(figma, compose, "HUG(${formatDp(designDp)})", "HUG(${formatDp(contentDp)})", diagnostics)
-    }
-
-    private fun addVerticalMismatch(
-        figma: LayoutNode,
-        compose: LayoutNode,
-        expected: String,
-        actual: String,
-        diagnostics: MutableList<LayoutDiagnostic>
-    ) {
-        diagnostics.add(
-            LayoutDiagnostic(
-                ruleId = SIZING_VERTICAL_MISMATCH,
-                severity = DiagnosticSeverity.ERROR,
-                message = "Expected vertical sizing $expected, found $actual.",
-                expected = expected,
-                actual = actual
-            ).withNodes(figma, compose)
-        )
+        val expected = "HUG(${formatDp(designDp)})"
+        diagnostics.add(LayoutAxis.VERTICAL.sizingMismatch(expected, "HUG(${formatDp(contentDp)})", figma, compose))
     }
 
     /**
@@ -407,19 +336,15 @@ class SizingConstraintRule(
      */
     private fun isMeasuredHugSize(
         figma: LayoutNode,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         figmaRule: SizingRule,
         composeRule: SizingRule,
         context: ValidationContext
     ): Boolean {
         if (figmaRule != SizingRule.HUG || composeRule !is SizingRule.FIXED) return false
-        val fixedDp = composeRule.measure.knownValue()?.valueDp?.knownValue() ?: return false
+        val fixedDp = composeRule.fixedDpOrNull() ?: return false
         val bounds = context.run.matchHints.findDesignBounds(figma) ?: return false
-        val measuredDp = when (axis) {
-            SizingAxis.HORIZONTAL -> bounds.right - bounds.left
-            SizingAxis.VERTICAL -> bounds.bottom - bounds.top
-        }
-        return context.isWithinTolerance(measuredDp, fixedDp)
+        return context.isWithinTolerance(axis.lengthOf(bounds), fixedDp)
     }
 
     /**
@@ -436,20 +361,19 @@ class SizingConstraintRule(
      * @return `true` when FIXED and a full FILL describe the same size.
      */
     private fun isFixedParentSpace(
-        axis: SizingAxis,
+        axis: LayoutAxis,
         figmaRule: SizingRule,
         composeRule: SizingRule,
         context: ValidationContext
     ): Boolean {
-        if (figmaRule !is SizingRule.FIXED || composeRule !is SizingRule.FILL || !isFullFill(composeRule)) return false
-        val fixedDp = figmaRule.measure.knownValue()?.valueDp?.knownValue() ?: return false
+        if (figmaRule !is SizingRule.FIXED || !canBeFullFill(composeRule)) return false
+        val fixedDp = figmaRule.fixedDpOrNull() ?: return false
         val parent = context.parent.designBounds
         val spaceDp = when {
-            parent != null && axis == SizingAxis.HORIZONTAL -> parent.right - parent.left
-            parent != null -> parent.bottom - parent.top
+            parent != null -> axis.lengthOf(parent)
             // A section of loose layers has no frame of its own. A full-width Compose child in a
             // `Column` or `Box` is as wide as the width the column passes on, e.g. 375 - 2 * 16 = 343.
-            axis == SizingAxis.HORIZONTAL -> context.parent.composeMaxWidthDp ?: return false
+            axis == LayoutAxis.HORIZONTAL -> context.parent.composeMaxWidthDp ?: return false
             else -> return false
         }
         return isWithinDesignRounding(spaceDp, fixedDp)
@@ -472,14 +396,14 @@ class SizingConstraintRule(
     private fun isWrapWidthText(
         figma: LayoutNode,
         compose: LayoutNode,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         figmaRule: SizingRule,
         composeRule: SizingRule,
         context: ValidationContext
     ): Boolean {
-        if (axis != SizingAxis.HORIZONTAL || figma !is TextNode || compose !is TextNode) return false
+        if (axis != LayoutAxis.HORIZONTAL || figma !is TextNode || compose !is TextNode) return false
         if (figmaRule !is SizingRule.FIXED || composeRule != SizingRule.HUG) return false
-        val fixedDp = figmaRule.measure.knownValue()?.valueDp?.knownValue() ?: return false
+        val fixedDp = figmaRule.fixedDpOrNull() ?: return false
         val availableDp = context.parent.composeMaxWidthDp ?: return false
         if (!isWithinDesignRounding(availableDp, fixedDp)) return false
         // In a left-to-right layout the start edge is the left edge.
@@ -504,12 +428,12 @@ class SizingConstraintRule(
     private fun isRemainingRowSpace(
         figma: LayoutNode,
         compose: LayoutNode,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         figmaRule: SizingRule,
         composeRule: SizingRule,
         context: ValidationContext
     ): Boolean {
-        if (axis != SizingAxis.HORIZONTAL || context.parent.direction.knownValue() != LayoutDirection.HORIZONTAL) return false
+        if (axis != LayoutAxis.HORIZONTAL || context.parent.direction.knownValue() != LayoutDirection.HORIZONTAL) return false
         if (figmaRule !is SizingRule.FIXED || composeRule !is SizingRule.FILL) return false
         if (compose.constraints.weight !is IrValue.Known) return false
         val parent = context.parent.designBounds ?: return false
@@ -544,9 +468,9 @@ class SizingConstraintRule(
     private fun noteDrawingSizedImage(figma: LayoutNode, compose: LayoutNode, context: ValidationContext): Boolean {
         if ((figma as? LeafNode)?.kind != LeafKind.ICON || (compose as? LeafNode)?.kind != LeafKind.IMAGE) return false
         val drawing = context.run.matchHints.findDesignBounds(figma) ?: return false
-        val drawingDp = listOf(drawing.right - drawing.left, drawing.bottom - drawing.top)
-        val frameDp = SizingAxis.entries.map { fixedDp(figma, it) ?: return false }
-        val imageDp = SizingAxis.entries.map { fixedDp(compose, it) ?: return false }
+        val drawingDp = listOf(drawing.width, drawing.height)
+        val frameDp = LayoutAxis.entries.map { fixedDp(figma, it) ?: return false }
+        val imageDp = LayoutAxis.entries.map { fixedDp(compose, it) ?: return false }
         fun isImageSize(size: List<Float>) = size.zip(imageDp).all { (expected, actual) -> abs(expected - actual) <= context.run.toleranceDp }
 
         if (isImageSize(frameDp) || !isImageSize(drawingDp)) return false
@@ -563,9 +487,9 @@ class SizingConstraintRule(
     }
 
     /** Returns the single fixed dp size of [node] on [axis], or `null` when it has none. */
-    private fun fixedDp(node: LayoutNode, axis: SizingAxis): Float? {
-        val fixed = axis.select(node).knownValue() as? SizingRule.FIXED ?: return null
-        return if (fixed.possibleDp.isEmpty()) fixed.measure.resolveDp().knownValue() else null
+    private fun fixedDp(node: LayoutNode, axis: LayoutAxis): Float? {
+        val fixed = axis.sizingOf(node).knownValue() as? SizingRule.FIXED ?: return null
+        return if (fixed.possibleDp.isEmpty()) fixed.fixedDpOrNull() else null
     }
 
     /**
@@ -575,7 +499,7 @@ class SizingConstraintRule(
     private fun compareVectorIconBounds(
         figma: LayoutNode,
         compose: LayoutNode,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ): Boolean {
@@ -588,11 +512,11 @@ class SizingConstraintRule(
         val designHeight = design.heightDp ?: return false
         // An icon unwrapped from its Figma frame carries the frame size, for example `Icon/info` 20x20
         // around a 17dp glyph. That box is the intended icon size, so the normal exact comparison is used.
-        val glyphAxisDp = if (axis == SizingAxis.HORIZONTAL) designWidth else designHeight
+        val glyphAxisDp = if (axis == LayoutAxis.HORIZONTAL) designWidth else designHeight
         if (hasIconBoxSize(figma, axis, glyphAxisDp)) return false
         // The Compose parser gives `Icon` and the selection controls their Material size, so a leaf
         // without a fixed size has no size to compare.
-        val composeDp = (axis.select(compose).knownValue() as? SizingRule.FIXED)?.measure?.resolveDp()?.knownValue() ?: return false
+        val composeDp = axis.sizingOf(compose).fixedDpOrNull() ?: return false
 
         val figmaMax = maxOf(designWidth, designHeight)
         val minBoxDp = (figmaMax - ValidationContext.DESIGN_ROUNDING_DP).coerceAtLeast(0f)
@@ -604,7 +528,7 @@ class SizingConstraintRule(
             return true
         }
 
-        val figmaAxisDp = if (axis == SizingAxis.HORIZONTAL) designWidth else designHeight
+        val figmaAxisDp = if (axis == LayoutAxis.HORIZONTAL) designWidth else designHeight
         compareFixedMeasures(figma, compose, axis, SizingRule.FIXED(figmaAxisDp), SizingRule.FIXED(composeDp), context, diagnostics)
         return true
     }
@@ -623,11 +547,10 @@ class SizingConstraintRule(
      */
     private fun hasIconBoxSize(
         figma: LeafNode,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         glyphAxisDp: Float
     ): Boolean {
-        val fixed = axis.select(figma).knownValue() as? SizingRule.FIXED ?: return false
-        val boxDp = fixed.measure.resolveDp().knownValue() ?: return false
+        val boxDp = axis.sizingOf(figma).fixedDpOrNull() ?: return false
         return boxDp > glyphAxisDp + ValidationContext.DESIGN_ROUNDING_DP
     }
 
@@ -639,22 +562,22 @@ class SizingConstraintRule(
     private fun isImplicitHorizontalFillMatch(
         figma: LayoutNode,
         compose: LayoutNode,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         figmaRule: SizingRule,
         composeRule: SizingRule,
         matchHints: LayoutMatchHints
     ): Boolean {
-        if (axis != SizingAxis.HORIZONTAL || figmaRule !is SizingRule.FILL || composeRule != SizingRule.HUG) {
+        if (axis != LayoutAxis.HORIZONTAL || figmaRule !is SizingRule.FILL || composeRule != SizingRule.HUG) {
             return false
         }
         return when (compose) {
             is ContainerNode if compose.direction.knownValue() == LayoutDirection.VERTICAL &&
                 !compose.isScrollable &&
-                isUndecoratedNode(compose, matchHints) -> hasFullWidthChild(compose.children)
+                hasNoVisibleDecoration(compose, matchHints) -> hasFullWidthChild(compose.children)
 
             is TextNode if figma is TextNode &&
-                isUndecoratedNode(compose, matchHints) &&
-                isUndecoratedNode(figma, matchHints) -> {
+                hasNoVisibleDecoration(compose, matchHints) &&
+                hasNoVisibleDecoration(figma, matchHints) -> {
                 val align = compose.textAlign.knownValue()
                 align == null || align == TextAlign.LEFT || align == TextAlign.START
             }
@@ -662,20 +585,20 @@ class SizingConstraintRule(
             is ContainerNode if figma is ContainerNode &&
                 compose.direction.knownValue() == LayoutDirection.STACK &&
                 !compose.isScrollable &&
-                isUndecoratedNode(compose, matchHints) &&
-                isUndecoratedNode(figma, matchHints) &&
+                hasNoVisibleDecoration(compose, matchHints) &&
+                hasNoVisibleDecoration(figma, matchHints) &&
                 compose.children.singleOrNull() is TextNode -> {
                 val text = compose.children.single() as TextNode
                 val align = text.textAlign.knownValue()
-                isUndecoratedNode(text, matchHints) &&
+                hasNoVisibleDecoration(text, matchHints) &&
                     (align == null || align == TextAlign.LEFT || align == TextAlign.START)
             }
 
             is ContainerNode if figma is ContainerNode &&
                 compose.direction.knownValue() == LayoutDirection.HORIZONTAL &&
                 !compose.isScrollable &&
-                isUndecoratedNode(compose, matchHints) &&
-                isUndecoratedNode(figma, matchHints) &&
+                hasNoVisibleDecoration(compose, matchHints) &&
+                hasNoVisibleDecoration(figma, matchHints) &&
                 compose.children.none { it.constraints.weight != IrValue.Absent } -> {
                 val figmaPrimary = figma.alignment.primary.knownValue()
                 val composePrimary = compose.alignment.primary.knownValue()
@@ -695,7 +618,7 @@ class SizingConstraintRule(
     private fun isSimulatedSpaceBetweenHugVsFill(
         figma: LayoutNode,
         compose: LayoutNode,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         figmaRule: SizingRule,
         composeRule: SizingRule
     ): Boolean {
@@ -706,19 +629,17 @@ class SizingConstraintRule(
         val gapDp = figma.spacing.knownValue()?.gapDp(0)?.knownValue() ?: return false
         if (!gapDp.isFinite() || gapDp < LARGE_SIMULATED_SPACE_BETWEEN_DP) return false
         if (compose.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN) return true
-        val visualChildren = compose.children.filterNot { it is LeafNode && it.kind == LeafKind.SPACER }
-        return visualChildren.size >= 2 && visualChildren.any { child ->
-            val weight = child.constraints.weight.knownValue()?.value?.knownValue()
-            weight != null && weight.isFinite() && weight > 0f
-        }
+        val visualChildren = filterVisualComposeNodes(compose.children)
+        return visualChildren.size >= 2 && visualChildren.any { it.hasPositiveWeight }
     }
 
     /**
      * Returns `true` when [node] carries no visual surface decoration (using `DesignSectionHints`
      * for Figma frames when available, and otherwise checking for absent background and border and
      * no rounded corners). Square corners, e.g. a Figma frame without `cornerRadius`, are no decoration.
+     * Clipping and elevation are ignored, unlike in `StyleProperties.isUnset`.
      */
-    private fun isUndecoratedNode(node: LayoutNode, matchHints: LayoutMatchHints): Boolean {
+    private fun hasNoVisibleDecoration(node: LayoutNode, matchHints: LayoutMatchHints): Boolean {
         val hint = matchHints.findDesignSection(node)
         if (hint != null) return hint.isUndecoratedFrame
         // An unknown or absent radius counts as square, like a known radius of 0.
@@ -741,8 +662,7 @@ class SizingConstraintRule(
                 if (horizontal is IrValue.Unknown) {
                     true
                 } else {
-                    val fill = horizontal.knownValue() as? SizingRule.FILL
-                    fill != null && fill.fraction !is IrValue.Unknown && isFullFill(fill)
+                    horizontal.knownValue()?.isFullFill == true
                 }
             }
         }
@@ -801,46 +721,29 @@ class SizingConstraintRule(
      */
     private fun isScrollableViewportSizingMatch(
         compose: LayoutNode,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         figmaRule: SizingRule,
         composeRule: SizingRule,
         context: ValidationContext
     ): Boolean {
         if (compose !is ContainerNode || (!compose.isScrollable && !compose.isLazyContainer)) return false
-        if (composeRule !is SizingRule.FILL || !isFullFill(composeRule)) return false
-        val scrollAxis = scrollAxisFor(compose) ?: return false
+        if (!canBeFullFill(composeRule)) return false
+        val scrollAxis = LayoutAxis.of(compose.direction.knownValue()) ?: return false
 
         if (axis == scrollAxis) {
             return figmaRule == SizingRule.HUG
         }
-        val fixed = figmaRule as? SizingRule.FIXED ?: return false
-        val fixedDp = fixed.measure.resolveDp().knownValue() ?: return false
-        val viewportDp = axis.selectViewportDp(context) ?: return false
+        val fixedDp = figmaRule.fixedDpOrNull() ?: return false
+        val viewportDp = axis.viewportDp(context) ?: return false
         return isWithinDesignRounding(viewportDp, fixedDp)
     }
 
     /**
-     * Returns `true` when [fill] requests the full available space on its axis (omitted fraction or >= 1.0).
-     *
-     * @param fill Compose `SizingRule.FILL` constraint.
-     * @return `true` when [fill] is un-fractioned or >= 1f.
+     * Returns `true` when [rule] requests the full available space on its axis, or fills a fraction that
+     * could not be read, e.g. `Modifier.fillMaxWidth(progress)`. Use [isFullFill] when the fraction must be known.
      */
-    private fun isFullFill(fill: SizingRule.FILL): Boolean {
-        val fraction = fill.fraction.knownValue() ?: return true
-        return fraction >= 1f
-    }
-
-    /**
-     * Resolves the scrolling axis of [compose] from its layout direction.
-     *
-     * @param compose Scrollable or lazy Compose container.
-     * @return Scrolling [SizingAxis], or `null` when non-linear or unknown.
-     */
-    private fun scrollAxisFor(compose: ContainerNode): SizingAxis? = when (compose.direction.knownValue()) {
-        LayoutDirection.VERTICAL -> SizingAxis.VERTICAL
-        LayoutDirection.HORIZONTAL -> SizingAxis.HORIZONTAL
-        else -> null
-    }
+    private fun canBeFullFill(rule: SizingRule): Boolean =
+        rule.isFullFill || rule is SizingRule.FILL && rule.fraction is IrValue.Unknown
 
     /**
      * Interprets omitted Compose axis sizing (`Absent`) using canonical IR semantics: `FILL` when
@@ -849,13 +752,13 @@ class SizingConstraintRule(
     private fun resolveEffectiveComposeSizing(
         compose: LayoutNode,
         composeAxis: IrValue<SizingRule>,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         context: ValidationContext
     ): IrValue<SizingRule> {
         if (composeAxis != IrValue.Absent) {
             return composeAxis
         }
-        if (axis == SizingAxis.HORIZONTAL && compose is ContainerNode &&
+        if (axis == LayoutAxis.HORIZONTAL && compose is ContainerNode &&
             (hasFillingRowWeights(compose, context) || hasFullWidthFooterChild(compose, context))
         ) {
             return IrValue.Known(SizingRule.FILL())
@@ -892,8 +795,7 @@ class SizingConstraintRule(
         ) return false
         return footer.children.any { child ->
             if (child.isOptional) return@any false
-            val fill = child.constraints.horizontal.knownValue() as? SizingRule.FILL ?: return@any false
-            fill.fraction !is IrValue.Unknown && isFullFill(fill)
+            child.constraints.horizontal.knownValue()?.isFullFill == true
         }
     }
     /**
@@ -903,7 +805,7 @@ class SizingConstraintRule(
     private fun compareFixedMeasures(
         figma: LayoutNode,
         compose: LayoutNode,
-        axis: SizingAxis,
+        axis: LayoutAxis,
         figmaRule: SizingRule.FIXED,
         composeRule: SizingRule.FIXED,
         context: ValidationContext,
@@ -919,15 +821,7 @@ class SizingConstraintRule(
             val values = composeRule.possibleDp.sorted()
             if (values.any { abs(expected - it) <= context.run.toleranceDp }) return
             val alternatives = values.joinToString(" or ", transform = ::formatDp)
-            diagnostics.add(
-                LayoutDiagnostic(
-                    ruleId = axis.ruleId,
-                    severity = DiagnosticSeverity.ERROR,
-                    message = "Expected ${axis.label} size ${formatDp(expected)}, found $alternatives.",
-                    expected = "FIXED(${formatDp(expected)})",
-                    actual = "FIXED($alternatives)"
-                ).withNodes(figma, compose)
-            )
+            diagnostics.add(axis.fixedSizeMismatch(formatDp(expected), alternatives, figma, compose))
             return
         }
         val mismatch = findDpMismatch(
@@ -939,18 +833,62 @@ class SizingConstraintRule(
             compose = compose
         ) ?: return
 
-        val expected = "FIXED(${formatDp(mismatch.expectedDp)})"
-        val actual = "FIXED(${formatDp(mismatch.actualDp)})"
-        diagnostics.add(
-            LayoutDiagnostic(
-                ruleId = axis.ruleId,
-                severity = DiagnosticSeverity.ERROR,
-                message = "Expected ${axis.label} size ${formatDp(mismatch.expectedDp)}, found ${formatDp(mismatch.actualDp)}.",
-                expected = expected,
-                actual = actual
-            ).withNodes(figma, compose)
-        )
+        val expected = formatDp(mismatch.expectedDp)
+        diagnostics.add(axis.fixedSizeMismatch(expected, formatDp(mismatch.actualDp), figma, compose))
     }
+
+    /** Name of the axis in a message, e.g. `Expected horizontal sizing FILL, found HUG.` */
+    private val LayoutAxis.label: String
+        get() = when (this) {
+            LayoutAxis.HORIZONTAL -> "horizontal"
+            LayoutAxis.VERTICAL -> "vertical"
+        }
+
+    /** Name of the size along the axis, used when a value is not compared. */
+    private val LayoutAxis.sizeName: String
+        get() = when (this) {
+            LayoutAxis.HORIZONTAL -> "width"
+            LayoutAxis.VERTICAL -> "height"
+        }
+
+    private val LayoutAxis.ruleId: String
+        get() = when (this) {
+            LayoutAxis.HORIZONTAL -> SIZING_HORIZONTAL_MISMATCH
+            LayoutAxis.VERTICAL -> SIZING_VERTICAL_MISMATCH
+        }
+
+    /**
+     * Returns the screen root's known fixed viewport dimension in dp along this axis, if available.
+     *
+     * @param context Active validation context.
+     * @return Root width or height in dp, or `null` when unavailable.
+     */
+    private fun LayoutAxis.viewportDp(context: ValidationContext): Float? = when (this) {
+        LayoutAxis.HORIZONTAL -> context.run.rootWidthDp
+        LayoutAxis.VERTICAL -> context.run.rootHeightDp
+    }
+
+    /**
+     * Builds the error for two different sizing rules, e.g. `Expected vertical sizing HUG, found FILL.`
+     */
+    private fun LayoutAxis.sizingMismatch(
+        expected: String,
+        actual: String,
+        figma: LayoutNode,
+        compose: LayoutNode
+    ): LayoutDiagnostic = valueMismatch(ruleId, "$label sizing", expected, actual, figma, compose)
+
+    /**
+     * Builds the error for two different fixed sizes, e.g. `Expected vertical size 48dp, found 40dp.` with
+     * `FIXED(48dp)` and `FIXED(40dp)` as the expected and actual values.
+     */
+    private fun LayoutAxis.fixedSizeMismatch(
+        expected: String,
+        actual: String,
+        figma: LayoutNode,
+        compose: LayoutNode
+    ): LayoutDiagnostic = valueMismatch(ruleId, "$label size", expected, actual, figma, compose)
+        .copy(expected = "FIXED($expected)", actual = "FIXED($actual)")
 
     /**
      * Validates `LayoutWeight` proportions and `fill` behavior when both sides specify weights,
@@ -974,28 +912,12 @@ class SizingConstraintRule(
             if (valueCmp != null && !isWithinWeightTolerance(valueCmp.figma, valueCmp.compose)) {
                 val expected = formatDecimal(valueCmp.figma)
                 val actual = formatDecimal(valueCmp.compose)
-                diagnostics.add(
-                    LayoutDiagnostic(
-                        ruleId = LAYOUT_WEIGHT_MISMATCH,
-                        severity = DiagnosticSeverity.ERROR,
-                        message = "Expected layout weight $expected, found $actual.",
-                        expected = expected,
-                        actual = actual
-                    ).withNodes(figma, compose)
-                )
+                diagnostics.add(valueMismatch(LAYOUT_WEIGHT_MISMATCH, "layout weight", expected, actual, figma, compose))
             }
 
             val fillCmp = context.compareOrNote("layout weight fill", figma, compose, expectedWeight.fill, actualWeight.fill)
             if (fillCmp != null && fillCmp.figma != fillCmp.compose) {
-                diagnostics.add(
-                    LayoutDiagnostic(
-                        ruleId = LAYOUT_WEIGHT_MISMATCH,
-                        severity = DiagnosticSeverity.ERROR,
-                        message = "Expected layout weight fill=${fillCmp.figma}, found fill=${fillCmp.compose}.",
-                        expected = "fill=${fillCmp.figma}",
-                        actual = "fill=${fillCmp.compose}"
-                    ).withNodes(figma, compose)
-                )
+                diagnostics.add(valueMismatch(LAYOUT_WEIGHT_MISMATCH, "layout weight", "fill=${fillCmp.figma}", "fill=${fillCmp.compose}", figma, compose))
             }
             return
         }
@@ -1010,10 +932,9 @@ class SizingConstraintRule(
             return
         }
 
-        val primaryAxis = primaryAxisFor(context.parent.direction) ?: return
-        val explicitPrimarySizing = primaryAxis.select(compose).knownValue() as? SizingRule.FILL ?: return
-        val fraction = explicitPrimarySizing.fraction.knownValue()
-        if (fraction == null || fraction >= 1f) {
+        val primaryAxis = LayoutAxis.of(context.parent.direction.knownValue()) ?: return
+        val explicitPrimarySizing = primaryAxis.sizingOf(compose).knownValue() ?: return
+        if (canBeFullFill(explicitPrimarySizing)) {
             diagnostics.add(
                 LayoutDiagnostic(
                     ruleId = LAYOUT_WEIGHT_MISMATCH,
@@ -1045,15 +966,7 @@ class SizingConstraintRule(
 
         val expectedFormatted = formatDecimal(expected)
         val actualFormatted = formatDecimal(actual)
-        diagnostics.add(
-            LayoutDiagnostic(
-                ruleId = ASPECT_RATIO_MISMATCH,
-                severity = DiagnosticSeverity.ERROR,
-                message = "Expected aspect ratio $expectedFormatted, found $actualFormatted.",
-                expected = expectedFormatted,
-                actual = actualFormatted
-            ).withNodes(figma, compose)
-        )
+        diagnostics.add(valueMismatch(ASPECT_RATIO_MISMATCH, "aspect ratio", expectedFormatted, actualFormatted, figma, compose))
     }
 
     /**
@@ -1084,13 +997,6 @@ class SizingConstraintRule(
     private fun isWithinWeightTolerance(expected: Float, actual: Float): Boolean =
         expected.isFinite() && actual.isFinite() && abs(actual - expected) <= WEIGHT_TOLERANCE
 
-    private fun primaryAxisFor(parentDirection: IrValue<LayoutDirection>): SizingAxis? =
-        when (parentDirection.knownValue()) {
-            LayoutDirection.HORIZONTAL -> SizingAxis.HORIZONTAL
-            LayoutDirection.VERTICAL -> SizingAxis.VERTICAL
-            else -> null
-        }
-
     private fun isKnownZero(axisOffset: IrValue<DimensionValue>): Boolean =
         axisOffset.knownValue()?.valueDp?.knownValue() == 0f
 
@@ -1119,52 +1025,9 @@ class SizingConstraintRule(
         }
         SizingRule.HUG -> "HUG"
         is SizingRule.FIXED -> {
-            val dp = rule.measure.knownValue()?.valueDp?.knownValue()
+            val dp = rule.fixedDpOrNull()
             if (dp != null) "FIXED(${formatDp(dp)})" else "FIXED"
         }
-    }
-
-    /**
-     * A layout axis with its message label, rule ID and matching parent direction.
-     */
-    private enum class SizingAxis(
-        val label: String,
-        val ruleId: String,
-        val primaryDirection: LayoutDirection
-    ) {
-        HORIZONTAL("horizontal", SIZING_HORIZONTAL_MISMATCH, LayoutDirection.HORIZONTAL),
-        VERTICAL("vertical", SIZING_VERTICAL_MISMATCH, LayoutDirection.VERTICAL);
-
-        /**
-         * Returns the node's sizing rule on this axis.
-         */
-        fun select(node: LayoutNode): IrValue<SizingRule> = when (this) {
-            HORIZONTAL -> node.constraints.horizontal
-            VERTICAL -> node.constraints.vertical
-        }
-
-        /** Returns the line of the modifier that sets the node's size on this axis, if any. */
-        fun selectLocation(node: LayoutNode): SourceLocation? = when (this) {
-            HORIZONTAL -> node.constraints.widthLocation
-            VERTICAL -> node.constraints.heightLocation
-        }
-
-        /**
-         * Returns the screen root's known fixed viewport dimension in dp along this axis, if available.
-         *
-         * @param context Active validation context.
-         * @return Root width or height in dp, or `null` when unavailable.
-         */
-        fun selectViewportDp(context: ValidationContext): Float? = when (this) {
-            HORIZONTAL -> context.run.rootWidthDp
-            VERTICAL -> context.run.rootHeightDp
-        }
-
-        /**
-         * Returns true when this axis is the main axis of a parent with [parentDirection].
-         */
-        fun isPrimaryIn(parentDirection: IrValue<LayoutDirection>): Boolean =
-            parentDirection.knownValue() == primaryDirection
     }
 
     companion object {

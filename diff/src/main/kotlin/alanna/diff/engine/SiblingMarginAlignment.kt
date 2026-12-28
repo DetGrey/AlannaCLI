@@ -12,7 +12,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.Spacing
-import alanna.core.ir.StyleProperties
+import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
 import alanna.diff.rules.SpacingToleranceRule
 
@@ -80,7 +80,7 @@ internal object SiblingMarginAlignment {
         val compose = pair.compose as? ContainerNode ?: return null
         if (!isVerticalMargin(margin, hints)) return null
         val inner = margin.children.singleOrNull() as? ContainerNode ?: return null
-        if (inner.direction != vertical || inner.isOverlay || inner.isScrollable) return null
+        if (inner.direction != vertical || inner.isOverlayOrScrollable) return null
         val strippedInner = stripDesignShadowLayers(inner, hints)
         val effectiveCompose = foldSingleChildComposeContainer(compose, strippedInner, hints) as? ContainerNode ?: return null
         if (effectiveCompose.direction != vertical || effectiveCompose.isScrollable) return null
@@ -94,7 +94,7 @@ internal object SiblingMarginAlignment {
      * Restricts opening to undecorated vertical frames whose only declared padding is on `TOP`.
      */
     private fun isVerticalMargin(node: ContainerNode, hints: LayoutMatchHints): Boolean {
-        if (node.direction != vertical || node.isOverlay || node.isScrollable ||
+        if (node.direction != vertical || node.isOverlayOrScrollable ||
             hints.findDesignSection(node)?.isUndecoratedFrame != true
         ) return false
         val padding = node.padding.knownValue() ?: return false
@@ -159,7 +159,7 @@ internal object SiblingMarginAlignment {
         val composePrevious = previous.compose as? ContainerNode ?: return null
         val designPrevious = previous.figma as? ContainerNode ?: return null
         val isOuterMargin = (composePrevious.direction == IrValue.Known(LayoutDirection.STACK) &&
-            composePrevious.style == StyleProperties()) || originalSurface != null
+            composePrevious.style.isUnset) || originalSurface != null
         if (!isOuterMargin || designPrevious.style.background !is IrValue.Known ||
             composePrevious.isOverlay || designPrevious.isOverlay ||
             parent.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN

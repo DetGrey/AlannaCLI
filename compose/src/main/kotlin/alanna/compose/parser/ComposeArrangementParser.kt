@@ -1,6 +1,5 @@
 package alanna.compose.parser
 
-import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.FlowLayout
 import alanna.core.ir.IrValue
@@ -8,6 +7,7 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.Spacing
 import alanna.core.ir.knownOrUnknown
+import alanna.core.ir.toPrimary
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -159,12 +159,7 @@ object ComposeArrangementParser {
      */
     private fun parseSpacedByAlignment(expression: KtExpression?, axis: LayoutDirection): IrValue<PrimaryAlignment> {
         if (expression == null) return IrValue.Known(PrimaryAlignment.START)
-        val position = when (ComposeAlignmentParser.parseAxisAlignment(expression, axis)) {
-            CounterAlignment.START -> PrimaryAlignment.START
-            CounterAlignment.CENTER -> PrimaryAlignment.CENTER
-            CounterAlignment.END -> PrimaryAlignment.END
-            null -> null
-        }
+        val position = ComposeAlignmentParser.parseAxisAlignment(expression, axis)?.toPrimary()
         return position.knownOrUnknown("SpacedBy alignment could not be read")
     }
 

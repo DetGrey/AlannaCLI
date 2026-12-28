@@ -4,6 +4,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
@@ -12,6 +13,7 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextAlign
+import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownValue
 import alanna.core.ir.transform.PreDiffWarning
 import kotlin.math.abs
@@ -239,7 +241,7 @@ data class ValidationContext(
         if (sizing is IrValue.Unknown) return null
         val width = when (val rule = sizing.knownValue()) {
             is SizingRule.FIXED -> {
-                val fixed = rule.measure.knownValue()?.valueDp?.knownValue() ?: return null
+                val fixed = rule.fixedDpOrNull() ?: return null
                 parent.composeMaxWidthDp?.let { minOf(it, fixed) } ?: fixed
             }
             is SizingRule.FILL -> {
@@ -344,6 +346,16 @@ data class ValidationContext(
 internal fun isWithinDesignRounding(firstDp: Float, secondDp: Float): Boolean {
     if (!firstDp.isFinite() || !secondDp.isFinite()) return false
     return abs(firstDp - secondDp) <= ValidationContext.DESIGN_ROUNDING_DP
+}
+
+/**
+ * Returns `true` when both edges of [axis] can be read and are equal within
+ * [ValidationContext.DESIGN_ROUNDING_DP], e.g. 2dp above and 3dp below a centred text.
+ */
+internal fun hasEqualPadding(padding: PaddingValues, axis: LayoutAxis): Boolean {
+    val startDp = padding.effectiveDp(axis.startEdge).knownValue() ?: return false
+    val endDp = padding.effectiveDp(axis.endEdge).knownValue() ?: return false
+    return isWithinDesignRounding(startDp, endDp)
 }
 
 /**
