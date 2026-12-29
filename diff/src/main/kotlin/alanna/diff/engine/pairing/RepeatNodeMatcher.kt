@@ -11,12 +11,14 @@ import alanna.core.ir.NavigationRegion
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.knownValue
 import alanna.diff.engine.folding.findFigmaMarginWrapper
-import alanna.diff.engine.folding.isDividerNode
-import alanna.diff.engine.folding.isPureDividerWrapper
 import alanna.diff.engine.folding.prepareCandidatePair
 import alanna.diff.engine.scoring.NodeSimilarityScorer
 import alanna.diff.engine.scoring.countTextEvidence
 import alanna.diff.engine.scoring.isStructurallyCompatible
+import alanna.diff.shared.ChildCountRange
+import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.isDividerNode
+import alanna.diff.shared.isPureDividerWrapper
 
 /**
  * Result of matching a Compose [RepeatNode] template against consecutive Figma sibling nodes.

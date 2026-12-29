@@ -1,4 +1,4 @@
-package alanna.diff.engine.pairing
+package alanna.diff.shared
 
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
@@ -12,6 +12,10 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
+import alanna.diff.engine.pairing.ChildAlignmentStep
+import alanna.diff.engine.pairing.RepeatNodeMatcher
+import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
+import alanna.diff.engine.pairing.StructuralContainerPairing
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments

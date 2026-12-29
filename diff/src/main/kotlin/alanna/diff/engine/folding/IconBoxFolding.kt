@@ -16,8 +16,9 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
-import alanna.diff.engine.hasEqualPadding
-import alanna.diff.engine.pairing.filterVisualComposeNodes
+import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.hasEqualPadding
+import alanna.diff.shared.reachesSingleIconLeaf
 
 /** Largest padding on an edge that is read as optical space around an icon. */
 private const val MAX_OPTICAL_ICON_PADDING_DP: Float = 6f
@@ -86,15 +87,6 @@ private fun alignmentFromIconPadding(figma: ContainerNode): Alignment {
         primary = if (primaryCentred) IrValue.Known(PrimaryAlignment.CENTER) else figma.alignment.primary,
         counter = if (counterCentred) IrValue.Known(CounterAlignment.CENTER) else figma.alignment.counter
     )
-}
-
-/**
- * Walks up to [MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH] single-child hops inside [container] and
- * returns `true` when the innermost child is a [LeafNode] with [LeafKind.ICON].
- */
-internal fun reachesSingleIconLeaf(container: ContainerNode): Boolean {
-    val innermost = singleChildChain(container).take(MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH + 1).last()
-    return innermost is LeafNode && innermost.kind == LeafKind.ICON
 }
 
 /**

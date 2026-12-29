@@ -1,11 +1,11 @@
 package alanna.diff.report
 
 import alanna.core.ir.SourceLocation
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.DiffReport
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.Material3Info
-import alanna.diff.engine.NotComparedValue
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.DiffReport
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.Material3Info
+import alanna.diff.shared.NotComparedValue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject

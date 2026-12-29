@@ -3,16 +3,15 @@ package alanna.diff.engine.scoring
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ComposeMatchHints
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
-import alanna.core.ir.knownValue
-import alanna.diff.engine.IrValueComparison
-import alanna.diff.engine.compareIrValue
-import alanna.diff.engine.pairing.filterVisualComposeNodes
+import alanna.diff.shared.IrValueComparison
+import alanna.diff.shared.compareIrValue
+import alanna.diff.shared.hasMatchingFixedSize
+import alanna.diff.shared.isSingleChildStackEquivalent
 import kotlin.math.abs
 
 private const val MIN_MULTI_CHILD_VS_SINGLE_LEAF: Int = 3
@@ -79,41 +78,6 @@ private fun compareContainers(figma: ContainerNode, compose: ContainerNode): Sib
         return SiblingMatchEvidence.INCOMPATIBLE_TYPES
     }
     return compareNames(figma.name, compose.name)
-}
-
-/**
- * Returns `true` when one container is `STACK` (`Box`) and the other is `HORIZONTAL` or `VERTICAL`
- * (Figma Auto Layout has no stack mode), and both contain exactly one concrete visible child
- * (excluding residual `Spacer` leaves, `RepeatNode`, and `ChoiceNode`).
- *
- * @param figma Concrete Figma [ContainerNode].
- * @param compose Concrete Compose [ContainerNode].
- * @return `true` when the single-child direction difference reflects platform modeling rather than a layout error.
- */
-internal fun isSingleChildStackEquivalent(
-    figma: ContainerNode,
-    compose: ContainerNode
-): Boolean {
-    val figmaDir = figma.direction.knownValue() ?: return false
-    val composeDir = compose.direction.knownValue() ?: return false
-    if ((figmaDir == LayoutDirection.STACK) == (composeDir == LayoutDirection.STACK)) return false
-    if (figma.children.size > 1) return false
-
-    val designHoldsOne = figma.children.size == 1
-    val visualCompose = filterVisualComposeNodes(compose.children)
-    if (visualCompose.isEmpty()) return !designHoldsOne && hasMatchingFixedSize(figma, compose)
-    return when (val soleChild = visualCompose.singleOrNull()) {
-        null, is RepeatNode -> false
-        is ChoiceNode -> soleChild.branches.all { showsAtMostOneNode(it.nodes) } &&
-            (designHoldsOne || soleChild.hasEmptyAlternative)
-        else -> designHoldsOne || hasMatchingFixedSize(figma, compose)
-    }
-}
-
-/** Returns `true` when a branch draws nothing or one concrete node, not a loop or another choice. */
-private fun showsAtMostOneNode(branch: List<LayoutNode>): Boolean {
-    val visual = filterVisualComposeNodes(branch)
-    return visual.size <= 1 && visual.none { it is RepeatNode || it is ChoiceNode }
 }
 
 /**

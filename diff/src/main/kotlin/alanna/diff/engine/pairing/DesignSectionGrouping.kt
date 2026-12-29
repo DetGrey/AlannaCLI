@@ -17,12 +17,13 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
-import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.pairing.DesignSectionGrouping.AMBIGUOUS
 import alanna.diff.engine.pairing.DesignSectionGrouping.MAX_DEPTH
 import alanna.diff.engine.pairing.DesignSectionGrouping.groupPlaced
 import alanna.diff.engine.scoring.hasKnownText
 import alanna.diff.engine.scoring.matchKey
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.filterVisualComposeNodes
 import java.util.IdentityHashMap
 
 /**

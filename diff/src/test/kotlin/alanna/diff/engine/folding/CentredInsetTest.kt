@@ -17,9 +17,9 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
-import alanna.diff.engine.ParentScope
-import alanna.diff.engine.RunScope
-import alanna.diff.engine.ValidationContext
+import alanna.diff.shared.ParentScope
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 

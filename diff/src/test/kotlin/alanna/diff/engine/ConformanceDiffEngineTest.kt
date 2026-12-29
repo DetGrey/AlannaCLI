@@ -42,6 +42,14 @@ import alanna.diff.rules.SizingConstraintRule
 import alanna.diff.rules.SpacingToleranceRule
 import alanna.diff.rules.StyleTokenRule
 import alanna.diff.rules.TopologyRule
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.IrValueComparison
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.NodePairEvaluator
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.compareIrValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -269,7 +277,7 @@ class ConformanceDiffEngineTest {
 
         assertEquals(1, diagnostics.size)
         val diagnostic = diagnostics.single()
-        assertEquals(IrConformanceDiffVisitor.RULE_REPEAT_COUNT_MISMATCH, diagnostic.ruleId)
+        assertEquals(RuleIds.REPEAT_COUNT_MISMATCH, diagnostic.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, diagnostic.severity)
         assertEquals("5", diagnostic.expected)
         assertEquals("2", diagnostic.actual)
@@ -495,10 +503,10 @@ class ConformanceDiffEngineTest {
         val diagnostics = ConformanceDiffEngine().diff(figmaRoot, composeRoot, context)
 
         assertEquals(2, diagnostics.size)
-        assertEquals(PreDiffDiagnosticMapper.REDUNDANT_BOX_WARNING, diagnostics[0].ruleId)
+        assertEquals(RuleIds.REDUNDANT_BOX_WARNING, diagnostics[0].ruleId)
         assertEquals(DiagnosticSeverity.WARNING, diagnostics[0].severity)
         assertEquals(boxLoc, diagnostics[0].sourceLocation)
-        assertEquals(PreDiffDiagnosticMapper.SUGGESTED_DIMENSION_TOKEN_WARNING, diagnostics[1].ruleId)
+        assertEquals(RuleIds.SUGGESTED_DIMENSION_TOKEN_WARNING, diagnostics[1].ruleId)
         assertEquals(DiagnosticSeverity.WARNING, diagnostics[1].severity)
         assertEquals("Spacing.medium", diagnostics[1].actual)
         assertEquals(tokenLoc, diagnostics[1].sourceLocation)
@@ -556,8 +564,8 @@ class ConformanceDiffEngineTest {
         assertEquals(
             listOf(
                 "TEXT_RULE",
-                PreDiffDiagnosticMapper.REDUNDANT_BOX_WARNING,
-                PreDiffDiagnosticMapper.SUGGESTED_DIMENSION_TOKEN_WARNING,
+                RuleIds.REDUNDANT_BOX_WARNING,
+                RuleIds.SUGGESTED_DIMENSION_TOKEN_WARNING,
                 "TEXT_RULE"
             ),
             diagnostics.map { it.ruleId }
@@ -711,7 +719,7 @@ class ConformanceDiffEngineTest {
         val engine = ConformanceDiffEngine(IrConformanceDiffVisitor(nodePairEvaluator = evaluator))
         val diagnostics = engine.diff(figmaRoot, composeScaffold)
 
-        assertEquals(listOf(StyleTokenRule.FONT_SIZE_MISMATCH), diagnostics.map { it.ruleId })
+        assertEquals(listOf(RuleIds.FONT_SIZE_MISMATCH), diagnostics.map { it.ruleId })
         assertTrue("Top Navigation->Row" in visited)
         assertTrue("Checkout->CheckoutButton" in visited)
     }
@@ -769,7 +777,7 @@ class ConformanceDiffEngineTest {
 
         val diagnostics = ConformanceDiffEngine().diff(figmaWithContainers, composeActiveWithRepeat)
 
-        val tokenWarnings = diagnostics.filter { it.ruleId == PreDiffDiagnosticMapper.SUGGESTED_DIMENSION_TOKEN_WARNING }
+        val tokenWarnings = diagnostics.filter { it.ruleId == RuleIds.SUGGESTED_DIMENSION_TOKEN_WARNING }
         assertEquals(2, tokenWarnings.size)
         assertEquals(listOf(activeLoc, repeatLoc), tokenWarnings.map { it.sourceLocation })
         assertTrue(tokenWarnings.none { it.sourceLocation == inactiveLoc })
@@ -1059,8 +1067,8 @@ class ConformanceDiffEngineTest {
         val diagnostics = ConformanceDiffEngine(visitor).diff(figmaRoot, composeScaffold)
 
         val rootSizingErrors = diagnostics.filter {
-            it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH ||
-                it.ruleId == SizingConstraintRule.SIZING_VERTICAL_MISMATCH
+            it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH ||
+                it.ruleId == RuleIds.SIZING_VERTICAL_MISMATCH
         }
         assertTrue(rootSizingErrors.isEmpty())
         assertTrue(("Header" to "CenterAlignedTopAppBar") in matchedPairs)
@@ -1249,7 +1257,7 @@ class ConformanceDiffEngineTest {
         assertTrue(("BottomRow" to "ShoppingFooter") in matchedPairs)
         assertEquals(1, diagnostics.size)
         val missingStatus = diagnostics.single()
-        assertEquals(IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR, missingStatus.ruleId)
+        assertEquals(RuleIds.MISSING_NODE_ERROR, missingStatus.ruleId)
         assertEquals("1:208", missingStatus.figmaNodeId)
     }
 
@@ -1297,8 +1305,8 @@ class ConformanceDiffEngineTest {
         assertTrue(("Main" to "LazyColumn") in matchedPairs)
         assertTrue(
             compatibleDiagnostics.none {
-                it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR ||
-                    it.ruleId == IrConformanceDiffVisitor.RULE_EXTRA_NODE_WARNING
+                it.ruleId == RuleIds.MISSING_NODE_ERROR ||
+                    it.ruleId == RuleIds.EXTRA_NODE_WARNING
             }
         )
 
@@ -1318,8 +1326,8 @@ class ConformanceDiffEngineTest {
                 childAlignmentStrategy = SequentialChildAlignmentStrategy()
             )
         ).diff(figmaRoot, composeIncompatibleRoot)
-        assertTrue(incompatibleDiagnostics.any { it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR })
-        assertTrue(incompatibleDiagnostics.any { it.ruleId == IrConformanceDiffVisitor.RULE_EXTRA_NODE_WARNING })
+        assertTrue(incompatibleDiagnostics.any { it.ruleId == RuleIds.MISSING_NODE_ERROR })
+        assertTrue(incompatibleDiagnostics.any { it.ruleId == RuleIds.EXTRA_NODE_WARNING })
     }
 
     /**
@@ -1378,7 +1386,7 @@ class ConformanceDiffEngineTest {
         )
         val mismatchedDiagnostics = engine.diff(figmaRoot, matchingScaffold.copy(children = listOf(mismatchedFooter)))
         assertEquals(1, mismatchedDiagnostics.size)
-        assertEquals(SpacingToleranceRule.PADDING_START_MISMATCH, mismatchedDiagnostics.single().ruleId)
+        assertEquals(RuleIds.PADDING_START_MISMATCH, mismatchedDiagnostics.single().ruleId)
     }
 
     /**
@@ -1438,7 +1446,7 @@ class ConformanceDiffEngineTest {
 
         val mismatchDiagnostics = engine.diff(figmaBar, composeBarColorMismatch)
         assertEquals(1, mismatchDiagnostics.size)
-        assertEquals(StyleTokenRule.TEXT_COLOR_MISMATCH, mismatchDiagnostics.single().ruleId)
+        assertEquals(RuleIds.TEXT_COLOR_MISMATCH, mismatchDiagnostics.single().ruleId)
     }
 
     /**
@@ -1496,7 +1504,7 @@ class ConformanceDiffEngineTest {
         )
         val unconfirmedDiagnostics = engine.diff(figmaButton, composeBox, ValidationContext(run = RunScope(matchHints = unconfirmedHints)))
         assertTrue(unconfirmedDiagnostics.any {
-            it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "1:378"
+            it.ruleId == RuleIds.MISSING_NODE_ERROR && it.figmaNodeId == "1:378"
         })
     }
 
@@ -1542,7 +1550,7 @@ class ConformanceDiffEngineTest {
 
         val mismatchedFlatCompose = flatComposeRow.copy(padding = IrValue.Known(PaddingValues.all(8f)))
         val paddingErrors = engine.diff(figmaOuter, mismatchedFlatCompose)
-        assertTrue(paddingErrors.any { it.ruleId == SpacingToleranceRule.PADDING_START_MISMATCH })
+        assertTrue(paddingErrors.any { it.ruleId == RuleIds.PADDING_START_MISMATCH })
 
         val twoLayerCompose = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
@@ -1592,7 +1600,7 @@ class ConformanceDiffEngineTest {
         )
 
         val diagnostics = engine.diff(figmaOuter, flatComposeRow)
-        assertTrue(diagnostics.any { it.ruleId == TopologyRule.TOPOLOGY_DIRECTION_MISMATCH })
+        assertTrue(diagnostics.any { it.ruleId == RuleIds.TOPOLOGY_DIRECTION_MISMATCH })
     }
 
     /**
@@ -1703,7 +1711,7 @@ class ConformanceDiffEngineTest {
 
         val diagnostics = engine.diff(figmaRoot, composeRoot)
         assertEquals(1, diagnostics.size)
-        assertEquals(SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH, diagnostics.single().ruleId)
+        assertEquals(RuleIds.SIZING_HORIZONTAL_MISMATCH, diagnostics.single().ruleId)
         assertEquals("narrow:200", diagnostics.single().figmaNodeId)
     }
 
@@ -1775,7 +1783,7 @@ class ConformanceDiffEngineTest {
             )
         )
         val colorErrors = engine.diff(figmaTopBar, wrongColorComposeBar, ValidationContext(run = RunScope(matchHints = hints)))
-        assertTrue(colorErrors.any { it.ruleId == StyleTokenRule.TEXT_COLOR_MISMATCH })
+        assertTrue(colorErrors.any { it.ruleId == RuleIds.TEXT_COLOR_MISMATCH })
 
         val styledOverlay = titleOverlay.copy(
             id = "1:999",
@@ -1783,7 +1791,7 @@ class ConformanceDiffEngineTest {
         )
         val styledFigmaBar = figmaTopBar.copy(children = listOf(LeafNode(LeafKind.ICON), styledOverlay))
         val styledErrors = engine.diff(styledFigmaBar, composeTopBar, ValidationContext(run = RunScope(matchHints = hints)))
-        assertTrue(styledErrors.any { it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR || it.ruleId == IrConformanceDiffVisitor.RULE_NODE_TYPE_MISMATCH })
+        assertTrue(styledErrors.any { it.ruleId == RuleIds.MISSING_NODE_ERROR || it.ruleId == RuleIds.NODE_TYPE_MISMATCH })
     }
 
     /**
@@ -1876,7 +1884,7 @@ class ConformanceDiffEngineTest {
 
         val foldedDiagnostics = engine.diff(figmaFlat, composeCard)
         assertEquals(
-            setOf(SpacingToleranceRule.PADDING_TOP_MISMATCH, SpacingToleranceRule.PADDING_BOTTOM_MISMATCH),
+            setOf(RuleIds.PADDING_TOP_MISMATCH, RuleIds.PADDING_BOTTOM_MISMATCH),
             foldedDiagnostics.map { it.ruleId }.toSet()
         )
 
@@ -2692,7 +2700,7 @@ class ConformanceDiffEngineTest {
             ValidationContext()
         )
 
-        assertEquals(isReported, report.diagnostics.any { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH })
+        assertEquals(isReported, report.diagnostics.any { it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH })
     }
 
     /**
@@ -2727,6 +2735,6 @@ class ConformanceDiffEngineTest {
 
         val report = engine.check(figma, compose, ValidationContext())
 
-        assertEquals(isReported, report.diagnostics.any { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH })
+        assertEquals(isReported, report.diagnostics.any { it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH })
     }
 }

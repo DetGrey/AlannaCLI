@@ -13,13 +13,12 @@ import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownHexes
 import alanna.core.ir.knownValue
 import alanna.core.ir.withAlpha
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.formatDecimal
-import alanna.diff.engine.formatDp
-import alanna.diff.rules.StyleTokenRule.Companion.BACKGROUND_GRADIENT_MISMATCH
-import alanna.diff.rules.StyleTokenRule.Companion.HARDCODED_TEXT_DP_WARNING
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.formatDecimal
+import alanna.diff.shared.formatDp
 import java.util.Locale
 import kotlin.math.abs
 
@@ -35,7 +34,7 @@ import kotlin.math.abs
  * 2. **Typography & static text code-smells:** Validates `fontSizeSp` (within 0.1sp epsilon) and
  *    `fontWeight`, `fontFamily`, and explicit `lineHeightSp`, and flags hardcoded `.dp` text sizes
  *    (`TextNode.hardcodedFontSizeDp`) as
- *    [HARDCODED_TEXT_DP_WARNING] (`WARNING`).
+ *    [RuleIds.HARDCODED_TEXT_DP_WARNING] (`WARNING`).
  * 3. **Corner radii & circular shapes:** Compares uniform and per-corner radii within
  *    `ValidationContext.toleranceDp`, and recognizes circle/pill equivalence when only one side
  *    uses [CornerRadius.isCircular] and the other specifies a pill-sized uniform dp radius.
@@ -96,7 +95,7 @@ class StyleTokenRule : LayoutValidationRule {
                 composeColor = composeBg.color,
                 figmaAlpha = figmaBg.alphaOverride,
                 composeAlpha = composeBg.alphaOverride,
-                diagnosticRuleId = BACKGROUND_COLOR_MISMATCH,
+                diagnosticRuleId = RuleIds.BACKGROUND_COLOR_MISMATCH,
                 propertyLabel = "background color",
                 figma = figma,
                 compose = compose,
@@ -116,7 +115,7 @@ class StyleTokenRule : LayoutValidationRule {
      * @param expected Gradient read from the design.
      * @param actual Gradient read from the Compose code.
      * @param context Context that records a gradient colour that could not be read.
-     * @return A [BACKGROUND_GRADIENT_MISMATCH] diagnostic, or `null` when the gradients are equal or a
+     * @return A [RuleIds.BACKGROUND_GRADIENT_MISMATCH] diagnostic, or `null` when the gradients are equal or a
      *   colour is not known as a hex value.
      */
     private fun validateGradient(
@@ -137,7 +136,7 @@ class StyleTokenRule : LayoutValidationRule {
             .all { (first, second) -> abs(first - second) <= 0.001f }
         if (expected.orientation == actual.orientation && expectedColors in actualThemes && sameOffsets) return null
         return LayoutDiagnostic(
-            ruleId = BACKGROUND_GRADIENT_MISMATCH,
+            ruleId = RuleIds.BACKGROUND_GRADIENT_MISMATCH,
             severity = DiagnosticSeverity.ERROR,
             message = "Linear gradient differs in color, stop position or axis.",
             expected = "${expected.orientation} ${expectedColors.zip(gradientOffsets(expected))}",
@@ -155,7 +154,7 @@ class StyleTokenRule : LayoutValidationRule {
      * @param expected Background read from the design.
      * @param actual Background read from the Compose code.
      * @param context Context that records a background that is not compared.
-     * @return A [BACKGROUND_GRADIENT_MISMATCH] diagnostic, or `null` when the backgrounds are not compared.
+     * @return A [RuleIds.BACKGROUND_GRADIENT_MISMATCH] diagnostic, or `null` when the backgrounds are not compared.
      */
     private fun findGradientAgainstSolid(
         figma: LayoutNode,
@@ -175,7 +174,7 @@ class StyleTokenRule : LayoutValidationRule {
             return null
         }
         return LayoutDiagnostic(
-            ruleId = BACKGROUND_GRADIENT_MISMATCH,
+            ruleId = RuleIds.BACKGROUND_GRADIENT_MISMATCH,
             severity = DiagnosticSeverity.ERROR,
             message = "Expected a ${fillLabel(expected)}, found a ${fillLabel(actual)}.",
             expected = formatFill(expected),
@@ -214,7 +213,7 @@ class StyleTokenRule : LayoutValidationRule {
         gradient.stopOffsets.ifEmpty { gradient.colors.indices.map { it.toFloat() / (gradient.colors.size - 1).coerceAtLeast(1) } }
 
     /**
-     * Emits [HARDCODED_TEXT_DP_WARNING] when Compose text uses hardcoded `.dp`, and compares
+     * Emits [RuleIds.HARDCODED_TEXT_DP_WARNING] when Compose text uses hardcoded `.dp`, and compares
      * typography and color when both nodes are [TextNode]s.
      */
     private fun validateTypography(
@@ -231,7 +230,7 @@ class StyleTokenRule : LayoutValidationRule {
             val actualDp = formatDp(hardcodedDp)
             diagnostics.add(
                 LayoutDiagnostic(
-                    ruleId = HARDCODED_TEXT_DP_WARNING,
+                    ruleId = RuleIds.HARDCODED_TEXT_DP_WARNING,
                     severity = DiagnosticSeverity.WARNING,
                     message = "Text uses hardcoded dp size ($actualDp) instead of scalable sp units; this breaks user font-scaling accessibility.",
                     expected = figma.fontSizeSp.knownValue()?.let(::formatSp),
@@ -254,7 +253,7 @@ class StyleTokenRule : LayoutValidationRule {
                 composeColor = actualColor,
                 figmaAlpha = IrValue.Absent,
                 composeAlpha = IrValue.Absent,
-                diagnosticRuleId = TEXT_COLOR_MISMATCH,
+                diagnosticRuleId = RuleIds.TEXT_COLOR_MISMATCH,
                 propertyLabel = "text color",
                 figma = figma,
                 compose = compose,
@@ -286,7 +285,7 @@ class StyleTokenRule : LayoutValidationRule {
      * @param figma Design text.
      * @param compose Compose text.
      * @param context Context that records an alignment that could not be read.
-     * @return A `TEXT_ALIGNMENT_MISMATCH` diagnostic, or `null` when both are known and equal or one is unknown.
+     * @return A `RuleIds.TEXT_ALIGNMENT_MISMATCH` diagnostic, or `null` when both are known and equal or one is unknown.
      */
     private fun validateTextAlignment(figma: TextNode, compose: TextNode, context: ValidationContext): LayoutDiagnostic? {
         val (expected, actual) = context.compareOrNote("text alignment", figma, compose, figma.textAlign, compose.textAlign)
@@ -296,7 +295,7 @@ class StyleTokenRule : LayoutValidationRule {
         val actualEdge = resolveAlignment(actual)
         if (expectedEdge == actualEdge) return null
         return LayoutDiagnostic(
-            ruleId = TEXT_ALIGNMENT_MISMATCH,
+            ruleId = RuleIds.TEXT_ALIGNMENT_MISMATCH,
             severity = DiagnosticSeverity.ERROR,
             message = "Text alignment differs from the design.",
             expected = expectedEdge.name,
@@ -318,7 +317,7 @@ class StyleTokenRule : LayoutValidationRule {
         }
         if (values.any { abs(expected - it) <= FONT_SIZE_SP_TOLERANCE }) return null
         val actual = values.joinToString(" or ", transform = ::formatSp)
-        return valueMismatch(FONT_SIZE_MISMATCH, "font size", formatSp(expected), actual, figma, compose)
+        return valueMismatch(RuleIds.FONT_SIZE_MISMATCH, "font size", formatSp(expected), actual, figma, compose)
     }
 
     /** Reports a font-weight mismatch only when every known Compose alternative differs. */
@@ -337,7 +336,7 @@ class StyleTokenRule : LayoutValidationRule {
             if (expected in candidates) return null
             candidates.sorted().joinToString(" or ")
         }
-        return valueMismatch(FONT_WEIGHT_MISMATCH, "font weight", expected.toString(), actual, figma, compose)
+        return valueMismatch(RuleIds.FONT_WEIGHT_MISMATCH, "font weight", expected.toString(), actual, figma, compose)
     }
 
     /** Reports different known family names while ignoring differences in capitalization. */
@@ -345,7 +344,7 @@ class StyleTokenRule : LayoutValidationRule {
         val (expected, actual) = context.compareOrNote("font family", figma, compose, figma.fontFamily, compose.fontFamily)
             ?: return null
         if (expected.equals(actual, ignoreCase = true)) return null
-        return valueMismatch(FONT_FAMILY_MISMATCH, "font family", expected, actual, figma, compose)
+        return valueMismatch(RuleIds.FONT_FAMILY_MISMATCH, "font family", expected, actual, figma, compose)
     }
 
     /** Reports an explicit nominal line-height difference beyond the text measurement tolerance. */
@@ -353,7 +352,7 @@ class StyleTokenRule : LayoutValidationRule {
         val (expected, actual) = context.compareOrNote("line height", figma, compose, figma.lineHeightSp, compose.lineHeightSp)
             ?: return null
         if (abs(expected - actual) <= FONT_SIZE_SP_TOLERANCE) return null
-        return valueMismatch(LINE_HEIGHT_MISMATCH, "line height", formatSp(expected), formatSp(actual), figma, compose)
+        return valueMismatch(RuleIds.LINE_HEIGHT_MISMATCH, "line height", formatSp(expected), formatSp(actual), figma, compose)
     }
 
     /**
@@ -377,7 +376,7 @@ class StyleTokenRule : LayoutValidationRule {
             composeColor = actualTint,
             figmaAlpha = IrValue.Absent,
             composeAlpha = IrValue.Absent,
-            diagnosticRuleId = ICON_TINT_MISMATCH,
+            diagnosticRuleId = RuleIds.ICON_TINT_MISMATCH,
             propertyLabel = "icon tint",
             figma = figma,
             compose = compose,
@@ -413,7 +412,7 @@ class StyleTokenRule : LayoutValidationRule {
             val mismatch = findDpMismatch(
                 figmaRadius.topStartDp, composeRadius.topStartDp, context, "corner radius", figma, compose
             ) ?: return
-            diagnostics.add(valueMismatch(CORNER_RADIUS_MISMATCH, "corner radius", formatDp(mismatch.expectedDp), formatDp(mismatch.actualDp), figma, compose))
+            diagnostics.add(valueMismatch(RuleIds.CORNER_RADIUS_MISMATCH, "corner radius", formatDp(mismatch.expectedDp), formatDp(mismatch.actualDp), figma, compose))
             return
         }
 
@@ -457,7 +456,7 @@ class StyleTokenRule : LayoutValidationRule {
 
         val expectedLabel = formatCornerRadius(figmaRadius)
         val actualLabel = formatCornerRadius(composeRadius)
-        diagnostics.add(valueMismatch(CORNER_RADIUS_MISMATCH, "corner radius", expectedLabel, actualLabel, figma, compose))
+        diagnostics.add(valueMismatch(RuleIds.CORNER_RADIUS_MISMATCH, "corner radius", expectedLabel, actualLabel, figma, compose))
     }
 
     /**
@@ -474,7 +473,7 @@ class StyleTokenRule : LayoutValidationRule {
         ) ?: return
 
         findDpMismatch(figmaBorder.widthDp, composeBorder.widthDp, context, "border width", figma, compose)?.let { mismatch ->
-            diagnostics.add(valueMismatch(BORDER_WIDTH_MISMATCH, "border width", formatDp(mismatch.expectedDp), formatDp(mismatch.actualDp), figma, compose))
+            diagnostics.add(valueMismatch(RuleIds.BORDER_WIDTH_MISMATCH, "border width", formatDp(mismatch.expectedDp), formatDp(mismatch.actualDp), figma, compose))
         }
 
         context.compareOrNote("border color", figma, compose, figmaBorder.color, composeBorder.color)?.let { (expectedColor, actualColor) ->
@@ -483,7 +482,7 @@ class StyleTokenRule : LayoutValidationRule {
                 composeColor = actualColor,
                 figmaAlpha = IrValue.Absent,
                 composeAlpha = IrValue.Absent,
-                diagnosticRuleId = BORDER_COLOR_MISMATCH,
+                diagnosticRuleId = RuleIds.BORDER_COLOR_MISMATCH,
                 propertyLabel = "border color",
                 figma = figma,
                 compose = compose,
@@ -657,10 +656,10 @@ class StyleTokenRule : LayoutValidationRule {
         val label: String,
         val ruleId: String
     ) {
-        TOP_START("top-start", CORNER_RADIUS_TOP_START_MISMATCH),
-        TOP_END("top-end", CORNER_RADIUS_TOP_END_MISMATCH),
-        BOTTOM_END("bottom-end", CORNER_RADIUS_BOTTOM_END_MISMATCH),
-        BOTTOM_START("bottom-start", CORNER_RADIUS_BOTTOM_START_MISMATCH);
+        TOP_START("top-start", RuleIds.CORNER_RADIUS_TOP_START_MISMATCH),
+        TOP_END("top-end", RuleIds.CORNER_RADIUS_TOP_END_MISMATCH),
+        BOTTOM_END("bottom-end", RuleIds.CORNER_RADIUS_BOTTOM_END_MISMATCH),
+        BOTTOM_START("bottom-start", RuleIds.CORNER_RADIUS_BOTTOM_START_MISMATCH);
 
         /**
          * Returns the radius of this corner.
@@ -676,57 +675,6 @@ class StyleTokenRule : LayoutValidationRule {
     companion object {
         /** Unique identifier registering this rule in [CompositeRuleEngine]. */
         const val RULE_ID: String = "STYLE_TOKEN"
-
-        /** Diagnostic ID emitted when solid background colors disagree. */
-        const val BACKGROUND_COLOR_MISMATCH: String = "BACKGROUND_COLOR_MISMATCH"
-
-        /** Diagnostic ID emitted when linear gradients differ, or when only one side has a gradient. */
-        const val BACKGROUND_GRADIENT_MISMATCH: String = "BACKGROUND_GRADIENT_MISMATCH"
-
-        /** Diagnostic ID emitted when text alignments differ after resolving start and end to left and right. */
-        const val TEXT_ALIGNMENT_MISMATCH: String = "TEXT_ALIGNMENT_MISMATCH"
-
-        /** Diagnostic ID emitted when text colors disagree. */
-        const val TEXT_COLOR_MISMATCH: String = "TEXT_COLOR_MISMATCH"
-
-        /** Diagnostic ID emitted when icon tint colors disagree. */
-        const val ICON_TINT_MISMATCH: String = "ICON_TINT_MISMATCH"
-
-        /** Diagnostic ID emitted when border stroke colors disagree. */
-        const val BORDER_COLOR_MISMATCH: String = "BORDER_COLOR_MISMATCH"
-
-        /** Diagnostic ID emitted when border stroke widths disagree beyond tolerance. */
-        const val BORDER_WIDTH_MISMATCH: String = "BORDER_WIDTH_MISMATCH"
-
-        /** Diagnostic ID emitted when text font sizes disagree beyond 0.1sp. */
-        const val FONT_SIZE_MISMATCH: String = "FONT_SIZE_MISMATCH"
-
-        /** Diagnostic ID emitted when text font weights disagree. */
-        const val FONT_WEIGHT_MISMATCH: String = "FONT_WEIGHT_MISMATCH"
-
-        /** Diagnostic ID emitted when known typeface families disagree. */
-        const val FONT_FAMILY_MISMATCH: String = "FONT_FAMILY_MISMATCH"
-
-        /** Diagnostic ID emitted when nominal line heights disagree beyond 0.1sp. */
-        const val LINE_HEIGHT_MISMATCH: String = "LINE_HEIGHT_MISMATCH"
-
-        /** Diagnostic ID emitted when uniform corner radii or circularity expectations disagree. */
-        const val CORNER_RADIUS_MISMATCH: String = "CORNER_RADIUS_MISMATCH"
-
-        /** Diagnostic ID emitted when asymmetric top-start corner radii disagree beyond tolerance. */
-        const val CORNER_RADIUS_TOP_START_MISMATCH: String = "CORNER_RADIUS_TOP_START_MISMATCH"
-
-        /** Diagnostic ID emitted when asymmetric top-end corner radii disagree beyond tolerance. */
-        const val CORNER_RADIUS_TOP_END_MISMATCH: String = "CORNER_RADIUS_TOP_END_MISMATCH"
-
-        /** Diagnostic ID emitted when asymmetric bottom-end corner radii disagree beyond tolerance. */
-        const val CORNER_RADIUS_BOTTOM_END_MISMATCH: String = "CORNER_RADIUS_BOTTOM_END_MISMATCH"
-
-        /** Diagnostic ID emitted when asymmetric bottom-start corner radii disagree beyond tolerance. */
-        const val CORNER_RADIUS_BOTTOM_START_MISMATCH: String = "CORNER_RADIUS_BOTTOM_START_MISMATCH"
-
-        /** Diagnostic warning ID emitted when Compose text specifies a hardcoded `.dp` font size. */
-        const val HARDCODED_TEXT_DP_WARNING: String = "HARDCODED_TEXT_DP_WARNING"
 
         private const val FONT_SIZE_SP_TOLERANCE: Float = 0.1f
         private const val FALLBACK_PILL_RADIUS_DP: Float = 24f

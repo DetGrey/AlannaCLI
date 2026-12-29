@@ -22,7 +22,9 @@ import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
 import alanna.core.ir.mergeWith
 import alanna.core.ir.orElse
-import alanna.diff.engine.pairing.filterVisualComposeNodes
+import alanna.diff.shared.MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH
+import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.isDividerNode
 
 private const val FOLDED_PADDING_UNKNOWN: String = "Folded wrapper padding is unknown"
 

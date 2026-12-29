@@ -1,9 +1,9 @@
 package alanna.diff.rules
 
 import alanna.core.ir.LayoutNode
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.NodePairEvaluator
-import alanna.diff.engine.ValidationContext
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.NodePairEvaluator
+import alanna.diff.shared.ValidationContext
 
 /**
  * Orchestrates a polymorphic, ordered collection of active [LayoutValidationRule] instances

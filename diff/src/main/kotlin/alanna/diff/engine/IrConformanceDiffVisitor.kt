@@ -11,24 +11,28 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectDirectSuggestedTokenWarnings
-import alanna.diff.engine.folding.PreparedContainerPair
-import alanna.diff.engine.folding.hasCenteredTextSlot
-import alanna.diff.engine.folding.prepareContainerPair
-import alanna.diff.engine.folding.resolveDesignForRules
 import alanna.diff.engine.folding.stripChildDesignShadowLayers
 import alanna.diff.engine.folding.stripDesignShadowLayers
 import alanna.diff.engine.folding.unwrapSingleChildRootShell
-import alanna.diff.engine.folding.unwrapStyledChildWithMissingTextSlot
 import alanna.diff.engine.folding.withRootViewportDimensions
 import alanna.diff.engine.pairing.ChildAlignmentResult
 import alanna.diff.engine.pairing.ChildAlignmentStep
 import alanna.diff.engine.pairing.ChildAlignmentStrategy
-import alanna.diff.engine.pairing.ChoiceBranchSelector
 import alanna.diff.engine.pairing.HoistedOverlays
 import alanna.diff.engine.pairing.RepeatNodeMatcher
 import alanna.diff.engine.pairing.ScaffoldContentAlignment
 import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
 import alanna.diff.engine.pairing.SiblingMarginAlignment
+import alanna.diff.engine.preparation.PreparedContainerPair
+import alanna.diff.engine.preparation.hasCenteredTextSlot
+import alanna.diff.engine.preparation.prepareContainerPair
+import alanna.diff.engine.preparation.resolveDesignForRules
+import alanna.diff.engine.preparation.unwrapStyledChildWithMissingTextSlot
+import alanna.diff.engine.scoring.ChoiceBranchSelector
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.NodePairEvaluator
+import alanna.diff.shared.PairScope
+import alanna.diff.shared.ValidationContext
 
 /**
  * Walks the Figma and Compose layout trees together (Terence Parr's External Visitor,
@@ -497,23 +501,11 @@ class IrConformanceDiffVisitor(
     }
 
     companion object {
-        /** Finding recorded when the known Compose repeat count differs from the number of Figma groups. */
-        const val RULE_REPEAT_COUNT_MISMATCH: String = "REPEAT_COUNT_MISMATCH"
-
-        /** Finding recorded when a Compose child has no matching Figma child. */
-        const val RULE_EXTRA_NODE_WARNING: String = "EXTRA_NODE_WARNING"
-
-        /** Finding recorded when a Figma child has no matching Compose child. */
-        const val RULE_MISSING_NODE_ERROR: String = "MISSING_NODE_ERROR"
-
         /** Property name of a design layer that was not compared. */
         private const val LAYER_PROPERTY = "layer"
 
         /** Why a design picture under an unread modifier was not compared. */
         private const val UNREAD_MODIFIER_REASON =
             "The Compose modifier chain could not be fully read and may draw this picture"
-
-        /** Finding recorded when children at the same matched position have incompatible types. */
-        const val RULE_NODE_TYPE_MISMATCH: String = "NODE_TYPE_MISMATCH"
     }
 }

@@ -14,9 +14,8 @@ import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.engine.ConformanceDiffEngine
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.PreDiffDiagnosticMapper
-import alanna.diff.rules.SpacingToleranceRule
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.RuleIds
 import alanna.figma.api.FigmaIngestionService
 import alanna.figma.api.FigmaIngestionSource
 import alanna.figma.api.FigmaRestClient
@@ -224,7 +223,7 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
 
         val success = assertIs<ValidationResult.Success>(result)
         val mismatch = success.diagnostics.single()
-        assertEquals(SpacingToleranceRule.SPACING_MISMATCH, mismatch.ruleId)
+        assertEquals(RuleIds.SPACING_MISMATCH, mismatch.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, mismatch.severity)
         assertEquals("16dp", mismatch.expected)
         assertEquals("8dp", mismatch.actual)
@@ -314,8 +313,8 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         val success = assertIs<ValidationResult.Success>(result)
         assertEquals(
             listOf(
-                PreDiffDiagnosticMapper.REDUNDANT_BOX_WARNING,
-                PreDiffDiagnosticMapper.SUGGESTED_DIMENSION_TOKEN_WARNING
+                RuleIds.REDUNDANT_BOX_WARNING,
+                RuleIds.SUGGESTED_DIMENSION_TOKEN_WARNING
             ),
             success.diagnostics.map { it.ruleId }
         )

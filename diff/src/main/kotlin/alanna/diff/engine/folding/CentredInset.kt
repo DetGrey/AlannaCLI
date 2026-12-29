@@ -15,9 +15,9 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.isWithinDesignRounding
-import alanna.diff.engine.pairing.filterVisualComposeNodes
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.isWithinDesignRounding
 import kotlin.math.abs
 
 /**

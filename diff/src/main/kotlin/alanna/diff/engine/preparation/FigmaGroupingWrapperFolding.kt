@@ -1,4 +1,4 @@
-package alanna.diff.engine.folding
+package alanna.diff.engine.preparation
 
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -15,11 +15,20 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
+import alanna.diff.engine.folding.findFigmaMarginWrapper
+import alanna.diff.engine.folding.fixedGaps
+import alanna.diff.engine.folding.isConfirmedUndecorated
+import alanna.diff.engine.folding.isNeutralInnerContainer
+import alanna.diff.engine.folding.isUnstyledStaticContainer
+import alanna.diff.engine.folding.spacingFromGaps
+import alanna.diff.engine.folding.unwrapUnstyledFigmaLeafWrapper
 import alanna.diff.engine.pairing.ChildAlignmentStep
 import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
-import alanna.diff.engine.pairing.filterVisualComposeNodes
 import alanna.diff.engine.scoring.compareSiblings
 import alanna.diff.engine.scoring.isStructurallyCompatible
+import alanna.diff.shared.MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH
+import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.singleChildChain
 
 /** A comparison-only Figma container, with the specific missing label if folding exposed one. */
 internal data class FigmaGroupingFold(val container: ContainerNode, val missingLabel: TextNode? = null)
@@ -220,6 +229,7 @@ private fun fitsChildSequence(
         }
     }
 }
+
 /**
  * A known one-sided Compose inset can represent the same margin. Interior padding on multiple
  * edges, or a modifier that could not be read, does not identify a margin.
@@ -247,9 +257,6 @@ private class FlatResult(
     val changed: Boolean,
     val missingLabel: TextNode? = null
 )
-
-/** A single-child margin frame: [start]/[end] main-axis margins around [inner]. */
-internal class MarginWrapper(val start: Float, val end: Float, val inner: LayoutNode)
 
 /**
  * Walks one Figma container, unwrapping margin frames and flattening same-direction groups while
@@ -334,22 +341,6 @@ private class GroupingFolder(
         val primary = node.alignment.primary.knownValue()
         return primary == null || primary == PrimaryAlignment.START
     }
-}
-
-/** Finds an undecorated single-child frame with positive padding on one main-axis edge. */
-internal fun findFigmaMarginWrapper(
-    node: LayoutNode,
-    axis: LayoutAxis,
-    matchHints: LayoutMatchHints
-): MarginWrapper? {
-    if (node !is ContainerNode || node.children.size != 1 || node.isOverlayOrScrollable) return null
-    if (!isUnstyledContainer(node, matchHints)) return null
-    val padding = node.padding.knownValue() ?: return null
-    if (!padding.isZeroOn(axis.opposite)) return null
-    val start = padding.effectiveDp(axis.startEdge).knownValue() ?: return null
-    val end = padding.effectiveDp(axis.endEdge).knownValue() ?: return null
-    if (start < 0f || end < 0f || (start == 0f) == (end == 0f)) return null
-    return MarginWrapper(start, end, node.children.single())
 }
 
 /**

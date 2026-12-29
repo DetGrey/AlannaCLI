@@ -1,4 +1,4 @@
-package alanna.diff.engine.folding
+package alanna.diff.engine.preparation
 
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
@@ -13,12 +13,14 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.hasEqualPadding
-import alanna.diff.engine.isWithinDesignRounding
+import alanna.diff.engine.folding.CentredInset
+import alanna.diff.engine.folding.isConfirmedUndecorated
 import alanna.diff.engine.pairing.ChildAlignmentStep
 import alanna.diff.engine.pairing.FreePositionPlacement
-import alanna.diff.engine.pairing.isPlainStack
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.hasEqualPadding
+import alanna.diff.shared.isPlainStack
+import alanna.diff.shared.isWithinDesignRounding
 
 /**
  * Returns the design container the rules compare with the Compose container. Padding that only

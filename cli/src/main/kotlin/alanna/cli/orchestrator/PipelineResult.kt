@@ -6,9 +6,9 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.dump.toCompilerPrefix
 import alanna.core.ir.transform.PreDiffWarning
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.Material3Info
-import alanna.diff.engine.NotComparedValue
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.Material3Info
+import alanna.diff.shared.NotComparedValue
 import alanna.figma.api.FigmaApiException
 import java.nio.file.Path
 

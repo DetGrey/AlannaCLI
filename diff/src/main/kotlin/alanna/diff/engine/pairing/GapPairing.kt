@@ -11,6 +11,7 @@ import alanna.diff.engine.scoring.collectSubtreeSignals
 import alanna.diff.engine.scoring.hasKnownText
 import alanna.diff.engine.scoring.hasSimilarChildCount
 import alanna.diff.engine.scoring.matchKey
+import alanna.diff.shared.hasOpenChildCount
 
 /** Depth and count limits for the always-shown texts read in a gap container. */
 private const val MAX_GAP_TEXT_DEPTH: Int = 8

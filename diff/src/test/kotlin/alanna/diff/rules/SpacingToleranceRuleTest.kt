@@ -23,11 +23,12 @@ import alanna.core.ir.SpacerContribution
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.ProjectedSectionSpacing
-import alanna.diff.engine.PairScope
-import alanna.diff.engine.RunScope
-import alanna.diff.engine.ValidationContext
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.PairScope
+import alanna.diff.shared.ProjectedSectionSpacing
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -147,7 +148,7 @@ class SpacingToleranceRuleTest {
         if (expectError) {
             assertEquals(1, diagnostics.size)
             val finding = diagnostics.single()
-            assertEquals(SpacingToleranceRule.SPACING_MISMATCH, finding.ruleId)
+            assertEquals(RuleIds.SPACING_MISMATCH, finding.ruleId)
             assertEquals(DiagnosticSeverity.ERROR, finding.severity)
         } else {
             assertTrue(diagnostics.isEmpty())
@@ -194,7 +195,7 @@ class SpacingToleranceRuleTest {
         val diagnostics = rule.evaluate(figmaList, composeList, defaultContext)
 
         assertEquals(1, diagnostics.size)
-        assertEquals(SpacingToleranceRule.SPACING_MISMATCH, diagnostics.single().ruleId)
+        assertEquals(RuleIds.SPACING_MISMATCH, diagnostics.single().ruleId)
         assertEquals("16dp", diagnostics.single().expected)
         assertEquals("8dp", diagnostics.single().actual)
     }
@@ -236,7 +237,7 @@ class SpacingToleranceRuleTest {
         val mismatch = rule.evaluate(figma, resolvedCompose, defaultContext)
         assertEquals(1, mismatch.size)
         val finding = mismatch.single()
-        assertEquals(SpacingToleranceRule.SPACING_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.SPACING_MISMATCH, finding.ruleId)
         assertEquals("16dp", finding.expected)
         assertEquals("8dp", finding.actual)
         assertEquals(spacingLoc, finding.sourceLocation)
@@ -259,7 +260,7 @@ class SpacingToleranceRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(SpacingToleranceRule.SPACING_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.SPACING_MISMATCH, finding.ruleId)
         assertEquals("16dp", finding.expected)
         assertEquals("24dp", finding.actual)
         assertTrue(finding.message.contains("gap 1"))
@@ -291,7 +292,7 @@ class SpacingToleranceRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(SpacingToleranceRule.SPACING_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.SPACING_MISMATCH, finding.ruleId)
         assertEquals("16dp", finding.expected)
         assertEquals("24dp", finding.actual)
         assertEquals(spacer2Loc, finding.sourceLocation)
@@ -361,10 +362,10 @@ class SpacingToleranceRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
         val expectedRuleId = when (edge) {
-            PaddingEdge.TOP -> SpacingToleranceRule.PADDING_TOP_MISMATCH
-            PaddingEdge.START -> SpacingToleranceRule.PADDING_START_MISMATCH
-            PaddingEdge.BOTTOM -> SpacingToleranceRule.PADDING_BOTTOM_MISMATCH
-            PaddingEdge.END -> SpacingToleranceRule.PADDING_END_MISMATCH
+            PaddingEdge.TOP -> RuleIds.PADDING_TOP_MISMATCH
+            PaddingEdge.START -> RuleIds.PADDING_START_MISMATCH
+            PaddingEdge.BOTTOM -> RuleIds.PADDING_BOTTOM_MISMATCH
+            PaddingEdge.END -> RuleIds.PADDING_END_MISMATCH
         }
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
@@ -401,7 +402,7 @@ class SpacingToleranceRuleTest {
 
         if (expectError) {
             assertEquals(1, diagnostics.size)
-            assertEquals(SpacingToleranceRule.PADDING_TOP_MISMATCH, diagnostics.single().ruleId)
+            assertEquals(RuleIds.PADDING_TOP_MISMATCH, diagnostics.single().ruleId)
         } else {
             assertTrue(diagnostics.isEmpty())
         }
@@ -431,7 +432,7 @@ class SpacingToleranceRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
         assertEquals(1, diagnostics.size)
-        assertEquals(SpacingToleranceRule.PADDING_BOTTOM_MISMATCH, diagnostics.single().ruleId)
+        assertEquals(RuleIds.PADDING_BOTTOM_MISMATCH, diagnostics.single().ruleId)
         assertEquals("16dp", diagnostics.single().expected)
         assertEquals("8dp", diagnostics.single().actual)
     }
@@ -470,7 +471,7 @@ class SpacingToleranceRuleTest {
 
         val diagnostics = rule.evaluate(figma, mismatchedLazyList, defaultContext)
         assertEquals(1, diagnostics.size)
-        assertEquals(SpacingToleranceRule.PADDING_TOP_MISMATCH, diagnostics.single().ruleId)
+        assertEquals(RuleIds.PADDING_TOP_MISMATCH, diagnostics.single().ruleId)
         assertEquals("16dp", diagnostics.single().expected)
         assertEquals("8dp", diagnostics.single().actual)
     }
@@ -527,11 +528,11 @@ class SpacingToleranceRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
         assertEquals(2, diagnostics.size)
-        assertEquals(SpacingToleranceRule.PADDING_START_MISMATCH, diagnostics[0].ruleId)
+        assertEquals(RuleIds.PADDING_START_MISMATCH, diagnostics[0].ruleId)
         assertEquals("16dp", diagnostics[0].expected)
         assertEquals("8dp", diagnostics[0].actual)
 
-        assertEquals(SpacingToleranceRule.SCROLL_INSET_BOTTOM_MISMATCH, diagnostics[1].ruleId)
+        assertEquals(RuleIds.SCROLL_INSET_BOTTOM_MISMATCH, diagnostics[1].ruleId)
         assertEquals("24dp", diagnostics[1].expected)
         assertEquals("12dp", diagnostics[1].actual)
         assertEquals(SourceLocation("Screen.kt", 42, 5), diagnostics[1].sourceLocation)
@@ -613,7 +614,7 @@ class SpacingToleranceRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(SpacingToleranceRule.PADDING_START_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.PADDING_START_MISMATCH, finding.ruleId)
         assertEquals("1:2", finding.figmaNodeId)
         assertEquals("HeaderRow", finding.figmaNodeName)
         assertEquals(childPaddingLoc, finding.sourceLocation)
@@ -640,7 +641,7 @@ class SpacingToleranceRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
         assertEquals(1, diagnostics.size)
-        assertEquals(SpacingToleranceRule.PADDING_BOTTOM_MISMATCH, diagnostics.single().ruleId)
+        assertEquals(RuleIds.PADDING_BOTTOM_MISMATCH, diagnostics.single().ruleId)
     }
 
     /**
@@ -682,7 +683,7 @@ class SpacingToleranceRuleTest {
         ).copy(alignment = Alignment(primary = IrValue.Known(composePrimary)))
 
         val mismatches = rule.evaluate(figma, compose, defaultContext)
-            .count { it.ruleId == SpacingToleranceRule.SPACING_MISMATCH }
+            .count { it.ruleId == RuleIds.SPACING_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)
     }

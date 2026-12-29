@@ -24,12 +24,13 @@ import alanna.core.ir.mergeWith
 import alanna.core.ir.orElse
 import alanna.core.ir.toPrimary
 import alanna.core.ir.toTextAlign
-import alanna.diff.engine.pairing.ChoiceBranchSelector
-import alanna.diff.engine.pairing.contentAboveBackdrop
-import alanna.diff.engine.pairing.filterVisualComposeNodes
-import alanna.diff.engine.pairing.isPlainLayout
-import alanna.diff.engine.pairing.isPlainStack
+import alanna.diff.engine.scoring.ChoiceBranchSelector
 import alanna.diff.engine.scoring.NodeSimilarityScorer
+import alanna.diff.shared.contentAboveBackdrop
+import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.isPlainLayout
+import alanna.diff.shared.isPlainStack
+import alanna.diff.shared.singleChildChain
 
 /**
  * Folds up to [MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH] Compose wrapper layers during diffing—preserving

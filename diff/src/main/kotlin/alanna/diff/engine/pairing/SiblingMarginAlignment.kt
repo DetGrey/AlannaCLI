@@ -15,16 +15,16 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
 import alanna.core.ir.matchesInAnyTheme
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.folding.findFigmaMarginWrapper
 import alanna.diff.engine.folding.foldSingleChildComposeContainer
 import alanna.diff.engine.folding.isConfirmedUndecorated
 import alanna.diff.engine.folding.stripDesignShadowLayers
-import alanna.diff.engine.formatDp
 import alanna.diff.engine.scoring.countSharedKnownTexts
-import alanna.diff.rules.SpacingToleranceRule
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.formatDp
 
 /**
  * Generalized sibling-margin alignment experiment (Option B): opens painted sections wrapped in an
@@ -176,7 +176,7 @@ internal object SiblingMarginAlignment {
         val expected = formatDp(designGap)
         val actual = formatDp(composeGap)
         return LayoutDiagnostic(
-            ruleId = SpacingToleranceRule.SPACING_MISMATCH,
+            ruleId = RuleIds.SPACING_MISMATCH,
             severity = DiagnosticSeverity.ERROR,
             message = "Expected $expected between the preceding control and the form, found $actual.",
             expected = expected,

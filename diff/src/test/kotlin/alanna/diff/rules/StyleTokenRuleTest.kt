@@ -16,9 +16,10 @@ import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.formatDp
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.formatDp
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -133,7 +134,7 @@ class StyleTokenRuleTest {
 
         assertEquals(1, diagnostics.size)
         val diagnostic = diagnostics.single()
-        assertEquals(StyleTokenRule.BACKGROUND_COLOR_MISMATCH, diagnostic.ruleId)
+        assertEquals(RuleIds.BACKGROUND_COLOR_MISMATCH, diagnostic.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, diagnostic.severity)
         assertEquals("#FF112233", diagnostic.expected)
         assertEquals("#FFAABBCC", diagnostic.actual)
@@ -180,7 +181,7 @@ class StyleTokenRuleTest {
 
         assertEquals(1, diagnostics.size)
         val diagnostic = diagnostics.single()
-        assertEquals(StyleTokenRule.BACKGROUND_COLOR_MISMATCH, diagnostic.ruleId)
+        assertEquals(RuleIds.BACKGROUND_COLOR_MISMATCH, diagnostic.ruleId)
         assertEquals("#FF000000", diagnostic.expected)
         assertEquals("primary (#FF6750A4)", diagnostic.actual)
     }
@@ -210,7 +211,7 @@ class StyleTokenRuleTest {
         assertTrue(rule.evaluate(matchingFigma, composeWithAlpha, defaultContext).isEmpty())
 
         val mismatch = rule.evaluate(mismatchingFigma, composeWithAlpha, defaultContext).single()
-        assertEquals(StyleTokenRule.BACKGROUND_COLOR_MISMATCH, mismatch.ruleId)
+        assertEquals(RuleIds.BACKGROUND_COLOR_MISMATCH, mismatch.ruleId)
         assertEquals("#FFFF0000", mismatch.expected)
         assertEquals("#80FF0000", mismatch.actual)
     }
@@ -252,7 +253,7 @@ class StyleTokenRuleTest {
             defaultContext
         )
 
-        assertEquals(if (mismatch) listOf(StyleTokenRule.BACKGROUND_GRADIENT_MISMATCH) else emptyList(), diagnostics.map { it.ruleId })
+        assertEquals(if (mismatch) listOf(RuleIds.BACKGROUND_GRADIENT_MISMATCH) else emptyList(), diagnostics.map { it.ruleId })
     }
 
     /**
@@ -272,7 +273,7 @@ class StyleTokenRuleTest {
             defaultContext
         )
 
-        assertEquals(if (mismatch) listOf(StyleTokenRule.BACKGROUND_GRADIENT_MISMATCH) else emptyList(), diagnostics.map { it.ruleId })
+        assertEquals(if (mismatch) listOf(RuleIds.BACKGROUND_GRADIENT_MISMATCH) else emptyList(), diagnostics.map { it.ruleId })
     }
 
     /**
@@ -311,7 +312,7 @@ class StyleTokenRuleTest {
             defaultContext
         )
 
-        assertEquals(if (mismatch) listOf(StyleTokenRule.BACKGROUND_GRADIENT_MISMATCH) else emptyList(), diagnostics.map { it.ruleId })
+        assertEquals(if (mismatch) listOf(RuleIds.BACKGROUND_GRADIENT_MISMATCH) else emptyList(), diagnostics.map { it.ruleId })
     }
 
     /**
@@ -335,7 +336,7 @@ class StyleTokenRuleTest {
 
         if (expectMismatch) {
             val diagnostic = diagnostics.single()
-            assertEquals(StyleTokenRule.FONT_SIZE_MISMATCH, diagnostic.ruleId)
+            assertEquals(RuleIds.FONT_SIZE_MISMATCH, diagnostic.ruleId)
             assertEquals(DiagnosticSeverity.ERROR, diagnostic.severity)
             assertEquals("16sp", diagnostic.expected)
             assertEquals("18sp", diagnostic.actual)
@@ -364,7 +365,7 @@ class StyleTokenRuleTest {
 
         if (expectMismatch) {
             val diagnostic = diagnostics.single()
-            assertEquals(StyleTokenRule.FONT_WEIGHT_MISMATCH, diagnostic.ruleId)
+            assertEquals(RuleIds.FONT_WEIGHT_MISMATCH, diagnostic.ruleId)
             assertEquals(DiagnosticSeverity.ERROR, diagnostic.severity)
             assertEquals("600", diagnostic.expected)
             assertEquals("400", diagnostic.actual)
@@ -382,7 +383,7 @@ class StyleTokenRuleTest {
 
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
-        val expectedFindings = if (actual == null) emptyList() else listOf(StyleTokenRule.FONT_WEIGHT_MISMATCH to actual)
+        val expectedFindings = if (actual == null) emptyList() else listOf(RuleIds.FONT_WEIGHT_MISMATCH to actual)
         assertEquals(expectedFindings, diagnostics.map { it.ruleId to it.actual })
     }
 
@@ -410,7 +411,7 @@ class StyleTokenRuleTest {
         val findings = rule.evaluate(figma, compose, defaultContext)
 
         assertEquals(
-            reported?.let { listOf(StyleTokenRule.FONT_FAMILY_MISMATCH to it) }.orEmpty(),
+            reported?.let { listOf(RuleIds.FONT_FAMILY_MISMATCH to it) }.orEmpty(),
             findings.map { it.ruleId to it.actual }
         )
     }
@@ -427,7 +428,7 @@ class StyleTokenRuleTest {
         val findings = rule.evaluate(figma, compose, defaultContext)
 
         assertEquals(
-            reported?.let { listOf(StyleTokenRule.LINE_HEIGHT_MISMATCH to it) }.orEmpty(),
+            reported?.let { listOf(RuleIds.LINE_HEIGHT_MISMATCH to it) }.orEmpty(),
             findings.map { it.ruleId to it.actual }
         )
     }
@@ -444,7 +445,7 @@ class StyleTokenRuleTest {
 
         val diagnostic = rule.evaluate(figma, compose, defaultContext).single()
 
-        assertEquals(StyleTokenRule.TEXT_COLOR_MISMATCH, diagnostic.ruleId)
+        assertEquals(RuleIds.TEXT_COLOR_MISMATCH, diagnostic.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, diagnostic.severity)
         assertEquals("#FF1C1B1F", diagnostic.expected)
         assertEquals("onBackground (#FFFFFFFF)", diagnostic.actual)
@@ -465,7 +466,7 @@ class StyleTokenRuleTest {
 
         assertEquals(1, diagnostics.size)
         val diagnostic = diagnostics.single()
-        assertEquals(StyleTokenRule.HARDCODED_TEXT_DP_WARNING, diagnostic.ruleId)
+        assertEquals(RuleIds.HARDCODED_TEXT_DP_WARNING, diagnostic.ruleId)
         assertEquals(DiagnosticSeverity.WARNING, diagnostic.severity)
         assertEquals("16sp", diagnostic.expected)
         assertEquals("16dp", diagnostic.actual)
@@ -483,7 +484,7 @@ class StyleTokenRuleTest {
         val composeImage = LeafNode(kind = LeafKind.IMAGE, tint = IrValue.Known(ColorValue.Literal("#FF222222")))
 
         val iconDiagnostic = rule.evaluate(figmaIcon, composeIcon, defaultContext).single()
-        assertEquals(StyleTokenRule.ICON_TINT_MISMATCH, iconDiagnostic.ruleId)
+        assertEquals(RuleIds.ICON_TINT_MISMATCH, iconDiagnostic.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, iconDiagnostic.severity)
         assertEquals("#FF111111", iconDiagnostic.expected)
         assertEquals("#FF222222", iconDiagnostic.actual)
@@ -541,7 +542,7 @@ class StyleTokenRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
         if (expectMismatch) {
-            assertEquals(StyleTokenRule.CORNER_RADIUS_MISMATCH, diagnostics.single().ruleId)
+            assertEquals(RuleIds.CORNER_RADIUS_MISMATCH, diagnostics.single().ruleId)
         } else {
             assertTrue(diagnostics.isEmpty())
         }
@@ -569,7 +570,7 @@ class StyleTokenRuleTest {
 
         if (expectMismatch) {
             val diagnostic = diagnostics.single()
-            assertEquals(StyleTokenRule.CORNER_RADIUS_MISMATCH, diagnostic.ruleId)
+            assertEquals(RuleIds.CORNER_RADIUS_MISMATCH, diagnostic.ruleId)
             assertEquals("12dp", diagnostic.expected)
             assertEquals(formatDp(composeDp), diagnostic.actual)
         } else {
@@ -610,10 +611,10 @@ class StyleTokenRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
         assertEquals(2, diagnostics.size)
-        assertEquals(StyleTokenRule.CORNER_RADIUS_TOP_START_MISMATCH, diagnostics[0].ruleId)
+        assertEquals(RuleIds.CORNER_RADIUS_TOP_START_MISMATCH, diagnostics[0].ruleId)
         assertEquals("16dp", diagnostics[0].expected)
         assertEquals("8dp", diagnostics[0].actual)
-        assertEquals(StyleTokenRule.CORNER_RADIUS_BOTTOM_START_MISMATCH, diagnostics[1].ruleId)
+        assertEquals(RuleIds.CORNER_RADIUS_BOTTOM_START_MISMATCH, diagnostics[1].ruleId)
         assertEquals("0dp", diagnostics[1].expected)
         assertEquals("12dp", diagnostics[1].actual)
     }
@@ -633,10 +634,10 @@ class StyleTokenRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
         assertEquals(2, diagnostics.size)
-        assertEquals(StyleTokenRule.BORDER_WIDTH_MISMATCH, diagnostics[0].ruleId)
+        assertEquals(RuleIds.BORDER_WIDTH_MISMATCH, diagnostics[0].ruleId)
         assertEquals("1dp", diagnostics[0].expected)
         assertEquals("3dp", diagnostics[0].actual)
-        assertEquals(StyleTokenRule.BORDER_COLOR_MISMATCH, diagnostics[1].ruleId)
+        assertEquals(RuleIds.BORDER_COLOR_MISMATCH, diagnostics[1].ruleId)
         assertEquals("#FFE0E0E0", diagnostics[1].expected)
         assertEquals("#FF000000", diagnostics[1].actual)
     }
@@ -670,9 +671,9 @@ class StyleTokenRuleTest {
         val diagnostics = engine.diff(figmaTree, composeTree)
 
         assertEquals(2, diagnostics.size)
-        assertEquals(StyleTokenRule.HARDCODED_TEXT_DP_WARNING, diagnostics[0].ruleId)
+        assertEquals(RuleIds.HARDCODED_TEXT_DP_WARNING, diagnostics[0].ruleId)
         assertEquals("4:11", diagnostics[0].figmaNodeId)
-        assertEquals(StyleTokenRule.ICON_TINT_MISMATCH, diagnostics[1].ruleId)
+        assertEquals(RuleIds.ICON_TINT_MISMATCH, diagnostics[1].ruleId)
         assertEquals("4:12", diagnostics[1].figmaNodeId)
     }
 
@@ -722,7 +723,7 @@ class StyleTokenRuleTest {
             circularNode,
             defaultContext
         ).single()
-        assertEquals(StyleTokenRule.CORNER_RADIUS_MISMATCH, mismatch.ruleId)
+        assertEquals(RuleIds.CORNER_RADIUS_MISMATCH, mismatch.ruleId)
 
         assertTrue(
             rule.evaluate(

@@ -1,25 +1,17 @@
 package alanna.diff.engine.pairing
 
-import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
-import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
-import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
-import alanna.core.ir.LeafKind
-import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
-import alanna.core.ir.StyleProperties
-import alanna.core.ir.isFullFill
-import alanna.core.ir.isSpacer
-import alanna.core.ir.knownValue
-import alanna.diff.engine.IrConformanceDiffVisitor
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ProjectedSectionSpacing
+import alanna.diff.engine.scoring.ChoiceBranchSelector
 import alanna.diff.engine.scoring.NodeSimilarityScorer
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.ProjectedSectionSpacing
+import alanna.diff.shared.filterVisualComposeNodes
 
 /**
  * Atomic alignment step produced when synchronizing a Figma container's children
@@ -94,7 +86,7 @@ data class ChildAlignmentResult(
 /**
  * Pluggable strategy for aligning a Figma container's child list with a Compose container's child list.
  *
- * Decouples [IrConformanceDiffVisitor] from child-matching heuristics.
+ * Decouples the tree traversal from child-matching heuristics.
  */
 fun interface ChildAlignmentStrategy {
 
@@ -223,63 +215,6 @@ class SequentialChildAlignmentStrategy(
         }
     }
 }
-
-/** `true` for a plain layout container that does not wrap into lines, such as a column, row or box. */
-internal val ContainerNode.isPlainLayout: Boolean
-    get() = role == ContainerRole.LAYOUT && flow == null
-
-/** `true` for a plain layout container that stacks its children on top of each other, such as a box. */
-internal val ContainerNode.isPlainStack: Boolean
-    get() = isPlainLayout && direction.knownValue() == LayoutDirection.STACK
-
-/**
- * Filters out non-visual residual `Spacer` leaves from [composeChildren] before sibling matching.
- */
-internal fun filterVisualComposeNodes(composeChildren: List<LayoutNode>): List<LayoutNode> =
-    composeChildren.filterNot { it.isSpacer }
-
-/**
- * Returns the single content child of a stacking [container] whose other children are background
- * layers drawn behind it, e.g. the `Column` in
- * `Box { Image(Modifier.fillMaxSize()); Column(Modifier.padding(16.dp)) { ... } }`.
- * The background layers must come first, because a `Box` draws its children in order.
- *
- * @param container Compose container to look into.
- * @return The content child, or `null` when [container] does not stack its children or has no
- *   background layer followed by exactly one other child.
- */
-internal fun contentAboveBackdrop(container: ContainerNode): LayoutNode? {
-    if (container.direction.knownValue() != LayoutDirection.STACK) return null
-    val visual = filterVisualComposeNodes(container.children)
-    val firstContent = visual.indexOfFirst { !isBackdropLayer(it) }
-    if (firstContent <= 0) return null
-    return visual.drop(firstContent).singleOrNull()
-}
-
-/**
- * Returns `true` for a background layer: an image, `Canvas` or other drawn leaf that fills its parent
- * on both axes, such as `Image(Modifier.fillMaxSize())` or `Canvas(Modifier.matchParentSize())`.
- * A condition that only shows such a layer, like `if (bitmap != null) Image(...)`, also counts.
- */
-internal fun isBackdropLayer(node: LayoutNode): Boolean = when (node) {
-    is LeafNode -> node.kind in BACKDROP_LEAF_KINDS && fillsParent(node)
-    is ChoiceNode -> node.branches.any { it.nodes.isNotEmpty() } &&
-        node.branches.all { branch -> branch.nodes.isEmpty() || branch.nodes.singleOrNull()?.let(::isBackdropLayer) == true }
-    else -> false
-}
-
-private fun fillsParent(node: LayoutNode): Boolean =
-    LayoutAxis.entries.all { it.sizingOf(node).knownValue()?.isFullFill == true }
-
-/**
- * `true` when this style draws nothing of its own. Clipping alone counts as nothing drawn, e.g. the
- * `Modifier.clipToBounds()` of a screen viewport, because it only cuts off what the children draw.
- */
-internal val StyleProperties.drawsNothing: Boolean
-    get() = copy(clipsContent = false).isUnset
-
-/** Leaf kinds that can draw a background layer. */
-private val BACKDROP_LEAF_KINDS: Set<LeafKind> = setOf(LeafKind.IMAGE, LeafKind.GENERIC)
 
 /**
  * Builds [ChildAlignmentStep.SkippedOptionalCompose] for optional nodes or [ChildAlignmentStep.UnmatchedCompose] otherwise.

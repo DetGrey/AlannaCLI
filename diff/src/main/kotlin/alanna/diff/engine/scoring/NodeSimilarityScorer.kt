@@ -8,11 +8,9 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.core.ir.matchesInAnyTheme
-import alanna.diff.engine.IrValueComparison
-import alanna.diff.engine.compareIrValue
-import alanna.diff.engine.pairing.ChoiceBranchSelector
-import alanna.diff.engine.pairing.RepeatNodeMatcher
 import alanna.diff.engine.scoring.NodeSimilarityScorer.MAX_SCORING_DEPTH
+import alanna.diff.shared.IrValueComparison
+import alanna.diff.shared.compareIrValue
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -20,7 +18,7 @@ import kotlin.math.min
  * Stateless, deterministic structural and semantic similarity scorer between Figma and Compose
  * [LayoutNode] subtrees (NFR-06, NFR-07).
  *
- * Used by [ChoiceBranchSelector], [RepeatNodeMatcher], and child alignment strategies to pick
+ * Used by the branch selection, the loop matching, and child alignment strategies to pick
  * the best structural match in bounded time without mutating IR nodes.
  */
 object NodeSimilarityScorer {

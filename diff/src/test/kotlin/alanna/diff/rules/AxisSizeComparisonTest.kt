@@ -14,10 +14,10 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
-import alanna.diff.engine.PairScope
-import alanna.diff.engine.ParentScope
-import alanna.diff.engine.RunScope
-import alanna.diff.engine.ValidationContext
+import alanna.diff.shared.PairScope
+import alanna.diff.shared.ParentScope
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource

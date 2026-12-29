@@ -22,13 +22,13 @@ import alanna.cli.watch.WatchSessionConfig
 import alanna.compose.parser.material3.Material3Version
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.DiffReport
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ValidationContext
 import alanna.diff.report.ReportFormat
 import alanna.diff.report.ReporterConfig
 import alanna.diff.report.ReporterFactory
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.DiffReport
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.ValidationContext
 import alanna.figma.target.FigmaTarget
 import alanna.figma.target.FigmaTargetParser
 import com.github.ajalt.clikt.core.Context

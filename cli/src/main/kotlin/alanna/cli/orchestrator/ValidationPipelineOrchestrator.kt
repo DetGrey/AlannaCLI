@@ -28,13 +28,13 @@ import alanna.core.ir.transform.desugarSpacers
 import alanna.core.ir.transform.flattenRedundantBoxes
 import alanna.core.ir.transform.pruneSystemUiNodes
 import alanna.diff.engine.ConformanceDiffEngine
-import alanna.diff.engine.RunScope
-import alanna.diff.engine.ValidationContext
 import alanna.diff.rules.CompositeRuleEngine
 import alanna.diff.rules.SizingConstraintRule
 import alanna.diff.rules.SpacingToleranceRule
 import alanna.diff.rules.StyleTokenRule
 import alanna.diff.rules.TopologyRule
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
 import alanna.figma.api.FigmaApiException
 import alanna.figma.api.FigmaIngestionMetrics
 import alanna.figma.api.FigmaIngestionService

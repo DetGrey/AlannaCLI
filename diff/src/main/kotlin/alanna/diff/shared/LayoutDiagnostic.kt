@@ -1,4 +1,4 @@
-package alanna.diff.engine
+package alanna.diff.shared
 
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation

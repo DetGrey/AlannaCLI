@@ -7,14 +7,14 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.core.ir.mergeWith
-import alanna.diff.engine.IrValueComparison
-import alanna.diff.engine.compareIrValue
 import alanna.diff.engine.folding.foldSingleChildFigmaContainer
 import alanna.diff.engine.folding.unwrapUnstyledFigmaLeafWrapper
 import alanna.diff.engine.scoring.NodeSimilarityScorer
 import alanna.diff.engine.scoring.SiblingMatchEvidence
 import alanna.diff.engine.scoring.compareSiblings
 import alanna.diff.engine.scoring.hasContainerMatchEvidence
+import alanna.diff.shared.IrValueComparison
+import alanna.diff.shared.compareIrValue
 import java.util.SortedMap
 import java.util.TreeMap
 

@@ -6,8 +6,10 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.knownValue
-import alanna.diff.engine.scoring.isSingleChildStackEquivalent
 import alanna.diff.engine.scoring.isStructurallyCompatible
+import alanna.diff.shared.ChildCountRange
+import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.isSingleChildStackEquivalent
 
 /**
  * Pairs containers that share no name or text with the design by how they are built, when the design

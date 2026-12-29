@@ -1,4 +1,4 @@
-package alanna.diff.engine.pairing
+package alanna.diff.shared
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode

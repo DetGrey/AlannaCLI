@@ -18,10 +18,10 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import alanna.diff.engine.ConformanceDiffEngine
-import alanna.diff.engine.RunScope
-import alanna.diff.engine.ValidationContext
 import alanna.diff.rules.CompositeRuleEngine
 import alanna.diff.rules.SpacingToleranceRule
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.assertEquals

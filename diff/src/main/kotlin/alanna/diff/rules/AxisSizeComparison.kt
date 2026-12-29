@@ -19,12 +19,13 @@ import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.hasPositiveWeight
 import alanna.core.ir.isFullFill
 import alanna.core.ir.knownValue
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.formatDecimal
-import alanna.diff.engine.formatDp
-import alanna.diff.engine.isWithinDesignRounding
-import alanna.diff.engine.pairing.isPlainLayout
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.formatDecimal
+import alanna.diff.shared.formatDp
+import alanna.diff.shared.isPlainLayout
+import alanna.diff.shared.isWithinDesignRounding
 import kotlin.math.abs
 
 private const val VECTOR_ICON_BOX_MAX_RATIO: Float = 1.6f
@@ -810,8 +811,8 @@ private val LayoutAxis.sizeName: String
 
 private val LayoutAxis.ruleId: String
     get() = when (this) {
-        LayoutAxis.HORIZONTAL -> SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH
-        LayoutAxis.VERTICAL -> SizingConstraintRule.SIZING_VERTICAL_MISMATCH
+        LayoutAxis.HORIZONTAL -> RuleIds.SIZING_HORIZONTAL_MISMATCH
+        LayoutAxis.VERTICAL -> RuleIds.SIZING_VERTICAL_MISMATCH
     }
 
 /**

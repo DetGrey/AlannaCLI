@@ -12,24 +12,22 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.Spacing
 import alanna.core.ir.knownValue
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ProjectedSectionSpacing
 import alanna.diff.engine.folding.findFigmaMarginWrapper
 import alanna.diff.engine.folding.isConfirmedUndecorated
 import alanna.diff.engine.scoring.countSharedKnownTexts
 import alanna.diff.engine.scoring.hasTwoSharedTemplatePrefixes
 import alanna.diff.engine.scoring.minimumRepeatTemplateScore
 import alanna.diff.engine.scoring.scoreRepeatTemplateGroup
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.ProjectedSectionSpacing
+import alanna.diff.shared.RuleIds
 
 /**
  * Aligns an imported content frame with a vertical lazy list and a separate Scaffold bottom bar.
  * The Figma tree stays intact. Only the comparison uses the open frame and each section's original position.
  */
 internal object ScaffoldContentAlignment {
-    /** Reports a visible fixed section moving across a repeated section. */
-    const val RULE_CHILD_ORDER_MISMATCH = "CHILD_ORDER_MISMATCH"
-
     private val vertical = IrValue.Known(LayoutDirection.VERTICAL)
 
     /**
@@ -365,7 +363,7 @@ internal object ScaffoldContentAlignment {
         val expectedOrder = if (figmaFixedFirst) "before" else "after"
         val actualOrder = if (composeFixedFirst) "before" else "after"
         return LayoutDiagnostic(
-            ruleId = RULE_CHILD_ORDER_MISMATCH,
+            ruleId = RuleIds.CHILD_ORDER_MISMATCH,
             severity = DiagnosticSeverity.ERROR,
             message = "Figma places '$fixedLabel' $expectedOrder '$repeatedLabel', but Compose places it $actualOrder.",
             expected = "$fixedLabel $expectedOrder $repeatedLabel",

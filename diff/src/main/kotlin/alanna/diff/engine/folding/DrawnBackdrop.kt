@@ -6,9 +6,9 @@ import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.pairing.contentAboveBackdrop
-import alanna.diff.engine.pairing.filterVisualComposeNodes
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.contentAboveBackdrop
+import alanna.diff.shared.filterVisualComposeNodes
 
 /**
  * Handles a container whose background is a shape in the design and a picture in the code. For

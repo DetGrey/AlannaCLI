@@ -1,4 +1,4 @@
-package alanna.diff.engine
+package alanna.diff.shared
 
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
@@ -70,7 +70,7 @@ class NotComparedCollector {
 /**
  * Result of one diff run: the findings and the values that were not compared.
  *
- * @property diagnostics Ordered findings, as returned by [ConformanceDiffEngine.diff].
+ * @property diagnostics Ordered findings, in the order they were found.
  * @property notCompared Values of matched pairs that were not compared.
  * @property material3 The Material 3 version of the run, or `null` when it is not reported.
  */

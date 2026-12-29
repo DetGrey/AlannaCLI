@@ -2,6 +2,8 @@ package alanna.diff.engine
 
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.dump.SourceLocationFormatter
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
 
 /**
  * Deterministic accumulator for [LayoutDiagnostic] findings emitted during a single diff run

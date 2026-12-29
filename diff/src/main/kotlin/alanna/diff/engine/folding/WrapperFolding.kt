@@ -3,16 +3,11 @@ package alanna.diff.engine.folding
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
-import alanna.core.ir.LeafKind
-import alanna.core.ir.LeafNode
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.markOptional
-import alanna.diff.engine.pairing.drawsNothing
-
-/** How many single-child design frames may lie around a text or a leaf, e.g. `Frame > Frame > Icon`. */
-internal const val MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH: Int = 2
+import alanna.diff.shared.drawsNothing
 
 /** How many container layers may be folded into one on each side, e.g. `Card { Box { Column { ... } } }`. */
 internal const val MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH: Int = 2
@@ -56,17 +51,6 @@ internal fun prepareCandidatePair(
 internal fun LayoutNode.withOptionalityOf(wrapper: ContainerNode): LayoutNode =
     if (wrapper.isOptional && !isOptional) markOptional() else this
 
-/** Returns true when [node] is a container whose only child is a divider leaf. */
-internal fun isPureDividerWrapper(node: LayoutNode): Boolean {
-    val container = node as? ContainerNode ?: return false
-    val sole = container.children.singleOrNull() as? LeafNode ?: return false
-    return sole.kind == LeafKind.DIVIDER
-}
-
-/** Returns true when [node] is a divider leaf or a container wrapping only a divider leaf. */
-internal fun isDividerNode(node: LayoutNode): Boolean =
-    (node is LeafNode && node.kind == LeafKind.DIVIDER) || isPureDividerWrapper(node)
-
 /**
  * Returns `true` when [container] adds no styling, clipping, overlay positioning, scrollability,
  * or non-zero edge padding, allowing it to participate in single-child container folding.
@@ -92,13 +76,6 @@ internal fun isUnstyledStaticContainer(
     container: ContainerNode,
     matchHints: LayoutMatchHints
 ): Boolean = !container.isOverlayOrScrollable && isUnstyledContainer(container, matchHints)
-
-/**
- * Follows the only child of each container, e.g. `Frame > Frame > Icon` gives both frames and the icon.
- * The sequence starts with [node] and ends at the first node that is no container or does not have one child.
- */
-internal fun singleChildChain(node: LayoutNode): Sequence<LayoutNode> =
-    generateSequence(node) { (it as? ContainerNode)?.children?.singleOrNull() }
 
 /**
  * Returns `true` when Figma's own metadata says that [container] has no styling. Unlike [isUnstyledContainer], a

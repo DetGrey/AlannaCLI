@@ -1,8 +1,8 @@
 package alanna.diff.report
 
 import alanna.core.ir.SourceLocation
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject

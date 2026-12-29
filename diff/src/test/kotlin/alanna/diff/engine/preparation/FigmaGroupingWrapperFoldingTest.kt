@@ -1,4 +1,4 @@
-package alanna.diff.engine.folding
+package alanna.diff.engine.preparation
 
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
@@ -16,9 +16,9 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
-import alanna.diff.engine.ValidationContext
 import alanna.diff.rules.SpacingToleranceRule
 import alanna.diff.rules.TopologyRule
+import alanna.diff.shared.ValidationContext
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test

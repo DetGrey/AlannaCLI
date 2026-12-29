@@ -4,17 +4,13 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
-import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
-import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
-import alanna.core.ir.fixedDpOrNull
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.folding.reachesSingleIconLeaf
-import kotlin.math.abs
+import alanna.diff.shared.hasMatchingFixedSize
+import alanna.diff.shared.reachesSingleIconLeaf
 
 /** Leaf kinds that only draw something, unlike a divider or a control. */
 private val GRAPHIC_LEAF_KINDS: Set<LeafKind> = setOf(LeafKind.ICON, LeafKind.IMAGE, LeafKind.GENERIC)
@@ -45,23 +41,6 @@ internal fun isFloatingActionButtonPair(figma: ContainerNode, compose: Container
 private fun isFloatingActionButtonLabel(name: String?): Boolean {
     val label = name?.matchKey() ?: return false
     return label == "fab" || normalizeLabel(label) == "floatingactionbutton" || FAB_NAME_PREFIX.containsMatchIn(label)
-}
-
-/**
- * Returns `true` when both containers have a known fixed width and height and they are equal on each axis,
- * e.g. a 30dp x 30dp checkbox box on both sides. The match is evidence that the two belong together.
- */
-internal fun hasMatchingFixedSize(figma: ContainerNode, compose: ContainerNode): Boolean =
-    LayoutAxis.entries.all { axis -> hasSameFixedSize(axis.sizingOf(figma), axis.sizingOf(compose)) }
-
-/**
- * Compares two fixed sizes within [ValidationContext.DESIGN_ROUNDING_DP]; any other sizing is no evidence. The size
- * is used to recognise the layer, so `--tolerance` does not change it. A difference is still reported by the size rule.
- */
-private fun hasSameFixedSize(figma: IrValue<SizingRule>, compose: IrValue<SizingRule>): Boolean {
-    val designDp = figma.fixedDpOrNull() ?: return false
-    val composeDp = compose.fixedDpOrNull() ?: return false
-    return abs(designDp - composeDp) <= ValidationContext.DESIGN_ROUNDING_DP
 }
 
 /**

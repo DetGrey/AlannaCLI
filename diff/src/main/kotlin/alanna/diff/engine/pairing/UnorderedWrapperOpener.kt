@@ -16,6 +16,9 @@ import alanna.diff.engine.folding.unwrapOrFoldFigmaWrapper
 import alanna.diff.engine.scoring.NodeSimilarityScorer
 import alanna.diff.engine.scoring.hasMatchingLabel
 import alanna.diff.engine.scoring.matchKey
+import alanna.diff.shared.drawsNothing
+import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.isBackdropLayer
 import java.util.IdentityHashMap
 
 /** How many Compose wrappers may be opened inside each other when their children pair with design siblings. */

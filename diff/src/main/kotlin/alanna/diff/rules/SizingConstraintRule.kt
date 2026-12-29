@@ -5,12 +5,12 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.knownValue
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.formatDecimal
-import alanna.diff.engine.formatDp
-import alanna.diff.rules.SizingConstraintRule.Companion.HARDCODED_OFFSET_WARNING
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.formatDecimal
+import alanna.diff.shared.formatDp
 import kotlin.math.abs
 
 /**
@@ -27,7 +27,7 @@ import kotlin.math.abs
  *    primary-axis `FILL` without `Modifier.weight(...)`.
  * 3. **Aspect ratio:** Compares `constraints.aspectRatio` within [aspectRatioTolerance] when both
  *    sides are `IrValue.Known`.
- * 4. **Hardcoded coordinate offsets:** Emits [HARDCODED_OFFSET_WARNING] (`WARNING`) for static
+ * 4. **Hardcoded coordinate offsets:** Emits [RuleIds.HARDCODED_OFFSET_WARNING] (`WARNING`) for static
  *    non-zero `Modifier.offset` / `Modifier.absoluteOffset` coordinates while ignoring `0dp`
  *    no-ops and dynamic lambda offsets (`IrValue.Unknown`).
  *
@@ -88,12 +88,12 @@ class SizingConstraintRule(
             if (valueCmp != null && !isWithinWeightTolerance(valueCmp.figma, valueCmp.compose)) {
                 val expected = formatDecimal(valueCmp.figma)
                 val actual = formatDecimal(valueCmp.compose)
-                diagnostics.add(valueMismatch(LAYOUT_WEIGHT_MISMATCH, "layout weight", expected, actual, figma, compose))
+                diagnostics.add(valueMismatch(RuleIds.LAYOUT_WEIGHT_MISMATCH, "layout weight", expected, actual, figma, compose))
             }
 
             val fillCmp = context.compareOrNote("layout weight fill", figma, compose, expectedWeight.fill, actualWeight.fill)
             if (fillCmp != null && fillCmp.figma != fillCmp.compose) {
-                diagnostics.add(valueMismatch(LAYOUT_WEIGHT_MISMATCH, "layout weight", "fill=${fillCmp.figma}", "fill=${fillCmp.compose}", figma, compose))
+                diagnostics.add(valueMismatch(RuleIds.LAYOUT_WEIGHT_MISMATCH, "layout weight", "fill=${fillCmp.figma}", "fill=${fillCmp.compose}", figma, compose))
             }
         } else if (figmaWeightValue is IrValue.Known && composeWeightValue == IrValue.Absent) {
             warnAboutFillWithoutWeight(figma, compose, context, diagnostics)
@@ -123,7 +123,7 @@ class SizingConstraintRule(
         if (canBeFullFill(explicitPrimarySizing)) {
             diagnostics.add(
                 LayoutDiagnostic(
-                    ruleId = LAYOUT_WEIGHT_MISMATCH,
+                    ruleId = RuleIds.LAYOUT_WEIGHT_MISMATCH,
                     severity = DiagnosticSeverity.WARNING,
                     message = "Expected Modifier.weight(...) for primary-axis FILL in a multi-child container instead of unconditional FILL.",
                     expected = "weight",
@@ -151,7 +151,7 @@ class SizingConstraintRule(
 
         val expectedFormatted = formatDecimal(expected)
         val actualFormatted = formatDecimal(actual)
-        diagnostics.add(valueMismatch(ASPECT_RATIO_MISMATCH, "aspect ratio", expectedFormatted, actualFormatted, figma, compose))
+        diagnostics.add(valueMismatch(RuleIds.ASPECT_RATIO_MISMATCH, "aspect ratio", expectedFormatted, actualFormatted, figma, compose))
     }
 
     /**
@@ -171,7 +171,7 @@ class SizingConstraintRule(
         val formattedOffset = "x=${formatOffsetAxis(offset.x)}, y=${formatOffsetAxis(offset.y)}"
         diagnostics.add(
             LayoutDiagnostic(
-                ruleId = HARDCODED_OFFSET_WARNING,
+                ruleId = RuleIds.HARDCODED_OFFSET_WARNING,
                 severity = DiagnosticSeverity.WARNING,
                 message = "Avoid hardcoded coordinate offset ($formattedOffset); prefer layout spacing, padding, or alignment.",
                 actual = formattedOffset
@@ -203,21 +203,6 @@ class SizingConstraintRule(
     companion object {
         /** Unique identifier registering this rule in [CompositeRuleEngine]. */
         const val RULE_ID: String = "SIZING_CONSTRAINT"
-
-        /** Diagnostic ID emitted when horizontal sizing rules or fixed widths disagree. */
-        const val SIZING_HORIZONTAL_MISMATCH: String = "SIZING_HORIZONTAL_MISMATCH"
-
-        /** Diagnostic ID emitted when vertical sizing rules or fixed heights disagree. */
-        const val SIZING_VERTICAL_MISMATCH: String = "SIZING_VERTICAL_MISMATCH"
-
-        /** Diagnostic ID emitted when layout weights disagree or unconditional FILL is used without weight in multi-child containers. */
-        const val LAYOUT_WEIGHT_MISMATCH: String = "LAYOUT_WEIGHT_MISMATCH"
-
-        /** Diagnostic ID emitted when explicit aspect ratios differ beyond tolerance. */
-        const val ASPECT_RATIO_MISMATCH: String = "ASPECT_RATIO_MISMATCH"
-
-        /** Diagnostic warning ID emitted when Compose applies static coordinate offsets via `Modifier.offset`. */
-        const val HARDCODED_OFFSET_WARNING: String = "HARDCODED_OFFSET_WARNING"
 
         /** Default absolute tolerance allowed when comparing `aspectRatio` ratios. */
         const val DEFAULT_ASPECT_RATIO_TOLERANCE: Float = 0.02f

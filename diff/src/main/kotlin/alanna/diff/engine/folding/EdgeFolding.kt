@@ -19,7 +19,7 @@ import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
-import alanna.diff.engine.pairing.filterVisualComposeNodes
+import alanna.diff.shared.filterVisualComposeNodes
 import kotlin.math.abs
 
 /** Gaps closer than this are treated as the same distance. */

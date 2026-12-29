@@ -1,4 +1,4 @@
-package alanna.diff.engine
+package alanna.diff.shared
 
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -16,7 +16,6 @@ import alanna.core.ir.TextAlign
 import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownValue
 import alanna.core.ir.transform.PreDiffWarning
-import alanna.diff.engine.pairing.FreePositionParent
 import kotlin.math.abs
 
 /**
@@ -29,7 +28,7 @@ import kotlin.math.abs
  * @property rootWidthDp Fixed screen root width in dp from Figma, or `null` when unavailable.
  * @property rootHeightDp Fixed screen root height in dp from Figma, or `null` when unavailable.
  * @property notCompared Collects the values that were not compared during the run. Copies of a context share
- *   one collector; [ConformanceDiffEngine.check] gives each run a new one.
+ *   one collector; the engine gives each run a new one.
  */
 data class RunScope(
     val toleranceDp: Float = ValidationContext.DEFAULT_TOLERANCE_DP,
@@ -124,7 +123,7 @@ data class PairScope(
 )
 
 /**
- * Immutable execution context threaded through [IrConformanceDiffVisitor] and validation rules
+ * Immutable execution context threaded through the tree traversal and validation rules
  * during a conformance diff run (FR-08, FR-13, NFR-07).
  *
  * Groups state by lifetime into [run] (constant per run), [parent] (replaced on each container descent),

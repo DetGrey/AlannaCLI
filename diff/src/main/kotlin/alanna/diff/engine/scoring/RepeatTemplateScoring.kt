@@ -9,13 +9,13 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.isSpacer
-import alanna.diff.engine.IrValueComparison
-import alanna.diff.engine.compareIrValue
 import alanna.diff.engine.scoring.NodeSimilarityScorer.MAX_SAMPLED_CHILDREN
 import alanna.diff.engine.scoring.NodeSimilarityScorer.MAX_SCORING_DEPTH
 import alanna.diff.engine.scoring.NodeSimilarityScorer.SCORE_EXACT_TEXT
 import alanna.diff.engine.scoring.NodeSimilarityScorer.SCORE_SAME_NAME
 import alanna.diff.engine.scoring.NodeSimilarityScorer.SCORE_SAME_TYPE
+import alanna.diff.shared.IrValueComparison
+import alanna.diff.shared.compareIrValue
 import kotlin.math.abs
 import kotlin.math.min
 

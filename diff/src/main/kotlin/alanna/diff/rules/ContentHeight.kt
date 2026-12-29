@@ -13,8 +13,8 @@ import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.isSpacer
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
-import alanna.diff.engine.isWithinDesignRounding
 import alanna.diff.rules.ContentHeight.isSingleLineDesign
+import alanna.diff.shared.isWithinDesignRounding
 
 /**
  * Computes the height of a Compose node from its content, for nodes whose height is not set in code.

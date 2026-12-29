@@ -1,4 +1,4 @@
-package alanna.diff.engine
+package alanna.diff.shared
 
 import alanna.core.ir.IrValue
 import org.junit.jupiter.api.Test

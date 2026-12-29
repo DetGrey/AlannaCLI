@@ -20,11 +20,11 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.SourceLocation
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ValidationContext
 import alanna.diff.report.ReportFormat
 import alanna.diff.report.TerminalConsoleReporter
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.ValidationContext
 import alanna.figma.target.FigmaTarget
 import com.github.ajalt.clikt.core.PrintHelpMessage
 import com.github.ajalt.clikt.core.UsageError

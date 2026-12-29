@@ -21,12 +21,11 @@ import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
-import alanna.diff.engine.IrConformanceDiffVisitor
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.NodePairEvaluator
-import alanna.diff.engine.RunScope
-import alanna.diff.engine.ValidationContext
-import alanna.diff.rules.SpacingToleranceRule
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.NodePairEvaluator
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -63,7 +62,7 @@ class SiblingMarginAlignmentTest {
         val missingId = listOf("upper", "lower")[missingRow]
 
         assertTrue(compare(missingRow = missingRow).diagnostics.any {
-            it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == missingId
+            it.ruleId == RuleIds.MISSING_NODE_ERROR && it.figmaNodeId == missingId
         })
     }
 
@@ -74,7 +73,7 @@ class SiblingMarginAlignmentTest {
     @CsvSource("true, false", "false, true")
     fun `reports an independent visible layer but not a confirmed shadow`(confirmedShadow: Boolean, expected: Boolean) {
         val reportsLayer = compare(confirmedShadow = confirmedShadow).diagnostics.any {
-            it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "surface-layer"
+            it.ruleId == RuleIds.MISSING_NODE_ERROR && it.figmaNodeId == "surface-layer"
         }
 
         assertEquals(expected, reportsLayer)
@@ -87,7 +86,7 @@ class SiblingMarginAlignmentTest {
     @CsvSource("10, 0", "10.5, 0", "14, 1")
     fun `checks the visible gap before the form`(composeGap: Float, expectedFindings: Int) {
         val actual = compare(composeGap = composeGap).diagnostics.count {
-            it.ruleId == SpacingToleranceRule.SPACING_MISMATCH && it.figmaNodeId == "form" && it.expected == "10dp"
+            it.ruleId == RuleIds.SPACING_MISMATCH && it.figmaNodeId == "form" && it.expected == "10dp"
         }
 
         assertEquals(expectedFindings, actual)
@@ -97,7 +96,7 @@ class SiblingMarginAlignmentTest {
     @Test
     fun `compares the outer Surface gap separately from the contents`() {
         val findings = compare(composeGap = 8f, surfacePrevious = true).diagnostics
-            .filter { it.ruleId == SpacingToleranceRule.SPACING_MISMATCH }
+            .filter { it.ruleId == RuleIds.SPACING_MISMATCH }
 
         assertEquals(listOf("10dp" to "8dp"), findings.map { it.expected to it.actual })
     }
@@ -108,7 +107,7 @@ class SiblingMarginAlignmentTest {
     @Test
     fun `skips outer gap when there is no preceding control`() {
         assertTrue(compare(omitPrevious = true, composeGap = 14f).diagnostics.none {
-            it.ruleId == SpacingToleranceRule.SPACING_MISMATCH && it.figmaNodeId == "form"
+            it.ruleId == RuleIds.SPACING_MISMATCH && it.figmaNodeId == "form"
         })
     }
 
@@ -245,7 +244,7 @@ class SiblingMarginAlignmentTest {
             .diff(design, compose, ValidationContext(run = RunScope(matchHints = hints)))
 
         assertTrue(diagnostics.any {
-            it.ruleId == SpacingToleranceRule.SPACING_MISMATCH && it.expected == "12dp" && it.actual == "8dp"
+            it.ruleId == RuleIds.SPACING_MISMATCH && it.expected == "12dp" && it.actual == "8dp"
         })
     }
 

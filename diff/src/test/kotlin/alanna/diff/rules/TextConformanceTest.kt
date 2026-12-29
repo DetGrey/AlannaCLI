@@ -3,7 +3,7 @@ package alanna.diff.rules
 import alanna.core.ir.IrValue
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
-import alanna.diff.engine.ValidationContext
+import alanna.diff.shared.ValidationContext
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.assertEquals

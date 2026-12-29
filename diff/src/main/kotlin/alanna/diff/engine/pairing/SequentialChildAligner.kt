@@ -20,6 +20,7 @@ import alanna.core.ir.knownValue
 import alanna.core.ir.mergeWith
 import alanna.diff.engine.folding.isNeutralInnerContainer
 import alanna.diff.engine.folding.unwrapUnstyledFigmaLeafWrapper
+import alanna.diff.engine.scoring.ChoiceBranchSelector
 import alanna.diff.engine.scoring.NodeSimilarityScorer
 import alanna.diff.engine.scoring.SiblingMatchEvidence
 import alanna.diff.engine.scoring.collectSubtreeSignals
@@ -29,6 +30,9 @@ import alanna.diff.engine.scoring.hasContainerMatchEvidence
 import alanna.diff.engine.scoring.hasSharedTemplatePrefix
 import alanna.diff.engine.scoring.hasSimilarChildCount
 import alanna.diff.engine.scoring.isStructurallyCompatible
+import alanna.diff.shared.ChildCountRange
+import alanna.diff.shared.drawsNothing
+import alanna.diff.shared.filterVisualComposeNodes
 
 /**
  * Strict sequential sibling aligner used for Auto Layout Figma containers (NFR-06, NFR-07).

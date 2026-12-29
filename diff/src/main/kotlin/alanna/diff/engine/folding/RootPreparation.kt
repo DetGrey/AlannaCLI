@@ -9,10 +9,10 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isSpacer
-import alanna.diff.engine.ValidationContext
 import alanna.diff.engine.scoring.NodeSimilarityScorer
 import alanna.diff.engine.scoring.collectSubtreeSignals
 import alanna.diff.engine.scoring.scoreSemanticSubtreeOverlap
+import alanna.diff.shared.ValidationContext
 
 /** How many shells around the screen content may be opened, e.g. `BoxWithConstraints { Scaffold { ... } }`. */
 private const val MAX_ROOT_UNWRAP_HOPS: Int = 2

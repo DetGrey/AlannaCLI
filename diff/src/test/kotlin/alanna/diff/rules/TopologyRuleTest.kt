@@ -25,11 +25,12 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.PairScope
-import alanna.diff.engine.ParentScope
-import alanna.diff.engine.RunScope
-import alanna.diff.engine.ValidationContext
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.PairScope
+import alanna.diff.shared.ParentScope
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -147,7 +148,7 @@ class TopologyRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(TopologyRule.TOPOLOGY_DIRECTION_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.TOPOLOGY_DIRECTION_MISMATCH, finding.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, finding.severity)
         assertEquals(figmaDir.name, finding.expected)
         assertEquals(composeDir.name, finding.actual)
@@ -194,7 +195,7 @@ class TopologyRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(TopologyRule.CHILD_COUNT_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.CHILD_COUNT_MISMATCH, finding.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, finding.severity)
         assertEquals(figmaCount.toString(), finding.expected)
         assertEquals(composeCount.toString(), finding.actual)
@@ -225,7 +226,7 @@ class TopologyRuleTest {
             defaultContext
         )
         assertEquals(1, tooMany.size)
-        assertEquals(TopologyRule.CHILD_COUNT_MISMATCH, tooMany.single().ruleId)
+        assertEquals(RuleIds.CHILD_COUNT_MISMATCH, tooMany.single().ruleId)
         assertEquals("3", tooMany.single().expected)
         assertEquals("1..2", tooMany.single().actual)
     }
@@ -256,7 +257,7 @@ class TopologyRuleTest {
 
         val tooFew = rule.evaluate(figmaContainer(children = emptyList()), compose, defaultContext)
         assertEquals(1, tooFew.size)
-        assertEquals(TopologyRule.CHILD_COUNT_MISMATCH, tooFew.single().ruleId)
+        assertEquals(RuleIds.CHILD_COUNT_MISMATCH, tooFew.single().ruleId)
         assertEquals("0", tooFew.single().expected)
         assertEquals("1..3", tooFew.single().actual)
     }
@@ -276,7 +277,7 @@ class TopologyRuleTest {
 
         val mismatch = rule.evaluate(figmaContainer(children = List(4) { text("Item$it") }), compose, defaultContext)
         assertEquals(1, mismatch.size)
-        assertEquals(TopologyRule.CHILD_COUNT_MISMATCH, mismatch.single().ruleId)
+        assertEquals(RuleIds.CHILD_COUNT_MISMATCH, mismatch.single().ruleId)
         assertEquals("4", mismatch.single().expected)
         assertEquals("6", mismatch.single().actual)
     }
@@ -299,7 +300,7 @@ class TopologyRuleTest {
 
         val belowMinimum = rule.evaluate(figmaContainer(children = listOf(text("OnlyOne"))), compose, defaultContext)
         assertEquals(1, belowMinimum.size)
-        assertEquals(TopologyRule.CHILD_COUNT_MISMATCH, belowMinimum.single().ruleId)
+        assertEquals(RuleIds.CHILD_COUNT_MISMATCH, belowMinimum.single().ruleId)
         assertEquals("1", belowMinimum.single().expected)
         assertEquals("2+", belowMinimum.single().actual)
     }
@@ -328,12 +329,12 @@ class TopologyRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
         assertEquals(2, diagnostics.size)
-        assertEquals(TopologyRule.ALIGNMENT_PRIMARY_MISMATCH, diagnostics[0].ruleId)
+        assertEquals(RuleIds.ALIGNMENT_PRIMARY_MISMATCH, diagnostics[0].ruleId)
         assertEquals(DiagnosticSeverity.ERROR, diagnostics[0].severity)
         assertEquals("SPACE_BETWEEN", diagnostics[0].expected)
         assertEquals("START", diagnostics[0].actual)
 
-        assertEquals(TopologyRule.ALIGNMENT_COUNTER_MISMATCH, diagnostics[1].ruleId)
+        assertEquals(RuleIds.ALIGNMENT_COUNTER_MISMATCH, diagnostics[1].ruleId)
         assertEquals(DiagnosticSeverity.ERROR, diagnostics[1].severity)
         assertEquals("CENTER", diagnostics[1].expected)
         assertEquals("END", diagnostics[1].actual)
@@ -386,7 +387,7 @@ class TopologyRuleTest {
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
         assertEquals(1, diagnostics.size)
-        assertEquals(TopologyRule.TOPOLOGY_DIRECTION_MISMATCH, diagnostics.single().ruleId)
+        assertEquals(RuleIds.TOPOLOGY_DIRECTION_MISMATCH, diagnostics.single().ruleId)
     }
 
     /**
@@ -421,7 +422,7 @@ class TopologyRuleTest {
 
         if (expectError) {
             assertEquals(1, diagnostics.size)
-            assertEquals(TopologyRule.FLOW_LINE_SPACING_MISMATCH, diagnostics.single().ruleId)
+            assertEquals(RuleIds.FLOW_LINE_SPACING_MISMATCH, diagnostics.single().ruleId)
             assertEquals(DiagnosticSeverity.ERROR, diagnostics.single().severity)
         } else {
             assertTrue(diagnostics.isEmpty())
@@ -459,7 +460,7 @@ class TopologyRuleTest {
 
         val mismatch = rule.evaluate(figma, resolvedCompose, defaultContext)
         assertEquals(1, mismatch.size)
-        assertEquals(TopologyRule.FLOW_LINE_SPACING_MISMATCH, mismatch.single().ruleId)
+        assertEquals(RuleIds.FLOW_LINE_SPACING_MISMATCH, mismatch.single().ruleId)
         assertEquals("16dp", mismatch.single().expected)
         assertEquals("8dp", mismatch.single().actual)
 
@@ -486,7 +487,7 @@ class TopologyRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(TopologyRule.FLOW_LAYOUT_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.FLOW_LAYOUT_MISMATCH, finding.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, finding.severity)
         assertEquals("FlowLayout", finding.expected)
         assertEquals("Row", finding.actual)
@@ -517,7 +518,7 @@ class TopologyRuleTest {
 
         val dirMismatch = rule.evaluate(figma, composeWrongDir, defaultContext)
         assertEquals(1, dirMismatch.size)
-        assertEquals(TopologyRule.TOPOLOGY_DIRECTION_MISMATCH, dirMismatch.single().ruleId)
+        assertEquals(RuleIds.TOPOLOGY_DIRECTION_MISMATCH, dirMismatch.single().ruleId)
     }
 
     /**
@@ -558,7 +559,7 @@ class TopologyRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(TopologyRule.ALIGNMENT_COUNTER_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.ALIGNMENT_COUNTER_MISMATCH, finding.ruleId)
         assertEquals("1:2", finding.figmaNodeId)
         assertEquals("ActionRow", finding.figmaNodeName)
         assertEquals(SourceLocation("Screen.kt", 14, 5), finding.sourceLocation)
@@ -615,7 +616,7 @@ class TopologyRuleTest {
         )
 
         assertTrue(skippedDiagnostics.isEmpty())
-        assertEquals(listOf(TopologyRule.CHILD_COUNT_MISMATCH), childDiagnostics.map { it.ruleId })
+        assertEquals(listOf(RuleIds.CHILD_COUNT_MISMATCH), childDiagnostics.map { it.ruleId })
     }
 
     /**
@@ -667,7 +668,7 @@ class TopologyRuleTest {
 
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
-        assertEquals(listOf(TopologyRule.TOPOLOGY_DIRECTION_MISMATCH), diagnostics.map { it.ruleId })
+        assertEquals(listOf(RuleIds.TOPOLOGY_DIRECTION_MISMATCH), diagnostics.map { it.ruleId })
     }
 
     /**
@@ -759,7 +760,7 @@ class TopologyRuleTest {
 
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
 
-        assertEquals(TopologyRule.TOPOLOGY_DIRECTION_MISMATCH, diagnostics.first().ruleId)
+        assertEquals(RuleIds.TOPOLOGY_DIRECTION_MISMATCH, diagnostics.first().ruleId)
     }
 
     /**
@@ -795,7 +796,7 @@ class TopologyRuleTest {
         )
 
         val mismatches = rule.evaluate(figma, compose, defaultContext)
-            .count { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+            .count { it.ruleId == RuleIds.ALIGNMENT_PRIMARY_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)
     }
@@ -823,7 +824,7 @@ class TopologyRuleTest {
         )
 
         val mismatches = rule.evaluate(figma, compose, defaultContext)
-            .count { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+            .count { it.ruleId == RuleIds.ALIGNMENT_PRIMARY_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)
     }
@@ -851,7 +852,7 @@ class TopologyRuleTest {
         ).copy(constraints = SizingConstraints(horizontal = sizing))
 
         val mismatches = rule.evaluate(figma, compose, defaultContext)
-            .count { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+            .count { it.ruleId == RuleIds.ALIGNMENT_PRIMARY_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)
     }
@@ -880,7 +881,7 @@ class TopologyRuleTest {
         val context = ValidationContext(parent = ParentScope(direction = IrValue.Known(parentDirection)))
 
         val mismatches = rule.evaluate(figma, compose, context)
-            .count { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+            .count { it.ruleId == RuleIds.ALIGNMENT_PRIMARY_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)
     }
@@ -910,7 +911,7 @@ class TopologyRuleTest {
         )
 
         val mismatches = rule.evaluate(figma, compose, defaultContext)
-            .count { it.ruleId == TopologyRule.ALIGNMENT_COUNTER_MISMATCH }
+            .count { it.ruleId == RuleIds.ALIGNMENT_COUNTER_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)
     }
@@ -1142,7 +1143,7 @@ class TopologyRuleTest {
     fun `compares shared free space with the design gaps`(arrangement: PrimaryAlignment, starts: String, actual: String?) {
         val (figma, compose, context) = sharedSpaceRows(arrangement, starts.split(",").map { it.toFloat() })
 
-        val diagnostics = rule.evaluate(figma, compose, context).filter { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+        val diagnostics = rule.evaluate(figma, compose, context).filter { it.ruleId == RuleIds.ALIGNMENT_PRIMARY_MISMATCH }
 
         assertEquals(actual?.let(::listOf).orEmpty(), diagnostics.map { it.actual })
     }
@@ -1152,7 +1153,7 @@ class TopologyRuleTest {
     fun `reports the design gaps at the arrangement line`() {
         val (figma, compose, context) = sharedSpaceRows(PrimaryAlignment.SPACE_EVENLY, listOf(10f, 120f, 230f))
 
-        val finding = rule.evaluate(figma, compose, context).single { it.ruleId == TopologyRule.ALIGNMENT_PRIMARY_MISMATCH }
+        val finding = rule.evaluate(figma, compose, context).single { it.ruleId == RuleIds.ALIGNMENT_PRIMARY_MISMATCH }
 
         assertEquals("edges 10dp/10dp, between 50dp/50dp" to 7, finding.expected to finding.sourceLocation?.line)
     }

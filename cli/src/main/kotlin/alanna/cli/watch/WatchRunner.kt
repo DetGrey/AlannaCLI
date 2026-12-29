@@ -8,11 +8,11 @@ import alanna.cli.orchestrator.ValidationResult
 import alanna.cli.orchestrator.toReportInfo
 import alanna.cli.profiler.PipelineProfile
 import alanna.cli.profiler.ProfileTableFormatter
-import alanna.diff.engine.DiffReport
 import alanna.diff.report.DiagnosticReporter
 import alanna.diff.report.ReportFormat
 import alanna.diff.report.ReporterConfig
 import alanna.diff.report.ReporterFactory
+import alanna.diff.shared.DiffReport
 import alanna.figma.target.FigmaTarget
 import kotlinx.serialization.json.Json
 import java.io.Closeable

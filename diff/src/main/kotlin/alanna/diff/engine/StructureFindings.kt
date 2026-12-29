@@ -8,11 +8,10 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
-import alanna.diff.engine.IrConformanceDiffVisitor.Companion.RULE_EXTRA_NODE_WARNING
-import alanna.diff.engine.IrConformanceDiffVisitor.Companion.RULE_MISSING_NODE_ERROR
-import alanna.diff.engine.IrConformanceDiffVisitor.Companion.RULE_NODE_TYPE_MISMATCH
-import alanna.diff.engine.IrConformanceDiffVisitor.Companion.RULE_REPEAT_COUNT_MISMATCH
-import alanna.diff.engine.folding.isDividerNode
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.isDividerNode
 
 /** Design leaf kinds a modifier can draw, e.g. with `drawBehind { drawImage(...) }`. */
 private val MODIFIER_DRAWN_KINDS = setOf(LeafKind.IMAGE, LeafKind.ICON)
@@ -35,7 +34,7 @@ internal fun buildRepeatFindings(
     if (knownCount != null && matchedGroups.size != knownCount) {
         add(
             LayoutDiagnostic(
-                ruleId = RULE_REPEAT_COUNT_MISMATCH,
+                ruleId = RuleIds.REPEAT_COUNT_MISMATCH,
                 severity = DiagnosticSeverity.ERROR,
                 message = "Expected $knownCount repeated item(s) from Compose loop, but found ${matchedGroups.size} matching item(s) in Figma.",
                 expected = knownCount.toString(),
@@ -64,7 +63,7 @@ internal fun buildTypeMismatch(figma: LayoutNode, compose: LayoutNode): LayoutDi
     val expected = describeType(figma)
     val actual = describeType(compose)
     return LayoutDiagnostic(
-        ruleId = RULE_NODE_TYPE_MISMATCH,
+        ruleId = RuleIds.NODE_TYPE_MISMATCH,
         severity = DiagnosticSeverity.ERROR,
         message = "Expected a Figma $expected node, but found a Compose $actual node at this position.",
         expected = expected,
@@ -76,7 +75,7 @@ internal fun buildTypeMismatch(figma: LayoutNode, compose: LayoutNode): LayoutDi
 internal fun buildMissingNode(figma: LayoutNode, parentCompose: LayoutNode): LayoutDiagnostic {
     val expected = describeNode(figma)
     return LayoutDiagnostic(
-        ruleId = RULE_MISSING_NODE_ERROR,
+        ruleId = RuleIds.MISSING_NODE_ERROR,
         severity = DiagnosticSeverity.ERROR,
         message = "Figma child $expected has no matching Compose node.",
         expected = expected
@@ -87,7 +86,7 @@ internal fun buildMissingNode(figma: LayoutNode, parentCompose: LayoutNode): Lay
 internal fun buildExtraNode(parentFigma: ContainerNode, compose: LayoutNode): LayoutDiagnostic {
     val actual = describeNode(compose)
     return LayoutDiagnostic(
-        ruleId = RULE_EXTRA_NODE_WARNING,
+        ruleId = RuleIds.EXTRA_NODE_WARNING,
         severity = DiagnosticSeverity.WARNING,
         message = "Compose child $actual has no matching Figma node.",
         actual = actual

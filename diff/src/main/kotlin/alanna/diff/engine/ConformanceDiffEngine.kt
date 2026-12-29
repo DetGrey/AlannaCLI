@@ -1,6 +1,11 @@
 package alanna.diff.engine
 
 import alanna.core.ir.LayoutNode
+import alanna.diff.shared.DiffReport
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.NodePairEvaluator
+import alanna.diff.shared.NotComparedCollector
+import alanna.diff.shared.ValidationContext
 
 /**
  * Stateless entry facade for running deterministic layout conformance diffing between

@@ -25,12 +25,13 @@ import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.PairScope
-import alanna.diff.engine.ParentScope
-import alanna.diff.engine.RunScope
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.formatDp
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.PairScope
+import alanna.diff.shared.ParentScope
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.formatDp
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -455,12 +456,12 @@ class SizingConstraintRuleTest {
 
         val diagnostics = rule.evaluate(figmaFillAndFixed, composeOmitted, defaultContext)
         assertEquals(2, diagnostics.size)
-        assertEquals(SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH, diagnostics[0].ruleId)
+        assertEquals(RuleIds.SIZING_HORIZONTAL_MISMATCH, diagnostics[0].ruleId)
         assertEquals(DiagnosticSeverity.ERROR, diagnostics[0].severity)
         assertEquals("FILL", diagnostics[0].expected)
         assertEquals("HUG", diagnostics[0].actual)
 
-        assertEquals(SizingConstraintRule.SIZING_VERTICAL_MISMATCH, diagnostics[1].ruleId)
+        assertEquals(RuleIds.SIZING_VERTICAL_MISMATCH, diagnostics[1].ruleId)
         assertEquals("FIXED(40dp)", diagnostics[1].expected)
         assertEquals("HUG", diagnostics[1].actual)
     }
@@ -512,7 +513,7 @@ class SizingConstraintRuleTest {
         if (expectError) {
             assertEquals(1, diagnostics.size)
             val finding = diagnostics.single()
-            assertEquals(SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH, finding.ruleId)
+            assertEquals(RuleIds.SIZING_HORIZONTAL_MISMATCH, finding.ruleId)
             assertEquals(DiagnosticSeverity.ERROR, finding.severity)
             assertEquals("FIXED(${formatDp(expectedDp)})", finding.expected)
             assertEquals("FIXED(${formatDp(actualDp)})", finding.actual)
@@ -549,7 +550,7 @@ class SizingConstraintRuleTest {
 
         val mismatch = rule.evaluate(figma, resolvedCompose, defaultContext)
         assertEquals(1, mismatch.size)
-        assertEquals(SizingConstraintRule.SIZING_VERTICAL_MISMATCH, mismatch.single().ruleId)
+        assertEquals(RuleIds.SIZING_VERTICAL_MISMATCH, mismatch.single().ruleId)
         assertEquals("FIXED(48dp)", mismatch.single().expected)
         assertEquals("FIXED(36dp)", mismatch.single().actual)
 
@@ -619,7 +620,7 @@ class SizingConstraintRuleTest {
         val diagnostics = rule.evaluate(figma, compose, rowContext)
         // weight covers HORIZONTAL (giving HORIZONTAL mismatch against HUG) and leaves VERTICAL as HUG (giving VERTICAL mismatch against FILL)
         assertEquals(
-            listOf(SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH, SizingConstraintRule.SIZING_VERTICAL_MISMATCH),
+            listOf(RuleIds.SIZING_HORIZONTAL_MISMATCH, RuleIds.SIZING_VERTICAL_MISMATCH),
             diagnostics.map { it.ruleId }
         )
     }
@@ -646,7 +647,7 @@ class SizingConstraintRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(SizingConstraintRule.LAYOUT_WEIGHT_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.LAYOUT_WEIGHT_MISMATCH, finding.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, finding.severity)
         assertEquals("1", finding.expected)
         assertEquals("2", finding.actual)
@@ -675,7 +676,7 @@ class SizingConstraintRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(SizingConstraintRule.LAYOUT_WEIGHT_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.LAYOUT_WEIGHT_MISMATCH, finding.ruleId)
         assertEquals(DiagnosticSeverity.ERROR, finding.severity)
         assertEquals("fill=true", finding.expected)
         assertEquals("fill=false", finding.actual)
@@ -717,7 +718,7 @@ class SizingConstraintRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(SizingConstraintRule.LAYOUT_WEIGHT_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.LAYOUT_WEIGHT_MISMATCH, finding.ruleId)
         assertEquals(DiagnosticSeverity.WARNING, finding.severity)
         assertEquals("weight", finding.expected)
         assertEquals("FILL", finding.actual)
@@ -826,7 +827,7 @@ class SizingConstraintRuleTest {
 
         if (expectError) {
             assertEquals(1, diagnostics.size)
-            assertEquals(SizingConstraintRule.ASPECT_RATIO_MISMATCH, diagnostics.single().ruleId)
+            assertEquals(RuleIds.ASPECT_RATIO_MISMATCH, diagnostics.single().ruleId)
             assertEquals(DiagnosticSeverity.ERROR, diagnostics.single().severity)
         } else {
             assertTrue(diagnostics.isEmpty())
@@ -875,7 +876,7 @@ class SizingConstraintRuleTest {
 
         val literalWarnings = rule.evaluate(figma, literalCompose, defaultContext)
         assertEquals(1, literalWarnings.size)
-        assertEquals(SizingConstraintRule.HARDCODED_OFFSET_WARNING, literalWarnings.single().ruleId)
+        assertEquals(RuleIds.HARDCODED_OFFSET_WARNING, literalWarnings.single().ruleId)
         assertEquals(DiagnosticSeverity.WARNING, literalWarnings.single().severity)
         assertEquals("x=12dp, y=-4dp", literalWarnings.single().actual)
         assertEquals("7:8", literalWarnings.single().figmaNodeId)
@@ -970,7 +971,7 @@ class SizingConstraintRuleTest {
 
         assertEquals(1, diagnostics.size)
         val finding = diagnostics.single()
-        assertEquals(SizingConstraintRule.LAYOUT_WEIGHT_MISMATCH, finding.ruleId)
+        assertEquals(RuleIds.LAYOUT_WEIGHT_MISMATCH, finding.ruleId)
         assertEquals(DiagnosticSeverity.WARNING, finding.severity)
         assertEquals("1:2", finding.figmaNodeId)
         assertEquals("TitleLabel", finding.figmaNodeName)
@@ -1019,7 +1020,7 @@ class SizingConstraintRuleTest {
         val context = if (isRoot) defaultContext else defaultContext.withParent(IrValue.Known(LayoutDirection.VERTICAL))
 
         val diagnostics = rule.evaluate(figma, compose, context)
-            .filter { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
+            .filter { it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH }
 
         assertEquals(expectedMismatches, diagnostics.size)
     }
@@ -1067,8 +1068,8 @@ class SizingConstraintRuleTest {
         val context = if (isRoot) defaultContext else defaultContext.withParent(IrValue.Known(LayoutDirection.VERTICAL))
 
         val diagnostics = rule.evaluate(figma, compose, context).filter {
-            it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH ||
-                it.ruleId == SizingConstraintRule.SIZING_VERTICAL_MISMATCH
+            it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH ||
+                it.ruleId == RuleIds.SIZING_VERTICAL_MISMATCH
         }
 
         assertEquals(expectedMismatches, diagnostics.size)
@@ -1140,8 +1141,8 @@ class SizingConstraintRuleTest {
             .withParent(IrValue.Known(LayoutDirection.VERTICAL))
 
         val diagnostics = rule.evaluate(figma, compose, context).filter {
-            it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH ||
-                it.ruleId == SizingConstraintRule.SIZING_VERTICAL_MISMATCH
+            it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH ||
+                it.ruleId == RuleIds.SIZING_VERTICAL_MISMATCH
         }
 
         assertEquals(expectedMismatches, diagnostics.size, scenario)
@@ -1194,7 +1195,7 @@ class SizingConstraintRuleTest {
         )
 
         val mismatches = rule.evaluate(figma, compose, context)
-            .count { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
+            .count { it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)
     }
@@ -1333,7 +1334,7 @@ class SizingConstraintRuleTest {
         }
 
         val mismatches = rule.evaluate(figma, compose, ValidationContext())
-            .count { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
+            .count { it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)
     }
@@ -1359,7 +1360,7 @@ class SizingConstraintRuleTest {
         )
 
         val mismatches = rule.evaluate(figma, compose, ValidationContext())
-            .count { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
+            .count { it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH }
 
         assertEquals(0, mismatches)
     }
@@ -1386,7 +1387,7 @@ class SizingConstraintRuleTest {
         )
 
         val mismatches = rule.evaluate(figma, compose, ValidationContext())
-            .count { it.ruleId == SizingConstraintRule.SIZING_HORIZONTAL_MISMATCH }
+            .count { it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH }
 
         assertEquals(expectedMismatches, mismatches)
     }
@@ -1642,7 +1643,7 @@ class SizingConstraintRuleTest {
             pair = PairScope(isLastFlowChild = isLastFlowChild)
         )
 
-        val warnings = rule.evaluate(figma, compose, context).filter { it.ruleId == SizingConstraintRule.LAYOUT_WEIGHT_MISMATCH }
+        val warnings = rule.evaluate(figma, compose, context).filter { it.ruleId == RuleIds.LAYOUT_WEIGHT_MISMATCH }
         assertEquals(expectedWarnings, warnings.size)
     }
 }

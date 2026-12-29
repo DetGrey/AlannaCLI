@@ -1,6 +1,5 @@
 package alanna.compose.parser.values
 
-import alanna.compose.parser.theme.qualifiedReferenceNames
 import alanna.compose.parser.values.ComposeColorParser.resolveColorExpression
 import alanna.compose.parser.values.ComposeValueParser.extractTokenName
 import alanna.core.ir.ColorValue

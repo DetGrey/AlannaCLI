@@ -1,8 +1,8 @@
 package alanna.diff.rules
 
 import alanna.core.ir.LayoutNode
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ValidationContext
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.ValidationContext
 
 /**
  * Contract for a decoupled, stateless layout validation rule evaluated against a matched

@@ -1,7 +1,7 @@
 package alanna.diff.report
 
-import alanna.diff.engine.DiffReport
-import alanna.diff.engine.LayoutDiagnostic
+import alanna.diff.shared.DiffReport
+import alanna.diff.shared.LayoutDiagnostic
 
 /**
  * Polymorphic diagnostic reporting strategy (ADR-02, FR-10, FR-11).

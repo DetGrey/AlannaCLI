@@ -5,6 +5,14 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.transform.PreDiffWarning
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.NotComparedCollector
+import alanna.diff.shared.NotComparedValue
+import alanna.diff.shared.ParentScope
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.isWithinDesignRounding
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource

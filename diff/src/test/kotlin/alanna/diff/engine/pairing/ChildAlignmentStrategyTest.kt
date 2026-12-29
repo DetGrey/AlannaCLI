@@ -30,6 +30,9 @@ import alanna.core.ir.TextSourceKind
 import alanna.diff.engine.folding.foldSingleChildComposeContainer
 import alanna.diff.engine.folding.normalizeFigmaIconBoxContainer
 import alanna.diff.engine.folding.unwrapUnstyledFigmaLeafWrapper
+import alanna.diff.shared.contentAboveBackdrop
+import alanna.diff.shared.drawsNothing
+import alanna.diff.shared.isBackdropLayer
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments

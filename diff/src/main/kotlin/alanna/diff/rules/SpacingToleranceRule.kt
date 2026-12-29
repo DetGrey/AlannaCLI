@@ -13,12 +13,13 @@ import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
 import alanna.core.ir.mergeWith
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.compareKnown
-import alanna.diff.engine.formatDp
-import alanna.diff.engine.isWithinDesignRounding
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.compareKnown
+import alanna.diff.shared.formatDp
+import alanna.diff.shared.isWithinDesignRounding
 import java.util.Locale
 
 /**
@@ -142,7 +143,7 @@ class SpacingToleranceRule : LayoutValidationRule {
 
         diagnostics.add(
             LayoutDiagnostic(
-                ruleId = SPACING_MISMATCH,
+                ruleId = RuleIds.SPACING_MISMATCH,
                 severity = DiagnosticSeverity.ERROR,
                 message = message,
                 expected = expectedDp,
@@ -269,7 +270,7 @@ class SpacingToleranceRule : LayoutValidationRule {
 
             diagnostics.add(
                 LayoutDiagnostic(
-                    ruleId = if (expectedGap != null) SPACING_MISMATCH else paddingRuleId(edge, isScrollInset),
+                    ruleId = if (expectedGap != null) RuleIds.SPACING_MISMATCH else paddingRuleId(edge, isScrollInset),
                     severity = DiagnosticSeverity.ERROR,
                     message = "Expected $expectedDp $measurement, found $actualDp.",
                     expected = expectedDp,
@@ -383,17 +384,17 @@ class SpacingToleranceRule : LayoutValidationRule {
     private fun paddingRuleId(edge: PaddingEdge, isScrollInset: Boolean): String {
         return if (isScrollInset) {
             when (edge) {
-                PaddingEdge.TOP -> SCROLL_INSET_TOP_MISMATCH
-                PaddingEdge.START -> SCROLL_INSET_START_MISMATCH
-                PaddingEdge.BOTTOM -> SCROLL_INSET_BOTTOM_MISMATCH
-                PaddingEdge.END -> SCROLL_INSET_END_MISMATCH
+                PaddingEdge.TOP -> RuleIds.SCROLL_INSET_TOP_MISMATCH
+                PaddingEdge.START -> RuleIds.SCROLL_INSET_START_MISMATCH
+                PaddingEdge.BOTTOM -> RuleIds.SCROLL_INSET_BOTTOM_MISMATCH
+                PaddingEdge.END -> RuleIds.SCROLL_INSET_END_MISMATCH
             }
         } else {
             when (edge) {
-                PaddingEdge.TOP -> PADDING_TOP_MISMATCH
-                PaddingEdge.START -> PADDING_START_MISMATCH
-                PaddingEdge.BOTTOM -> PADDING_BOTTOM_MISMATCH
-                PaddingEdge.END -> PADDING_END_MISMATCH
+                PaddingEdge.TOP -> RuleIds.PADDING_TOP_MISMATCH
+                PaddingEdge.START -> RuleIds.PADDING_START_MISMATCH
+                PaddingEdge.BOTTOM -> RuleIds.PADDING_BOTTOM_MISMATCH
+                PaddingEdge.END -> RuleIds.PADDING_END_MISMATCH
             }
         }
     }
@@ -401,32 +402,5 @@ class SpacingToleranceRule : LayoutValidationRule {
     companion object {
         /** Unique identifier registering this rule in [CompositeRuleEngine]. */
         const val RULE_ID: String = "SPACING_TOLERANCE"
-
-        /** Diagnostic ID emitted when inter-child spacing differs beyond dp tolerance. */
-        const val SPACING_MISMATCH: String = "SPACING_MISMATCH"
-
-        /** Diagnostic ID emitted when top padding differs beyond dp tolerance. */
-        const val PADDING_TOP_MISMATCH: String = "PADDING_TOP_MISMATCH"
-
-        /** Diagnostic ID emitted when start padding differs beyond dp tolerance. */
-        const val PADDING_START_MISMATCH: String = "PADDING_START_MISMATCH"
-
-        /** Diagnostic ID emitted when bottom padding differs beyond dp tolerance. */
-        const val PADDING_BOTTOM_MISMATCH: String = "PADDING_BOTTOM_MISMATCH"
-
-        /** Diagnostic ID emitted when end padding differs beyond dp tolerance. */
-        const val PADDING_END_MISMATCH: String = "PADDING_END_MISMATCH"
-
-        /** Diagnostic ID emitted when top scroll content inset differs beyond dp tolerance. */
-        const val SCROLL_INSET_TOP_MISMATCH: String = "SCROLL_INSET_TOP_MISMATCH"
-
-        /** Diagnostic ID emitted when start scroll content inset differs beyond dp tolerance. */
-        const val SCROLL_INSET_START_MISMATCH: String = "SCROLL_INSET_START_MISMATCH"
-
-        /** Diagnostic ID emitted when bottom scroll content inset differs beyond dp tolerance. */
-        const val SCROLL_INSET_BOTTOM_MISMATCH: String = "SCROLL_INSET_BOTTOM_MISMATCH"
-
-        /** Diagnostic ID emitted when end scroll content inset differs beyond dp tolerance. */
-        const val SCROLL_INSET_END_MISMATCH: String = "SCROLL_INSET_END_MISMATCH"
     }
 }

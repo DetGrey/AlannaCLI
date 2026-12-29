@@ -8,11 +8,11 @@ import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.Spacing
 import alanna.core.ir.hasPositiveWeight
 import alanna.core.ir.knownValue
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.compareKnown
-import alanna.diff.engine.pairing.filterVisualComposeNodes
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.compareKnown
+import alanna.diff.shared.filterVisualComposeNodes
 
 /** Smallest gap in a design that is read as free space between the children and not as a fixed distance. */
 private const val LARGE_SIMULATED_SPACE_BETWEEN_DP: Float = 24f

@@ -1,4 +1,4 @@
-package alanna.diff.engine.pairing
+package alanna.diff.engine.scoring
 
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceBranch

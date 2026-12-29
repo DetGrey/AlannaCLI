@@ -5,6 +5,7 @@ import alanna.compose.parser.values.ColorCopy
 import alanna.compose.parser.values.ComposeColorParser
 import alanna.compose.parser.values.ComposeValueParser
 import alanna.compose.parser.values.PsiExpressionUtils
+import alanna.compose.parser.values.qualifiedReferenceNames
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.ThemeTokensMap

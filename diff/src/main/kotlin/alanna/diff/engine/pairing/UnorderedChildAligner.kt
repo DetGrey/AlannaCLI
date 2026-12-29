@@ -9,7 +9,9 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.knownValue
 import alanna.diff.engine.pairing.UnorderedChildAligner.Companion.MAX_UNORDERED_CHOICE_EXPANSIONS
+import alanna.diff.engine.scoring.ChoiceBranchSelector
 import alanna.diff.engine.scoring.NodeSimilarityScorer
+import alanna.diff.shared.filterVisualComposeNodes
 import java.util.IdentityHashMap
 
 /**

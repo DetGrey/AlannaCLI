@@ -1,4 +1,4 @@
-package alanna.diff.engine
+package alanna.diff.shared
 
 import java.util.Locale
 

@@ -14,9 +14,10 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.engine.IrConformanceDiffVisitor
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.RunScope
-import alanna.diff.engine.ValidationContext
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.RunScope
+import alanna.diff.shared.ValidationContext
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -72,7 +73,7 @@ class ScaffoldContentAlignmentTest {
         val result = diff(createScreen(summaryAfterItems = true))
 
         val orderFinding = result.diagnostics.single {
-            it.ruleId == ScaffoldContentAlignment.RULE_CHILD_ORDER_MISMATCH
+            it.ruleId == RuleIds.CHILD_ORDER_MISMATCH
         }
         assertEquals("summary", orderFinding.figmaNodeId)
     }
@@ -99,7 +100,7 @@ class ScaffoldContentAlignmentTest {
         val result = diff(createScreen(omitBottomBar = true))
 
         assertTrue(result.diagnostics.any {
-            it.ruleId == IrConformanceDiffVisitor.RULE_MISSING_NODE_ERROR && it.figmaNodeId == "panel-margin"
+            it.ruleId == RuleIds.MISSING_NODE_ERROR && it.figmaNodeId == "panel-margin"
         })
     }
 

@@ -84,17 +84,30 @@ Source root [figma/src/main/kotlin/alanna/figma](figma/src/main/kotlin/alanna/fi
 
 Source root [diff/src/main/kotlin/alanna/diff](diff/src/main/kotlin/alanna/diff).
 
-`engine/` holds the walk through the two trees, the context and the findings. Its subfolders hold one responsibility each: `folding/` (wrappers that are removed before a comparison), `pairing/` (which children belong together) and `scoring/` (how much two nodes look alike).
+`engine/` holds the walk through the two trees. Its subfolders hold one responsibility each:
+
+- `preparation/`: prepares two paired containers, so their children can be paired and compared.
+- `pairing/`: finds which children belong together.
+- `folding/`: removes wrappers before a comparison.
+- `scoring/`: measures how much two nodes look alike, and chooses an `if`/`when` branch.
+
+`shared/` holds the findings, their rule ids, the context and small checks on nodes that several folders use.
+
+A folder may only use the folders to its right, so it can be read without the ones that build on it:
+
+`engine` → `preparation` → `pairing` → `folding` → `scoring` → `shared`
+
+`rules/` and `report/` only use `shared/`. `ImportDirectionTest` checks this. When code is needed on both sides of an arrow, move it to the lower folder or to `shared/`.
 
 | Task                                                                         | Start in                                                                                                                          | Relevant tests                                                       |
 |------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------|
 | Trace how the two trees are walked                                           | `engine/ConformanceDiffEngine.kt`, `engine/IrConformanceDiffVisitor.kt`                                                           | `ConformanceDiffEngineTest.kt`                                       |
-| Find why a wrapper is folded or kept, or add a fold rule                     | `engine/folding/ContainerPairPreparation.kt`, `engine/folding/ComposeFolding.kt`, `engine/folding/FigmaFolding.kt`                | `FoldRulesTest.kt`, `WrapperFoldingTest.kt`                          |
-| Follow how margins, edge dividers, icon boxes and grouping frames are folded | `engine/folding/EdgeFolding.kt`, `engine/folding/IconBoxFolding.kt`, `engine/folding/FigmaGroupingWrapperFolding.kt`              | `WrapperFoldingTest.kt`, `FigmaGroupingWrapperFoldingTest.kt`        |
+| Find why a wrapper is folded or kept, or add a fold rule                     | `engine/preparation/ContainerPairPreparation.kt`, `engine/folding/ComposeFolding.kt`, `engine/folding/FigmaFolding.kt`            | `FoldRulesTest.kt`, `WrapperFoldingTest.kt`                          |
+| Follow how margins, edge dividers, icon boxes and grouping frames are folded | `engine/folding/EdgeFolding.kt`, `engine/folding/IconBoxFolding.kt`, `engine/preparation/FigmaGroupingWrapperFolding.kt`          | `WrapperFoldingTest.kt`, `FigmaGroupingWrapperFoldingTest.kt`        |
 | Find why two children are paired, or reported as missing or extra            | `engine/pairing/ChildAlignmentStrategy.kt`, `engine/pairing/SequentialChildAligner.kt`, `engine/pairing/UnorderedChildAligner.kt` | `ChildAlignmentStrategyTest.kt`, `StructuralContainerPairingTest.kt` |
 | Investigate similarity scores and match evidence                             | `engine/scoring/NodeSimilarityScorer.kt`, `engine/scoring/SiblingComparison.kt`, `engine/scoring/SubtreeEvidence.kt`              | `NodeSimilarityScorerTest.kt`, `SiblingComparisonTest.kt`            |
-| Follow how an `if`/`when` branch is chosen, or how a loop is matched         | `engine/pairing/ChoiceBranchSelector.kt`, `engine/pairing/RepeatNodeMatcher.kt`                                                   | `ChoiceBranchSelectorTest.kt`, `RepeatNodeMatcherTest.kt`            |
-| Change what a rule knows about the parent, or a tolerance                    | `engine/ChildContext.kt`, `engine/ValidationContext.kt`                                                                           | `ValidationContextAndCollectorTest.kt`                               |
+| Follow how an `if`/`when` branch is chosen, or how a loop is matched         | `engine/scoring/ChoiceBranchSelector.kt`, `engine/pairing/RepeatNodeMatcher.kt`                                                   | `ChoiceBranchSelectorTest.kt`, `RepeatNodeMatcherTest.kt`            |
+| Change what a rule knows about the parent, or a tolerance                    | `engine/ChildContext.kt`, `shared/ValidationContext.kt`                                                                           | `ValidationContextAndCollectorTest.kt`                               |
 | Change how width and height are compared, or accept a size difference        | `rules/AxisSizeComparison.kt`, `rules/SizingConstraintRule.kt`                                                                    | `AxisSizeComparisonTest.kt`, `SizingConstraintRuleTest.kt`           |
 | Change how direction, alignment and child count are compared                 | `rules/TopologyRule.kt`                                                                                                           | `TopologyRuleTest.kt`                                                |
 | Change how gaps and padding are compared                                     | `rules/SpacingToleranceRule.kt`                                                                                                   | `SpacingToleranceRuleTest.kt`                                        |
@@ -134,6 +147,9 @@ Use these before writing a new helper. Each answers a question that several file
 | Do two values differ, or can they not be compared?                      | `compareIrValue`, `ValidationContext.compareOrNote`, `noteNotCompared` | `diff` `IrValueComparison.kt`, `ValidationContext.kt` |
 | Is a difference large enough to report, or only rounding in the design? | `ValidationContext.isWithinTolerance`, `isWithinDesignRounding`        | `diff` `ValidationContext.kt`                         |
 | How is an "expected X, found Y" finding built?                          | `valueMismatch`, `findDpMismatch`                                      | `diff` `RuleComparisonUtils.kt`                       |
+| Which id does a finding have?                                           | `RuleIds`                                                              | `diff` `RuleIds.kt`                                   |
+| Which Compose children are visible, and is a container a plain box?     | `filterVisualComposeNodes`, `isPlainLayout`, `isPlainStack`            | `diff` `VisualNodes.kt`                               |
+| Is a node a divider, or a wrapper around one icon?                      | `isDividerNode`, `isPureDividerWrapper`, `reachesSingleIconLeaf`       | `diff` `WrapperNodes.kt`                              |
 | How are two candidates folded before they are scored?                   | `prepareCandidatePair`                                                 | `diff` `WrapperFolding.kt`                            |
 | Do two layer names mean the same?                                       | `hasMatchingLabel`                                                     | `diff` `NodeLabels.kt`                                |
 

@@ -20,16 +20,15 @@ import alanna.core.ir.knownValue
 import alanna.core.ir.map
 import alanna.core.ir.toPrimary
 import alanna.core.ir.toTextAlign
-import alanna.diff.engine.DiagnosticSeverity
-import alanna.diff.engine.LayoutDiagnostic
-import alanna.diff.engine.ValidationContext
-import alanna.diff.engine.formatDp
-import alanna.diff.engine.isWithinDesignRounding
-import alanna.diff.engine.pairing.ChildCountRange
-import alanna.diff.engine.pairing.filterVisualComposeNodes
-import alanna.diff.engine.scoring.isSingleChildStackEquivalent
-import alanna.diff.rules.TopologyRule.Companion.CHILD_COUNT_MISMATCH
-import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
+import alanna.diff.shared.ChildCountRange
+import alanna.diff.shared.DiagnosticSeverity
+import alanna.diff.shared.LayoutDiagnostic
+import alanna.diff.shared.RuleIds
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.formatDp
+import alanna.diff.shared.isSingleChildStackEquivalent
+import alanna.diff.shared.isWithinDesignRounding
 
 /**
  * Rule 1: Topology, Alignment, and Flow Layout validation rule (FR-08, NFR-07).
@@ -40,7 +39,7 @@ import alanna.diff.rules.TopologyRule.Companion.TOPOLOGY_DIRECTION_MISMATCH
  *    A `HORIZONTAL` and a `VERTICAL` container with one child each are not reported, because the
  *    direction does not move a single child. Their alignment is compared on the same physical axis.
  * 2. **Visible child count:** Computes Compose's valid child-count interval accounting for
- *    `isOptional`, [ChoiceNode] branches, and [RepeatNode] counts, emitting [CHILD_COUNT_MISMATCH]
+ *    `isOptional`, [ChoiceNode] branches, and [RepeatNode] counts, emitting [RuleIds.CHILD_COUNT_MISMATCH]
  *    when the Figma child count falls outside that range.
  * 3. **Container alignment:** Compares `primary` and `counter` axes independently when both sides
  *    are [IrValue.Known] and container directions do not disagree (preventing swapped-axis noise).
@@ -95,7 +94,7 @@ class TopologyRule : LayoutValidationRule {
      * A direction that is unknown on one side, e.g. a design frame without Auto Layout, is recorded
      * in [context] as not compared.
      *
-     * @return A [TOPOLOGY_DIRECTION_MISMATCH] diagnostic when known directions disagree, or `null` otherwise.
+     * @return A [RuleIds.TOPOLOGY_DIRECTION_MISMATCH] diagnostic when known directions disagree, or `null` otherwise.
      */
     private fun findDirectionMismatch(
         figma: ContainerNode,
@@ -110,7 +109,7 @@ class TopologyRule : LayoutValidationRule {
         }
 
         return LayoutDiagnostic(
-            ruleId = TOPOLOGY_DIRECTION_MISMATCH,
+            ruleId = RuleIds.TOPOLOGY_DIRECTION_MISMATCH,
             severity = DiagnosticSeverity.ERROR,
             message = "Expected ${expectedDir.name} container direction, found ${actualDir.name}.",
             expected = expectedDir.name,
@@ -219,7 +218,7 @@ class TopologyRule : LayoutValidationRule {
             !isPrimaryAlignmentEquivalent(figma, compose, primary.figma, primary.compose, context) &&
             !hasNoFreeSpace(figma, LayoutAxis.ofPrimaryAlignment(figmaDir), context)
         ) {
-            diagnostics.add(valueMismatch(ALIGNMENT_PRIMARY_MISMATCH, "primary alignment", primary.figma.name, primary.compose.name, figma, compose))
+            diagnostics.add(valueMismatch(RuleIds.ALIGNMENT_PRIMARY_MISMATCH, "primary alignment", primary.figma.name, primary.compose.name, figma, compose))
         }
 
         val counter = context.compareOrNote(
@@ -230,7 +229,7 @@ class TopologyRule : LayoutValidationRule {
             !isCounterAlignmentNoOp(figma, compose) &&
             !hasNoFreeSpace(figma, LayoutAxis.ofPrimaryAlignment(figmaDir)?.opposite, context)
         ) {
-            diagnostics.add(valueMismatch(ALIGNMENT_COUNTER_MISMATCH, "counter alignment", counter.figma.name, counter.compose.name, figma, compose))
+            diagnostics.add(valueMismatch(RuleIds.ALIGNMENT_COUNTER_MISMATCH, "counter alignment", counter.figma.name, counter.compose.name, figma, compose))
         }
     }
 
@@ -288,7 +287,7 @@ class TopologyRule : LayoutValidationRule {
         } else {
             "${arrangement.name}(edges ${formatDp(edgeDp)}, between ${formatDp(betweenDp)})"
         }
-        val diagnostic = valueMismatch(ALIGNMENT_PRIMARY_MISMATCH, "gaps", expected, actual, figma, compose)
+        val diagnostic = valueMismatch(RuleIds.ALIGNMENT_PRIMARY_MISMATCH, "gaps", expected, actual, figma, compose)
         diagnostics.add(compose.spacingLocations.firstOrNull()?.let { diagnostic.copy(sourceLocation = it) } ?: diagnostic)
     }
 
@@ -489,7 +488,7 @@ class TopologyRule : LayoutValidationRule {
             !isPrimaryAlignmentEquivalent(figma, compose, figmaPrimary, composeCounter.toPrimary(), context) &&
             !hasNoFreeSpace(figma, LayoutAxis.ofPrimaryAlignment(figma.direction.knownValue()), context)
         ) {
-            diagnostics.add(valueMismatch(ALIGNMENT_PRIMARY_MISMATCH, "primary alignment", figmaPrimary.name, composeCounter.name, figma, compose))
+            diagnostics.add(valueMismatch(RuleIds.ALIGNMENT_PRIMARY_MISMATCH, "primary alignment", figmaPrimary.name, composeCounter.name, figma, compose))
         }
 
         val figmaCounter = figma.alignment.counter.knownValue()
@@ -500,7 +499,7 @@ class TopologyRule : LayoutValidationRule {
             !isCounterAlignmentNoOp(figma, compose) &&
             !hasNoFreeSpace(figma, LayoutAxis.ofPrimaryAlignment(figma.direction.knownValue())?.opposite, context)
         ) {
-            diagnostics.add(valueMismatch(ALIGNMENT_COUNTER_MISMATCH, "counter alignment", figmaCounter.name, composePrimary.name, figma, compose))
+            diagnostics.add(valueMismatch(RuleIds.ALIGNMENT_COUNTER_MISMATCH, "counter alignment", figmaCounter.name, composePrimary.name, figma, compose))
         }
     }
 
@@ -522,7 +521,7 @@ class TopologyRule : LayoutValidationRule {
         if (composeFlow == null) {
             diagnostics.add(
                 LayoutDiagnostic(
-                    ruleId = FLOW_LAYOUT_MISMATCH,
+                    ruleId = RuleIds.FLOW_LAYOUT_MISMATCH,
                     severity = DiagnosticSeverity.ERROR,
                     message = "Expected a wrapping FlowLayout container (FlowRow/FlowColumn), found non-wrapping container.",
                     expected = "FlowLayout",
@@ -568,7 +567,7 @@ class TopologyRule : LayoutValidationRule {
         val actualDp = formatDp(mismatch.actualDp)
         diagnostics.add(
             LayoutDiagnostic(
-                ruleId = FLOW_LINE_SPACING_MISMATCH,
+                ruleId = RuleIds.FLOW_LINE_SPACING_MISMATCH,
                 severity = DiagnosticSeverity.ERROR,
                 message = "Expected $expectedDp flow line spacing, found $actualDp.",
                 expected = expectedDp,
@@ -599,7 +598,7 @@ class TopologyRule : LayoutValidationRule {
         val actualFormatted = composeRange.format()
         diagnostics.add(
             LayoutDiagnostic(
-                ruleId = CHILD_COUNT_MISMATCH,
+                ruleId = RuleIds.CHILD_COUNT_MISMATCH,
                 severity = DiagnosticSeverity.ERROR,
                 message = "Expected $figmaCount visible child(ren) from Figma, but Compose produces $actualFormatted.",
                 expected = figmaCount.toString(),
@@ -611,23 +610,5 @@ class TopologyRule : LayoutValidationRule {
     companion object {
         /** Unique identifier registering this rule in [CompositeRuleEngine]. */
         const val RULE_ID: String = "TOPOLOGY"
-
-        /** Diagnostic ID emitted when known container layout directions disagree. */
-        const val TOPOLOGY_DIRECTION_MISMATCH: String = "TOPOLOGY_DIRECTION_MISMATCH"
-
-        /** Diagnostic ID emitted when Figma visible child count falls outside Compose's valid child range. */
-        const val CHILD_COUNT_MISMATCH: String = "CHILD_COUNT_MISMATCH"
-
-        /** Diagnostic ID emitted when known primary-axis alignments disagree. */
-        const val ALIGNMENT_PRIMARY_MISMATCH: String = "ALIGNMENT_PRIMARY_MISMATCH"
-
-        /** Diagnostic ID emitted when known counter-axis alignments disagree. */
-        const val ALIGNMENT_COUNTER_MISMATCH: String = "ALIGNMENT_COUNTER_MISMATCH"
-
-        /** Diagnostic ID emitted when Figma specifies a wrapping FlowLayout while Compose does not. */
-        const val FLOW_LAYOUT_MISMATCH: String = "FLOW_LAYOUT_MISMATCH"
-
-        /** Diagnostic ID emitted when known FlowLayout line spacings differ beyond dp tolerance. */
-        const val FLOW_LINE_SPACING_MISMATCH: String = "FLOW_LINE_SPACING_MISMATCH"
     }
 }

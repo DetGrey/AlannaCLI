@@ -5,7 +5,7 @@ import alanna.core.ir.LayoutAxis
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.Spacing
-import alanna.diff.engine.hasEqualPadding
+import alanna.diff.shared.hasEqualPadding
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments

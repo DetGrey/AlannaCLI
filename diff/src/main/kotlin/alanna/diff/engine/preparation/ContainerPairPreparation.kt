@@ -1,4 +1,4 @@
-package alanna.diff.engine.folding
+package alanna.diff.engine.preparation
 
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutDirection
@@ -7,9 +7,21 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
-import alanna.diff.engine.ValidationContext
+import alanna.diff.engine.folding.DrawnBackdrop
+import alanna.diff.engine.folding.foldComposeSameDirectionRepeatWrappers
+import alanna.diff.engine.folding.foldComposeTextMainAxisMargins
+import alanna.diff.engine.folding.foldEdgeDividerIntoBorder
+import alanna.diff.engine.folding.foldSingleChildComposeContainer
+import alanna.diff.engine.folding.foldSingleChildFigmaContainer
+import alanna.diff.engine.folding.isNeutralInnerContainer
+import alanna.diff.engine.folding.isUnstyledStaticContainer
+import alanna.diff.engine.folding.moveEdgeChildInsetToParent
+import alanna.diff.engine.folding.normalizeFigmaIconBoxContainer
+import alanna.diff.engine.folding.stripChildDesignShadowLayers
+import alanna.diff.engine.folding.stripDesignShadowLayers
 import alanna.diff.engine.pairing.SiblingMarginAlignment
-import alanna.diff.engine.pairing.filterVisualComposeNodes
+import alanna.diff.shared.ValidationContext
+import alanna.diff.shared.filterVisualComposeNodes
 
 /**
  * A container pair during and after wrapper folding, see [prepareContainerPair].
@@ -157,39 +169,4 @@ private fun isTextOnlyAuxiliaryLayer(
         node.children.isNotEmpty() &&
         node.children.all { isTextOnlyAuxiliaryLayer(it, matchHints, maxDepth - 1) }
     else -> false
-}
-
-/**
- * Excludes direct child layers confirmed to cast surface drop shadows from [container] during diffing,
- * while preserving the original Figma IR tree for `--dump-ir=figma`.
- *
- * @param container Figma container node being prepared for evaluation or alignment.
- * @param hints Layout match hints indexed by Figma layer ID.
- * @return [container] without confirmed `shadowLayerIds`, or [container] unchanged if none apply.
- */
-internal fun stripDesignShadowLayers(
-    container: ContainerNode,
-    hints: LayoutMatchHints
-): ContainerNode {
-    val shadowIds = hints.findDesignSection(container)?.shadowLayerIds
-    if (shadowIds.isNullOrEmpty()) return container
-    return container.copy(children = container.children.filterNot { it.id in shadowIds })
-}
-
-/**
- * Strips confirmed surface shadow layers from each direct [ContainerNode] child in [children]
- * so sibling matching and single-child topology checks observe true visible content counts.
- *
- * @param children Direct Figma children before sibling alignment.
- * @param hints Layout match hints indexed by Figma layer ID.
- * @return Child list with confirmed shadow layers excluded from direct container children.
- */
-internal fun stripChildDesignShadowLayers(
-    children: List<LayoutNode>,
-    hints: LayoutMatchHints
-): List<LayoutNode> {
-    if (hints.designSections.isEmpty()) return children
-    return children.map { child ->
-        if (child is ContainerNode) stripDesignShadowLayers(child, hints) else child
-    }
 }

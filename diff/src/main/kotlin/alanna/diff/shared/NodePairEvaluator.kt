@@ -1,9 +1,9 @@
-package alanna.diff.engine
+package alanna.diff.shared
 
 import alanna.core.ir.LayoutNode
 
 /**
- * Functional extension hook invoked by [IrConformanceDiffVisitor] for every matched
+ * Functional extension hook called by the tree traversal for every matched
  * `(figma, compose)` node pair during synchronous traversal.
  *
  * Allows rule engines (such as `CompositeRuleEngine`) to evaluate decoupled

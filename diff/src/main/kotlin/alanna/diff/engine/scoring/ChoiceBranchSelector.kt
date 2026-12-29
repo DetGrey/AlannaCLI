@@ -1,4 +1,4 @@
-package alanna.diff.engine.pairing
+package alanna.diff.engine.scoring
 
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
@@ -9,15 +9,9 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
-import alanna.diff.engine.folding.isDividerNode
-import alanna.diff.engine.folding.isPureDividerWrapper
-import alanna.diff.engine.scoring.NodeSimilarityScorer
-import alanna.diff.engine.scoring.SubtreeSignals
-import alanna.diff.engine.scoring.collectSubtreeSignals
-import alanna.diff.engine.scoring.countTextEvidence
-import alanna.diff.engine.scoring.hasContainerMatchEvidence
-import alanna.diff.engine.scoring.scoreSemanticSubtreeOverlap
-import alanna.diff.engine.scoring.scoreSubtreeOverlap
+import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.isDividerNode
+import alanna.diff.shared.isPureDividerWrapper
 
 /**
  * Deterministically selects the best-matching [ChoiceBranch] from a [ChoiceNode] against
