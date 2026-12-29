@@ -41,25 +41,15 @@ class ScaffoldHandler : ComposableCallHandler {
         children.addAll(HandlerExtractionUtils.extractSlot(call, "topBar", context))
 
         // 2. Primary screen content: { innerPadding -> ... } or content = { ... }
-        children.addAll(extractContent(call, context))
+        val rawContent = extractContent(call, context)
 
         if (calleeName == "BottomSheetScaffold") {
-            val sheetNodes = HandlerExtractionUtils.extractSlot(call, "sheetContent", context)
-            val singleSheetContainer = sheetNodes.singleOrNull() as? ContainerNode
-            if (singleSheetContainer != null) {
-                children.add(singleSheetContainer.copy(isOverlay = true))
-            } else if (sheetNodes.isNotEmpty()) {
-                children.add(
-                    ContainerNode(
-                        direction = IrValue.Known(LayoutDirection.VERTICAL),
-                        children = sheetNodes,
-                        sourceLocation = location,
-                        name = "BottomSheetScaffoldSheet",
-                        isOverlay = true
-                    )
-                )
-            }
+            children.addAll(rawContent)
+            appendSheetContent(call, location, context, children)
         } else {
+            val (flowContent, nestedOverlays) = unpackNestedScaffold(rawContent)
+            children.addAll(flowContent)
+
             // 3. Bottom navigation slot: bottomBar = { ... }
             val bottomBar = HandlerExtractionUtils.extractSlot(call, "bottomBar", context)
             context.matchHints?.let { hints -> bottomBar.forEach(hints::markBottomBar) }
@@ -67,6 +57,7 @@ class ScaffoldHandler : ComposableCallHandler {
 
             // 4. Floating action button slot: floatingActionButton = { ... }
             children.addAll(HandlerExtractionUtils.extractSlot(call, "floatingActionButton", context))
+            children.addAll(nestedOverlays)
         }
 
         return listOf(
@@ -82,6 +73,41 @@ class ScaffoldHandler : ComposableCallHandler {
                 role = ContainerRole.SCAFFOLD
             )
         )
+    }
+
+    /** Appends `sheetContent` of a `BottomSheetScaffold` as an overlay container. */
+    private fun appendSheetContent(
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext,
+        target: MutableList<LayoutNode>
+    ) {
+        val sheetNodes = HandlerExtractionUtils.extractSlot(call, "sheetContent", context)
+        val singleSheetContainer = sheetNodes.singleOrNull() as? ContainerNode
+        if (singleSheetContainer != null) {
+            target.add(singleSheetContainer.copy(isOverlay = true))
+        } else if (sheetNodes.isNotEmpty()) {
+            target.add(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    children = sheetNodes,
+                    sourceLocation = location,
+                    name = "BottomSheetScaffoldSheet",
+                    isOverlay = true
+                )
+            )
+        }
+    }
+
+    /**
+     * Flattens a nested `Scaffold` or `BottomSheetScaffold` placed directly inside `Scaffold`'s
+     * content slot into flow children and overlay children so top bars and sheets sit at screen level.
+     */
+    private fun unpackNestedScaffold(content: List<LayoutNode>): Pair<List<LayoutNode>, List<LayoutNode>> {
+        val nested = content.singleOrNull() as? ContainerNode ?: return content to emptyList()
+        if (nested.role != ContainerRole.SCAFFOLD) return content to emptyList()
+        val (overlays, flow) = nested.children.partition { it.isOverlay }
+        return flow to overlays
     }
 
     /** Keeps the known horizontal edges of a zero-inset Scaffold's content padding. */

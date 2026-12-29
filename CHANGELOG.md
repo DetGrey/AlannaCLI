@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Floating action buttons (and unstyled FAB columns/rows) placed inside a nested `Scaffold` alongside root overlays are now hoisted to screen root as overlays so they pair directly with root overlay FABs in Figma without competing with flow siblings.
+- `BottomSheetScaffold` nested directly inside `Scaffold` is now flattened into the enclosing `Scaffold` in standard slot order (`topBar`, flow content, `bottomBar`, `floatingActionButton`, overlays) so the top bar and screen body align directly with Figma.
+- `TopAppBar` with `actions` and two-row `MediumTopAppBar`/`LargeTopAppBar` now mark Material 3-managed primary alignment as unknown instead of `START`, eliminating false `ALIGNMENT_PRIMARY_MISMATCH` findings across both Design Kit and local design system screens.
 - Transparent `IconButton` wrappers (default touch target with no background, border, padding, or explicit size modifier) now unwrap to their sole icon child when paired against a flat design icon or an icon frame smaller than the touch target, eliminating false 48dp vs. 24dp findings while keeping full touch-target frames and explicit size modifiers checked.
 - Undecorated 3-layer design icon wrapper chains (such as touch-target frames around a 24dp icon frame) now unwrap to the icon leaf and adopt the innermost icon frame size instead of the outer touch-target size.
 - Undecorated, unsized stack containers holding a single required icon and only optional/conditional overlay branches (such as `BadgedBox` with a conditional `Badge`) now unwrap to their icon child when paired against a design icon target.

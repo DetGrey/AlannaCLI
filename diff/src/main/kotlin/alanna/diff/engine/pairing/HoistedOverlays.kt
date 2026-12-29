@@ -3,6 +3,7 @@ package alanna.diff.engine.pairing
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ComposeMatchHints
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.markOptional
 import java.util.Collections
@@ -39,24 +40,26 @@ internal class HoistedOverlays(private val root: LayoutNode) {
     }
 
     /**
-     * Iteratively collects nested Compose `isOverlay = true` nodes below [root]'s direct children
-     * into [hoisted] (by object identity) without copying any container nodes, preserving
-     * [ComposeMatchHints] identity lookups and stack safety.
+     * Iteratively collects nested Compose `isOverlay = true` nodes (and floating action buttons
+     * placed inside a nested `Scaffold`) below [root]'s direct children into [hoisted] by object
+     * identity without copying any container nodes, preserving [ComposeMatchHints] identity lookups.
      */
     private fun collectNestedOverlays(): List<LayoutNode> {
         if (root !is ContainerNode) return emptyList()
         val collected = mutableListOf<LayoutNode>()
-        val queue = ArrayDeque<Pair<LayoutNode, Boolean>>()
+        val queue = ArrayDeque<QueuedNode>()
         for (child in root.children) {
             if (!child.isOverlay) {
                 enqueueDescendants(child, underBranchingChoice = false, queue = queue)
             }
         }
         while (queue.isNotEmpty()) {
-            val (node, underBranchingChoice) = queue.removeFirst()
-            if (node.isOverlay) {
+            val (node, underBranchingChoice, fromNestedScaffold) = queue.removeFirst()
+            val hoistedFab = fromNestedScaffold && isFloatingActionButtonGroup(node)
+            if (node.isOverlay || hoistedFab) {
                 if (hoisted.add(node)) {
-                    collected.add(if (underBranchingChoice && !node.isOptional) node.markOptional() else node)
+                    val overlayNode = if (hoistedFab && node is ContainerNode) node.copy(isOverlay = true) else node
+                    collected.add(if (underBranchingChoice && !overlayNode.isOptional) overlayNode.markOptional() else overlayNode)
                 }
                 continue
             }
@@ -69,12 +72,13 @@ internal class HoistedOverlays(private val root: LayoutNode) {
     private fun enqueueDescendants(
         node: LayoutNode,
         underBranchingChoice: Boolean,
-        queue: ArrayDeque<Pair<LayoutNode, Boolean>>
+        queue: ArrayDeque<QueuedNode>
     ) {
         when (node) {
             is ContainerNode -> {
+                val isScaffold = node.role == ContainerRole.SCAFFOLD
                 for (child in node.children) {
-                    queue.addLast(child to underBranchingChoice)
+                    queue.addLast(QueuedNode(child, underBranchingChoice, fromNestedScaffold = isScaffold))
                 }
             }
             is ChoiceNode -> {
@@ -86,11 +90,26 @@ internal class HoistedOverlays(private val root: LayoutNode) {
                 }
                 for (branch in node.branches) {
                     for (child in branch.nodes) {
-                        queue.addLast(child to branching)
+                        queue.addLast(QueuedNode(child, branching, fromNestedScaffold = false))
                     }
                 }
             }
             else -> Unit
         }
     }
+
+    /** Returns `true` when [node] is a floating action button or an unstyled group of floating action buttons. */
+    private fun isFloatingActionButtonGroup(node: LayoutNode): Boolean {
+        val container = node as? ContainerNode ?: return false
+        if (container.role == ContainerRole.FLOATING_ACTION_BUTTON) return true
+        return container.style.isUnset &&
+            container.children.isNotEmpty() &&
+            container.children.all { (it as? ContainerNode)?.role == ContainerRole.FLOATING_ACTION_BUTTON }
+    }
+
+    private data class QueuedNode(
+        val node: LayoutNode,
+        val underBranchingChoice: Boolean,
+        val fromNestedScaffold: Boolean
+    )
 }

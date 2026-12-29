@@ -2737,4 +2737,66 @@ class ConformanceDiffEngineTest {
 
         assertEquals(isReported, report.diagnostics.any { it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH })
     }
+
+    /**
+     * Verifies that a floating action button inside a nested `Scaffold` (when the screen root also
+     * holds an open modal sheet/dialog) is hoisted to root level so it pairs with the design's root
+     * overlay FAB without leaving an extra node inside `Scaffold` or a missing FAB at root.
+     */
+    @Test
+    fun `hoists FAB from nested Scaffold to screen root alongside open overlay`() {
+        val figmaContent = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Content",
+            children = listOf(text("Title"), text("Body"))
+        )
+        val figmaFab = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "ExtendedFloatingActionButton",
+            isOverlay = true,
+            children = listOf(text("Create"))
+        )
+        val figmaSheet = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "ModalBottomSheet",
+            isOverlay = true,
+            children = listOf(text("Sheet"))
+        )
+        val figmaRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Screen",
+            children = listOf(figmaContent, figmaFab, figmaSheet)
+        )
+
+        val composeFab = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "ExtendedFloatingActionButton",
+            role = ContainerRole.FLOATING_ACTION_BUTTON,
+            children = listOf(text("Create"))
+        )
+        val composeScaffold = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Scaffold",
+            role = ContainerRole.SCAFFOLD,
+            children = listOf(text("Title"), text("Body"), composeFab)
+        )
+        val composeSheet = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "ModalBottomSheet",
+            isOverlay = true,
+            children = listOf(text("Sheet"))
+        )
+        val composeRoot = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Screen",
+            children = listOf(composeScaffold, composeSheet)
+        )
+
+        val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule())).diff(figmaRoot, composeRoot)
+
+        assertTrue(
+            diagnostics.none { it.ruleId == RuleIds.MISSING_NODE_ERROR || it.ruleId == RuleIds.EXTRA_NODE_WARNING },
+            "Expected nested Scaffold FAB to pair with root overlay without missing/extra errors: $diagnostics"
+        )
+    }
 }

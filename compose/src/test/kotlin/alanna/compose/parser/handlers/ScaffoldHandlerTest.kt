@@ -261,4 +261,46 @@ class ScaffoldHandlerTest {
         assertEquals(true, sheet.isOverlay)
         assertEquals("Weekly goals", assertIs<TextNode>(sheet.children.single()).text)
     }
+
+    /**
+     * Verifies that a `BottomSheetScaffold` nested directly inside `Scaffold` is flattened so its
+     * top bar, body, bottom bar, and overlay sheet sit at screen level in order.
+     */
+    @Test
+    fun `flattens nested BottomSheetScaffold into enclosing Scaffold`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "NestedScaffoldScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.BottomSheetScaffold
+            import androidx.compose.material3.Scaffold
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun NestedScaffoldScreen() {
+                Scaffold(bottomBar = { Text("Nav") }) {
+                    BottomSheetScaffold(
+                        topBar = { Text("Stats") },
+                        sheetContent = { Text("Goals") }
+                    ) {
+                        Text("Body")
+                    }
+                }
+            }
+            """
+        )
+
+        val scaffold = assertIs<ContainerNode>(root)
+        assertEquals(4, scaffold.children.size)
+        assertEquals("Stats", assertIs<TextNode>(scaffold.children[0]).text)
+        assertEquals("Body", assertIs<TextNode>(scaffold.children[1]).text)
+        assertEquals("Nav", assertIs<TextNode>(scaffold.children[2]).text)
+        val sheet = assertIs<ContainerNode>(scaffold.children[3])
+        assertEquals(true, sheet.isOverlay)
+    }
 }

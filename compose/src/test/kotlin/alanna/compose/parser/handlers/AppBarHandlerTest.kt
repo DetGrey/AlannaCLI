@@ -2,7 +2,6 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
-import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
@@ -19,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -36,14 +36,10 @@ class AppBarHandlerTest {
     /**
      * Checks that the handler transforms single-row TopAppBar variants into horizontal container with sequential navigation, title, and actions.
      */
-    @ParameterizedTest(name = "transforms {0} with primary alignment {1}")
-    @CsvSource(
-        "CenterAlignedTopAppBar, SPACE_BETWEEN",
-        "TopAppBar, START"
-    )
+    @ParameterizedTest(name = "transforms {0} with navigation, title, and actions")
+    @ValueSource(strings = ["CenterAlignedTopAppBar", "TopAppBar"])
     fun `transforms TopAppBar variants into horizontal container with sequential navigation, title, and actions`(
         calleeName: String,
-        expectedPrimary: PrimaryAlignment,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
@@ -73,7 +69,12 @@ class AppBarHandlerTest {
         assertEquals(LayoutDirection.HORIZONTAL, bar.direction.knownValue())
         assertEquals(IrValue.Known(SizingRule.FILL()), bar.constraints.horizontal)
         assertEquals(IrValue.Known(SizingRule.FIXED(64f)), bar.constraints.vertical)
-        assertEquals(Alignment(primary = IrValue.Known(expectedPrimary), counter = IrValue.Known(CounterAlignment.CENTER)), bar.alignment)
+        assertEquals(IrValue.Known(CounterAlignment.CENTER), bar.alignment.counter)
+        if (calleeName == "CenterAlignedTopAppBar") {
+            assertEquals(IrValue.Known(PrimaryAlignment.SPACE_BETWEEN), bar.alignment.primary)
+        } else {
+            assertIs<IrValue.Unknown>(bar.alignment.primary)
+        }
         assertEquals(3, bar.children.size)
 
         val navIcon = assertIs<LeafNode>(bar.children[0])
@@ -433,5 +434,33 @@ class AppBarHandlerTest {
         assertEquals("NavigationBarItem", item.name)
         assertEquals(LayoutDirection.VERTICAL, item.direction.knownValue())
         assertEquals(2, item.children.size)
+    }
+
+    /**
+     * Verifies that `TopAppBar` keeps `START` primary alignment when no `actions` are provided.
+     */
+    @Test
+    fun `keeps START primary alignment on TopAppBar without actions`(psi: PsiTestEnvironment) {
+        val bar = assertIs<ContainerNode>(
+            psi.handleCall(AppBarHandler(), """TopAppBar(title = { Text("A") })""").single()
+        )
+
+        assertEquals(IrValue.Known(PrimaryAlignment.START), bar.alignment.primary)
+    }
+
+    /**
+     * Verifies that `MediumTopAppBar` and `LargeTopAppBar` mark vertical primary alignment as unknown.
+     */
+    @ParameterizedTest(name = "{0} marks vertical primary alignment unknown")
+    @ValueSource(strings = ["MediumTopAppBar", "LargeTopAppBar"])
+    fun `marks vertical primary alignment unknown on two-row top app bars`(
+        calleeName: String,
+        psi: PsiTestEnvironment
+    ) {
+        val bar = assertIs<ContainerNode>(
+            psi.handleCall(AppBarHandler(), """$calleeName(title = { Text("Title") })""").single()
+        )
+
+        assertIs<IrValue.Unknown>(bar.alignment.primary)
     }
 }

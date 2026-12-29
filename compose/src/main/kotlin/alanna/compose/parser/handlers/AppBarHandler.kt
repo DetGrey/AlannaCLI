@@ -139,6 +139,7 @@ class AppBarHandler : ComposableCallHandler {
                 direction = IrValue.Known(LayoutDirection.VERTICAL),
                 spacing = IrValue.Unknown("Material TopAppBar vertical row spacing is managed by Material 3"),
                 padding = IrValue.Unknown("Material TopAppBar padding is managed by Material 3"),
+                alignment = Alignment(primary = IrValue.Unknown("Material TopAppBar vertical alignment is managed by Material 3")),
                 children = children,
                 sourceLocation = location,
                 name = calleeName,
@@ -172,12 +173,13 @@ class AppBarHandler : ComposableCallHandler {
         children.addAll(HandlerExtractionUtils.extractSlot(call, "title", context))
 
         // 3. Actions slot (e.g. search, overflow menu)
-        children.addAll(HandlerExtractionUtils.extractSlot(call, "actions", context))
+        val actions = HandlerExtractionUtils.extractSlot(call, "actions", context)
+        children.addAll(actions)
 
-        val primaryAlign = if (calleeName == "CenterAlignedTopAppBar") {
-            PrimaryAlignment.SPACE_BETWEEN
-        } else {
-            PrimaryAlignment.START
+        val primaryAlign: IrValue<PrimaryAlignment> = when {
+            calleeName == "CenterAlignedTopAppBar" -> IrValue.Known(PrimaryAlignment.SPACE_BETWEEN)
+            actions.isNotEmpty() -> IrValue.Unknown("Material TopAppBar slot alignment is managed by Material 3")
+            else -> IrValue.Known(PrimaryAlignment.START)
         }
         val constraints = if (calleeName == "TopAppBar" || calleeName == "CenterAlignedTopAppBar") {
             SizingConstraints(
@@ -194,7 +196,7 @@ class AppBarHandler : ComposableCallHandler {
                 // Material places the navigation icon, title, and actions with its own insets, not a uniform gap.
                 spacing = IrValue.Unknown("Material TopAppBar slot spacing is managed by Material 3"),
                 padding = TOP_APP_BAR_DEFAULT_PADDING,
-                alignment = Alignment(primary = IrValue.Known(primaryAlign), counter = IrValue.Known(CounterAlignment.CENTER)),
+                alignment = Alignment(primary = primaryAlign, counter = IrValue.Known(CounterAlignment.CENTER)),
                 children = children,
                 sourceLocation = location,
                 name = calleeName,
