@@ -99,6 +99,7 @@ class ButtonHandler : ComposableCallHandler {
     private fun roleOf(calleeName: String): ContainerRole? = when (calleeName) {
         in TRANSPARENT_ICON_BUTTONS -> ContainerRole.ICON_BUTTON
         in FLOATING_ACTION_BUTTONS -> ContainerRole.FLOATING_ACTION_BUTTON
+        "TextButton" -> ContainerRole.TEXT_BUTTON
         else -> null
     }
 
@@ -288,10 +289,10 @@ class ButtonHandler : ComposableCallHandler {
 
         val border = HandlerExtractionUtils.extractBorder(call, context, defaultBorderForButton(calleeName, call, context))
 
-        val background = if (calleeName in TRANSPARENT_ICON_BUTTONS &&
+        val background = if ((calleeName in TRANSPARENT_ICON_BUTTONS || calleeName == "TextButton") &&
             PsiExpressionUtils.findArgumentExpression(call, "colors") == null
         ) {
-            // Standard IconButton / IconToggleButton render a transparent 48dp touch target by default.
+            // Standard IconButton, IconToggleButton, and TextButton render a transparent container by default.
             IrValue.Absent
         } else {
             HandlerExtractionUtils.extractContainerColor(

@@ -84,6 +84,31 @@ class ChildCountRangeTest {
         assertEquals(if (isPaired) designs else emptyList(), pairedLists, case)
     }
 
+    /**
+     * Verifies that a composite control leaf absorbs multiple leading design layers while preserving
+     * pairing of the trailing action row, whereas a non-composite control leaves extra design layers unmatched.
+     */
+    @ParameterizedTest(name = "isCompositeControl={0} -> unmatchedFigma={1}")
+    @CsvSource("true, 0", "false, 2")
+    fun `absorbs extra leading design layers only for composite controls`(
+        isCompositeControl: Boolean,
+        expectedUnmatchedFigma: Int
+    ) {
+        val actionText = TextNode("OK", IrValue.Known(14f))
+        val designActions = row(actionText)
+        val figma = listOf(row(icon), row(icon), row(icon), designActions)
+        val control = LeafNode(kind = LeafKind.CONTROL, isCompositeControl = isCompositeControl)
+        val compose = listOf(control, designActions)
+
+        val steps = SequentialChildAlignmentStrategy().alignWithMetadata(
+            figmaChildren = figma,
+            composeChildren = compose,
+            figmaDirection = vertical
+        ).steps
+
+        assertEquals(expectedUnmatchedFigma, steps.count { it is ChildAlignmentStep.UnmatchedFigma })
+    }
+
     companion object {
         private val vertical = IrValue.Known(LayoutDirection.VERTICAL)
         private val icon = LeafNode(kind = LeafKind.ICON)
@@ -103,7 +128,8 @@ class ChildCountRangeTest {
             arguments("branches of different sizes", listOf(choice(listOf(icon), List(3) { icon })), 1L, 3L),
             arguments("empty branch inside a branch", listOf(choice(listOf(choice(listOf(icon), emptyList())), listOf(icon))), 0L, 1L),
             arguments("loop with a known count", listOf(RepeatNode(listOf(icon, text), IrValue.Known(2))), 4L, 4L),
-            arguments("loop inside a branch", listOf(icon, choice(listOf(RepeatNode(listOf(icon))), listOf(text))), 1L, null)
+            arguments("loop inside a branch", listOf(icon, choice(listOf(RepeatNode(listOf(icon))), listOf(text))), 1L, null),
+            arguments("composite control", listOf(LeafNode(kind = LeafKind.CONTROL, isCompositeControl = true), text), 2L, null)
         )
 
         @JvmStatic

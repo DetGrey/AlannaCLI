@@ -91,6 +91,8 @@ private fun computeNodeRange(node: LayoutNode, depth: Int): ChildCountRange = wh
     is RepeatNode -> computeRepeatRange(node, depth)
     // Residual flex/inset spacers remain in IR for debugging but never represent visible Figma nodes.
     is LeafNode if node.kind == LeafKind.SPACER -> ChildCountRange.ZERO
+    // Multi-section controls (such as pickers) can correspond to one or more sibling layers in a design.
+    is LeafNode if node.isCompositeControl -> ChildCountRange(if (node.isOptional) 0L else 1L, null)
     else -> if (node.isOptional) ChildCountRange(0L, 1L) else ChildCountRange(1L, 1L)
 }
 

@@ -3,6 +3,7 @@ package alanna.compose.parser.handlers
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.modifiers.extractBackgroundPaint
 import alanna.compose.parser.values.PsiExpressionUtils
+import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
@@ -10,6 +11,9 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -166,7 +170,10 @@ class DialogHandler : ComposableCallHandler {
             ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
             ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(context.material3.dialog.containerColor)))
 
-    /** Builds a horizontal action row from `dismissButton` and `confirmButton` when either is present. */
+    /**
+     * Builds an end-aligned, full-width horizontal action row from `dismissButton` and `confirmButton`
+     * when either is present. Spacing and padding remain unknown because Material 3 dialogs manage them.
+     */
     private fun buildActionRow(
         call: KtCallExpression,
         location: SourceLocation,
@@ -179,6 +186,9 @@ class DialogHandler : ComposableCallHandler {
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             spacing = IrValue.Unknown(DIALOG_SPACING_REASON),
+            padding = IrValue.Unknown(DIALOG_PADDING_REASON),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.END)),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())),
             children = actions,
             name = rowName,
             sourceLocation = location

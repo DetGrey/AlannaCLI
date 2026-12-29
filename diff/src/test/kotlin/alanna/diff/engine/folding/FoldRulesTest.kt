@@ -179,4 +179,88 @@ class FoldRulesTest {
             arguments("padded frame in a padded card", frame(StyleProperties(), PaddingValues.all(8f), TITLE, SUBTITLE))
         )
     }
+
+    /**
+     * Verifies that a transparent text button unwraps to its sole text child when paired with a
+     * design text node, while a decorated text button is kept intact.
+     */
+    @ParameterizedTest(name = "decorated={0} unwraps={1}")
+    @org.junit.jupiter.params.provider.CsvSource("false, true", "true, false")
+    fun `unwraps only transparent text button against a design text node`(
+        decorated: Boolean,
+        expectedUnwrapped: Boolean
+    ) {
+        val label = TextNode(text = "OK", fontSizeSp = IrValue.Known(14f))
+        val button = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            role = ContainerRole.TEXT_BUTTON,
+            style = if (decorated) PAINT else StyleProperties(),
+            children = listOf(label)
+        )
+
+        val folded = foldSingleChildComposeContainer(button, figma = label)
+
+        assertEquals(expectedUnwrapped, folded is TextNode)
+    }
+
+    /**
+     * Verifies that an undecorated stack holding one text and a conditional branch with an empty
+     * alternative unwraps to the text against a design text node, while a required sibling prevents it.
+     */
+    @ParameterizedTest(name = "hasEmptyAlternative={0} unwraps={1}")
+    @org.junit.jupiter.params.provider.CsvSource("true, true", "false, false")
+    fun `unwraps undecorated stack with text and optional choice branch against design text`(
+        hasEmptyAlternative: Boolean,
+        expectedUnwrapped: Boolean
+    ) {
+        val label = TextNode(text = "Save", fontSizeSp = IrValue.Known(14f))
+        val spinner = LeafNode(kind = LeafKind.CONTROL)
+        val conditional = alanna.core.ir.ChoiceNode(
+            branches = if (hasEmptyAlternative) {
+                listOf(alanna.core.ir.ChoiceBranch(listOf(spinner)), alanna.core.ir.ChoiceBranch(emptyList()))
+            } else {
+                listOf(alanna.core.ir.ChoiceBranch(listOf(spinner)))
+            }
+        )
+        val box = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            role = ContainerRole.LAYOUT,
+            children = listOf(label, conditional)
+        )
+
+        val folded = foldSingleChildComposeContainer(box, figma = label)
+
+        assertEquals(expectedUnwrapped, folded is TextNode)
+    }
+
+    /**
+     * Verifies that an overlay `Surface` (such as `Dialog { Surface { Column(...) } }`) folds its
+     * unstyled layout body while preserving `isOverlay = true`, whereas a scrollable surface does not fold.
+     */
+    @ParameterizedTest(name = "scrollable={0} folds={1}")
+    @org.junit.jupiter.params.provider.CsvSource("false, true", "true, false")
+    fun `folds overlay Surface with unstyled layout body while preserving overlay flag`(
+        scrollable: Boolean,
+        expectedFolded: Boolean
+    ) {
+        val body = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            role = ContainerRole.LAYOUT,
+            padding = IrValue.Known(PaddingValues.all(24f)),
+            children = listOf(TITLE, SUBTITLE)
+        )
+        val surface = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            role = ContainerRole.SURFACE,
+            style = PAINT,
+            isOverlay = true,
+            scroll = if (scrollable) alanna.core.ir.ScrollBehavior() else null,
+            children = listOf(body)
+        )
+
+        val folded = foldSingleChildComposeContainer(surface) as ContainerNode
+
+        assertEquals(true, folded.isOverlay)
+        assertEquals(if (expectedFolded) 2 else 1, folded.children.size)
+    }
 }

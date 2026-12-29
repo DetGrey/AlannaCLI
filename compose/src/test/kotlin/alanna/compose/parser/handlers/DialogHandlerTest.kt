@@ -178,4 +178,41 @@ class DialogHandlerTest {
         assertEquals(3, timeDialog.children.size)
         assertEquals("Select time", assertIs<TextNode>(timeDialog.children[0]).text)
     }
+
+    /**
+     * Verifies that dialog action rows are end-aligned, full-width, and mark padding as dialog-managed.
+     */
+    @Test
+    fun `sets end alignment, full width, and unknown padding on dialog action rows`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val dialog = assertIs<ContainerNode>(
+            psi.createAndTransform(
+                tempDir,
+                "ActionRowDialog.kt",
+                """
+                package test
+                import androidx.compose.material3.AlertDialog
+                import androidx.compose.material3.Text
+                import androidx.compose.material3.TextButton
+                import androidx.compose.runtime.Composable
+
+                @Composable
+                fun ActionRowDialog() {
+                    AlertDialog(
+                        onDismissRequest = {},
+                        confirmButton = { TextButton(onClick = {}) { Text("OK") } },
+                        dismissButton = { TextButton(onClick = {}) { Text("Cancel") } }
+                    )
+                }
+                """
+            )
+        )
+        val actions = assertIs<ContainerNode>(dialog.children.last())
+
+        assertEquals(alanna.core.ir.PrimaryAlignment.END, actions.alignment.primary.knownValue())
+        assertEquals(alanna.core.ir.SizingRule.FILL(), actions.constraints.horizontal.knownValue())
+        assertIs<IrValue.Unknown>(actions.padding)
+    }
 }

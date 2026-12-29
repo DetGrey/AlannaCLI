@@ -565,4 +565,22 @@ class ButtonHandlerTest {
         assertEquals("Create trip", assertIs<TextNode>(fab.children[1]).text)
         assertEquals(IrValue.Known(alanna.core.ir.Spacing.Uniform(12f)), fab.spacing)
     }
+
+    /**
+     * Verifies that `TextButton` carries `ContainerRole.TEXT_BUTTON` and omits container background
+     * by default, while preserving an explicit containerColor when provided.
+     */
+    @Test
+    fun `marks TextButton with TEXT_BUTTON role and absent default background`(psi: PsiTestEnvironment) {
+        val defaultButton = handleButton(psi, "TextButton(onClick = {}) { Text(\"OK\") }")
+        val coloredButton = handleButton(
+            psi,
+            "TextButton(onClick = {}, colors = ButtonDefaults.textButtonColors(containerColor = Color(0xFF112233))) { Text(\"OK\") }"
+        )
+
+        assertEquals(ContainerRole.TEXT_BUTTON, defaultButton.role)
+        assertEquals(IrValue.Absent, defaultButton.style.background)
+        assertEquals(ContainerRole.TEXT_BUTTON, coloredButton.role)
+        assertEquals(IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF112233"))), coloredButton.style.background)
+    }
 }

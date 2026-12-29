@@ -121,6 +121,7 @@ class VisualLeafHandler : ComposableCallHandler {
         return listOf(
             LeafNode(
                 isFreeDrawing = calleeName == "Canvas",
+                isCompositeControl = calleeName in COMPOSITE_CONTROLS,
                 kind = kind,
                 tint = tint,
                 name = calleeName,
@@ -332,16 +333,18 @@ class VisualLeafHandler : ComposableCallHandler {
         val SELECTION_CONTROLS: Set<String> = setOf("Checkbox", "TriStateCheckbox", "RadioButton", "Switch")
         const val SELECTION_CONTROL_STYLE_REASON = "Selection control visual styling is managed by Material 3"
         const val OPAQUE_CONTROL_SIZE_REASON = "Opaque Material 3 control dimensions are managed by Material 3"
-        val OPAQUE_CONTROLS: Set<String> = setOf(
-            "LinearProgressIndicator",
-            "CircularProgressIndicator",
-            "Slider",
-            "RangeSlider",
+        val COMPOSITE_CONTROLS: Set<String> = setOf(
             "TimeInput",
             "TimePicker",
             "DatePicker",
             "DateRangePicker"
         )
+        val OPAQUE_CONTROLS: Set<String> = setOf(
+            "LinearProgressIndicator",
+            "CircularProgressIndicator",
+            "Slider",
+            "RangeSlider"
+        ) + COMPOSITE_CONTROLS
         val SELECTION_CONTROL_STYLE = StyleProperties(
             background = IrValue.Unknown(SELECTION_CONTROL_STYLE_REASON),
             cornerRadius = IrValue.Unknown(SELECTION_CONTROL_STYLE_REASON),

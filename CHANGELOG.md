@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dialog action rows built by `DialogHandler` (`AlertDialog`, `DatePickerDialog`, `TimePickerDialog`) are now end-aligned, full-width, and mark their padding as dialog-managed, eliminating false alignment, width, and top-padding findings.
+- Overlay `Surface` containers (such as `Dialog { Surface { Column(...) } }`) now fold their unstyled layout body like non-overlay surfaces while preserving `isOverlay = true`.
+- Transparent `TextButton` calls (without explicit container color or border) now carry `ContainerRole.TEXT_BUTTON` and unwrap to their sole text child when paired directly against a flat design text node.
+- Multi-section native picker controls (`DatePicker`, `DateRangePicker`, `TimePicker`, `TimeInput`) now set `isCompositeControl = true` in the IR so they can cover multiple leading sibling layers in a design container while preserving pairing of subsequent siblings such as dialog action rows.
 - `SIZING_HORIZONTAL_MISMATCH` is no longer given when an undecorated `START`-aligned `Column`, a `Column`/`Box` with a nested full-width descendant, or an undecorated `Row` with a mandatory `weight(..., fill = true)` child inside a vertical or stacked parent hugs its content against a filling design frame. Decorated, centered, end-aligned, or `SPACE_BETWEEN` containers are still reported.
 - A fixed design width is now compared against a partial Compose fill (`Modifier.fillMaxWidth(fraction)`) using the parent's available width (`availableDp * fraction`), reporting the computed dp when they differ.
 - An unsized Compose vector icon whose intrinsic drawable width exceeds its parent's available width is now clamped proportionally to the parent's available width instead of comparing the raw intrinsic size. Icons with an explicit size modifier are still compared as written.

@@ -462,4 +462,27 @@ class VisualLeafHandlerTest {
 
         assertEquals("Own", assertIs<TextNode>(root).text)
     }
+
+    /**
+     * Verifies that multi-section picker controls set `isCompositeControl = true`, while single-element
+     * opaque controls keep `isCompositeControl = false`.
+     */
+    @ParameterizedTest(name = "{0} sets isCompositeControl={1}")
+    @CsvSource(
+        "DatePicker, true",
+        "DateRangePicker, true",
+        "TimePicker, true",
+        "TimeInput, true",
+        "Slider, false",
+        "LinearProgressIndicator, false"
+    )
+    fun `marks only picker controls as composite controls`(
+        calleeName: String,
+        expectedComposite: Boolean,
+        psi: PsiTestEnvironment
+    ) {
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, "$calleeName(state = state)", errorTheme).single())
+
+        assertEquals(expectedComposite, leaf.isCompositeControl)
+    }
 }

@@ -163,6 +163,9 @@ internal class SequentialChildAligner(
                     figmaIndex += match.consumedFigmaCount
                 }
 
+                is LeafNode if head.isCompositeControl ->
+                    figmaIndex += alignCompositeControl(figma, figmaIndex, compose, head, steps, context)
+
                 else -> figmaIndex += alignSingleNode(figma, figmaIndex, compose, head, steps, context)
             }
         }
@@ -172,6 +175,39 @@ internal class SequentialChildAligner(
             steps.add(ChildAlignmentStep.UnmatchedFigma(figma[index]))
         }
         return pairGapContainers(steps)
+    }
+
+    /**
+     * Pairs a composite control leaf (such as a date or time picker) with the leading unmatched
+     * design layers while reserving trailing slots for subsequent required Compose siblings.
+     */
+    private fun alignCompositeControl(
+        figma: List<LayoutNode>,
+        figmaIndex: Int,
+        compose: ComposeSiblings,
+        control: LeafNode,
+        steps: MutableList<ChildAlignmentStep>,
+        context: SiblingContext
+    ): Int {
+        compose.removeFirst()
+        val available = figma.size - figmaIndex
+        if (available <= 0) {
+            steps.add(unmatchedComposeStep(control))
+            return 0
+        }
+        val reserved = compose.reservedFigmaSlots.toInt().coerceAtMost(available - 1)
+        val maxConsume = (available - reserved).coerceAtLeast(1)
+        val nextCompose = compose.firstOrNull()
+        var consume = 1
+        while (consume < maxConsume) {
+            val candidateFigma = figma[figmaIndex + consume]
+            if (nextCompose != null && compareCandidates(candidateFigma, nextCompose, context).hasSemanticMatch) {
+                break
+            }
+            consume++
+        }
+        steps.add(ChildAlignmentStep.MatchedPair(figma[figmaIndex], control))
+        return consume
     }
 
     /**

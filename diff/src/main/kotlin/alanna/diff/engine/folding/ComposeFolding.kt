@@ -58,7 +58,10 @@ internal fun foldSingleChildComposeContainer(
     isBarSlot: Boolean = false
 ): LayoutNode {
     if (compose !is ContainerNode) return compose
-    if (figma is TextNode) unwrapPaddedComposeText(compose)?.let { return it.withOptionalityOf(compose) }
+    if (figma is TextNode) {
+        unwrapPaddedComposeText(compose)?.let { return it.withOptionalityOf(compose) }
+        unwrapTransparentTextButton(compose)?.let { return it.withOptionalityOf(compose) }
+    }
     if (drawsTwoLayers(figma, matchHints)) return compose
     foldCollapsedSection(compose, figma)?.let { return it }
 
@@ -121,9 +124,10 @@ private object SurfaceWithLayoutBody : ComposeFoldRule {
         val isSurface = outer.role == ContainerRole.SURFACE
         val isStyledBoxMatchingDesignDirection = outer.isPlainStack &&
             !outer.style.isUnset &&
+            !outer.isOverlay &&
             (figma == null || (figma is ContainerNode && figma.direction == inner.direction))
         return (isSurface || isStyledBoxMatchingDesignDirection) &&
-            !outer.isOverlayOrScrollable &&
+            !outer.isScrollable &&
             inner.isPlainLayout &&
             !inner.isOverlayOrScrollable &&
             inner.style.isUnset &&
@@ -408,7 +412,11 @@ private fun unwrapPaddedComposeText(compose: ContainerNode): TextNode? {
     val isStack = compose.direction.knownValue() == LayoutDirection.STACK
     val visual = filterVisualComposeNodes(compose.children)
     // Optional layers only sit on top of the text in a `Box`; in a `Row` or `Column` they move it.
-    val required = if (isStack) visual.filterNot { it.isOptional } else visual
+    val required = if (isStack) {
+        visual.filterNot { it.isOptional || (it is ChoiceNode && it.hasEmptyAlternative) }
+    } else {
+        visual
+    }
     val text = required.singleOrNull() as? TextNode ?: return null
     if (!isStack && visual.size != 1) return null
     val padding = compose.padding.knownOrZero() ?: return null
@@ -419,6 +427,16 @@ private fun unwrapPaddedComposeText(compose: ContainerNode): TextNode? {
     // A plain `Column { Text("A") }` with no insets is left to the other folds.
     if (box == SizingConstraints()) return if (padding.isZero && !isStack) null else text
     return textInWidthSlot(compose, text, padding)
+}
+
+/**
+ * Unwraps a transparent text button (no visible background or border) to its sole text child when
+ * paired directly against a flat design text node.
+ */
+private fun unwrapTransparentTextButton(compose: ContainerNode): TextNode? {
+    if (compose.role != ContainerRole.TEXT_BUTTON || compose.isOverlayOrScrollable) return null
+    if (compose.style.background != IrValue.Absent || compose.style.border != IrValue.Absent) return null
+    return filterVisualComposeNodes(compose.children).singleOrNull() as? TextNode
 }
 
 /**

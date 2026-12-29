@@ -133,7 +133,10 @@ enum class ContainerRole {
     SCAFFOLD,
 
     /** A horizontal tab bar that draws its own indicator and bottom divider. */
-    TAB_ROW
+    TAB_ROW,
+
+    /** A text button without a painted container surface by default. */
+    TEXT_BUTTON
 }
 
 /**
@@ -223,6 +226,8 @@ enum class LeafKind {
  *
  * @property isFreeDrawing Whether the source code draws the content itself, e.g. `Canvas { drawCircle(...) }`.
  *   Such a leaf can stand for a whole group of shapes in the design.
+ * @property isCompositeControl Whether the leaf represents a multi-section native control (such as a
+ *   date or time picker) that designs typically lay out as multiple sibling layers.
  */
 @Serializable
 @SerialName("leaf")
@@ -236,7 +241,8 @@ data class LeafNode(
     override val style: StyleProperties = StyleProperties(),
     override val isOptional: Boolean = false,
     override val isOverlay: Boolean = false,
-    val isFreeDrawing: Boolean = false
+    val isFreeDrawing: Boolean = false,
+    val isCompositeControl: Boolean = false
 ) : LayoutNode
 
 /**
