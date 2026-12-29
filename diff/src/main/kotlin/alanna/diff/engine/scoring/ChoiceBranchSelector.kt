@@ -1,5 +1,6 @@
 package alanna.diff.engine.scoring
 
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ComposeMatchHints
@@ -9,6 +10,8 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
+import alanna.core.ir.matchesInAnyTheme
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.isDividerNode
 import alanna.diff.shared.isPureDividerWrapper
@@ -200,7 +203,12 @@ class ChoiceBranchSelector(
         val hasCompetingContentBranch = candidates.any { containsVisualContent(it.nodes) }
 
         return highestScoring(candidates, { branch, best -> breaksTieBySubtreeOverlap(branch, best, figmaWindow) }) { branch ->
-            scoreBranch(branch) + loadingBranchPenalty(branch, figmaWindow, hasCompetingContentBranch)
+            scoreBranch(branch) + loadingBranchPenalty(
+                branch = branch,
+                figmaWindow = figmaWindow,
+                hasCompetingContentBranch = hasCompetingContentBranch,
+                contentTarget = figmaWindow.take(branch.nodes.size)
+            )
         }
     }
 
@@ -233,20 +241,28 @@ class ChoiceBranchSelector(
     /**
      * Deprioritizes loading or contentless skeleton branches when the Figma target contains real
      * visual content (texts, icons, or images) and the branch has no semantic text overlap with it.
+     *
+     * @param contentTarget Subset of [figmaWindow] that [branch] occupies, used to avoid penalizing
+     * an intentionally empty container branch when only later siblings contain visual content.
      */
     private fun loadingBranchPenalty(
         branch: ChoiceBranch,
         figmaWindow: List<LayoutNode>,
-        hasCompetingContentBranch: Boolean
+        hasCompetingContentBranch: Boolean,
+        contentTarget: List<LayoutNode> = figmaWindow
     ): Int {
         if (branch.nodes.isEmpty() || figmaWindow.isEmpty()) return 0
-        if (!containsVisualContent(figmaWindow)) return 0
         val figmaSignals = collectSubtreeSignals(figmaWindow)
         if (scoreSemanticSubtreeOverlap(branch.nodes, figmaSignals) > 0) {
             return 0
         }
-        if (branch.isLoading) return LOADING_BRANCH_PENALTY
-        if (hasCompetingContentBranch && !containsVisualContent(branch.nodes)) return CONTENTLESS_SKELETON_PENALTY
+        if (branch.isLoading && containsVisualContent(figmaWindow)) return LOADING_BRANCH_PENALTY
+        if (hasCompetingContentBranch &&
+            !containsVisualContent(branch.nodes) &&
+            containsVisualContent(contentTarget)
+        ) {
+            return CONTENTLESS_SKELETON_PENALTY
+        }
         return 0
     }
 
@@ -380,8 +396,9 @@ class ChoiceBranchSelector(
     }
 
     /**
-     * Breaks ties deterministically between two non-empty branches using bounded descendant overlap.
-     * Strict '>' preserves declaration-order priority when overlap scores are equal (NFR-06).
+     * Breaks ties deterministically between two non-empty branches using bounded descendant overlap,
+     * falling back to repeat-template similarity and single-container state fit when overlap ties.
+     * Strict '>' preserves declaration-order priority when all signals are equal (NFR-06).
      */
     private fun breaksTieBySubtreeOverlap(
         candidate: ChoiceBranch,
@@ -394,7 +411,59 @@ class ChoiceBranchSelector(
         val figmaSignals = collectSubtreeSignals(figmaNodes)
         val candidateOverlap = scoreSubtreeOverlap(candidate.nodes, figmaSignals)
         val incumbentOverlap = scoreSubtreeOverlap(incumbent.nodes, figmaSignals)
-        return candidateOverlap > incumbentOverlap
+        if (candidateOverlap != incumbentOverlap) return candidateOverlap > incumbentOverlap
+
+        val candidateRepeat = scoreRepeatTemplateFit(candidate.nodes, figmaNodes)
+        val incumbentRepeat = scoreRepeatTemplateFit(incumbent.nodes, figmaNodes)
+        if (candidateRepeat != incumbentRepeat) return candidateRepeat > incumbentRepeat
+
+        return scoreContainerStateFit(candidate.nodes, figmaNodes) >
+            scoreContainerStateFit(incumbent.nodes, figmaNodes)
+    }
+
+    /**
+     * Scores how closely [RepeatNode] templates in [branchNodes] (either directly or inside a
+     * single container) match the corresponding items in [figmaNodes].
+     */
+    private fun scoreRepeatTemplateFit(branchNodes: List<LayoutNode>, figmaNodes: List<LayoutNode>): Int {
+        val (templates, figmaItems) = extractRepeatComparisonTargets(branchNodes, figmaNodes) ?: return 0
+        if (templates.isEmpty() || figmaItems.isEmpty()) return 0
+        val sampledItems = figmaItems.take(MAX_COMPARISON_WINDOW)
+        return templates.sumOf { template ->
+            sampledItems.maxOfOrNull { figmaItem -> scorer.scoreNodePair(figmaItem, template) } ?: 0
+        }
+    }
+
+    private fun extractRepeatComparisonTargets(
+        branchNodes: List<LayoutNode>,
+        figmaNodes: List<LayoutNode>
+    ): Pair<List<LayoutNode>, List<LayoutNode>>? {
+        val directTemplates = branchNodes.filterIsInstance<RepeatNode>().flatMap { it.nodes }
+        if (directTemplates.isNotEmpty()) return directTemplates to figmaNodes
+        val composeContainer = branchNodes.singleOrNull() as? ContainerNode ?: return null
+        val figmaContainer = figmaNodes.firstOrNull() as? ContainerNode ?: return null
+        val nestedTemplates = composeContainer.children.filterIsInstance<RepeatNode>().flatMap { it.nodes }
+        if (nestedTemplates.isEmpty()) return null
+        return nestedTemplates to figmaContainer.children
+    }
+
+    /**
+     * Scores how closely a single-container branch matches the leading Figma container's emptiness
+     * and solid background colour, separating empty and populated states of custom controls.
+     */
+    private fun scoreContainerStateFit(branchNodes: List<LayoutNode>, figmaNodes: List<LayoutNode>): Int {
+        val composeContainer = branchNodes.singleOrNull() as? ContainerNode ?: return 0
+        val figmaContainer = figmaNodes.firstOrNull() as? ContainerNode ?: return 0
+        var score = 0
+        if (figmaContainer.children.isEmpty() == composeContainer.children.isEmpty()) {
+            score += 1
+        }
+        val figmaBg = figmaContainer.style.background.knownValue() as? BackgroundStyle.Solid
+        val composeBg = composeContainer.style.background.knownValue() as? BackgroundStyle.Solid
+        if (figmaBg != null && composeBg != null && composeBg.color.matchesInAnyTheme(figmaBg.color)) {
+            score += 1
+        }
+        return score
     }
 
     companion object {

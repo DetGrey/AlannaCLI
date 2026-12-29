@@ -53,7 +53,8 @@ data class ModifierValues(
     val maxWidth: IrValue<DimensionValue> = IrValue.Absent,
     val widthLocation: SourceLocation? = null,
     val heightLocation: SourceLocation? = null,
-    val paddingLocations: Map<PaddingEdge, List<SourceLocation>> = emptyMap()
+    val paddingLocations: Map<PaddingEdge, List<SourceLocation>> = emptyMap(),
+    val drawnBackdropImages: List<LeafNode> = emptyList()
 ) {
     val hasPadding: Boolean
         get() = !padding.isZero
@@ -76,6 +77,7 @@ data class ModifierValues(
     /** `true` when no modifier sets anything the comparison uses. */
     val isEmpty: Boolean
         get() = padding.isZero && margin.isZero && !hasHorizontalScroll &&
+            drawnBackdropImages.isEmpty() &&
             buildConstraints(keepWeight = true) == SizingConstraints() && buildStyle().isUnset
 
     /**
@@ -130,6 +132,7 @@ data class ModifierValues(
                     (node.margin.knownValue() ?: PaddingValues()) + margin
                 ),
                 scroll = node.scroll ?: if (hasHorizontalScroll) ScrollBehavior() else null,
+                children = if (drawnBackdropImages.isEmpty()) node.children else drawnBackdropImages + node.children,
                 constraints = mergedConstraints,
                 style = mergedStyle,
                 // A modifier that cannot be read may draw on the container, e.g. an image behind it.

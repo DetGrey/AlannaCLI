@@ -1,5 +1,6 @@
 package alanna.diff.engine.scoring
 
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
@@ -712,5 +713,92 @@ class ChoiceBranchSelectorTest {
         }
 
         assertEquals(branches[expectedIndex], selector.selectForSingleNode(design, ChoiceNode(branches)))
+    }
+
+    /**
+     * Verifies that competing lazy list branches without unique static text are disambiguated by
+     * comparing each branch's repeat item template against the Figma list's children.
+     */
+    @Test
+    fun `breaks tie between competing repeat containers using repeat item template similarity`() {
+        val horizontalItem = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(LeafNode(kind = LeafKind.ICON), text(""))
+        )
+        val verticalItem = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(
+                ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text(""))),
+                text("")
+            )
+        )
+        val firstList = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(RepeatNode(nodes = listOf(horizontalItem)))
+        )
+        val secondList = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(RepeatNode(nodes = listOf(verticalItem)))
+        )
+        val figmaList = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(verticalItem, verticalItem)
+        )
+        val choice = ChoiceNode(listOf(ChoiceBranch(listOf(firstList)), ChoiceBranch(listOf(secondList))))
+
+        val selected = selector.selectInContainer(
+            choice = choice,
+            followingCompose = emptyList(),
+            remainingFigma = listOf(figmaList)
+        )
+
+        assertEquals(listOf(secondList), selected.nodes)
+    }
+
+    /**
+     * Verifies that an intentionally empty state branch of a custom control wins against an empty
+     * Figma container even when later siblings hold text, while the populated branch still wins
+     * when the Figma container holds visual content.
+     */
+    @ParameterizedTest(name = "figmaHasIcon={0} -> expectsPopulatedBranch={1}")
+    @CsvSource("false, false", "true, true")
+    fun `selects empty or populated control branch based on front target content and background`(
+        figmaHasIcon: Boolean,
+        expectsPopulatedBranch: Boolean
+    ) {
+        val checkedBg = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF643E69")))
+        val uncheckedBg = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF3A233D")))
+        val populatedBranch = ChoiceBranch(
+            listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.STACK),
+                    style = StyleProperties(background = checkedBg),
+                    children = listOf(LeafNode(kind = LeafKind.ICON))
+                )
+            )
+        )
+        val emptyBranch = ChoiceBranch(
+            listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.STACK),
+                    style = StyleProperties(background = uncheckedBg)
+                )
+            )
+        )
+        val figmaControl = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            style = StyleProperties(background = if (figmaHasIcon) checkedBg else uncheckedBg),
+            children = if (figmaHasIcon) listOf(LeafNode(kind = LeafKind.ICON)) else emptyList()
+        )
+        val trailingLabel = text("Milk")
+
+        val selected = selector.selectInContainer(
+            choice = ChoiceNode(listOf(populatedBranch, emptyBranch)),
+            followingCompose = listOf(trailingLabel),
+            remainingFigma = listOf(figmaControl, trailingLabel)
+        )
+
+        val expected = if (expectsPopulatedBranch) populatedBranch else emptyBranch
+        assertEquals(expected, selected)
     }
 }

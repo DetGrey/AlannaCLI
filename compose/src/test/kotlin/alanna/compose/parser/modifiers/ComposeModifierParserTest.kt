@@ -1,5 +1,7 @@
 package alanna.compose.parser.modifiers
 
+import alanna.compose.parser.ComposeIrTransformer
+import alanna.compose.parser.ExternalComposableResolver
 import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
@@ -13,6 +15,8 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
@@ -29,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -1892,5 +1897,144 @@ class ComposeModifierParserTest {
         }
 
         assertEquals(expectedLine, location?.line)
+    }
+
+    /**
+     * Verifies that a direct `drawBehind { drawImage(...) }` modifier prepends an image leaf with
+     * unknown size behind the container's children without flagging an unreadable modifier.
+     */
+    @Test
+    fun `extracts image leaf from direct drawBehind drawImage modifier`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = assertIs<ContainerNode>(
+            psi.createAndTransform(
+                tempDir,
+                "BackdropScreen.kt",
+                """
+                package test
+                import androidx.compose.foundation.layout.Box
+                import androidx.compose.material3.Text
+                import androidx.compose.runtime.Composable
+                import androidx.compose.ui.Modifier
+                import androidx.compose.ui.draw.drawBehind
+
+                @Composable
+                fun BackdropScreen() {
+                    Box(modifier = Modifier.drawBehind { drawImage(image = bitmap) }) {
+                        Text("Title")
+                    }
+                }
+                """
+            )
+        )
+
+        assertFalse(root.hasUnreadModifier)
+        assertEquals(2, root.children.size)
+        val image = assertIs<LeafNode>(root.children.first())
+        assertEquals(LeafKind.IMAGE, image.kind)
+        assertTrue(image.isFreeDrawing)
+        assertIs<IrValue.Unknown>(image.constraints.horizontal)
+        assertIs<IrValue.Unknown>(image.constraints.vertical)
+    }
+
+    /**
+     * Verifies that an imported project `Modifier` extension returning `drawBehind { drawImage(...) }`
+     * prepends an image leaf behind the container's children without flagging an unreadable modifier.
+     */
+    @Test
+    fun `extracts image leaf from imported project drawBehind modifier extension`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        Files.writeString(tempDir.resolve("settings.gradle.kts"), """include(":feature", ":core")""")
+        val coreDir = Files.createDirectories(tempDir.resolve("core/src/main/kotlin/com/example/core"))
+        Files.writeString(tempDir.resolve("core/build.gradle.kts"), "// core")
+        Files.writeString(
+            coreDir.resolve("Backdrop.kt"),
+            """
+            package com.example.core
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.draw.drawBehind
+
+            @Composable
+            fun Modifier.backdropLayer(resId: Int): Modifier {
+                val bitmap = load(resId)
+                return drawBehind {
+                    drawImage(image = bitmap)
+                }
+            }
+            """.trimIndent()
+        )
+        val featureDir = Files.createDirectories(tempDir.resolve("feature/src/main/kotlin/com/example/feature"))
+        Files.writeString(tempDir.resolve("feature/build.gradle.kts"), "// feature")
+
+        val parsed = psi.createAndParse(
+            featureDir,
+            "DiscoverScreen.kt",
+            """
+            package com.example.feature
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import com.example.core.backdropLayer
+
+            @Composable
+            fun DiscoverScreen() {
+                Box(modifier = Modifier.backdropLayer(1)) {
+                    Text("Bikes")
+                }
+            }
+            """
+        )
+        val transformer = ComposeIrTransformer(externalComposableResolver = ExternalComposableResolver(psi.parser))
+        val root = assertIs<ContainerNode>(
+            transformer.transform(parsed, psi.resolver.resolve(parsed), material3 = TEST_MATERIAL3)
+        )
+
+        assertFalse(root.hasUnreadModifier)
+        assertEquals(2, root.children.size)
+        val image = assertIs<LeafNode>(root.children.first())
+        assertEquals(LeafKind.IMAGE, image.kind)
+        assertEquals(10, image.sourceLocation?.line)
+    }
+
+    /**
+     * Verifies that an unrecognized project `Modifier` extension still marks `hasUnreadModifier`
+     * and does not emit a backdrop image leaf.
+     */
+    @Test
+    fun `keeps hasUnreadModifier for unrecognized project modifier extension`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = assertIs<ContainerNode>(
+            psi.createAndTransform(
+                tempDir,
+                "CustomModifierScreen.kt",
+                """
+                package test
+                import androidx.compose.foundation.layout.Box
+                import androidx.compose.material3.Text
+                import androidx.compose.runtime.Composable
+                import androidx.compose.ui.Modifier
+
+                fun Modifier.unknownEffect(): Modifier = this
+
+                @Composable
+                fun CustomModifierScreen() {
+                    Box(modifier = Modifier.unknownEffect()) {
+                        Text("Title")
+                    }
+                }
+                """
+            )
+        )
+
+        assertTrue(root.hasUnreadModifier)
+        assertEquals(1, root.children.size)
     }
 }

@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `ChoiceBranchSelector` now disambiguates tied branches using `RepeatNode` item-template similarity and single-container state fit (emptiness and matching background color), and scopes the contentless-skeleton penalty in sequential containers to the leading Figma nodes the branch occupies.
+- `TopologyRule` now skips primary and counter alignment checks when both Figma and Compose containers have no children, eliminating false alignment mismatches on empty containers.
+- `ExternalComposableResolver` now resolves explicitly imported top-level `Modifier` extensions across Gradle modules, and `ComposeModifierParser` extracts `drawImage(...)` calls inside `drawBehind { ... }` (both direct and from resolved project `Modifier` extensions) as `isFreeDrawing = true` backdrop `LeafKind.IMAGE` leaves without flagging `hasUnreadModifier`.
 - Floating action buttons (and unstyled FAB columns/rows) placed inside a nested `Scaffold` alongside root overlays are now hoisted to screen root as overlays so they pair directly with root overlay FABs in Figma without competing with flow siblings.
 - `BottomSheetScaffold` nested directly inside `Scaffold` is now flattened into the enclosing `Scaffold` in standard slot order (`topBar`, flow content, `bottomBar`, `floatingActionButton`, overlays) so the top bar and screen body align directly with Figma.
 - `TopAppBar` with `actions` and two-row `MediumTopAppBar`/`LargeTopAppBar` now mark Material 3-managed primary alignment as unknown instead of `START`, eliminating false `ALIGNMENT_PRIMARY_MISMATCH` findings across both Design Kit and local design system screens.

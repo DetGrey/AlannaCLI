@@ -194,6 +194,8 @@ class TopologyRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
+        if (figma.children.isEmpty() && compose.children.isEmpty()) return
+
         val figmaDir = figma.direction.knownValue()
         val composeDir = compose.direction.knownValue()
         val isHorizontalStackPair =

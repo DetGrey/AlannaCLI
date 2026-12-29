@@ -3,14 +3,22 @@ package alanna.compose.parser.modifiers
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.modifiers.ModifierExpressionFinder.LAYOUT_NEUTRAL_MODIFIERS
 import alanna.compose.parser.values.PsiExpressionUtils
+import alanna.core.ir.IrValue
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
+import alanna.core.ir.SizingConstraints
+import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtPsiUtil
+import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtThisExpression
 
 /**
@@ -294,7 +302,10 @@ internal object ModifierExpressionFinder {
                 if (name == "then") {
                     val other = PsiExpressionUtils.findArgumentExpression(call, "other", 0) ?: return true
                     if (hasUnreadableModifier(other, locals, visited, context)) return true
-                } else if (name !in KNOWN_MODIFIER_METHODS && !isNeutralProjectExtension(call, name, context)) {
+                } else if (name !in KNOWN_MODIFIER_METHODS &&
+                    !isNeutralProjectExtension(call, name, context) &&
+                    resolveDrawBehindCall(call, name, context) == null
+                ) {
                     return true
                 }
                 return hasUnreadableModifier(unwrapped.receiverExpression, locals, visited, context)
@@ -310,30 +321,107 @@ internal object ModifierExpressionFinder {
 
     /** Checks whether a project extension returns its receiver with a known Compose interaction modifier. */
     private fun isNeutralProjectExtension(call: KtCallExpression, name: String?, context: TransformContext?): Boolean {
-        if (name == null || context == null) return false
-        val caller = context.parsedFile ?: return false
-        if (call.containingKtFile !== caller.ktFile) return false
-        val extension = context.externalLookupSession?.resolveModifierExtension(name, caller) ?: return false
-        val file = extension.containingKtFile
-        val receiver = extension.receiverTypeReference?.text
-        if (receiver != "androidx.compose.ui.Modifier" &&
-            (receiver != "Modifier" || file.importDirectives.none { it.importedFqName?.asString() == "androidx.compose.ui.Modifier" })
-        ) return false
+        val extension = resolveVerifiedModifierExtension(call, name, context) ?: return false
         val body = extension.bodyExpression ?: return false
-        val operation = when (body) {
-            is KtCallExpression -> body
-            is KtDotQualifiedExpression if body.receiverExpression is KtThisExpression ->
-                body.selectorExpression as? KtCallExpression
-            else -> null
-        } ?: return false
+        val operation = unwrapReceiverCall(body) ?: return false
         val operationName = PsiExpressionUtils.extractIdentifierName(operation) ?: return false
         if (operationName !in LAYOUT_NEUTRAL_MODIFIERS) return false
-        return file.importDirectives.any { directive ->
-            val imported = directive.importedFqName ?: return@any false
-            directive.aliasName == null && imported.shortName().asString() == operationName &&
-                imported.asString().startsWith("androidx.compose.")
+        return hasComposeImport(extension.containingKtFile, operationName, "androidx.compose.")
+    }
+
+    /**
+     * Extracts image leaves for every `drawImage(...)` call inside a direct `drawBehind { ... }`
+     * modifier or a resolved project `Modifier` extension that returns `drawBehind { ... }`.
+     */
+    internal fun extractDrawnBackdropImages(
+        call: KtCallExpression,
+        name: String,
+        context: TransformContext?
+    ): List<LeafNode> {
+        val drawBehindCall = resolveDrawBehindCall(call, name, context) ?: return emptyList()
+        val lambdaBody = PsiExpressionUtils.findLambda(drawBehindCall, "onDraw")?.bodyExpression ?: return emptyList()
+        val drawImageCount = PsiTreeUtil.findChildrenOfType(lambdaBody, KtCallExpression::class.java)
+            .count { PsiExpressionUtils.extractIdentifierName(it) == "drawImage" }
+        if (drawImageCount == 0) return emptyList()
+        val location = context?.locateInFile(call)
+        val unknownSize = IrValue.Unknown(DRAW_BEHIND_SIZE_REASON)
+        return List(drawImageCount) {
+            LeafNode(
+                kind = LeafKind.IMAGE,
+                sourceLocation = location,
+                constraints = SizingConstraints(horizontal = unknownSize, vertical = unknownSize),
+                isFreeDrawing = true
+            )
         }
     }
+
+    /**
+     * Returns the underlying `drawBehind` call for either a direct `drawBehind` modifier or a
+     * verified project `Modifier` extension that returns a Compose `drawBehind` call.
+     */
+    private fun resolveDrawBehindCall(
+        call: KtCallExpression,
+        name: String?,
+        context: TransformContext?
+    ): KtCallExpression? {
+        if (name == null) return null
+        if (name == DRAW_BEHIND_NAME) return call
+        val extension = resolveVerifiedModifierExtension(call, name, context) ?: return null
+        val returned = findReturnedModifierExpression(extension) ?: return null
+        val returnedCall = unwrapReceiverCall(returned) ?: return null
+        if (PsiExpressionUtils.extractIdentifierName(returnedCall) != DRAW_BEHIND_NAME) return null
+        return if (hasComposeImport(extension.containingKtFile, DRAW_BEHIND_NAME, "androidx.compose.ui.draw")) {
+            returnedCall
+        } else null
+    }
+
+    /** Resolves a project `Modifier` extension declared for [call] and verifies its `Modifier` receiver. */
+    private fun resolveVerifiedModifierExtension(
+        call: KtCallExpression,
+        name: String?,
+        context: TransformContext?
+    ): KtNamedFunction? {
+        if (name == null || context == null) return null
+        val caller = context.parsedFile ?: return null
+        if (call.containingKtFile !== caller.ktFile) return null
+        val extension = context.externalLookupSession?.resolveModifierExtension(name, caller) ?: return null
+        val receiver = extension.receiverTypeReference?.text
+        val isModifierReceiver = receiver == "androidx.compose.ui.Modifier" ||
+            (receiver == "Modifier" && extension.containingKtFile.importDirectives.any {
+                it.importedFqName?.asString() == "androidx.compose.ui.Modifier"
+            })
+        return if (isModifierReceiver) extension else null
+    }
+
+    /**
+     * Extracts the single returned expression of a `Modifier` extension, supporting both expression
+     * bodies (`= drawBehind { ... }`) and block bodies with one `return` statement.
+     */
+    private fun findReturnedModifierExpression(extension: KtNamedFunction): KtExpression? {
+        val block = extension.bodyBlockExpression ?: return extension.bodyExpression
+        val returns = PsiTreeUtil.findChildrenOfType(block, KtReturnExpression::class.java)
+            .filter { it.getLabelName() == null }
+        return returns.singleOrNull()?.returnedExpression
+    }
+
+    private fun unwrapReceiverCall(expr: KtExpression): KtCallExpression? = when (expr) {
+        is KtCallExpression -> expr
+        is KtDotQualifiedExpression if (expr.receiverExpression is KtThisExpression ||
+                expr.receiverExpression.text == "Modifier") -> expr.selectorExpression as? KtCallExpression
+        else -> null
+    }
+
+    private fun hasComposeImport(file: KtFile, symbolName: String, packagePrefix: String): Boolean =
+        file.importDirectives.any { directive ->
+            val importPath = directive.importPath ?: return@any false
+            val fqName = importPath.fqName.asString()
+            if (!fqName.startsWith(packagePrefix)) return@any false
+            if (importPath.isAllUnder) true
+            else directive.aliasName == null && importPath.fqName.shortName().asString() == symbolName
+        }
+
+    private const val DRAW_BEHIND_NAME: String = "drawBehind"
+    private const val DRAW_BEHIND_SIZE_REASON: String = "Size is computed inside drawBehind"
 
     /**
      * Checks whether a function parameter serves as an incoming Jetpack Compose modifier receiver.

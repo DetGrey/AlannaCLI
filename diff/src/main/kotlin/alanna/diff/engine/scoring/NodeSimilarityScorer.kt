@@ -112,7 +112,11 @@ object NodeSimilarityScorer {
                 if (evidence.hasSemanticMatch || sized >= MIN_UNORDERED_LEAF_OR_TEXT_SCORE) sized else 0
             }
             is LeafNode if figma is LeafNode -> {
-                if (evidence.hasSemanticMatch || score >= MIN_UNORDERED_LEAF_OR_TEXT_SCORE) score else 0
+                when {
+                    evidence.hasSemanticMatch || score >= MIN_UNORDERED_LEAF_OR_TEXT_SCORE -> score
+                    compose.isFreeDrawing -> SCORE_CANVAS_GRAPHIC_MATCH
+                    else -> 0
+                }
             }
             else -> 0
         }

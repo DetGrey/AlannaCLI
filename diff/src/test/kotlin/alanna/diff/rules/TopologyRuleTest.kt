@@ -316,14 +316,16 @@ class TopologyRuleTest {
             alignment = Alignment(
                 primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN),
                 counter = IrValue.Known(CounterAlignment.CENTER)
-            )
+            ),
+            children = listOf(text("A"), text("B"))
         )
         val compose = composeContainer(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             alignment = Alignment(
                 primary = IrValue.Known(PrimaryAlignment.START),
                 counter = IrValue.Known(CounterAlignment.END)
-            )
+            ),
+            children = listOf(text("A"), text("B"))
         )
 
         val diagnostics = rule.evaluate(figma, compose, defaultContext)
@@ -338,6 +340,30 @@ class TopologyRuleTest {
         assertEquals(DiagnosticSeverity.ERROR, diagnostics[1].severity)
         assertEquals("CENTER", diagnostics[1].expected)
         assertEquals("END", diagnostics[1].actual)
+    }
+
+    /**
+     * Verifies that alignment is skipped when both Figma and Compose containers have no children,
+     * because alignment has no visual effect on an empty container.
+     */
+    @Test
+    fun `skips alignment checks when both containers have no children`() {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            alignment = Alignment(
+                primary = IrValue.Known(PrimaryAlignment.CENTER),
+                counter = IrValue.Known(CounterAlignment.CENTER)
+            )
+        )
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            alignment = Alignment(
+                primary = IrValue.Known(PrimaryAlignment.START),
+                counter = IrValue.Known(CounterAlignment.START)
+            )
+        )
+
+        assertTrue(rule.evaluate(figma, compose, defaultContext).isEmpty())
     }
 
     /**
@@ -536,7 +562,8 @@ class TopologyRuleTest {
                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                     alignment = Alignment(counter = IrValue.Known(CounterAlignment.CENTER)),
                     id = "1:2",
-                    name = "ActionRow"
+                    name = "ActionRow",
+                    children = listOf(text("Go"))
                 )
             )
         )
@@ -549,7 +576,8 @@ class TopologyRuleTest {
                     direction = IrValue.Known(LayoutDirection.HORIZONTAL),
                     alignment = Alignment(counter = IrValue.Known(CounterAlignment.START)),
                     name = "Row",
-                    line = 14
+                    line = 14,
+                    children = listOf(text("Go"))
                 )
             )
         )

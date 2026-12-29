@@ -17,6 +17,7 @@ import alanna.core.ir.GradientOrientation
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingRule
@@ -87,6 +88,7 @@ private class ModifierAccumulator {
     val paddingLocations = mutableMapOf<PaddingEdge, List<SourceLocation>>()
     var hasHorizontalScroll = false
     var matchHeightConstraintsFirst = false
+    val drawnBackdropImages = mutableListOf<LeafNode>()
 }
 
 /** Reads one modifier call into the values collected for its chain. */
@@ -170,7 +172,8 @@ object ComposeModifierParser {
             widthLocation = state.width.location,
             heightLocation = state.height.location,
             paddingLocations = paddingLocations,
-            unreadableChain = unreadable
+            unreadableChain = unreadable,
+            drawnBackdropImages = state.drawnBackdropImages
         )
     }
 
@@ -182,7 +185,13 @@ object ComposeModifierParser {
         val state = ModifierAccumulator()
         for (call in calls) {
             val name = PsiExpressionUtils.extractIdentifierName(call) ?: continue
-            val reader = MODIFIER_READERS[name] ?: continue
+            val reader = MODIFIER_READERS[name]
+            if (reader == null) {
+                state.drawnBackdropImages.addAll(
+                    ModifierExpressionFinder.extractDrawnBackdropImages(call, name, source.context)
+                )
+                continue
+            }
             state.currentLocation = source.context?.locateInFile(call)
             if (name in PAINT_MODIFIERS) state.hasPaint = true
             val before = state.axes.map { it.sizing }

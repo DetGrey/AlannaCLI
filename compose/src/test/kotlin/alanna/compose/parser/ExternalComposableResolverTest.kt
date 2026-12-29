@@ -744,4 +744,49 @@ class ExternalComposableResolverTest {
         assertEquals("GroceryPill", resolved.function.name)
         assertEquals(componentsFile.toAbsolutePath().normalize(), resolved.parsedFile.filePath)
     }
+
+    /**
+     * Verifies that an explicitly imported top-level `Modifier` extension is resolved across
+     * sibling Gradle modules.
+     */
+    @Test
+    fun `resolves explicitly imported modifier extension across modules`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        Files.writeString(tempDir.resolve("settings.gradle.kts"), """include(":feature:home", ":core")""")
+        Files.createDirectories(tempDir.resolve("feature/home/src/main/kotlin/com/example/home"))
+        Files.writeString(tempDir.resolve("feature/home/build.gradle.kts"), "// feature")
+
+        val coreDir = Files.createDirectories(tempDir.resolve("core/src/main/kotlin/com/example/core"))
+        Files.writeString(tempDir.resolve("core/build.gradle.kts"), "// core")
+        Files.writeString(
+            coreDir.resolve("Backdrop.kt"),
+            """
+            package com.example.core
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.draw.drawBehind
+
+            fun Modifier.backdropArt(): Modifier = drawBehind { }
+            """.trimIndent()
+        )
+        val screenFile = tempDir.resolve("feature/home/src/main/kotlin/com/example/home/HomeScreen.kt")
+        Files.writeString(
+            screenFile,
+            """
+            package com.example.home
+            import androidx.compose.ui.Modifier
+            import com.example.core.backdropArt
+
+            fun HomeScreen() {}
+            """.trimIndent()
+        )
+
+        val parsedScreen = psi.parser.parseFile(screenFile)
+        val session = ExternalComposableResolver(psi.parser).openSession(projectRoot = null)
+        val resolved = session.resolveModifierExtension("backdropArt", parsedScreen)
+
+        assertNotNull(resolved)
+        assertEquals("backdropArt", resolved.name)
+    }
 }

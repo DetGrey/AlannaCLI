@@ -239,6 +239,7 @@ class StandardContainerHandler : ComposableCallHandler {
             modifiers.hasPadding ||
             modifiers.offset != IrValue.Absent ||
             modifiers.aspectRatio != IrValue.Absent ||
+            modifiers.drawnBackdropImages.isNotEmpty() ||
             modifiers.unreadableChain != null
 
     /**

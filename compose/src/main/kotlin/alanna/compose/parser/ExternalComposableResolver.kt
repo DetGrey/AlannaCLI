@@ -235,19 +235,30 @@ class ExternalComposableLookupSession(
             .take(2).toList().singleOrNull()
     }
 
-    /** Resolves a unique top-level Modifier extension in the caller's package. */
+    /** Resolves a unique top-level Modifier extension in the caller's package or via explicit import. */
     internal fun resolveModifierExtension(name: String, callingFile: ParsedKotlinFile): KtNamedFunction? {
         val caller = callingFile.filePath.toAbsolutePath().normalize()
         val key = caller to name
         if (modifierExtensions.containsKey(key)) return modifierExtensions[key]
-        val resolved = findModifierExtension(name, caller, callingFile.ktFile)
+        val resolved = findModifierExtension(name, callingFile, caller)
         modifierExtensions[key] = resolved
         return resolved
     }
 
-    /** Searches the calling file and its direct Kotlin siblings without guessing between overloads. */
-    private fun findModifierExtension(name: String, caller: Path, file: KtFile): KtNamedFunction? {
-        if (findExplicitImport(file, name) != null) return null
+    /**
+     * Searches for a unique top-level Modifier extension named [name], following an explicit project
+     * import across source roots when present, or checking the calling file and its package siblings.
+     */
+    private fun findModifierExtension(
+        name: String,
+        callingFile: ParsedKotlinFile,
+        caller: Path
+    ): KtNamedFunction? {
+        val file = callingFile.ktFile
+        val explicitImport = findExplicitImport(file, name)
+        if (explicitImport != null) {
+            return findImportedModifierExtension(explicitImport, callingFile)
+        }
         val directory = caller.parent ?: return null
         val candidates = readKotlinDirectoryFiles(directory).asSequence()
             .filter { it.path != caller && it.lines.any { line -> line.contains(name) } }
@@ -259,6 +270,34 @@ class ExternalComposableLookupSession(
                     (candidate === file || !isPrivateDeclaration(function))
             }
         }.take(2).toList().singleOrNull()
+    }
+
+    /**
+     * Resolves an explicitly imported top-level Modifier extension across the project's source roots
+     * without guessing between overloads.
+     */
+    private fun findImportedModifierExtension(
+        explicitImport: KtImportDirective,
+        callingFile: ParsedKotlinFile
+    ): KtNamedFunction? {
+        val importPath = explicitImport.importPath ?: return null
+        val fqName = importPath.fqName.asString()
+        if (ExternalComposableResolver.isIgnoredImportPrefix(fqName)) return null
+        val symbolName = importPath.fqName.shortName().asString()
+        val packageName = importPath.fqName.parent().asString()
+        val packageDirs = findExistingPackageDirs(resolveSourceRoots(callingFile), packageName)
+        return packageDirs.asSequence()
+            .flatMap { dir -> readKotlinDirectoryFiles(dir).asSequence() }
+            .filter { entry -> entry.lines.any { line -> line.contains(symbolName) } }
+            .mapNotNull { parseDeclaringFile(it.path, "fun", symbolName)?.ktFile }
+            .filter { it.packageFqName.asString() == packageName }
+            .flatMap { candidate ->
+                candidate.declarations.asSequence().filterIsInstance<KtNamedFunction>().filter { function ->
+                    function.name == symbolName && function.receiverTypeReference != null &&
+                        !isPrivateDeclaration(function)
+                }
+            }
+            .take(2).toList().singleOrNull()
     }
 
     /**
