@@ -16,6 +16,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -25,8 +26,8 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * `AssistChip`, `FilterChip`, `InputChip`, and `SuggestionChip`.
  *
  * Maps chips into canonical [ContainerNode] instances with [LayoutDirection.HORIZONTAL] and centered alignment,
- * extracting leading/trailing icons, label typography, default 8dp corner radius, and the default
- * border of the project's Material 3 version (1dp `outlineVariant`, or `outline` in 1.3, none while selected).
+ * extracting leading/trailing icons, label typography, default 32dp minimum height, default 8dp corner radius,
+ * and the default border of the project's Material 3 version (1dp `outlineVariant`, or `outline` in 1.3, none while selected).
  */
 class ChipHandler : ComposableCallHandler {
 
@@ -65,6 +66,9 @@ class ChipHandler : ComposableCallHandler {
                 ),
                 padding = chipPadding,
                 children = children,
+                constraints = SizingConstraints(
+                    minHeight = IrValue.Known(DimensionValue.Literal(context.material3.chip.minHeightDp))
+                ),
                 sourceLocation = location,
                 style = style,
                 name = calleeName

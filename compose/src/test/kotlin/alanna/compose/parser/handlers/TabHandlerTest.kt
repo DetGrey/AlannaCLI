@@ -143,4 +143,23 @@ class TabHandlerTest {
         assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(48f)), tab.constraints.minHeight)
         assertEquals(2, tab.children.size)
     }
+
+    /**
+     * Verifies that fixed and scrollable tab rows carry Material 3's default 48dp minimum height.
+     */
+    @ParameterizedTest(name = "{0} sets 48dp minHeight")
+    @org.junit.jupiter.params.provider.ValueSource(strings = ["PrimaryTabRow", "PrimaryScrollableTabRow"])
+    fun `sets default 48dp minimum height on tab rows`(
+        calleeName: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val row = transform(psi, tempDir, """
+            $calleeName(selectedTabIndex = 0) {
+                Tab(selected = true, onClick = {}, text = { Text("All") })
+            }
+        """)
+
+        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(48f)), row.constraints.minHeight)
+    }
 }

@@ -254,6 +254,24 @@ class ChipHandlerTest {
         assertEquals(IrValue.Absent, chip.style.border)
     }
 
+    /**
+     * Verifies that chips carry Material 3's default 32dp minimum height.
+     */
+    @ParameterizedTest(name = "{0} sets 32dp minHeight")
+    @ValueSource(
+        strings = [
+            "AssistChip(onClick = {}, label = { Text(\"Pick dates\") })",
+            "FilterChip(selected = false, onClick = {}, label = { Text(\"Flights\") })",
+            "InputChip(selected = false, onClick = {}, label = { Text(\"Tag\") })",
+            "SuggestionChip(onClick = {}, label = { Text(\"Hotel\") })"
+        ]
+    )
+    fun `sets default 32dp minimum height on chips`(code: String, psi: PsiTestEnvironment) {
+        val chip = handleChip(psi, code)
+
+        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(32f)), chip.constraints.minHeight)
+    }
+
     companion object {
         private val UNSELECTED_CHIPS = listOf(
             "AssistChip(onClick = {}, label = { Text(\"Chip\") })",

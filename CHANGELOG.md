@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `SIZING_HORIZONTAL_MISMATCH` is no longer given when an undecorated `START`-aligned `Column`, a `Column`/`Box` with a nested full-width descendant, or an undecorated `Row` with a mandatory `weight(..., fill = true)` child inside a vertical or stacked parent hugs its content against a filling design frame. Decorated, centered, end-aligned, or `SPACE_BETWEEN` containers are still reported.
+- A fixed design width is now compared against a partial Compose fill (`Modifier.fillMaxWidth(fraction)`) using the parent's available width (`availableDp * fraction`), reporting the computed dp when they differ.
+- An unsized Compose vector icon whose intrinsic drawable width exceeds its parent's available width is now clamped proportionally to the parent's available width instead of comparing the raw intrinsic size. Icons with an explicit size modifier are still compared as written.
+- Material 3 chips (`AssistChip`, `FilterChip`, `InputChip`, `SuggestionChip`, and their elevated variants) now carry their default 32dp minimum height, and fixed/scrollable tab rows carry their default 48dp minimum height, eliminating false `SIZING_VERTICAL_MISMATCH` findings against fixed 32dp/48dp design frames while still reporting mismatched heights.
 - An internal error in Alanna now has its own message, e.g. `Internal error in Alanna while reading the Compose code (NullPointerException)`. Before, it looked like an error in the user's code or design.
 - Code or a design that is nested too deeply for Alanna to read now stops with exit code `2` and a message. Before, it ended with a Java error and exit code `1`.
 - An internal error during the comparison now stops with exit code `2`. Before, it gave exit code `1`, which means that differences were found.

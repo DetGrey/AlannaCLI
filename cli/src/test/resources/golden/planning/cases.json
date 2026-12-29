@@ -106,21 +106,10 @@
     "exitCode": 1,
     "report": {
       "status": "fail",
-      "errors": 2,
+      "errors": 1,
       "warnings": 0,
       "notCompared": 63,
       "diagnostics": [
-        {
-          "rule": "SIZING_HORIZONTAL_MISMATCH",
-          "severity": "ERROR",
-          "file": "app/src/main/java/com/example/lifetogether/ui/feature/groceryList/components/GroceryPlanning.kt",
-          "line": 81,
-          "col": 21,
-          "expected": "FILL",
-          "actual": "HUG",
-          "figmaId": "1:236",
-          "figmaName": "Category 1: Fruits & Vegetables"
-        },
         {
           "rule": "SIZING_HORIZONTAL_MISMATCH",
           "severity": "ERROR",

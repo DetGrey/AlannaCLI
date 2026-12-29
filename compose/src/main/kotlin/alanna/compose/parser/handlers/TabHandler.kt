@@ -142,7 +142,8 @@ class TabHandler : ComposableCallHandler {
     /**
      * Reads a fixed or scrollable Material 3 tab row (`tabs = { ... }`). Fixed rows split the
      * parent's width equally across tabs; scrollable rows preserve natural tab widths and apply
-     * `edgePadding` (defaulting to Material 3's 52dp start/end inset).
+     * `edgePadding` (defaulting to Material 3's 52dp start/end inset). Both carry Material 3's
+     * default 48dp minimum tab height.
      */
     private fun parseTabRow(
         calleeName: String,
@@ -156,6 +157,7 @@ class TabHandler : ComposableCallHandler {
             ?: HandlerExtractionUtils.extractSlot(call, "tabs", context)
         val children = if (scrollable) tabs else tabs.map(HandlerExtractionUtils::fillFreeWidth)
         val padding = if (scrollable) extractScrollableEdgePadding(call, context) else IrValue.Known(PaddingValues())
+        val tabDefaults = context.material3.tab
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             padding = padding,
@@ -163,7 +165,8 @@ class TabHandler : ComposableCallHandler {
             children = children,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
-                vertical = IrValue.Known(SizingRule.HUG)
+                vertical = IrValue.Known(SizingRule.HUG),
+                minHeight = IrValue.Known(DimensionValue.Literal(tabDefaults.singleSlotMinHeightDp))
             ),
             sourceLocation = location,
             name = calleeName,
