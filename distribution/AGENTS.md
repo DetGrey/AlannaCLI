@@ -31,4 +31,4 @@ Run it from the repository root:
 
 - `0`: no errors (warnings may be present)
 - `1`: validation errors found
-- `2`: the tool could not run (invalid arguments, unreadable file, Java not found)
+- `2`: the tool could not run (invalid arguments, unreadable file, Java not found). A message that starts with `Internal error in Alanna` is an error in the tool, so do not change the code because of it. Add `--verbose` to see where it happened

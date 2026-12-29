@@ -25,9 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SIZING_HORIZONTAL_MISMATCH` and `SIZING_VERTICAL_MISMATCH` are now given when the code fills only a part of the space the design fills, e.g. `Modifier.fillMaxWidth(0.5f)`. A child that shares a `Row` or `Column` with siblings on that axis, or has a minimum or maximum size, is not reported.
 - Breaking IR change. A container has one optional `scroll` field with `contentInsets` and `insetsLocation`, the line of `contentPadding`. It replaces the stored fields `isScrollable` and `scrollContentInsets`. `isLazyContainer` is no longer stored, but follows from the roles `LAZY_LIST` and `LAZY_GRID`.
 - The IR marks floating action buttons with the container role `FLOATING_ACTION_BUTTON`, and leaves drawn by the code itself, such as `Canvas`, with `isFreeDrawing`. Both appear in the IR dump. The comparison uses them instead of Compose function names.
+- `alanna check --verbose` shows the stack trace of an internal error in Alanna. The terminal prints it on stderr, and `--json` adds it to the error object as `stackTrace`.
 
 ### Fixed
 
+- An internal error in Alanna now has its own message, e.g. `Internal error in Alanna while reading the Compose code (NullPointerException)`. Before, it looked like an error in the user's code or design.
+- An internal error during the comparison now stops with exit code `2`. Before, it gave exit code `1`, which means that differences were found.
 - A syntax error in a theme file or in a file with a composable that the screen uses now stops with exit code `2` and names the file and line, as it already did for the screen's own file. Before, the file was skipped without a message, which could give false findings or leave values out of the comparison. Files the screen does not use are still skipped. A theme file that cannot be read also stops the run.
 - `--watch` now also reruns when a broken theme or component file is saved after a first run that failed.
 - The Material 3 default corners of a component are no longer used when its modifier could not be fully read, because a project's own modifier may round it. This could give a false `CORNER_RADIUS_MISMATCH`.

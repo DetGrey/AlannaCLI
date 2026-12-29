@@ -1,9 +1,16 @@
 package alanna.cli.orchestrator
 
 import alanna.cli.profiler.PipelinePhase
+import alanna.compose.parser.ComposeIrTransformer
+import alanna.compose.parser.TransformContext
+import alanna.compose.parser.handlers.ComposableCallHandler
+import alanna.compose.parser.handlers.ComposableHandlerRegistry
+import alanna.compose.psi.PsiEnvironmentManager
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.LayoutNode
+import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.transform.PreDiffWarning
 import alanna.diff.engine.ConformanceDiffEngine
@@ -15,6 +22,7 @@ import alanna.figma.api.FigmaIngestionSource
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.InMemoryFigmaCache
 import alanna.figma.target.FigmaTarget
+import org.jetbrains.kotlin.psi.KtCallExpression
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -23,13 +31,17 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.UncheckedIOException
+import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -403,6 +415,95 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         assertNotNull(failure.location)
         assertEquals(brokenFile.toString(), failure.location.file)
         assertTrue(failure.message.contains("Kotlin syntax error"))
+    }
+
+    /**
+     * Verifies that an exception in the comparison becomes an internal error that keeps the cause.
+     */
+    @Test
+    fun `validate returns InternalError when the comparison fails`(@TempDir tempDir: Path) {
+        val cause = IllegalStateException("boom")
+        val failing = ValidationPipelineOrchestrator(
+            environmentManager = psi.envManager,
+            figmaIngestionService = ingestionService,
+            diffEngine = ConformanceDiffEngine(nodePairEvaluator = { _, _, _ -> throw cause })
+        )
+
+        val failure = assertIs<PipelineFailure.InternalError>(failing.validate(simpleRequest(tempDir, "VERTICAL")))
+
+        assertSame(cause, failure.cause)
+        assertEquals("comparing the code with the design", failure.step)
+    }
+
+    /**
+     * Verifies that an exception while the Compose code is read becomes an internal error.
+     */
+    @Test
+    fun `validate returns InternalError when reading the code fails`(@TempDir tempDir: Path) {
+        val closed = PsiEnvironmentManager().apply { close() }
+        val failing = ValidationPipelineOrchestrator(environmentManager = closed, figmaIngestionService = ingestionService)
+
+        val failure = assertIs<PipelineFailure.InternalError>(failing.validate(simpleRequest(tempDir, "VERTICAL")))
+
+        assertEquals("reading the Compose code", failure.step)
+    }
+
+    /**
+     * Verifies that a folder that cannot be read is reported as a source error, not as an internal one.
+     */
+    @Test
+    fun `validate returns SourceError when a folder cannot be read`(@TempDir tempDir: Path) {
+        val unreadable = object : ComposableCallHandler {
+            override val supportedCallees = setOf("Column")
+            override fun handle(
+                call: KtCallExpression, location: SourceLocation, context: TransformContext
+            ): List<LayoutNode> = throw UncheckedIOException(AccessDeniedException("ui"))
+        }
+        val failing = ValidationPipelineOrchestrator(
+            environmentManager = psi.envManager,
+            composeTransformer = ComposeIrTransformer(ComposableHandlerRegistry(listOf(unreadable))),
+            figmaIngestionService = ingestionService
+        )
+
+        val failure = assertIs<PipelineFailure.SourceError>(failing.validate(simpleRequest(tempDir, "VERTICAL")))
+
+        assertContains(failure.message, "Failed to read a file that the screen uses")
+    }
+
+    /**
+     * Verifies that a design without Auto Layout is still reported as a problem in the design.
+     */
+    @Test
+    fun `validate returns FigmaError for a design without Auto Layout`(@TempDir tempDir: Path) {
+        val failure = assertIs<PipelineFailure.FigmaError>(orchestrator.validate(simpleRequest(tempDir, "NONE")))
+
+        assertContains(failure.message, "do not use AutoLayout")
+    }
+
+    /**
+     * Verifies that a missing design file is still reported as a Figma error.
+     */
+    @Test
+    fun `validate returns FigmaError for a missing design file`(@TempDir tempDir: Path) {
+        val request = simpleRequest(tempDir, "VERTICAL")
+        Files.delete(tempDir.resolve("design.json"))
+
+        assertIs<PipelineFailure.FigmaError>(orchestrator.validate(request))
+    }
+
+    /**
+     * Writes a screen and a design with one text each, and returns a request that compares them.
+     *
+     * @param layoutMode Auto Layout direction of the design frame, or `NONE`.
+     */
+    private fun simpleRequest(directory: Path, layoutMode: String): ValidateRequest {
+        val screen = Files.writeString(directory.resolve("Screen.kt"), "@Composable\nfun Screen() { Column { Text(\"Hi\") } }")
+        val text = """{ "id": "1:3", "name": "Title", "type": "TEXT", "characters": "Hi" }"""
+        val frame = """{ "id": "1:2", "name": "Screen", "type": "FRAME", "layoutMode": "$layoutMode", "children": [$text] }"""
+        val design = Files.writeString(
+            directory.resolve("design.json"), """{ "name": "Doc", "nodes": { "1:2": { "document": $frame } } }"""
+        )
+        return ValidateRequest(sourcePath = screen, target = FigmaTarget.LocalFile(design, nodeId = "1:2"))
     }
 
     /**

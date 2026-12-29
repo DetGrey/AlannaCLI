@@ -43,8 +43,11 @@ import alanna.figma.api.FigmaRestClient
 import alanna.figma.target.FigmaTarget
 import alanna.figma.transform.FigmaDesignHintsCollector
 import alanna.figma.transform.FigmaIrTransformer
+import alanna.figma.transform.InvalidRootNodeException
+import alanna.figma.transform.MissingAutoLayoutException
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
+import java.io.UncheckedIOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
@@ -131,12 +134,12 @@ open class ValidationPipelineOrchestrator(
                 matchHints = LayoutMatchHints(figmaResult.designHints, composeResult.composeHints, figmaResult.designBounds)
             )
         )
-        val report = measurePhase(profiler, PipelinePhase.DIFFING) {
-            diffEngine.check(
-                figmaTree = figmaResult.ir,
-                composeTree = composeResult.ir,
-                context = context
-            )
+        val report = try {
+            measurePhase(profiler, PipelinePhase.DIFFING) {
+                diffEngine.check(figmaTree = figmaResult.ir, composeTree = composeResult.ir, context = context)
+            }
+        } catch (e: Exception) {
+            return PipelineFailure.InternalError("comparing the code with the design", e, watchedSourceFiles)
         }
 
         return ValidationResult.Success(
@@ -152,11 +155,12 @@ open class ValidationPipelineOrchestrator(
     }
 
     /**
-     * Adds the Kotlin files read so far to a source error, so `--watch` also follows a broken file
-     * that is not the screen itself, e.g. `Shape.kt`.
+     * Adds the Kotlin files read so far to an error from reading the Compose code, so `--watch` also
+     * follows a broken file that is not the screen itself, e.g. `Shape.kt`.
      */
     private fun withWatchedFiles(error: PipelineFailure): PipelineFailure = when (error) {
         is PipelineFailure.SourceError -> error.copy(watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles())
+        is PipelineFailure.InternalError -> error.copy(watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles())
         else -> error
     }
 
@@ -273,12 +277,15 @@ open class ValidationPipelineOrchestrator(
 
     /**
      * Builds the error for an extraction that stopped, e.g. at a syntax error in a theme file or in a
-     * file with a composable that the screen uses.
+     * file with a composable that the screen uses. An exception that is not about the user's files is
+     * an internal error.
      */
-    private fun extractionError(error: Exception): PipelineFailure.SourceError = when (error) {
+    private fun extractionError(error: Exception): PipelineFailure = when (error) {
         is KotlinSyntaxException -> syntaxError(error)
-        is IOException -> PipelineFailure.SourceError("Failed to read a file that the screen uses: ${error.message}")
-        else -> PipelineFailure.SourceError("Failed to transform Compose AST to IR: ${error.message}")
+        // Java wraps a folder that cannot be read while its files are listed in UncheckedIOException.
+        is IOException, is UncheckedIOException ->
+            PipelineFailure.SourceError("Failed to read a file that the screen uses: ${error.message}")
+        else -> PipelineFailure.InternalError(READING_COMPOSE, error)
     }
 
     /**
@@ -310,7 +317,8 @@ open class ValidationPipelineOrchestrator(
     }
 
     /**
-     * Parses a Kotlin source file via [kotlinFileParser] and maps syntax or I/O errors to [PipelineFailure.SourceError].
+     * Parses a Kotlin source file via [kotlinFileParser] and maps syntax or I/O errors to
+     * [PipelineFailure.SourceError], and other exceptions to [PipelineFailure.InternalError].
      *
      * @param sourcePath Filesystem path to the Kotlin source file.
      * @return [StepResult.Success] wrapping [ParsedKotlinFile], or [StepResult.Failure] on parse failure.
@@ -320,13 +328,17 @@ open class ValidationPipelineOrchestrator(
             StepResult.Success(kotlinFileParser.parseFile(sourcePath))
         } catch (e: KotlinSyntaxException) {
             StepResult.Failure(syntaxError(e))
+        } catch (e: IOException) {
+            StepResult.Failure(unreadableSource(sourcePath, e))
+        } catch (e: IllegalArgumentException) {
+            // KotlinFileParser reports a file that is not a `.kt` file with IllegalArgumentException.
+            StepResult.Failure(unreadableSource(sourcePath, e))
         } catch (e: Exception) {
-            StepResult.Failure(
-                PipelineFailure.SourceError(
-                    message = "Failed to parse Kotlin source file '$sourcePath': ${e.message}"
-                )
-            )
+            StepResult.Failure(PipelineFailure.InternalError(READING_COMPOSE, e))
         }
+
+    private fun unreadableSource(sourcePath: Path, error: Exception): PipelineFailure.SourceError =
+        PipelineFailure.SourceError("Failed to parse Kotlin source file '$sourcePath': ${error.message}")
 
     /**
      * Builds the error for a Kotlin file with syntax errors. It names the file and lists every error.
@@ -361,11 +373,7 @@ open class ValidationPipelineOrchestrator(
                 )
             )
         } catch (e: Exception) {
-            StepResult.Failure(
-                PipelineFailure.SourceError(
-                    message = "Unexpected error resolving Composable: ${e.message}"
-                )
-            )
+            StepResult.Failure(PipelineFailure.InternalError("choosing the composable", e))
         }
 
     /**
@@ -470,12 +478,10 @@ open class ValidationPipelineOrchestrator(
             return IrResult.Failure(PipelineFailure.FigmaError.fromApiError(e))
         } catch (e: IllegalArgumentException) {
             return IrResult.Failure(PipelineFailure.FigmaError.fromUnreadableResponse(e))
+        } catch (e: IOException) {
+            return IrResult.Failure(PipelineFailure.FigmaError("Failed to ingest Figma design '$target': ${e.message}"))
         } catch (e: Exception) {
-            return IrResult.Failure(
-                PipelineFailure.FigmaError(
-                    message = "Failed to ingest Figma design '$target': ${e.message}"
-                )
-            )
+            return IrResult.Failure(PipelineFailure.InternalError(READING_DESIGN, e))
         }
         profiler?.recordFigmaIngestion(ingestion.metrics)
 
@@ -492,12 +498,18 @@ open class ValidationPipelineOrchestrator(
             }
             result
         } catch (e: Exception) {
-            IrResult.Failure(
-                PipelineFailure.FigmaError(
-                    message = "Failed to transform Figma AST to canonical IR: ${e.message}"
-                )
-            )
+            IrResult.Failure(designError(e))
         }
+    }
+
+    /**
+     * Builds the error for a design that could not be converted. A design without Auto Layout and a
+     * frame type that cannot be compared are problems in the design, and all other errors are internal.
+     */
+    private fun designError(error: Exception): PipelineFailure = when (error) {
+        is MissingAutoLayoutException, is InvalidRootNodeException ->
+            PipelineFailure.FigmaError("Failed to transform Figma AST to canonical IR: ${error.message}")
+        else -> PipelineFailure.InternalError(READING_DESIGN, error)
     }
 
     /**
@@ -620,6 +632,10 @@ open class ValidationPipelineOrchestrator(
     }
 
     companion object {
+        // What Alanna was doing, as written in the message of an internal error.
+        private const val READING_COMPOSE = "reading the Compose code"
+        private const val READING_DESIGN = "reading the Figma design"
+
         /**
          * Creates the default [ConformanceDiffEngine] configured with all four canonical validation
          * rules (`TopologyRule`, `SpacingToleranceRule`, `SizingConstraintRule`, `StyleTokenRule`).

@@ -163,7 +163,8 @@ class CheckCommand(
 
     val verboseOption by option(
         "-v", "--verbose",
-        help = "Include default zero metrics in IR dumps, list values that were not compared, and pretty-print JSON diagnostics"
+        help = "Include default zero metrics in IR dumps, list values that were not compared, " +
+            "pretty-print JSON diagnostics, and show where an internal error happened"
     ).flag(default = false)
 
     val profileOption by option(
@@ -274,7 +275,8 @@ class CheckCommand(
             baseDir = baseDir,
             ansiEnabled = ansiEnabled && !noColorOption,
             prettyPrintJson = verboseOption,
-            listNotCompared = verboseOption
+            listNotCompared = verboseOption,
+            showStackTrace = verboseOption
         )
         watchOrchestratorFactory().use { orchestrator ->
             val customStarter = watchRunnerStarter
@@ -449,15 +451,6 @@ class CheckCommand(
     )
 
     /**
-     * JSON shape of a status line, such as a pipeline error, printed with `--json`.
-     */
-    @Serializable
-    private data class JsonStatusOutput(
-        val status: String,
-        val message: String
-    )
-
-    /**
      * Prints the diagnostics or the pipeline error in [reportFormat] and ends with the matching exit code.
      */
     private fun handleValidationResult(result: ValidationResult, reportFormat: ReportFormat) {
@@ -533,9 +526,10 @@ class CheckCommand(
         when (reportFormat) {
             ReportFormat.JSON -> {
                 val activeSerializer = if (verboseOption) VERBOSE_JSON else JSON
-                echo(activeSerializer.encodeToString(JsonStatusOutput("error", failure.message)), err = true)
+                val status = JsonStatusOutput("error", failure.message, failure.stackTrace(verboseOption))
+                echo(activeSerializer.encodeToString(status), err = true)
             }
-            ReportFormat.TERMINAL -> echo(failure.formatForTerminal(baseDir), err = true)
+            ReportFormat.TERMINAL -> echo(failure.formatForTerminal(baseDir, verboseOption), err = true)
         }
         throw ProgramResult(EXIT_CODE_FATAL_ERROR)
     }

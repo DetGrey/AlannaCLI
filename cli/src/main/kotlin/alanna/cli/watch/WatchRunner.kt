@@ -1,5 +1,6 @@
 package alanna.cli.watch
 
+import alanna.cli.JsonStatusOutput
 import alanna.cli.orchestrator.PipelineFailure
 import alanna.cli.orchestrator.PipelineOrchestrator
 import alanna.cli.orchestrator.ValidateRequest
@@ -13,7 +14,6 @@ import alanna.diff.report.ReportFormat
 import alanna.diff.report.ReporterConfig
 import alanna.diff.report.ReporterFactory
 import alanna.figma.target.FigmaTarget
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.Closeable
 import java.nio.file.Files
@@ -30,6 +30,7 @@ import java.time.format.DateTimeFormatter
  * @property ansiEnabled Whether ANSI terminal clearing and color codes should be emitted.
  * @property prettyPrintJson Whether JSON diagnostics should be pretty-printed (`-v`/`--verbose`).
  * @property listNotCompared Whether the values that were not compared are listed (`-v`/`--verbose`).
+ * @property showStackTrace Whether an internal error is shown with its stack trace (`-v`/`--verbose`).
  * @property debounceMs Quiet window in milliseconds used to coalesce OS save bursts.
  */
 data class WatchSessionConfig(
@@ -39,6 +40,7 @@ data class WatchSessionConfig(
     val ansiEnabled: Boolean,
     val prettyPrintJson: Boolean,
     val listNotCompared: Boolean = false,
+    val showStackTrace: Boolean = false,
     val debounceMs: Long = EventDebouncer.DEFAULT_DEBOUNCE_MS
 ) {
     init {
@@ -85,15 +87,6 @@ class WatchRunner(
     } else {
         config.request
     }
-
-    /**
-     * JSON shape of a watch status line printed with `--json`.
-     */
-    @Serializable
-    private data class JsonWatchStatus(
-        val status: String,
-        val message: String
-    )
 
     /**
      * Runs the initial validation pass and blocks on [FileSystemWatcher.watchLoop] until [stop] or [close].
@@ -211,20 +204,19 @@ class WatchRunner(
 
     /**
      * Renders a non-crashing pipeline failure notice to `err` for the active output format.
-     * A source error also adds the files read before it to the watch, so saving the broken file,
-     * e.g. `Shape.kt`, starts a new run.
+     * The files read before the failure are added to the watch, so saving a broken file, e.g.
+     * `Shape.kt`, starts a new run.
      *
-     * @param failure Fail-fast source, Figma, or configuration failure returned by the orchestrator.
+     * @param failure Fail-fast source, Figma, configuration or internal failure returned by the orchestrator.
      */
     private fun handleFailure(failure: PipelineFailure) {
-        if (failure is PipelineFailure.SourceError) {
-            watchedSourceFiles = watchedSourceFiles + failure.watchedSourceFiles
-            watcher.updateWatchedFiles(watchedSourceFiles)
-        }
+        watchedSourceFiles = watchedSourceFiles + failure.watchedSourceFiles
+        watcher.updateWatchedFiles(watchedSourceFiles)
         emitStatusMessage(
             status = "error",
-            terminalMessage = failure.formatForTerminal(config.baseDir),
+            terminalMessage = failure.formatForTerminal(config.baseDir, config.showStackTrace),
             jsonMessage = failure.message,
+            stackTrace = failure.stackTrace(config.showStackTrace),
             withBanner = true
         )
     }
@@ -299,12 +291,14 @@ class WatchRunner(
      * @param status Machine-readable JSON status label (e.g. `"error"` or `"paused"`).
      * @param terminalMessage Human-readable message emitted in terminal mode.
      * @param jsonMessage Message payload encoded in JSON mode (defaults to [terminalMessage]).
+     * @param stackTrace Stack trace of an internal error for JSON mode, or `null`.
      * @param withBanner Whether to emit the terminal clear/timestamp banner before writing to `err`.
      */
     private fun emitStatusMessage(
         status: String,
         terminalMessage: String,
         jsonMessage: String = terminalMessage,
+        stackTrace: String? = null,
         withBanner: Boolean = false
     ) {
         when (config.format) {
@@ -320,13 +314,13 @@ class WatchRunner(
                     }
                 }
             }
-            ReportFormat.JSON -> emitJsonStatusError(status = status, message = jsonMessage)
+            ReportFormat.JSON -> emitJsonStatusError(JsonStatusOutput(status, jsonMessage, stackTrace))
         }
     }
 
-    private fun emitJsonStatusError(status: String, message: String) {
+    private fun emitJsonStatusError(status: JsonStatusOutput) {
         val serializer = if (config.prettyPrintJson) PRETTY_JSON else COMPACT_JSON
-        err(serializer.encodeToString(JsonWatchStatus(status = status, message = message)))
+        err(serializer.encodeToString(status))
     }
 
     companion object {

@@ -84,29 +84,42 @@ sealed interface PipelineFailure : ValidationResult, DumpIrResult {
     val message: String
 
     /**
-     * Formats this pipeline failure into a compiler-style terminal error line.
+     * Kotlin files read before the failure, so `--watch` reruns when one of them is saved.
+     */
+    val watchedSourceFiles: Set<Path> get() = emptySet()
+
+    /**
+     * Returns where in Alanna an internal error happened, or `null` for every other failure and when
+     * [verbose] is off.
+     */
+    fun stackTrace(verbose: Boolean): String? =
+        if (verbose && this is InternalError) cause.stackTraceToString().trimEnd() else null
+
+    /**
+     * Formats this pipeline failure into a compiler-style terminal error line. An internal error is
+     * followed by its stack trace with [verbose], and otherwise by a hint about `--verbose`.
      *
      * @param baseDir Base directory used to relativize clickable source file paths.
+     * @param verbose Whether the run uses `--verbose`.
      * @return Formatted terminal error string ready for `stderr`.
      */
-    fun formatForTerminal(baseDir: Path): String = when (this) {
+    fun formatForTerminal(baseDir: Path, verbose: Boolean = false): String = when (this) {
         is SourceError -> "${location?.toCompilerPrefix(baseDir).orEmpty()}error: $message"
         is FigmaError -> "error: [Figma Ingestion] $message"
         is ConfigurationError -> "error: [Configuration] $message"
+        is InternalError -> "error: $message\n" + (stackTrace(verbose) ?: "Run again with --verbose to see where it happened.")
     }
 
     /**
-     * Source code error preventing Kotlin AST parsing, target resolution, or Compose IR transformation.
+     * Error in the user's Kotlin files, e.g. a syntax error or a file without a composable.
      *
      * @property message Actionable description of the source error.
      * @property location Optional source code location of the syntax error.
-     * @property watchedSourceFiles Kotlin files read before the error, so `--watch` reruns when the
-     * broken one is saved.
      */
     data class SourceError(
         override val message: String,
         val location: SourceLocation? = null,
-        val watchedSourceFiles: Set<Path> = emptySet()
+        override val watchedSourceFiles: Set<Path> = emptySet()
     ) : PipelineFailure
 
     /**
@@ -133,6 +146,22 @@ sealed interface PipelineFailure : ValidationResult, DumpIrResult {
             fun fromUnreadableResponse(error: IllegalArgumentException): FigmaError =
                 FigmaError("Figma ingestion error: ${error.message}")
         }
+    }
+
+    /**
+     * Error in Alanna itself, not in the user's code or design, e.g.
+     * `Internal error in Alanna while reading the Compose code (NullPointerException)`.
+     *
+     * @property step What Alanna was doing, e.g. `reading the Compose code`.
+     * @property cause The original exception, shown with `--verbose`.
+     */
+    data class InternalError(
+        val step: String,
+        val cause: Throwable,
+        override val watchedSourceFiles: Set<Path> = emptySet()
+    ) : PipelineFailure {
+        override val message: String =
+            "Internal error in Alanna while $step (${listOfNotNull(cause.javaClass.simpleName, cause.message).joinToString(": ")})"
     }
 
     /**

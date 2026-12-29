@@ -113,7 +113,7 @@ Options for `alanna check`:
 | `--dump-ir[=all\|compose\|figma]` | Print the intermediate representation instead of comparing                        |
 | `--profile`                       | Print the time spent in each pipeline phase                                       |
 | `--refresh`, `--no-cache`         | Ignore the local Figma cache, or don't write it to disk                           |
-| `--verbose`                       | List the values that were not compared, and pretty-print JSON                     |
+| `--verbose`                       | List the values not compared, pretty-print JSON, and show where an internal error happened |
 
 Run `alanna --help` for the commands, and e.g. `alanna check --help` for the options of one command. `alanna --version` prints the version like `alanna version`.
 

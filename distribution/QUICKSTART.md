@@ -57,7 +57,7 @@ Add these after `./alanna check <Screen>.kt figma/<screen>.json`:
 | `--tolerance <dp>` | Change the allowed difference (default `0.9`) |
 | `--json` | Machine-readable output, intended for AI agents |
 | `--no-color` | Plain text without colors |
-| `--verbose` | List the values that were not compared |
+| `--verbose` | List the values that were not compared, and show where an internal error in Alanna happened |
 
 ## With an AI agent
 

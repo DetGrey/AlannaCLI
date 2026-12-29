@@ -21,7 +21,7 @@ Alanna extracts layout information from Jetpack Compose source and Figma designs
 3. **Comparison** — `ConformanceDiffEngine` starts `IrConformanceDiffVisitor`, which walks both trees. For each pair of containers it folds wrappers that draw nothing of their own, pairs the children and calls the four rules in `rules/`. The result is a `DiffReport` with the findings and the values that could not be compared.
 4. **Report** — `ReporterFactory` writes the result as terminal text or JSON.
 
-`ValidationPipelineOrchestrator` runs steps 1–3. A failure in one step ends the run and is returned as a `PipelineFailure`. With `--dump-ir` it only runs the requested side or sides, without system UI removal and without a comparison.
+`ValidationPipelineOrchestrator` runs steps 1–3. A failure in one step ends the run and is returned as a `PipelineFailure`. An exception that is not caused by the user's files, the design or the network is a `PipelineFailure.InternalError`, which keeps the exception for `--verbose`. With `--dump-ir` it only runs the requested side or sides, without system UI removal and without a comparison.
 
 ## Where to start by task
 

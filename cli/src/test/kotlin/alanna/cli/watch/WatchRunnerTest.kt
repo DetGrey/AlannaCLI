@@ -364,6 +364,23 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
     }
 
     /**
+     * Verifies that an internal error in JSON watch mode has its stack trace with `--verbose`.
+     */
+    @Test
+    fun `json watch mode shows the stack trace of an internal error with verbose`(@TempDir tempDir: Path) {
+        val sourceFile = Files.writeString(tempDir.resolve("Screen.kt"), "fun Screen() {}")
+        val failure = PipelineFailure.InternalError("reading the Compose code", IllegalStateException("boom"))
+        val errors = mutableListOf<String>()
+        createRunner(
+            tempDir, sourceFile, ReportFormat.JSON, ansiEnabled = false, showStackTrace = true,
+            orchestrator = FakeWatchOrchestrator(ArrayDeque(listOf(failure))), out = {}, err = { errors += it }
+        ).use { it.runValidationCycle(isInitialRun = true) }
+
+        val stackTrace = Json.parseToJsonElement(errors.single()).jsonObject["stackTrace"]?.jsonPrimitive?.content
+        assertTrue(stackTrace.orEmpty().startsWith("java.lang.IllegalStateException: boom"), stackTrace)
+    }
+
+    /**
      * Verifies that saving a broken theme file starts a new run, also when the first run failed.
      */
     @Test
@@ -414,6 +431,7 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
         format: ReportFormat,
         ansiEnabled: Boolean,
         refresh: Boolean = false,
+        showStackTrace: Boolean = false,
         orchestrator: PipelineOrchestrator,
         out: (String) -> Unit,
         err: (String) -> Unit
@@ -428,6 +446,7 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
             baseDir = tempDir,
             ansiEnabled = ansiEnabled,
             prettyPrintJson = false,
+            showStackTrace = showStackTrace,
             debounceMs = 20L
         ),
         orchestrator = orchestrator,

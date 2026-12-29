@@ -29,6 +29,7 @@ import alanna.figma.target.FigmaTarget
 import com.github.ajalt.clikt.core.PrintHelpMessage
 import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.core.parse
+import com.github.ajalt.clikt.testing.CliktCommandTestResult
 import com.github.ajalt.clikt.testing.test
 import com.github.ajalt.mordant.rendering.AnsiLevel
 import kotlinx.serialization.json.Json
@@ -45,6 +46,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import java.util.concurrent.FutureTask
 import java.util.stream.Stream
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -259,6 +261,52 @@ class CheckCommandTest {
             assertTrue(result.stderr.contains(expectedStderrSnippet))
         }
     }
+
+    /**
+     * Verifies that the terminal shows the stack trace of an internal error only with `--verbose`.
+     */
+    @ParameterizedTest(name = "verbose: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `terminal shows the stack trace of an internal error only with verbose`(verbose: Boolean) {
+        val result = runWithInternalError(if (verbose) listOf("--verbose") else emptyList())
+
+        assertEquals(AlannaCommand.EXIT_CODE_FATAL_ERROR, result.statusCode)
+        assertContains(result.stderr, "error: Internal error in Alanna while reading the Compose code (IllegalStateException: boom)")
+        assertEquals(verbose, "at alanna.cli.CheckCommandTest" in result.stderr)
+        assertEquals(!verbose, "Run again with --verbose" in result.stderr)
+    }
+
+    /**
+     * Verifies that JSON output has the `stackTrace` field for an internal error only with `--verbose`.
+     */
+    @ParameterizedTest(name = "verbose: {0}")
+    @ValueSource(booleans = [false, true])
+    fun `json has the stack trace of an internal error only with verbose`(verbose: Boolean) {
+        val result = runWithInternalError(if (verbose) listOf("--json", "--verbose") else listOf("--json"))
+
+        val fields = Json.parseToJsonElement(result.stderr).jsonObject.keys
+        assertEquals(if (verbose) setOf("status", "message", "stackTrace") else setOf("status", "message"), fields)
+    }
+
+    /**
+     * Verifies that an error in the user's files has no stack trace, also with `--verbose`.
+     */
+    @Test
+    fun `source error has no stack trace with verbose`() {
+        val result = runWithFailure(PipelineFailure.SourceError("Syntax error"), listOf("--json", "--verbose"))
+
+        assertEquals(setOf("status", "message"), Json.parseToJsonElement(result.stderr).jsonObject.keys)
+    }
+
+    private fun runWithInternalError(args: List<String>): CliktCommandTestResult =
+        runWithFailure(PipelineFailure.InternalError("reading the Compose code", IllegalStateException("boom")), args)
+
+    private fun runWithFailure(failure: PipelineFailure, args: List<String>): CliktCommandTestResult =
+        CheckCommand(
+            orchestratorFactory = { RecordingOrchestrator(validateStub = failure) },
+            baseDir = baseDir,
+            ansiEnabled = false
+        ).test(listOf("Screen.kt", "https://www.figma.com/design/key/Doc?node-id=1-65") + args)
 
     /**
      * Verifies compiler exit code mapping (`0` for OK or warnings-only, `1` for errors or
