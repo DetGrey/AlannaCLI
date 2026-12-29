@@ -107,52 +107,63 @@ open class ValidationPipelineOrchestrator(
      * @return [ValidationResult.Success] containing diff diagnostics, IR trees, and optional profile, or [PipelineFailure].
      */
     override fun validate(request: ValidateRequest): ValidationResult {
-        val profiler = if (request.options.profile) PipelineProfiler(nanoTimeProvider) else null
-        kotlinFileParser.clearAccessedFiles()
+        try {
+            val profiler = if (request.options.profile) PipelineProfiler(nanoTimeProvider) else null
+            kotlinFileParser.clearAccessedFiles()
 
-        val composeResult = when (val result = extractComposeIr(
-            sourcePath = request.sourcePath,
-            options = request.options,
-            profiler = profiler,
-            includeSuggestedTokenWarnings = false,
-            collectMatchHints = true
-        )) {
-            is IrResult.Failure -> return withWatchedFiles(result.error)
-            is IrResult.Success -> result
-        }
-        val watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles() + composeResult.resourceFiles
-
-        val figmaResult = when (val result = extractFigmaIr(request.target, request.options, profiler, comparison = true)) {
-            is IrResult.Failure -> return result.error
-            is IrResult.Success -> result
-        }
-
-        val context = ValidationContext(
-            run = RunScope(
-                toleranceDp = request.toleranceDp,
-                preDiffWarnings = composeResult.warnings,
-                matchHints = LayoutMatchHints(figmaResult.designHints, composeResult.composeHints, figmaResult.designBounds)
-            )
-        )
-        val report = try {
-            measurePhase(profiler, PipelinePhase.DIFFING) {
-                diffEngine.check(figmaTree = figmaResult.ir, composeTree = composeResult.ir, context = context)
+            val composeResult = when (val result = extractComposeIr(
+                sourcePath = request.sourcePath,
+                options = request.options,
+                profiler = profiler,
+                includeSuggestedTokenWarnings = false,
+                collectMatchHints = true
+            )) {
+                is IrResult.Failure -> return withWatchedFiles(result.error)
+                is IrResult.Success -> result
             }
-        } catch (e: Exception) {
-            return PipelineFailure.InternalError("comparing the code with the design", e, watchedSourceFiles)
-        }
+            val watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles() + composeResult.resourceFiles
 
-        return ValidationResult.Success(
-            diagnostics = report.diagnostics,
-            composeIr = composeResult.ir,
-            figmaIr = figmaResult.ir,
-            warnings = composeResult.warnings,
-            profile = profiler?.build(),
-            watchedSourceFiles = watchedSourceFiles,
-            notCompared = report.notCompared,
-            material3 = composeResult.material3
-        )
+            val figmaResult = when (val result = extractFigmaIr(request.target, request.options, profiler, comparison = true)) {
+                is IrResult.Failure -> return result.error
+                is IrResult.Success -> result
+            }
+
+            val context = ValidationContext(
+                run = RunScope(
+                    toleranceDp = request.toleranceDp,
+                    preDiffWarnings = composeResult.warnings,
+                    matchHints = LayoutMatchHints(figmaResult.designHints, composeResult.composeHints, figmaResult.designBounds)
+                )
+            )
+            val report = try {
+                measurePhase(profiler, PipelinePhase.DIFFING) {
+                    diffEngine.check(figmaTree = figmaResult.ir, composeTree = composeResult.ir, context = context)
+                }
+            } catch (e: Exception) {
+                return PipelineFailure.InternalError("comparing the code with the design", e, watchedSourceFiles)
+            }
+
+            return ValidationResult.Success(
+                diagnostics = report.diagnostics,
+                composeIr = composeResult.ir,
+                figmaIr = figmaResult.ir,
+                warnings = composeResult.warnings,
+                profile = profiler?.build(),
+                watchedSourceFiles = watchedSourceFiles,
+                notCompared = report.notCompared,
+                material3 = composeResult.material3
+            )
+        } catch (e: StackOverflowError) {
+            return deepNestingError(e)
+        }
     }
+
+    /**
+     * Builds the error for code or a design that is nested so deeply that Java runs out of stack space, e.g.
+     * thousands of parentheses. A [StackOverflowError] is not an [Exception], so the steps do not catch it.
+     */
+    private fun deepNestingError(error: StackOverflowError): PipelineFailure.InternalError =
+        PipelineFailure.InternalError("following deeply nested code or layers", error, kotlinFileParser.snapshotAccessedFiles())
 
     /**
      * Adds the Kotlin files read so far to an error from reading the Compose code, so `--watch` also
@@ -179,7 +190,15 @@ open class ValidationPipelineOrchestrator(
      * @param request Selective IR dump request.
      * @return [DumpIrResult.Success] containing the requested IR trees and optional profile, or [PipelineFailure].
      */
-    override fun dumpIr(request: DumpIrRequest): DumpIrResult {
+    override fun dumpIr(request: DumpIrRequest): DumpIrResult =
+        try {
+            extractRequestedIr(request)
+        } catch (e: StackOverflowError) {
+            deepNestingError(e)
+        }
+
+    /** Extracts the side or sides that [request] asks for, and stops at the first failure. */
+    private fun extractRequestedIr(request: DumpIrRequest): DumpIrResult {
         val profiler = if (request.options.profile) PipelineProfiler(nanoTimeProvider) else null
         var composeIr: LayoutNode? = null
         var figmaIr: LayoutNode? = null

@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - An internal error in Alanna now has its own message, e.g. `Internal error in Alanna while reading the Compose code (NullPointerException)`. Before, it looked like an error in the user's code or design.
+- Code or a design that is nested too deeply for Alanna to read now stops with exit code `2` and a message. Before, it ended with a Java error and exit code `1`.
 - An internal error during the comparison now stops with exit code `2`. Before, it gave exit code `1`, which means that differences were found.
 - A syntax error in a theme file or in a file with a composable that the screen uses now stops with exit code `2` and names the file and line, as it already did for the screen's own file. Before, the file was skipped without a message, which could give false findings or leave values out of the comparison. Files the screen does not use are still skipped. A theme file that cannot be read also stops the run.
 - `--watch` now also reruns when a broken theme or component file is saved after a first run that failed.

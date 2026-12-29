@@ -448,6 +448,45 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
     }
 
     /**
+     * Verifies that a comparison that runs out of stack space becomes an internal error.
+     */
+    @Test
+    fun `validate returns InternalError when the stack is full`(@TempDir tempDir: Path) {
+        val failing = ValidationPipelineOrchestrator(
+            environmentManager = psi.envManager,
+            figmaIngestionService = ingestionService,
+            diffEngine = ConformanceDiffEngine(nodePairEvaluator = { _, _, _ -> throw StackOverflowError() })
+        )
+
+        val failure = assertIs<PipelineFailure.InternalError>(failing.validate(simpleRequest(tempDir, "VERTICAL")))
+
+        assertEquals("following deeply nested code or layers", failure.step)
+    }
+
+    /**
+     * Verifies that an IR dump that runs out of stack space becomes an internal error that names the screen.
+     */
+    @Test
+    fun `dumpIr returns InternalError when the stack is full`(@TempDir tempDir: Path) {
+        val full = object : ComposableCallHandler {
+            override val supportedCallees = setOf("Column")
+            override fun handle(
+                call: KtCallExpression, location: SourceLocation, context: TransformContext
+            ): List<LayoutNode> = throw StackOverflowError()
+        }
+        val failing = ValidationPipelineOrchestrator(
+            environmentManager = psi.envManager,
+            composeTransformer = ComposeIrTransformer(ComposableHandlerRegistry(listOf(full))),
+            figmaIngestionService = ingestionService
+        )
+        val request = simpleRequest(tempDir, "VERTICAL")
+
+        val result = failing.dumpIr(DumpIrRequest(DumpTarget.COMPOSE, request.sourcePath, request.target))
+
+        assertEquals(setOf(request.sourcePath), assertIs<PipelineFailure.InternalError>(result).watchedSourceFiles)
+    }
+
+    /**
      * Verifies that a folder that cannot be read is reported as a source error, not as an internal one.
      */
     @Test
