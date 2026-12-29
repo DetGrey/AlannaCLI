@@ -25,7 +25,8 @@ import alanna.core.ir.TextNode
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
- * Call handler for Material 3 list rows: `ListItem` and `DropdownMenuItem`.
+ * Call handler for Material 3 list rows and row wrappers: `ListItem`, `DropdownMenuItem`, and
+ * `SwipeToDismissBox` (which emits its primary resting content and ignores swipe background content).
  *
  * Both are read as a row of their slots with the Material 3 defaults
  * (see `docs/material3-defaults.md`):
@@ -41,10 +42,11 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  */
 class ListRowHandler : ComposableCallHandler {
 
-    override val supportedCallees: Set<String> = setOf("ListItem", "DropdownMenuItem")
+    override val supportedCallees: Set<String> = setOf("ListItem", "DropdownMenuItem", "SwipeToDismissBox")
 
     /**
-     * Reads a list row into a horizontal container with its slots in visual order.
+     * Reads a list row into a horizontal container with its slots in visual order, or unwraps
+     * `SwipeToDismissBox` to its resting content.
      */
     override fun handle(
         call: KtCallExpression,
@@ -53,7 +55,30 @@ class ListRowHandler : ComposableCallHandler {
     ): List<LayoutNode> = when (PsiExpressionUtils.extractIdentifierName(call)) {
         "ListItem" -> listOf(parseListItem(call, location, context))
         "DropdownMenuItem" -> listOf(parseMenuItem(call, location, context))
+        "SwipeToDismissBox" -> parseSwipeToDismissBox(call, location, context)
         else -> emptyList()
+    }
+
+    /**
+     * Reads `SwipeToDismissBox`'s resting `content` (`RowScope`), unwrapping a single child directly
+     * and wrapping multiple direct children in a horizontal layout container.
+     */
+    private fun parseSwipeToDismissBox(
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val children = HandlerExtractionUtils.extractChildren(call, context)
+        if (children.size <= 1) return children
+        return listOf(
+            ContainerNode(
+                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                children = children,
+                sourceLocation = location,
+                name = "SwipeToDismissBox",
+                role = ContainerRole.LAYOUT
+            )
+        )
     }
 
     /**

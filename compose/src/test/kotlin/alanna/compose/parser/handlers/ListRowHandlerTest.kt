@@ -187,4 +187,47 @@ class ListRowHandlerTest {
             listOf(constraints.minHeight, constraints.minWidth, constraints.maxWidth).map { it.knownValue()?.valueDp?.knownValue() }
         )
     }
+
+    /** `SwipeToDismissBox` unwraps to its primary resting content and ignores `backgroundContent`. */
+    @Test
+    fun `unwraps SwipeToDismissBox to its resting content`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val row = transform(
+            psi,
+            tempDir,
+            """
+            SwipeToDismissBox(
+                state = state,
+                backgroundContent = { Text("Delete") }
+            ) {
+                Row { Text("Milk") }
+            }
+            """
+        )
+
+        assertEquals(listOf("Milk"), row.children.map(::label))
+    }
+
+    /** `SwipeToDismissBox` wraps multiple direct `RowScope` children in a horizontal container. */
+    @Test
+    fun `wraps multiple SwipeToDismissBox content children in a horizontal container`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val row = transform(
+            psi,
+            tempDir,
+            """
+            SwipeToDismissBox(
+                state = state,
+                backgroundContent = { Text("Delete") }
+            ) {
+                Text("Milk")
+                Text("2L")
+            }
+            """
+        )
+
+        assertEquals(LayoutDirection.HORIZONTAL, row.direction.knownValue())
+        assertEquals(listOf("Milk", "2L"), row.children.map(::label))
+    }
 }

@@ -463,4 +463,110 @@ class AppBarHandlerTest {
 
         assertIs<IrValue.Unknown>(bar.alignment.primary)
     }
+
+    /**
+     * Verifies that `AppBarRow` and `AppBarColumn` extract visible DSL item icons in the matching
+     * direction and append `overflowIndicator` when `maxItemCount` caps the list.
+     */
+    @Test
+    fun `extracts AppBarRow and AppBarColumn DSL items with overflow indicator`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val row = assertIs<ContainerNode>(
+            psi.createAndTransform(
+                tempDir,
+                "AppBarRowScreen.kt",
+                """
+                package test
+                import androidx.compose.material3.AppBarRow
+                import androidx.compose.material3.Icon
+                import androidx.compose.material3.IconButton
+                import androidx.compose.runtime.Composable
+
+                @Composable
+                fun AppBarRowScreen() {
+                    AppBarRow(
+                        maxItemCount = 2,
+                        overflowIndicator = { IconButton(onClick = {}) { Icon() } }
+                    ) {
+                        clickableItem(onClick = {}, icon = { Icon() }, label = "Share")
+                        clickableItem(onClick = {}, icon = { Icon() }, label = "History")
+                        clickableItem(onClick = {}, icon = { Icon() }, label = "Favorites")
+                    }
+                }
+                """
+            )
+        )
+        assertEquals(LayoutDirection.HORIZONTAL, row.direction.knownValue())
+        assertEquals(2, row.children.size)
+        assertIs<LeafNode>(row.children[0])
+        assertEquals("IconButton", assertIs<ContainerNode>(row.children[1]).name)
+
+        val column = assertIs<ContainerNode>(
+            psi.createAndTransform(
+                tempDir,
+                "AppBarColumnScreen.kt",
+                """
+                package test
+                import androidx.compose.material3.AppBarColumn
+                import androidx.compose.material3.Icon
+                import androidx.compose.runtime.Composable
+
+                @Composable
+                fun AppBarColumnScreen() {
+                    AppBarColumn {
+                        clickableItem(onClick = {}, icon = { Icon() }, label = "Crop")
+                        toggleableItem(checked = false, onCheckedChange = {}, icon = { Icon() }, label = "Filter")
+                    }
+                }
+                """
+            )
+        )
+        assertEquals(LayoutDirection.VERTICAL, column.direction.knownValue())
+        assertEquals(2, column.children.size)
+    }
+
+    /**
+     * Verifies that an unstyled `AppBarRow` inside `TopAppBar.actions` is flattened directly into
+     * the top app bar's horizontal children.
+     */
+    @Test
+    fun `flattens inline AppBarRow inside TopAppBar actions`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val bar = assertIs<ContainerNode>(
+            psi.createAndTransform(
+                tempDir,
+                "TopBarAppBarRowScreen.kt",
+                """
+                package test
+                import androidx.compose.material3.AppBarRow
+                import androidx.compose.material3.Icon
+                import androidx.compose.material3.Text
+                import androidx.compose.material3.TopAppBar
+                import androidx.compose.runtime.Composable
+
+                @Composable
+                fun TopBarAppBarRowScreen() {
+                    TopAppBar(
+                        title = { Text("Shop") },
+                        actions = {
+                            AppBarRow {
+                                clickableItem(onClick = {}, icon = { Icon() }, label = "Share")
+                                clickableItem(onClick = {}, icon = { Icon() }, label = "History")
+                            }
+                        }
+                    )
+                }
+                """
+            )
+        )
+
+        assertEquals(3, bar.children.size)
+        assertEquals("Shop", assertIs<TextNode>(bar.children[0]).text)
+        assertIs<LeafNode>(bar.children[1])
+        assertIs<LeafNode>(bar.children[2])
+    }
 }

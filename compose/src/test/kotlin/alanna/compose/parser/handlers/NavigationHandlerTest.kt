@@ -220,4 +220,40 @@ class NavigationHandlerTest {
         assertTrue(sheet.isOptional)
         assertEquals(IrValue.Known(SizingRule.FIXED(360f)), sheet.constraints.horizontal)
     }
+
+    /**
+     * Verifies that `ModalWideNavigationRail` is extracted as a vertical rail container holding its
+     * header and destination items.
+     */
+    @Test
+    fun `extracts ModalWideNavigationRail as vertical rail container`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val rail = assertIs<ContainerNode>(
+            psi.createAndTransform(
+                tempDir,
+                "ModalWideRailScreen.kt",
+                """
+                package test
+                import androidx.compose.material3.ModalWideNavigationRail
+                import androidx.compose.material3.Text
+                import androidx.compose.runtime.Composable
+
+                @Composable
+                fun ModalWideRailScreen() {
+                    ModalWideNavigationRail(header = { Text("Menu") }) {
+                        Text("Photos")
+                    }
+                }
+                """
+            )
+        )
+
+        assertEquals("ModalWideNavigationRail", rail.name)
+        assertEquals(LayoutDirection.VERTICAL, rail.direction.knownValue())
+        assertEquals(2, rail.children.size)
+        assertEquals("Menu", assertIs<TextNode>(rail.children[0]).text)
+        assertEquals("Photos", assertIs<TextNode>(rail.children[1]).text)
+    }
 }

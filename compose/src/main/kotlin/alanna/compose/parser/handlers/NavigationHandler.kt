@@ -20,10 +20,10 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
  * Call handler for Material 3 adaptive navigation components:
- * `NavigationRail`, `NavigationRailItem`, `WideNavigationRail`, `WideNavigationRailItem`,
- * `ShortNavigationBar`, `ShortNavigationBarItem`, `PermanentNavigationDrawer`,
- * `DismissibleNavigationDrawer`, `ModalNavigationDrawer`, `PermanentDrawerSheet`,
- * `DismissibleDrawerSheet`, `ModalDrawerSheet`, and `NavigationDrawerItem`.
+ * `NavigationRail`, `NavigationRailItem`, `WideNavigationRail`, `ModalWideNavigationRail`,
+ * `WideNavigationRailItem`, `ShortNavigationBar`, `ShortNavigationBarItem`,
+ * `PermanentNavigationDrawer`, `DismissibleNavigationDrawer`, `ModalNavigationDrawer`,
+ * `PermanentDrawerSheet`, `DismissibleDrawerSheet`, `ModalDrawerSheet`, and `NavigationDrawerItem`.
  */
 class NavigationHandler : ComposableCallHandler {
 
@@ -31,6 +31,7 @@ class NavigationHandler : ComposableCallHandler {
         "NavigationRail",
         "NavigationRailItem",
         "WideNavigationRail",
+        "ModalWideNavigationRail",
         "WideNavigationRailItem",
         "ShortNavigationBar",
         "ShortNavigationBarItem",
@@ -53,7 +54,8 @@ class NavigationHandler : ComposableCallHandler {
     ): List<LayoutNode> {
         val callee = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         return when (callee) {
-            "NavigationRail", "WideNavigationRail" -> listOf(parseNavigationRail(callee, call, location, context))
+            "NavigationRail", "WideNavigationRail", "ModalWideNavigationRail" ->
+                listOf(parseNavigationRail(callee, call, location, context))
             "NavigationRailItem" -> listOf(parseNavigationItem(callee, call, location, context, LayoutDirection.VERTICAL))
             "WideNavigationRailItem" -> {
                 val expanded = PsiExpressionUtils.findArgumentExpression(call, "railExpanded")?.text

@@ -41,7 +41,9 @@ class AppBarHandler : ComposableCallHandler {
         "LargeTopAppBar",
         "BottomAppBar",
         "NavigationBar",
-        "NavigationBarItem"
+        "NavigationBarItem",
+        "AppBarRow",
+        "AppBarColumn"
     )
 
     /**
@@ -56,10 +58,68 @@ class AppBarHandler : ComposableCallHandler {
 
         return when {
             calleeName == "NavigationBarItem" -> listOf(parseNavigationBarItem(call, location, context))
+            calleeName == "AppBarRow" || calleeName == "AppBarColumn" ->
+                listOf(parseAppBarOverflowGroup(calleeName, call, location, context))
             calleeName in TWO_ROW_TOP_APP_BARS -> handleTwoRowTopAppBar(calleeName, call, location, context)
             isTopAppBar(calleeName) -> handleTopAppBar(calleeName, call, location, context)
             else -> handleBottomBar(calleeName, call, location, context)
         }
+    }
+
+    /**
+     * Reads `AppBarRow` or `AppBarColumn` by extracting visible DSL items (`clickableItem`,
+     * `toggleableItem`, `customItem`) and appending `overflowIndicator` when `maxItemCount` caps them.
+     */
+    private fun parseAppBarOverflowGroup(
+        calleeName: String,
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): ContainerNode {
+        val direction = if (calleeName == "AppBarRow") LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL
+        val body = PsiExpressionUtils.findLambda(call, "content")?.bodyExpression
+        val itemGroups = body?.statements.orEmpty().mapNotNull { statement ->
+            val itemCall = PsiExpressionUtils.extractCallExpression(statement) ?: return@mapNotNull null
+            extractAppBarDslItem(itemCall, context)
+        }
+        val maxItems = PsiExpressionUtils.findArgumentExpression(call, "maxItemCount")
+            ?.let { PsiExpressionUtils.resolveValue(it, context.effectiveDeclarations).text.toIntOrNull() }
+        val children = if (maxItems != null && maxItems > 0 && itemGroups.size > maxItems) {
+            itemGroups.take(maxItems - 1).flatten() +
+                HandlerExtractionUtils.extractSlot(call, "overflowIndicator", context)
+        } else {
+            itemGroups.flatten()
+        }
+        return ContainerNode(
+            direction = IrValue.Known(direction),
+            alignment = Alignment(counter = IrValue.Known(CounterAlignment.CENTER)),
+            children = children,
+            sourceLocation = location,
+            name = calleeName,
+            role = ContainerRole.LAYOUT
+        )
+    }
+
+    /** Extracts the visible icon or custom content slot from one `AppBarRow`/`AppBarColumn` DSL item. */
+    private fun extractAppBarDslItem(itemCall: KtCallExpression, context: TransformContext): List<LayoutNode>? =
+        when (PsiExpressionUtils.extractIdentifierName(itemCall)) {
+            "clickableItem", "toggleableItem" -> HandlerExtractionUtils.extractSlot(itemCall, "icon", context)
+            "customItem" -> HandlerExtractionUtils.extractSlot(itemCall, "appbarContent", context)
+            else -> null
+        }
+
+    /**
+     * Flattens an unstyled, unpadded, unsized `AppBarRow` placed directly inside a top app bar's
+     * horizontal `actions` slot so its visible items sit directly in the bar.
+     */
+    private fun flattenInlineAppBarRow(node: LayoutNode): List<LayoutNode> {
+        val container = node as? ContainerNode ?: return listOf(node)
+        val isPlainAppBarRow = container.name == "AppBarRow" &&
+            container.direction == IrValue.Known(LayoutDirection.HORIZONTAL) &&
+            container.style.isUnset &&
+            container.padding == IrValue.Known(PaddingValues()) &&
+            container.constraints == SizingConstraints()
+        return if (isPlainAppBarRow) container.children else listOf(node)
     }
 
     /**
@@ -106,7 +166,7 @@ class AppBarHandler : ComposableCallHandler {
     ): List<LayoutNode> {
         val topAppBarDefaults = context.material3.topAppBar
         val navIcons = HandlerExtractionUtils.extractSlot(call, "navigationIcon", context)
-        val actions = HandlerExtractionUtils.extractSlot(call, "actions", context)
+        val actions = HandlerExtractionUtils.extractSlot(call, "actions", context).flatMap(::flattenInlineAppBarRow)
         val title = HandlerExtractionUtils.extractSlot(call, "title", context)
 
         val children = buildList {
@@ -173,7 +233,7 @@ class AppBarHandler : ComposableCallHandler {
         children.addAll(HandlerExtractionUtils.extractSlot(call, "title", context))
 
         // 3. Actions slot (e.g. search, overflow menu)
-        val actions = HandlerExtractionUtils.extractSlot(call, "actions", context)
+        val actions = HandlerExtractionUtils.extractSlot(call, "actions", context).flatMap(::flattenInlineAppBarRow)
         children.addAll(actions)
 
         val primaryAlign: IrValue<PrimaryAlignment> = when {
