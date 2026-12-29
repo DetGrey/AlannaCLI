@@ -18,6 +18,7 @@ import alanna.diff.shared.LayoutDiagnostic
 import alanna.diff.shared.RuleIds
 import alanna.diff.shared.RunScope
 import alanna.diff.shared.ValidationContext
+import alanna.diff.testutils.textWithoutFontSize
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -164,16 +165,16 @@ class ScaffoldContentAlignmentTest {
         hideSummary: Boolean = false
     ): ScreenFixture {
         val composeHints = ComposeMatchHintsBuilder()
-        val designPrices = if (usePricePrefixes) listOf(text("Expected total: 180"), text("Potential deals: 32")) else emptyList()
-        val summary = section("summary", "Summary", text(designButton), *designPrices.toTypedArray())
+        val designPrices = if (usePricePrefixes) listOf(textWithoutFontSize("Expected total: 180"), textWithoutFontSize("Potential deals: 32")) else emptyList()
+        val summary = section("summary", "Summary", textWithoutFontSize(designButton), *designPrices.toTypedArray())
         val items = section(
             "list", "Items",
-            section("item-1", "First", text("Item label")),
-            section("item-2", "Second", text("Item label"))
+            section("item-1", "First", textWithoutFontSize("Item label")),
+            section("item-2", "Second", textWithoutFontSize("Item label"))
         )
-        val panel = section("action-panel", "Actions", text("Add"), text("Amount"))
+        val panel = section("action-panel", "Actions", textWithoutFontSize("Add"), textWithoutFontSize("Amount"))
         val panelMargin = frame("panel-margin", panel)
-        val scaffoldHeader = section("header", "Header", text("Heading"))
+        val scaffoldHeader = section("header", "Header", textWithoutFontSize("Heading"))
         val sections = (if (hideSummary) listOf(items, panelMargin) else listOf(items, summary, panelMargin)) +
             if (duplicateSummary) listOf(summary.copy(id = "duplicate-summary")) else emptyList()
         val design = section("screen", "Screen", scaffoldHeader, section("main", "Main",
@@ -183,15 +184,15 @@ class ScaffoldContentAlignmentTest {
         val composePrices = if (usePricePrefixes) {
             listOf(template("Expected total: ", composeHints), template("Potential deals: ", composeHints))
         } else emptyList()
-        val summaryItem = section(null, "Summary", text("Continue"), *composePrices.toTypedArray())
+        val summaryItem = section(null, "Summary", textWithoutFontSize("Continue"), *composePrices.toTypedArray())
             .copy(isOptional = optionalSummary)
-        val repeatingItem = RepeatNode(nodes = listOf(section(null, "Item", text("Item label"))))
+        val repeatingItem = RepeatNode(nodes = listOf(section(null, "Item", textWithoutFontSize("Item label"))))
         val content = if (summaryAfterItems) listOf(repeatingItem, summaryItem) else listOf(summaryItem, repeatingItem)
         val composeChildren = buildList {
             add(scaffoldHeader.copy(id = null))
             add(section(null, "LazyColumn").copy(role = ContainerRole.LAZY_LIST, children = content))
             if (!omitBottomBar) {
-                val footer = section(null, "Panel", text("Add"), text("Amount"))
+                val footer = section(null, "Panel", textWithoutFontSize("Add"), textWithoutFontSize("Amount"))
                 composeHints.markBottomBar(footer)
                 add(footer)
             }
@@ -222,11 +223,6 @@ class ScaffoldContentAlignmentTest {
         ContainerNode(
             IrValue.Unknown("No Auto Layout"), id = id, children = children.toList()
         )
-
-    /**
-     * Creates a label available to the layout matcher.
-     */
-    private fun text(value: String): TextNode = TextNode(value, IrValue.Absent)
 
     /**
      * Creates a text node whose value begins with a known label and ends with a runtime expression.

@@ -15,6 +15,7 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
+import alanna.diff.testutils.text
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -29,9 +30,6 @@ import kotlin.test.assertTrue
 class ChoiceBranchSelectorTest {
 
     private val selector = ChoiceBranchSelector()
-
-    private fun text(value: String): TextNode =
-        TextNode(text = value, fontSizeSp = IrValue.Known(14f))
 
     /**
      * Verifies that an empty branch is selected when following Compose siblings align directly

@@ -19,13 +19,13 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
-import alanna.core.ir.TextNode
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.shared.LayoutDiagnostic
 import alanna.diff.shared.NodePairEvaluator
 import alanna.diff.shared.RuleIds
 import alanna.diff.shared.RunScope
 import alanna.diff.shared.ValidationContext
+import alanna.diff.testutils.textWithoutFontSize
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -116,7 +116,7 @@ class SiblingMarginAlignmentTest {
      */
     @Test
     fun `recovers a footer alternative with one matching row and matching paint`() {
-        val summary = column("summary", listOf(text("Summary")))
+        val summary = column("summary", listOf(textWithoutFontSize("Summary")))
         val items = column("list", listOf(column("first", emptyList()), column("second", emptyList())))
         val designForm = column("form", listOf(row("upper", "Add item"), row("lower", "Price")), surface)
         val margin = column("margin", listOf(designForm)).copy(padding = IrValue.Known(PaddingValues(topDp = 10f)))
@@ -131,7 +131,7 @@ class SiblingMarginAlignmentTest {
         val lazyList = column("compose-list", listOf(summary, repeated)).copy(role = ContainerRole.LAZY_LIST)
         val reducedForm = column("reduced", listOf(row("upper", "Add item")), surface)
         val correctFooter = column("correct", listOf(reducedForm))
-        val otherFooter = column("other", listOf(text("Other")))
+        val otherFooter = column("other", listOf(textWithoutFontSize("Other")))
         val choice = ChoiceNode(listOf(ChoiceBranch(listOf(otherFooter)), ChoiceBranch(listOf(correctFooter))))
         val scaffold = column("scaffold", listOf(lazyList, choice))
         val hints = LayoutMatchHints(
@@ -159,7 +159,7 @@ class SiblingMarginAlignmentTest {
      */
     @Test
     fun `folds Card wrapping padded Column inside Scaffold bottom bar against two-row Figma form`() {
-        val summary = column("summary", listOf(text("Summary")))
+        val summary = column("summary", listOf(textWithoutFontSize("Summary")))
         val items = column("list", listOf(column("first", emptyList()), column("second", emptyList())))
         val designForm = column("form", listOf(row("upper", "Add item..."), row("lower", "Price (kr.)")), surface)
             .copy(padding = IrValue.Known(PaddingValues.all(8f)))
@@ -270,7 +270,7 @@ class SiblingMarginAlignmentTest {
             .copy(padding = IrValue.Known(PaddingValues.all(10f)))
         val reviewPlaceholder = ContainerNode(
             direction = IrValue.Known(LayoutDirection.STACK),
-            children = listOf(text("Review")),
+            children = listOf(textWithoutFontSize("Review")),
             padding = IrValue.Known(PaddingValues(bottomDp = composeGap))
         )
         val reviewControl = if (surfacePrevious) {
@@ -312,10 +312,7 @@ class SiblingMarginAlignmentTest {
 
     /** Creates a horizontal row with a visible hint. */
     private fun row(name: String, label: String): ContainerNode =
-        ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), id = name, name = name, children = listOf(text(label)))
-
-    /** Creates a plain visible label. */
-    private fun text(label: String): TextNode = TextNode(label, IrValue.Absent)
+        ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), id = name, name = name, children = listOf(textWithoutFontSize(label)))
 
     private data class Comparison(val pairs: Map<String, String?>, val diagnostics: List<LayoutDiagnostic>)
 }

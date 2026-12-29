@@ -15,10 +15,10 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
-import alanna.core.ir.TextNode
 import alanna.diff.rules.SpacingToleranceRule
 import alanna.diff.rules.TopologyRule
 import alanna.diff.shared.ValidationContext
+import alanna.diff.testutils.text
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
@@ -31,8 +31,6 @@ import kotlin.test.assertTrue
  * same-direction group flattening, both applied at diff time only.
  */
 class FigmaGroupingWrapperFoldingTest {
-
-    private fun text(value: String): TextNode = TextNode(value, IrValue.Known(14f))
 
     private fun column(
         vararg children: LayoutNode,
