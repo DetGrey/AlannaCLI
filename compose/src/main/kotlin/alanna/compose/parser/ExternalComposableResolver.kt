@@ -21,6 +21,7 @@ import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.extension
 import kotlin.io.path.isRegularFile
+import kotlin.io.path.nameWithoutExtension
 
 /**
  * Resolved external `@Composable` function together with its declaring file and intra-file lookup map.
@@ -112,7 +113,7 @@ class ExternalComposableLookupSession(
     private val sharedPackageDirsCache: ConcurrentHashMap<Pair<List<Path>, String>, List<Path>>? = null
 ) {
 
-    private val parsedFileCache: MutableMap<Path, ParsedKotlinFile?> = HashMap()
+    private val parsedFileCache: MutableMap<Path, ParsedSource> = HashMap()
     private val kotlinDirFilesCache: MutableMap<Path, List<KotlinFileEntry>> = HashMap()
     private val resolutionCache: MutableMap<ResolutionCacheKey, ExternalComposableResolution?> = HashMap()
     private val modifierExtensions: MutableMap<Pair<Path, String>, KtNamedFunction?> = HashMap()
@@ -132,7 +133,9 @@ class ExternalComposableLookupSession(
      * @param callingFile Parsed Kotlin file containing the call site.
      * @param receiverName Optional object receiver name for qualified calls (e.g. `Skeletons`).
      * @param namedArguments Optional argument names provided at the call site to disambiguate overloads.
-     * @return Resolved [ExternalComposableResolution], or null if unresolved, 3rd-party, or unparseable.
+     * @return Resolved [ExternalComposableResolution], or null if unresolved or 3rd-party.
+     * @throws KotlinSyntaxException if the file that declares the composable has syntax errors.
+     * @throws IOException if that file cannot be read.
      */
     fun resolve(
         calleeName: String,
@@ -203,7 +206,7 @@ class ExternalComposableLookupSession(
         val match = findExistingPackageDirs(resolveSourceRoots(caller), packageName).asSequence()
             .flatMap { readKotlinDirectoryFiles(it).asSequence() }
             .filter { entry -> entry.lines.any { it.contains("enum class") && it.contains(ownerName) } }
-            .mapNotNull { parseFileSafely(it.path)?.ktFile }
+            .mapNotNull { parseDeclaringFile(it.path, "enum class", ownerName)?.ktFile }
             .filter { it.packageFqName.asString() == packageName }
             .flatMap { it.declarations.asSequence().filterIsInstance<KtClass>() }
             .filter { it.name == ownerName && it.isEnum() && !isPrivateDeclaration(it) }
@@ -225,7 +228,7 @@ class ExternalComposableLookupSession(
         return findExistingPackageDirs(roots, packageName).asSequence()
             .flatMap { readKotlinDirectoryFiles(it).asSequence() }
             .filter { entry -> entry.lines.any { token.containsMatchIn(it) } }
-            .mapNotNull { parseFileSafely(it.path)?.ktFile }
+            .mapNotNull { parseDeclaringFile(it.path, "val", name)?.ktFile }
             .filter { it.packageFqName.asString() == packageName }
             .flatMap { file -> file.declarations.asSequence().filterIsInstance<KtProperty>() }
             .filter { it.name == name && PsiExpressionUtils.hasFixedValue(it) && !isPrivateDeclaration(it) }
@@ -248,7 +251,7 @@ class ExternalComposableLookupSession(
         val directory = caller.parent ?: return null
         val candidates = readKotlinDirectoryFiles(directory).asSequence()
             .filter { it.path != caller && it.lines.any { line -> line.contains(name) } }
-            .mapNotNull { parseFileSafely(it.path)?.ktFile }
+            .mapNotNull { parseDeclaringFile(it.path, "fun", name)?.ktFile }
             .filter { it.packageFqName == file.packageFqName }
         return (sequenceOf(file) + candidates).flatMap { candidate ->
             candidate.declarations.asSequence().filterIsInstance<KtNamedFunction>().filter { function ->
@@ -256,6 +259,17 @@ class ExternalComposableLookupSession(
                     (candidate === file || !isPrivateDeclaration(function))
             }
         }.take(2).toList().singleOrNull()
+    }
+
+    /**
+     * Result of parsing one project file: the syntax tree or the syntax errors.
+     */
+    private sealed interface ParsedSource {
+        /** A file without syntax errors. */
+        data class Valid(val file: ParsedKotlinFile) : ParsedSource
+
+        /** A file with syntax errors, kept so that a later lookup can stop with the same [error]. */
+        data class Invalid(val error: KotlinSyntaxException) : ParsedSource
     }
 
     /**
@@ -421,7 +435,7 @@ class ExternalComposableLookupSession(
     }
 
     /**
-     * Safely parses [candidatePath], verifies package alignment, and delegates symbol matching to [target].
+     * Parses [candidatePath], verifies package alignment, and delegates symbol matching to [target].
      */
     private fun resolveInCandidateFile(
         candidatePath: Path,
@@ -429,7 +443,7 @@ class ExternalComposableLookupSession(
         symbolName: String,
         target: LookupTarget
     ): ExternalComposableResolution? {
-        val parsed = parseFileSafely(candidatePath) ?: return null
+        val parsed = parseDeclaringFile(candidatePath, target.declarationKeyword.trim(), symbolName) ?: return null
         if (!matchesPackage(parsed.ktFile, expectedPackage)) return null
         return target.findInFile(parsedFile = parsed, resolvedSymbolName = symbolName, allowPrivate = false)
     }
@@ -512,25 +526,44 @@ class ExternalComposableLookupSession(
     }
 
     /**
-     * Parses [filePath] once per session, catching syntax and I/O failures as safe fallbacks.
+     * Parses [filePath], which may declare [name], once per session. Syntax errors stop the run when
+     * the file declares [name], because the screen uses it. Other files are only candidates from a
+     * text search, e.g. a file with `fun AddButtonRow` when `AddButton` is looked up.
+     *
+     * @param keyword Keyword before the name in the declaration, e.g. `fun` or `enum class`.
+     * @return The parsed file, or `null` when it has syntax errors but does not declare [name].
+     * @throws KotlinSyntaxException if the file declares [name] and has syntax errors.
      */
-    private fun parseFileSafely(filePath: Path): ParsedKotlinFile? {
+    private fun parseDeclaringFile(filePath: Path, keyword: String, name: String): ParsedKotlinFile? {
         val normalized = filePath.toAbsolutePath().normalize()
-        if (parsedFileCache.containsKey(normalized)) {
-            return parsedFileCache[normalized]
+        val source = parsedFileCache.getOrPut(normalized) {
+            try {
+                ParsedSource.Valid(fileParser.parseFile(normalized))
+            } catch (e: KotlinSyntaxException) {
+                ParsedSource.Invalid(e)
+            }
         }
+        return when (source) {
+            is ParsedSource.Valid -> source.file
+            is ParsedSource.Invalid -> if (declares(normalized, keyword, name)) throw source.error else null
+        }
+    }
 
-        val parsed = try {
-            fileParser.parseFile(normalized)
-        } catch (_: KotlinSyntaxException) {
-            null
-        } catch (_: IOException) {
-            null
-        } catch (_: IllegalArgumentException) {
-            null
+    /**
+     * Checks the text of a file that could not be parsed for a top-level, non-private declaration of
+     * [name], e.g. `fun AddButton(` or `fun Modifier.card(`. A file named after [name] always counts,
+     * because the declaration itself may be the broken part.
+     */
+    private fun declares(filePath: Path, keyword: String, name: String): Boolean {
+        if (filePath.nameWithoutExtension == name) return true
+        // Reads `fun `, an optional `<T> ` and an optional receiver such as `Modifier.` before the name.
+        val declaration = Regex("\\b$keyword\\s+(?:<[^>]*>\\s*)?(?:[\\w<>?, ]+\\.)?${Regex.escape(name)}\\b")
+        val lines = readKotlinDirectoryFiles(filePath.parent).firstOrNull { it.path == filePath }?.lines.orEmpty()
+        return lines.any { line ->
+            val start = declaration.find(line)?.range?.first
+            // An indented line is a local or member declaration.
+            start != null && !line.first().isWhitespace() && !line.take(start).contains("private")
         }
-        parsedFileCache[normalized] = parsed
-        return parsed
     }
 
     /**

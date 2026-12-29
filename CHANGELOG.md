@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A syntax error in a theme file or in a file with a composable that the screen uses now stops with exit code `2` and names the file and line, as it already did for the screen's own file. Before, the file was skipped without a message, which could give false findings or leave values out of the comparison. Files the screen does not use are still skipped. A theme file that cannot be read also stops the run.
+- `--watch` now also reruns when a broken theme or component file is saved after a first run that failed.
 - The Material 3 default corners of a component are no longer used when its modifier could not be fully read, because a project's own modifier may round it. This could give a false `CORNER_RADIUS_MISMATCH`.
 - Components whose default corners are a theme shape now follow the shapes the project's theme sets. This applies to cards, floating action buttons, chips, snackbars, dialogs, tooltips and `DockedSearchBar`. Before, they always got the Material 3 default, which could give a false `CORNER_RADIUS_MISMATCH`.
 - A theme shape that could not be read, e.g. `Shapes(large = CutCornerShape(4.dp))`, is now unknown instead of the Material 3 default.

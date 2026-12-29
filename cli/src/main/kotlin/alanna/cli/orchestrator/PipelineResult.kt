@@ -100,10 +100,13 @@ sealed interface PipelineFailure : ValidationResult, DumpIrResult {
      *
      * @property message Actionable description of the source error.
      * @property location Optional source code location of the syntax error.
+     * @property watchedSourceFiles Kotlin files read before the error, so `--watch` reruns when the
+     * broken one is saved.
      */
     data class SourceError(
         override val message: String,
-        val location: SourceLocation? = null
+        val location: SourceLocation? = null,
+        val watchedSourceFiles: Set<Path> = emptySet()
     ) : PipelineFailure
 
     /**

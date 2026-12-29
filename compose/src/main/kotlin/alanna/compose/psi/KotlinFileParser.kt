@@ -7,6 +7,8 @@ import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.diagnostics.PsiDiagnosticUtils
 import org.jetbrains.kotlin.idea.KotlinLanguage
 import org.jetbrains.kotlin.psi.KtFile
+import java.io.IOException
+import java.nio.charset.CharacterCodingException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
@@ -62,6 +64,7 @@ class KotlinFileParser(
      * @throws NoSuchFileException if [filePath] does not exist.
      * @throws IllegalArgumentException if [filePath] is not a regular `.kt` file.
      * @throws IllegalStateException if [environmentManager] has already been closed.
+     * @throws IOException if [filePath] cannot be read or is not valid UTF-8.
      * @throws KotlinSyntaxException if the parsed AST contains any [PsiErrorElement].
      */
     fun parseFile(filePath: Path): ParsedKotlinFile {
@@ -83,7 +86,12 @@ class KotlinFileParser(
             }
         }
 
-        val rawSource = Files.readString(filePath, StandardCharsets.UTF_8)
+        val rawSource = try {
+            Files.readString(filePath, StandardCharsets.UTF_8)
+        } catch (e: CharacterCodingException) {
+            // The original message is only e.g. `Input length = 1` and does not name the file.
+            throw IOException("'$filePath' is not valid UTF-8 text.", e)
+        }
         // Normalize CRLF/CR to LF because IntelliJ PSI Document expects LF line separators internally.
         val normalizedSource = normalizeLineSeparators(rawSource)
 

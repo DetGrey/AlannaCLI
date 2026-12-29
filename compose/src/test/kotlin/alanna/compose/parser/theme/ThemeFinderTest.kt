@@ -1,5 +1,6 @@
 package alanna.compose.parser.theme
 
+import alanna.compose.psi.KotlinSyntaxException
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import org.junit.jupiter.api.Test
@@ -10,6 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -223,10 +225,10 @@ class ThemeFinderTest {
     }
 
     /**
-     * Verifies that malformed Kotlin files with syntax errors are safely skipped without failing theme discovery.
+     * Verifies that a broken theme file outside the discovered theme folder is not read.
      */
     @Test
-    fun `safely ignores candidate files with syntax errors without crashing theme discovery`(
+    fun `ignores a broken theme file outside the discovered theme folder`(
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
@@ -241,7 +243,7 @@ class ThemeFinderTest {
             """.trimIndent()
         )
 
-        // A broken Kotlin file containing unparseable syntax errors
+        // A broken theme file in a folder that the screen does not use
         val brokenDir = tempDir.resolve("broken")
         Files.createDirectories(brokenDir)
         Files.writeString(
@@ -270,6 +272,43 @@ class ThemeFinderTest {
         val fileNames = discovered.map { it.name }
         assertTrue(fileNames.contains("Theme.kt"))
         assertFalse(fileNames.contains("CorruptedTheme.kt"))
+    }
+
+    /**
+     * Verifies that a broken file in the theme folder stops the lookup when it can hold theme values.
+     */
+    @Test
+    fun `reports syntax errors in a file with theme values`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val screen = writeScreenWithThemeFile(tempDir, "Shape.kt", "val AppShapes = Shapes(medium = (")
+
+        val error = assertFailsWith<KotlinSyntaxException> {
+            ThemeFinder(psi.parser).findThemeFiles(psi.parser.parseFile(screen), tempDir)
+        }
+
+        assertEquals("Shape.kt", Path.of(error.errors.first().location.file).fileName.toString())
+    }
+
+    /**
+     * Verifies that a broken file in the theme folder is skipped when it holds no theme values.
+     */
+    @Test
+    fun `skips a broken file without theme values`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val screen = writeScreenWithThemeFile(tempDir, "ThemeLogger.kt", "fun log( {")
+
+        val discovered = ThemeFinder(psi.parser).findThemeFiles(psi.parser.parseFile(screen), tempDir)
+
+        assertEquals(listOf("Screen.kt"), discovered.map { it.name })
+    }
+
+    /**
+     * Writes a screen next to a `theme` folder that holds one file.
+     *
+     * @return Path of the screen.
+     */
+    private fun writeScreenWithThemeFile(root: Path, fileName: String, content: String): Path {
+        val themeDir = Files.createDirectories(root.resolve("ui/theme"))
+        Files.writeString(themeDir.resolve(fileName), "package com.example.ui.theme\n$content")
+        return Files.writeString(root.resolve("ui/Screen.kt"), "package com.example.ui\n@Composable\nfun Screen() {}")
     }
 
     /**

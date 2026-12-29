@@ -3,6 +3,7 @@ package alanna.compose.parser.theme
 import alanna.compose.parser.ExternalComposableResolver
 import alanna.compose.parser.ProjectSourceLocator
 import alanna.compose.psi.KotlinFileParser
+import alanna.compose.psi.KotlinSyntaxException
 import alanna.compose.psi.ParsedKotlinFile
 import org.jetbrains.kotlin.psi.KtFile
 import java.io.File
@@ -48,6 +49,8 @@ class ThemeFinder(
      * @param targetFile The parsed source file containing the target Composable.
      * @param projectRoot Optional search root. Inferred from directory ancestry if omitted.
      * @return List of parsed [KtFile] ASTs representing discovered theme and color definitions.
+     * @throws KotlinSyntaxException if a discovered file that can hold theme values has syntax errors.
+     * @throws java.io.IOException if a discovered file cannot be read.
      */
     fun findThemeFiles(
         targetFile: ParsedKotlinFile,
@@ -87,18 +90,26 @@ class ThemeFinder(
         for (path in resolvedPaths) {
             // Skip the target Composable file to prevent duplicate parsing
             if (path.toAbsolutePath().normalize() == normalizedTarget) continue
-            // Safely parse each file without failing if unrelated files contain syntax errors
-            runCatching {
-                fileParser.parseFile(path).ktFile
-            }.onSuccess { ktFile ->
-                discoveredFiles.add(ktFile)
-            }
+            parseThemeFile(path)?.let { discoveredFiles.add(it) }
         }
 
         // Always include target file in case theme or palette values are co-located in it
         discoveredFiles.add(targetFile.ktFile)
 
         return discoveredFiles
+    }
+
+    /**
+     * Parses a discovered theme file. A file with syntax errors stops the run when it can hold theme
+     * values, e.g. `Shape.kt`, because the comparison would otherwise use default values instead.
+     *
+     * @return The parsed file, or `null` when it has syntax errors but holds no theme values.
+     */
+    private fun parseThemeFile(path: Path): KtFile? = try {
+        fileParser.parseFile(path).ktFile
+    } catch (e: KotlinSyntaxException) {
+        if (ThemeTokenLoader.canHoldThemeValues(Files.readString(path))) throw e
+        null
     }
 
     /**
@@ -214,11 +225,13 @@ class ThemeFinder(
             } else {
                 // Fallback: search for directory matching the imported package under the project root, skipping ignored paths
                 runCatching {
-                    Files.walk(root, 12).asSequence()
-                        .filter { !isIgnoredPath(it) && Files.isDirectory(it) && it.toString().endsWith(relativeDir) }
-                        .forEach { dir ->
-                            collectAllKotlinFiles(dir, candidatePaths)
-                        }
+                    Files.walk(root, 12).use { paths ->
+                        paths.asSequence()
+                            .filter { !isIgnoredPath(it) && Files.isDirectory(it) && it.toString().endsWith(relativeDir) }
+                            .forEach { dir ->
+                                collectAllKotlinFiles(dir, candidatePaths)
+                            }
+                    }
                 }
             }
         }
@@ -273,11 +286,13 @@ class ThemeFinder(
     ) {
         // Walk project directory up to depth 12 to find candidate theme files in nested Android structures
         runCatching {
-            Files.walk(root, 12).asSequence()
-                .filter { it.isRegularFile() && it.extension == "kt" } // Only consider Kotlin source files
-                .filter { !isIgnoredPath(it) } // Skip build caches, Gradle folders, and VCS internals
-                .filter { isThemeCandidateFile(it) } // Match by naming pattern or content inspection
-                .forEach { candidatePaths.add(it) }
+            Files.walk(root, 12).use { paths ->
+                paths.asSequence()
+                    .filter { it.isRegularFile() && it.extension == "kt" } // Only consider Kotlin source files
+                    .filter { !isIgnoredPath(it) } // Skip build caches, Gradle folders, and VCS internals
+                    .filter { isThemeCandidateFile(it) } // Match by naming pattern or content inspection
+                    .forEach { candidatePaths.add(it) }
+            }
         }
     }
 
@@ -305,10 +320,12 @@ class ThemeFinder(
         if (!Files.isDirectory(dir)) return
         // Collect files with names such as Theme.kt, Color.kt, and Type.kt.
         runCatching {
-            Files.list(dir).asSequence()
-                .filter { it.isRegularFile() && it.extension == "kt" }
-                .filter { matchesThemeFileNameConvention(it) }
-                .forEach { candidatePaths.add(it) }
+            Files.list(dir).use { paths ->
+                paths.asSequence()
+                    .filter { it.isRegularFile() && it.extension == "kt" }
+                    .filter { matchesThemeFileNameConvention(it) }
+                    .forEach { candidatePaths.add(it) }
+            }
         }
     }
 

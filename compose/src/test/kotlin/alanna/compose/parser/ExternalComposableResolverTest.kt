@@ -1,15 +1,18 @@
 package alanna.compose.parser
 
+import alanna.compose.psi.KotlinSyntaxException
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -507,12 +510,11 @@ class ExternalComposableResolverTest {
     }
 
     /**
-     * Verifies safe fallback returning null when an external file is missing, non-composable,
-     * private, or contains Kotlin syntax errors.
+     * Verifies safe fallback returning null when an external file is missing, non-composable or private.
      */
     @ParameterizedTest(name = "returns null for external case '{0}'")
-    @ValueSource(strings = ["missing", "non_composable", "private_composable", "syntax_error"])
-    fun `returns null safely for unresolvable or invalid external files`(
+    @ValueSource(strings = ["missing", "non_composable", "private_composable"])
+    fun `returns null safely for unresolvable external files`(
         scenario: String,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
@@ -535,14 +537,6 @@ class ExternalComposableResolverTest {
                 import androidx.compose.runtime.Composable
                 @Composable
                 private fun ExternalItem() {}
-                """.trimIndent()
-            )
-            "syntax_error" -> Files.writeString(
-                dir.resolve("ExternalItem.kt"),
-                """
-                package com.example.ui
-                @Composable
-                fun ExternalItem( // broken syntax
                 """.trimIndent()
             )
             "missing" -> {
@@ -568,6 +562,78 @@ class ExternalComposableResolverTest {
         val session = ExternalComposableResolver(psi.parser).openSession(projectRoot = tempDir)
 
         assertNull(session.resolve("ExternalItem", parsedScreen))
+    }
+
+    /**
+     * Verifies that a broken file stops the lookup when it declares the composable that is called.
+     */
+    @ParameterizedTest(name = "{0}: {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+        ExternalItem.kt | fun ExternalItem( {
+        ExternalItem.kt | fu ExternalItem() {}
+        Items.kt        | fun ExternalItem( {
+        Items.kt        | fun <T> ExternalItem(item: T {
+        Items.kt        | @Composable internal fun ExternalItem( {""")
+    fun `reports syntax errors in the file that declares the composable`(
+        fileName: String,
+        declaration: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val screen = psi.parser.parseFile(writeScreenWithSibling(tempDir, fileName, declaration))
+        val session = ExternalComposableResolver(psi.parser).openSession(projectRoot = tempDir)
+
+        val error = assertFailsWith<KotlinSyntaxException> { session.resolve("ExternalItem", screen) }
+
+        assertEquals(fileName, Path.of(error.errors.first().location.file).fileName.toString())
+    }
+
+    /**
+     * Verifies that a broken file is skipped when it only looks like it declares the composable.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = [
+        "fun ExternalItemRow( {",
+        "private fun ExternalItem( {",
+        "fun Other() { ExternalItem( }",
+        "object Items {\n    fun ExternalItem( {"
+    ])
+    fun `skips a broken file that does not declare the composable`(
+        declaration: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val screen = psi.parser.parseFile(writeScreenWithSibling(tempDir, "Items.kt", declaration))
+        val session = ExternalComposableResolver(psi.parser).openSession(projectRoot = tempDir)
+
+        assertNull(session.resolve("ExternalItem", screen))
+    }
+
+    /**
+     * Verifies that a broken file found first for another name still stops the lookup of a composable
+     * it declares.
+     */
+    @Test
+    fun `reports a broken file again when a later call uses it`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val screen = psi.parser.parseFile(writeScreenWithSibling(tempDir, "Items.kt", "fun ExternalItemRow( {"))
+        val session = ExternalComposableResolver(psi.parser).openSession(projectRoot = tempDir)
+        assertNull(session.resolve("ExternalItem", screen))
+
+        assertFailsWith<KotlinSyntaxException> { session.resolve("ExternalItemRow", screen) }
+    }
+
+    /**
+     * Writes a screen that calls `ExternalItem` and a file with [declaration] in the same package.
+     *
+     * @return Path of the screen.
+     */
+    private fun writeScreenWithSibling(root: Path, fileName: String, declaration: String): Path {
+        val dir = Files.createDirectories(root.resolve("com/example/ui"))
+        Files.writeString(dir.resolve(fileName), "package com.example.ui\n@Composable\n$declaration")
+        return Files.writeString(
+            dir.resolve("Screen.kt"),
+            "package com.example.ui\n@Composable\nfun Screen() { ExternalItem() }"
+        )
     }
 
     /**

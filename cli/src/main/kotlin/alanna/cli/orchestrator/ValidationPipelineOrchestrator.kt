@@ -44,6 +44,7 @@ import alanna.figma.target.FigmaTarget
 import alanna.figma.transform.FigmaDesignHintsCollector
 import alanna.figma.transform.FigmaIrTransformer
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
@@ -113,7 +114,7 @@ open class ValidationPipelineOrchestrator(
             includeSuggestedTokenWarnings = false,
             collectMatchHints = true
         )) {
-            is IrResult.Failure -> return result.error
+            is IrResult.Failure -> return withWatchedFiles(result.error)
             is IrResult.Success -> result
         }
         val watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles() + composeResult.resourceFiles
@@ -148,6 +149,15 @@ open class ValidationPipelineOrchestrator(
             notCompared = report.notCompared,
             material3 = composeResult.material3
         )
+    }
+
+    /**
+     * Adds the Kotlin files read so far to a source error, so `--watch` also follows a broken file
+     * that is not the screen itself, e.g. `Shape.kt`.
+     */
+    private fun withWatchedFiles(error: PipelineFailure): PipelineFailure = when (error) {
+        is PipelineFailure.SourceError -> error.copy(watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles())
+        else -> error
     }
 
     /**
@@ -257,12 +267,18 @@ open class ValidationPipelineOrchestrator(
                 material3 = material3
             )
         } catch (e: Exception) {
-            IrResult.Failure(
-                PipelineFailure.SourceError(
-                    message = "Failed to transform Compose AST to IR: ${e.message}"
-                )
-            )
+            IrResult.Failure(extractionError(e))
         }
+    }
+
+    /**
+     * Builds the error for an extraction that stopped, e.g. at a syntax error in a theme file or in a
+     * file with a composable that the screen uses.
+     */
+    private fun extractionError(error: Exception): PipelineFailure.SourceError = when (error) {
+        is KotlinSyntaxException -> syntaxError(error)
+        is IOException -> PipelineFailure.SourceError("Failed to read a file that the screen uses: ${error.message}")
+        else -> PipelineFailure.SourceError("Failed to transform Compose AST to IR: ${error.message}")
     }
 
     /**
@@ -303,13 +319,7 @@ open class ValidationPipelineOrchestrator(
         try {
             StepResult.Success(kotlinFileParser.parseFile(sourcePath))
         } catch (e: KotlinSyntaxException) {
-            val firstError = e.errors.firstOrNull()
-            StepResult.Failure(
-                PipelineFailure.SourceError(
-                    message = "Kotlin syntax error in '${sourcePath.fileName}':\n${e.formatCompilerErrors()}",
-                    location = firstError?.location
-                )
-            )
+            StepResult.Failure(syntaxError(e))
         } catch (e: Exception) {
             StepResult.Failure(
                 PipelineFailure.SourceError(
@@ -317,6 +327,17 @@ open class ValidationPipelineOrchestrator(
                 )
             )
         }
+
+    /**
+     * Builds the error for a Kotlin file with syntax errors. It names the file and lists every error.
+     */
+    private fun syntaxError(error: KotlinSyntaxException): PipelineFailure.SourceError {
+        val location = error.errors.first().location
+        return PipelineFailure.SourceError(
+            message = "Kotlin syntax error in '${Path.of(location.file).fileName}':\n${error.formatCompilerErrors()}",
+            location = location
+        )
+    }
 
     /**
      * Resolves the target `@Composable` inside [parsedFile] and maps resolution failures to [PipelineFailure.SourceError].

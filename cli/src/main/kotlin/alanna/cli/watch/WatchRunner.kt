@@ -75,6 +75,10 @@ class WatchRunner(
     private var updateNotice: String? = null
     private var updateNoticeShown = false
 
+    /** Files followed since the last successful run, so a failed run does not stop watching them. */
+    @Volatile
+    private var watchedSourceFiles: Set<Path> = emptySet()
+
     // Precompute the non-refresh request once so save cycles stay deterministic and rate-limit safe (ADR-03).
     private val revalidationRequest: ValidateRequest = if (config.request.options.refresh) {
         config.request.copy(options = config.request.options.copy(refresh = false))
@@ -187,7 +191,8 @@ class WatchRunner(
      * @param result Successful validation outcome containing diagnostics and discovered source dependencies.
      */
     private fun handleSuccess(result: ValidationResult.Success) {
-        watcher.updateWatchedFiles(result.watchedSourceFiles)
+        watchedSourceFiles = result.watchedSourceFiles
+        watcher.updateWatchedFiles(watchedSourceFiles)
 
         val reportStart = nanoTimeProvider()
         val formatted = reporter.format(DiffReport(result.diagnostics, result.notCompared, result.material3?.toReportInfo()))
@@ -206,10 +211,16 @@ class WatchRunner(
 
     /**
      * Renders a non-crashing pipeline failure notice to `err` for the active output format.
+     * A source error also adds the files read before it to the watch, so saving the broken file,
+     * e.g. `Shape.kt`, starts a new run.
      *
      * @param failure Fail-fast source, Figma, or configuration failure returned by the orchestrator.
      */
     private fun handleFailure(failure: PipelineFailure) {
+        if (failure is PipelineFailure.SourceError) {
+            watchedSourceFiles = watchedSourceFiles + failure.watchedSourceFiles
+            watcher.updateWatchedFiles(watchedSourceFiles)
+        }
         emitStatusMessage(
             status = "error",
             terminalMessage = failure.formatForTerminal(config.baseDir),

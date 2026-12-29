@@ -34,12 +34,7 @@ internal class ThemeTokenLoader(private val themeParser: ComposeThemeParser) {
         themeFiles: List<KtFile>,
         material3: Material3Defaults
     ): Pair<ThemeTokensMap, Map<String, ComposeTextStyle>> {
-        val relevantFiles = themeFiles.filter { ktFile ->
-            val contents = ktFile.viewProvider.contents
-            ComposeThemeParser.shouldInspectThemeFile(contents) ||
-                contents.contains("FontFamily") ||
-                (contents.contains("MaterialTheme") && contents.contains("typography"))
-        }
+        val relevantFiles = themeFiles.filter { canHoldThemeValues(it.viewProvider.contents) }
         val cached = lastThemeSnapshot
         if (cached != null && cached.material3 == material3 && matchesByIdentity(cached.relevantFiles, relevantFiles)) {
             return cached.themeTokens to cached.typographyStyles
@@ -62,5 +57,16 @@ internal class ThemeTokenLoader(private val themeParser: ComposeThemeParser) {
             if (first[index] !== second[index]) return false
         }
         return true
+    }
+
+    companion object {
+        /**
+         * Returns `true` when a file with the text [contents] can hold colours, shapes, sizes or text
+         * styles of the theme, e.g. `val Purple = Color(0xFF6650A4)`.
+         */
+        internal fun canHoldThemeValues(contents: CharSequence): Boolean =
+            ComposeThemeParser.shouldInspectThemeFile(contents) ||
+                contents.contains("FontFamily") ||
+                (contents.contains("MaterialTheme") && contents.contains("typography"))
     }
 }

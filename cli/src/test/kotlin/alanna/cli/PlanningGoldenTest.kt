@@ -9,8 +9,11 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
 /**
@@ -30,6 +33,41 @@ class PlanningGoldenTest {
         val result = runValidation(projectDir)
 
         assertEquals(scenario.exitCode, result.exitCode, result.stderr.ifBlank { result.stdout })
+        assertEquals(scenario.report, Json.parseToJsonElement(result.stdout), result.stderr)
+    }
+
+    /**
+     * Checks that a syntax error in a file the screen uses stops the run and names the file.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = [
+        "theme/Color.kt", "theme/Shape.kt", "theme/Spacing.kt", "theme/Type.kt", "theme/Theme.kt",
+        "common/AppTopBar.kt", "common/button/AddButton.kt", "common/add/AddNewListItem.kt"
+    ])
+    fun `stops at a syntax error in a file the screen uses`(brokenFile: String, @TempDir projectDir: Path) {
+        prepareProject(projectDir, cases.getValue(CONFORMING_CASE))
+        Files.writeString(projectDir.resolve("$UI/$brokenFile"), "\nval broken = (\n", StandardOpenOption.APPEND)
+
+        val result = runValidation(projectDir)
+
+        assertEquals(AlannaCommand.EXIT_CODE_FATAL_ERROR, result.exitCode, result.stdout)
+        assertContains(result.stderr, "Kotlin syntax error in '${brokenFile.substringAfterLast('/')}'")
+    }
+
+    /**
+     * Checks that a syntax error in a file the screen does not use leaves the report as it is.
+     */
+    @Test
+    fun `ignores a syntax error in a file the screen does not use`(@TempDir projectDir: Path) {
+        val scenario = cases.getValue(CONFORMING_CASE)
+        prepareProject(projectDir, scenario)
+        Files.writeString(
+            projectDir.resolve("$UI/common/add/AddNewListItemRow.kt"),
+            "package com.example.lifetogether.ui.common.add\n@Composable\nfun AddNewListItemRow( {"
+        )
+
+        val result = runValidation(projectDir)
+
         assertEquals(scenario.report, Json.parseToJsonElement(result.stdout), result.stderr)
     }
 
@@ -96,10 +134,12 @@ class PlanningGoldenTest {
     private data class SourceEdit(val before: String, val after: String)
 
     companion object {
-        private const val FEATURE = "app/src/main/java/com/example/lifetogether/ui/feature/groceryList"
+        private const val UI = "app/src/main/java/com/example/lifetogether/ui"
+        private const val FEATURE = "$UI/feature/groceryList"
         private const val SCREEN = "$FEATURE/GroceryListScreen.kt"
         private const val PLANNING_COMPONENTS = "$FEATURE/components/GroceryPlanning.kt"
         private const val DESIGN = "figma_designs/planning.json"
+        private const val CONFORMING_CASE = "conforming-planning"
         private const val DETERMINISM_CASE = "combined-fr13"
         private const val DETERMINISM_RUNS = 100
 

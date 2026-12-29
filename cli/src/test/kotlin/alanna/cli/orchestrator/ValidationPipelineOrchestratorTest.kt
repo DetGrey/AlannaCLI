@@ -406,6 +406,23 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
     }
 
     /**
+     * Verifies that a source error lists the broken theme file, so watch mode can follow it.
+     */
+    @Test
+    fun `source error lists the broken theme file for watch mode`(@TempDir tempDir: Path) {
+        val screen = Files.writeString(tempDir.resolve("Screen.kt"), "@Composable\nfun Screen() {}")
+        val shape = Files.createDirectories(tempDir.resolve("theme")).resolve("Shape.kt")
+        Files.writeString(shape, "val AppShapes = Shapes(medium = (")
+
+        val result = orchestrator.validate(
+            ValidateRequest(sourcePath = screen, target = FigmaTarget.Remote(fileKey = "nonExistentKey", nodeId = "1:1"))
+        )
+
+        val failure = assertIs<PipelineFailure.SourceError>(result)
+        assertTrue(shape.toAbsolutePath().normalize() in failure.watchedSourceFiles)
+    }
+
+    /**
      * Verifies that Kotlin source files containing no Composable functions
      * return a [PipelineFailure.SourceError].
      */

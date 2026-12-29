@@ -9,6 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
@@ -136,6 +137,18 @@ class KotlinFileParserTest(private val parser: KotlinFileParser) {
             "Expected formatted error to start with '$expectedPrefix', got '${firstError.formatCompilerError()}'"
         )
         assertTrue(exception.message.orEmpty().contains(expectedPrefix))
+    }
+
+    /**
+     * Verifies that the error for a file that is not UTF-8 names the file.
+     */
+    @Test
+    fun `names the file that is not valid UTF-8`(@TempDir tempDir: Path) {
+        val file = Files.write(tempDir.resolve("Latin.kt"), "val name = \"\u00E6\"".toByteArray(Charsets.ISO_8859_1))
+
+        val error = assertFailsWith<IOException> { parser.parseFile(file) }
+
+        assertEquals("'$file' is not valid UTF-8 text.", error.message)
     }
 
     /**

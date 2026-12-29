@@ -364,6 +364,37 @@ class WatchRunnerTest(private val psi: PsiTestEnvironment) {
     }
 
     /**
+     * Verifies that saving a broken theme file starts a new run, also when the first run failed.
+     */
+    @Test
+    fun `reruns when a broken theme file is fixed`(@TempDir tempDir: Path) {
+        val sourceFile = Files.writeString(tempDir.resolve("Screen.kt"), "fun Screen() {}")
+        val shape = Files.createDirectories(tempDir.resolve("theme")).resolve("Shape.kt")
+        Files.writeString(shape, "val AppShapes = (")
+        val failure = PipelineFailure.SourceError(
+            "Syntax error", SourceLocation(shape.toString(), 1, 18), watchedSourceFiles = setOf(shape)
+        )
+        val failed = CountDownLatch(1)
+        val revalidated = CountDownLatch(1)
+        val runner = createRunner(
+            tempDir, sourceFile, ReportFormat.JSON, ansiEnabled = false,
+            orchestrator = FakeWatchOrchestrator(ArrayDeque(listOf(failure, sampleSuccess(sourceFile)))),
+            out = { revalidated.countDown() }, err = { failed.countDown() }
+        )
+
+        val thread = Thread({ runner.start() }, "TestWatchRunnerBrokenTheme").apply { isDaemon = true }
+        try {
+            thread.start()
+            assertTrue(failed.await(5, TimeUnit.SECONDS), "Initial syntax error expected.")
+            Files.writeString(shape, "val AppShapes = 1")
+            assertTrue(revalidated.await(5, TimeUnit.SECONDS), "New run expected after the theme file was fixed.")
+        } finally {
+            runner.stop()
+            thread.join(2_000L)
+        }
+    }
+
+    /**
      * Returns the top-level `status` of a JSON report line, or null when the line is not a JSON object.
      */
     private fun reportStatus(line: String): String? =
