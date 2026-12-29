@@ -926,4 +926,49 @@ class WrapperFoldingTest {
         )
         assertSame(parent, foldComposeSameDirectionRepeatWrappers(parent, wrappedFigma))
     }
+
+    /**
+     * Verifies that a 3-layer undecorated design icon wrapper unwraps to the icon leaf and adopts
+     * the innermost icon frame size rather than the outermost touch-target frame, while a decorated
+     * intermediate layer prevents unwrapping.
+     */
+    @ParameterizedTest(name = "decoratedMiddle={0} -> unwrapped={1}")
+    @CsvSource("false, true", "true, false")
+    fun `unwraps 3-layer icon wrapper using innermost icon frame size`(
+        decoratedMiddle: Boolean,
+        expectedUnwrapped: Boolean
+    ) {
+        val vector = LeafNode(kind = LeafKind.ICON, id = "vec")
+        val iconFrame = ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), id = "icon", children = listOf(vector))
+        val targetFrame = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            id = "target",
+            style = if (decoratedMiddle) StyleProperties(background = shellPaint) else StyleProperties(),
+            children = listOf(iconFrame)
+        )
+        val outerFrame = ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), id = "outer", children = listOf(targetFrame))
+        val hints = LayoutMatchHints(
+            designSections = mapOf(
+                "outer" to alanna.core.ir.DesignSectionHints(verticalBounds = null, widthDp = 48f, heightDp = 48f, isUndecoratedFrame = true),
+                "target" to alanna.core.ir.DesignSectionHints(verticalBounds = null, widthDp = 40f, heightDp = 40f, isUndecoratedFrame = !decoratedMiddle),
+                "icon" to alanna.core.ir.DesignSectionHints(verticalBounds = null, widthDp = 24f, heightDp = 24f, isUndecoratedFrame = true)
+            )
+        )
+        val composeIcon = LeafNode(
+            kind = LeafKind.ICON,
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(24f)),
+                vertical = IrValue.Known(SizingRule.FIXED(24f))
+            )
+        )
+
+        val result = unwrapUnstyledFigmaLeafWrapper(outerFrame, composeIcon, hints)
+
+        assertEquals(expectedUnwrapped, result is LeafNode)
+        if (expectedUnwrapped) {
+            val leaf = result as LeafNode
+            assertEquals(SizingRule.FIXED(24f), leaf.constraints.horizontal.knownValue())
+            assertEquals(SizingRule.FIXED(24f), leaf.constraints.vertical.knownValue())
+        }
+    }
 }

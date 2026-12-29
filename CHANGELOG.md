@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Transparent `IconButton` wrappers (default touch target with no background, border, padding, or explicit size modifier) now unwrap to their sole icon child when paired against a flat design icon or an icon frame smaller than the touch target, eliminating false 48dp vs. 24dp findings while keeping full touch-target frames and explicit size modifiers checked.
+- Undecorated 3-layer design icon wrapper chains (such as touch-target frames around a 24dp icon frame) now unwrap to the icon leaf and adopt the innermost icon frame size instead of the outer touch-target size.
+- Undecorated, unsized stack containers holding a single required icon and only optional/conditional overlay branches (such as `BadgedBox` with a conditional `Badge`) now unwrap to their icon child when paired against a design icon target.
 - Dialog action rows built by `DialogHandler` (`AlertDialog`, `DatePickerDialog`, `TimePickerDialog`) are now end-aligned, full-width, and mark their padding as dialog-managed, eliminating false alignment, width, and top-padding findings.
 - Overlay `Surface` containers (such as `Dialog { Surface { Column(...) } }`) now fold their unstyled layout body like non-overlay surfaces while preserving `isOverlay = true`.
 - Transparent `TextButton` calls (without explicit container color or border) now carry `ContainerRole.TEXT_BUTTON` and unwrap to their sole text child when paired directly against a flat design text node.

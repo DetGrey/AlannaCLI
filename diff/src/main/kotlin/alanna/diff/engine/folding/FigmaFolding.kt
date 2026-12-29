@@ -22,6 +22,7 @@ import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
 import alanna.core.ir.mergeWith
 import alanna.core.ir.orElse
+import alanna.diff.shared.MAX_UNSTYLED_FIGMA_ICON_WRAPPER_DEPTH
 import alanna.diff.shared.MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.isDividerNode
@@ -159,9 +160,11 @@ internal fun unwrapUnstyledFigmaLeafWrapper(
 
     val allowOpticalIconPadding = compose is LeafNode && compose.kind == LeafKind.ICON
     val allowTrailingTextPadding = compose is TextNode
+    val maxDepth = if (allowOpticalIconPadding) MAX_UNSTYLED_FIGMA_ICON_WRAPPER_DEPTH else MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH
     var current: LayoutNode = figma
+    var innermostFrame: ContainerNode = figma
     var depth = 0
-    while (depth < MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH &&
+    while (depth < maxDepth &&
         current is ContainerNode &&
         isUnstyledSingleChildLeafWrapper(
             container = current,
@@ -171,17 +174,13 @@ internal fun unwrapUnstyledFigmaLeafWrapper(
             allowTrailingTextPadding = allowTrailingTextPadding
         )
     ) {
+        innermostFrame = current
         current = current.children.single()
         depth++
     }
     if (compose is TextNode && current is TextNode) return current
     if (compose is LeafNode && current is LeafNode) {
-        return when {
-            current.kind == LeafKind.ICON -> adoptOuterBoxSize(current, figma, matchHints, useFrameSizing = false)
-            compose.kind == LeafKind.GENERIC && current.kind == LeafKind.GENERIC ->
-                adoptOuterBoxSize(current, figma, matchHints, useFrameSizing = true)
-            else -> current
-        }
+        return resolveUnwrappedLeaf(current, figma, innermostFrame, depth, compose, matchHints)
     }
     if (compose is LeafNode && compose.kind == LeafKind.GENERIC &&
         figma.direction is IrValue.Unknown && figma.children.size == 1
@@ -192,6 +191,27 @@ internal fun unwrapUnstyledFigmaLeafWrapper(
         }
     }
     return figma
+}
+
+/**
+ * Adopts the surrounding icon or generic frame size onto an unwrapped [leaf]. Deep icon wrapper
+ * chains (depth > 2) use [innermostFrame] so outer touch-target wrappers do not replace the icon size.
+ */
+private fun resolveUnwrappedLeaf(
+    leaf: LeafNode,
+    outerFrame: ContainerNode,
+    innermostFrame: ContainerNode,
+    depth: Int,
+    compose: LeafNode,
+    matchHints: LayoutMatchHints
+): LeafNode = when {
+    leaf.kind == LeafKind.ICON -> {
+        val sizeFrame = if (depth > MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH) innermostFrame else outerFrame
+        adoptOuterBoxSize(leaf, sizeFrame, matchHints, useFrameSizing = false)
+    }
+    compose.kind == LeafKind.GENERIC && leaf.kind == LeafKind.GENERIC ->
+        adoptOuterBoxSize(leaf, outerFrame, matchHints, useFrameSizing = true)
+    else -> leaf
 }
 
 /**

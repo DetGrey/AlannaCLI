@@ -1,6 +1,8 @@
 package alanna.diff.engine.folding
 
 import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ChoiceBranch
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -13,6 +15,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import org.junit.jupiter.params.ParameterizedTest
@@ -262,5 +265,86 @@ class FoldRulesTest {
 
         assertEquals(true, folded.isOverlay)
         assertEquals(if (expectedFolded) 2 else 1, folded.children.size)
+    }
+
+    /**
+     * Verifies that a transparent icon button unwraps to its sole icon child against a smaller design
+     * icon frame, while preserving the wrapper against a full touch-target frame, explicit size modifier,
+     * or decorated container.
+     */
+    @ParameterizedTest(name = "figmaSize={0}dp, explicitSize={1}, decorated={2} -> unwraps={3}")
+    @org.junit.jupiter.params.provider.CsvSource(
+        "24, false, false, true",
+        "48, false, false, false",
+        "24, true,  false, false",
+        "24, false, true,  false"
+    )
+    fun `unwraps transparent icon button only against smaller design icon frame`(
+        figmaSizeDp: Float,
+        explicitSizeModifier: Boolean,
+        decorated: Boolean,
+        expectedUnwrapped: Boolean
+    ) {
+        val icon = LeafNode(
+            kind = LeafKind.ICON,
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(24f)),
+                vertical = IrValue.Known(SizingRule.FIXED(24f))
+            )
+        )
+        val location = if (explicitSizeModifier) SourceLocation("Screen.kt", 10, 5) else null
+        val button = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            role = ContainerRole.ICON_BUTTON,
+            style = if (decorated) PAINT else StyleProperties(),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(48f)),
+                vertical = IrValue.Known(SizingRule.FIXED(48f)),
+                widthLocation = location,
+                heightLocation = location
+            ),
+            children = listOf(icon)
+        )
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(figmaSizeDp)),
+                vertical = IrValue.Known(SizingRule.FIXED(figmaSizeDp))
+            ),
+            children = listOf(LeafNode(kind = LeafKind.ICON))
+        )
+
+        val folded = foldSingleChildComposeContainer(button, figma = figma)
+
+        assertEquals(expectedUnwrapped, folded is LeafNode)
+    }
+
+    /**
+     * Verifies that an undecorated stack holding an icon and a conditional badge branch unwraps to
+     * the icon against a design icon target, while an unconditional badge prevents unwrapping.
+     */
+    @ParameterizedTest(name = "hasEmptyBadgeBranch={0} -> unwraps={1}")
+    @org.junit.jupiter.params.provider.CsvSource("true, true", "false, false")
+    fun `unwraps undecorated stack with icon and conditional badge against design icon`(
+        hasEmptyBadgeBranch: Boolean,
+        expectedUnwrapped: Boolean
+    ) {
+        val icon = LeafNode(kind = LeafKind.ICON)
+        val badge = ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), style = PAINT)
+        val badgeSlot = ChoiceNode(
+            branches = if (hasEmptyBadgeBranch) {
+                listOf(ChoiceBranch(listOf(badge)), ChoiceBranch(emptyList()))
+            } else {
+                listOf(ChoiceBranch(listOf(badge)))
+            }
+        )
+        val badgedBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            children = listOf(icon, badgeSlot)
+        )
+
+        val folded = foldSingleChildComposeContainer(badgedBox, figma = icon)
+
+        assertEquals(expectedUnwrapped, folded is LeafNode)
     }
 }

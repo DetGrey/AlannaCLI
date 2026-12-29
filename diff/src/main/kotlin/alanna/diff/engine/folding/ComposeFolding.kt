@@ -8,6 +8,8 @@ import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
@@ -16,6 +18,7 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
+import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownOrZero
@@ -30,6 +33,7 @@ import alanna.diff.shared.contentAboveBackdrop
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.isPlainLayout
 import alanna.diff.shared.isPlainStack
+import alanna.diff.shared.reachesSingleIconLeaf
 import alanna.diff.shared.singleChildChain
 
 /**
@@ -61,6 +65,10 @@ internal fun foldSingleChildComposeContainer(
     if (figma is TextNode) {
         unwrapPaddedComposeText(compose)?.let { return it.withOptionalityOf(compose) }
         unwrapTransparentTextButton(compose)?.let { return it.withOptionalityOf(compose) }
+    }
+    if (figma != null && isDesignIconTarget(figma)) {
+        unwrapTransparentIconButton(compose, figma, matchHints)?.let { return it.withOptionalityOf(compose) }
+        unwrapOptionalOverlayIcon(compose)?.let { return it.withOptionalityOf(compose) }
     }
     if (drawsTwoLayers(figma, matchHints)) return compose
     foldCollapsedSection(compose, figma)?.let { return it }
@@ -437,6 +445,63 @@ private fun unwrapTransparentTextButton(compose: ContainerNode): TextNode? {
     if (compose.role != ContainerRole.TEXT_BUTTON || compose.isOverlayOrScrollable) return null
     if (compose.style.background != IrValue.Absent || compose.style.border != IrValue.Absent) return null
     return filterVisualComposeNodes(compose.children).singleOrNull() as? TextNode
+}
+
+/** Returns `true` when [figma] is an icon leaf or a single-child container chain ending in an icon leaf. */
+private fun isDesignIconTarget(figma: LayoutNode): Boolean =
+    (figma is LeafNode && figma.kind == LeafKind.ICON) ||
+        (figma is ContainerNode && reachesSingleIconLeaf(figma))
+
+/**
+ * Unwraps a transparent icon button (default touch-target wrapper with no visible background, border,
+ * padding, or explicit size modifier) to its sole icon child when paired against a flat design icon
+ * or an icon frame smaller than the button's touch target.
+ */
+private fun unwrapTransparentIconButton(
+    compose: ContainerNode,
+    figma: LayoutNode,
+    matchHints: LayoutMatchHints
+): LeafNode? {
+    if (compose.role != ContainerRole.ICON_BUTTON || compose.isOverlayOrScrollable) return null
+    if (compose.style.background != IrValue.Absent || compose.style.border != IrValue.Absent) return null
+    if (!compose.padding.isAbsentOrZero()) return null
+    if (compose.constraints.widthLocation != null || compose.constraints.heightLocation != null) return null
+    val icon = filterVisualComposeNodes(compose.children).singleOrNull() as? LeafNode ?: return null
+    if (icon.kind != LeafKind.ICON) return null
+    if (figma is ContainerNode && !isSmallerThanTouchTarget(figma, compose, matchHints)) return null
+    return icon
+}
+
+/**
+ * Returns `true` when [figma] has known dimensions strictly smaller than [button]'s default touch-target
+ * size on both axes, indicating the design draws only the icon box rather than the full touch target.
+ */
+private fun isSmallerThanTouchTarget(
+    figma: ContainerNode,
+    button: ContainerNode,
+    matchHints: LayoutMatchHints
+): Boolean {
+    val touchW = button.constraints.horizontal.fixedDpOrNull() ?: return false
+    val touchH = button.constraints.vertical.fixedDpOrNull() ?: return false
+    val hint = matchHints.findDesignSection(figma)
+    val figmaW = figma.constraints.horizontal.fixedDpOrNull() ?: hint?.widthDp ?: return false
+    val figmaH = figma.constraints.vertical.fixedDpOrNull() ?: hint?.heightDp ?: return false
+    return figmaW < touchW && figmaH < touchH
+}
+
+/**
+ * Unwraps an undecorated, unsized stack container (such as a `BadgedBox` with a conditional badge)
+ * to its sole required icon child when every other sibling is optional or has an empty branch.
+ */
+private fun unwrapOptionalOverlayIcon(compose: ContainerNode): LeafNode? {
+    if (compose.direction.knownValue() != LayoutDirection.STACK || compose.isOverlayOrScrollable) return null
+    if (!compose.style.isUnset || !compose.padding.isAbsentOrZero()) return null
+    if (compose.constraints != SizingConstraints()) return null
+    val visual = filterVisualComposeNodes(compose.children)
+    if (visual.size < 2) return null
+    val required = visual.filterNot { it.isOptional || (it is ChoiceNode && it.hasEmptyAlternative) }
+    val icon = required.singleOrNull() as? LeafNode ?: return null
+    return if (icon.kind == LeafKind.ICON) icon else null
 }
 
 /**
