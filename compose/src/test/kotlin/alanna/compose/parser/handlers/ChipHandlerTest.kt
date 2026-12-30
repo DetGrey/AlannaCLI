@@ -7,6 +7,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.Alignment
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
@@ -220,6 +221,31 @@ class ChipHandlerTest {
 
         assertIs<IrValue.Unknown>(chip.style.border)
     }
+
+    /** A selected chip draws `selectedContainerColor`. Only chips that can be selected read the state. */
+    @ParameterizedTest(name = "{0}({1}) draws {2}")
+    @CsvSource(
+        "FilterChip, selected = true, #FF0000FF",
+        "FilterChip, selected = false, #FFFF0000",
+        "ElevatedFilterChip, selected = true, #FF0000FF",
+        "AssistChip, enabled = true, #FFFF0000"
+    )
+    fun `reads the background of the selected state`(name: String, state: String, expected: String, psi: PsiTestEnvironment) {
+        val chip = handleChip(psi, chipWithColors(name, state))
+
+        assertEquals(IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal(expected))), chip.style.background)
+    }
+
+    /** The code draws one of two colours, and the design shows only one state. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["FilterChip", "ElevatedFilterChip", "InputChip"])
+    fun `marks the background unknown when selected state is a variable`(name: String, psi: PsiTestEnvironment) {
+        assertIs<IrValue.Unknown>(handleChip(psi, chipWithColors(name, "selected = isSelected")).style.background)
+    }
+
+    private fun chipWithColors(name: String, state: String): String =
+        "$name($state, onClick = {}, label = { Text(\"Chip\") }, " +
+            "colors = chipColors(containerColor = Color.Red, selectedContainerColor = Color.Blue))"
 
     /**
      * Checks that the handler applies the default horizontal padding according to leading icon presence.

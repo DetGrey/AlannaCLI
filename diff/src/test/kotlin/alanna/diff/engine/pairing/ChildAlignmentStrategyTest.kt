@@ -2,6 +2,7 @@ package alanna.diff.engine.pairing
 
 import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
@@ -1666,5 +1667,62 @@ class ChildAlignmentStrategyTest {
         val design = listOf(designButton(designName), designButton("Note"))
 
         assertEquals(expectedPairs, countPairs(design, listOf(composeButton())))
+    }
+
+    private val divider = LeafNode(LeafKind.DIVIDER, name = "HorizontalDivider")
+
+    private fun tagRow(name: String) = ContainerNode(
+        IrValue.Known(LayoutDirection.HORIZONTAL),
+        name = name,
+        role = ContainerRole.LAYOUT,
+        children = listOf("One", "Two").map { TextNode(it, IrValue.Absent) }
+    )
+
+    private fun dividedColumn(vararg children: LayoutNode) = ContainerNode(
+        IrValue.Known(LayoutDirection.VERTICAL),
+        name = "Column",
+        role = ContainerRole.LAYOUT,
+        children = children.toList()
+    )
+
+    private fun alignInColumn(design: List<LayoutNode>, compose: LayoutNode): List<ChildAlignmentStep> =
+        strategy.alignWithMetadata(design, listOf(compose), IrValue.Known(LayoutDirection.VERTICAL)).steps
+
+    /** The design draws the row without lines, so the row is compared and each line is reported. */
+    @Test
+    fun `pairs the content between dividers and reports the dividers`() {
+        val design = tagRow("Tag options")
+        val row = tagRow("Row")
+
+        val steps = alignInColumn(listOf(design), dividedColumn(divider, row, divider))
+
+        assertEquals(
+            listOf(
+                ChildAlignmentStep.UnmatchedCompose(divider),
+                ChildAlignmentStep.MatchedPair(design, row),
+                ChildAlignmentStep.UnmatchedCompose(divider)
+            ),
+            steps
+        )
+    }
+
+    /** A line in the design, a second element or a painted column means that the column is more than its lines. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["design border", "design divider", "two rows", "painted column", "no divider"])
+    fun `keeps a column with dividers whole`(case: String) {
+        val border = StyleProperties(border = IrValue.Known(BorderStroke(IrValue.Known(1f), IrValue.Absent)))
+        val paint = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFFF0000"))))
+        val row = tagRow("Row")
+        val design = tagRow("Tag options").let { if (case == "design border") it.copy(style = border) else it }
+        val column = when (case) {
+            "two rows" -> dividedColumn(divider, row, row)
+            "painted column" -> dividedColumn(divider, row).copy(style = paint)
+            "no divider" -> dividedColumn(row)
+            else -> dividedColumn(divider, row, divider)
+        }
+
+        val steps = alignInColumn(if (case == "design divider") listOf(design, divider) else listOf(design), column)
+
+        assertFalse(steps.any { it is ChildAlignmentStep.MatchedPair && it.compose == row }, "Steps: $steps")
     }
 }

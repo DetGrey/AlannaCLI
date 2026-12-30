@@ -5,6 +5,7 @@ import alanna.compose.parser.material3.Material3Defaults
 import alanna.compose.parser.values.ComposeValueParser
 import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.core.ir.Alignment
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
@@ -143,18 +144,31 @@ class ChipHandler : ComposableCallHandler {
             defaultBorder = defaultBorderForChip(call, calleeName, context)
         )
 
-        val background = HandlerExtractionUtils.extractContainerColor(
-            call = call,
-            context = context,
-            defaultReason = "Chip color comes from the component"
-        )
-
         return StyleProperties(
-            background = background,
+            background = extractBackground(call, calleeName, context),
             cornerRadius = cornerRadius,
             border = border
         )
     }
+
+    /**
+     * Reads the chip's background from `colors`. `FilterChip(selected = true, ...)` draws `selectedContainerColor`
+     * and other chips `containerColor`. When `selected` is a variable, the background is unknown.
+     */
+    private fun extractBackground(call: KtCallExpression, calleeName: String, context: TransformContext): IrValue<BackgroundStyle> {
+        val isSelected = if (calleeName in CHIPS_WITH_SELECTED_COLOR) isSelected(call, context) else false
+        if (isSelected == null) return IrValue.Unknown("Background depends on the selected state")
+        return HandlerExtractionUtils.extractContainerColor(
+            call = call,
+            context = context,
+            defaultReason = "Chip color comes from the component",
+            colorArgument = if (isSelected) "selectedContainerColor" else HandlerExtractionUtils.CONTAINER_COLOR
+        )
+    }
+
+    /** Returns the value of the `selected` argument, or `null` when it is a variable that cannot be read. */
+    private fun isSelected(call: KtCallExpression, context: TransformContext): Boolean? =
+        ComposeValueParser.resolveBoolean(PsiExpressionUtils.findArgumentExpression(call, "selected"), context.effectiveDeclarations)
 
     /**
      * Returns the border a chip draws when the call has no `border` argument (see
@@ -173,8 +187,7 @@ class ChipHandler : ComposableCallHandler {
         if (calleeName in ELEVATED_CHIPS) return IrValue.Absent
         val unselected = IrValue.Known(BorderStroke(defaults.outline.widthDp, ColorValue.TokenRef(defaults.outline.color)))
         if (calleeName !in SELECTABLE_CHIPS) return unselected
-        val selected = PsiExpressionUtils.findArgumentExpression(call, "selected")
-        return when (ComposeValueParser.resolveBoolean(selected, context.effectiveDeclarations)) {
+        return when (isSelected(call, context)) {
             true -> IrValue.Absent
             false -> unselected
             null -> IrValue.Unknown("Border depends on the selected state")
@@ -184,6 +197,8 @@ class ChipHandler : ComposableCallHandler {
     private companion object {
         /** Chips whose border depends on the `selected` argument. */
         val SELECTABLE_CHIPS: Set<String> = setOf("FilterChip", "InputChip")
+        /** Chips whose background depends on the `selected` argument. */
+        val CHIPS_WITH_SELECTED_COLOR: Set<String> = SELECTABLE_CHIPS + "ElevatedFilterChip"
         /** Elevated Material 3 chips, which use elevation instead of an outline border. */
         val ELEVATED_CHIPS: Set<String> = setOf("ElevatedAssistChip", "ElevatedFilterChip", "ElevatedSuggestionChip")
     }

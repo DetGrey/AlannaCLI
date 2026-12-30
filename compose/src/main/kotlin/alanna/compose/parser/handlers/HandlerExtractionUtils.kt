@@ -34,6 +34,9 @@ import org.jetbrains.kotlin.psi.KtPsiUtil
  */
 object HandlerExtractionUtils {
 
+    /** Name of the argument with the fill colour in calls such as `CardDefaults.cardColors(containerColor = ...)`. */
+    const val CONTAINER_COLOR = "containerColor"
+
     /**
      * Resolves and parses child declarations from a standard trailing lambda `Container { ... }`,
      * a named inline content lambda `Container(content = { ... })`, or a forwarded composable slot
@@ -239,13 +242,15 @@ object HandlerExtractionUtils {
      * @param context Active transformation context, read for the values visible at the call.
      * @param defaultReason Fallback reason for [IrValue.Unknown] when omitted or unparseable.
      * @param allowedFactoryCalls Optional whitelist of factory function names allowed for the colors call.
+     * @param colorArgument Name of the colour to read, e.g. `selectedContainerColor` for a selected chip.
      * @return [IrValue] holding the resolved [BackgroundStyle].
      */
     fun extractContainerColor(
         call: KtCallExpression,
         context: TransformContext,
         defaultReason: String,
-        allowedFactoryCalls: Set<String>? = null
+        allowedFactoryCalls: Set<String>? = null,
+        colorArgument: String = CONTAINER_COLOR
     ): IrValue<BackgroundStyle> {
         val colorsExpr = PsiExpressionUtils.findArgumentExpression(call, "colors")
             ?: return IrValue.Unknown(defaultReason)
@@ -255,7 +260,9 @@ object HandlerExtractionUtils {
             if (allowedFactoryCalls != null && calleeName !in allowedFactoryCalls) {
                 return IrValue.Unknown("Card container color could not be read")
             }
-            val containerColorExpr = PsiExpressionUtils.findArgumentExpression(colorsCall, "containerColor", positionalIndex = 0)
+            val containerColorExpr = PsiExpressionUtils.findArgumentExpression(
+                colorsCall, colorArgument, positionalIndex = if (colorArgument == CONTAINER_COLOR) 0 else null
+            )
             if (containerColorExpr != null) {
                 return extractBackgroundPaint(containerColorExpr, context.effectiveDeclarations)
             }

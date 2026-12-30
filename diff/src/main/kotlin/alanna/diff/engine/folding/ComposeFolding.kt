@@ -118,7 +118,8 @@ private val COMPOSE_FOLD_RULES: List<ComposeFoldRule> = listOf(
     SurfaceWithLayoutBody,
     TransparentIconControl,
     BarSlotInset,
-    TransparentBoxAroundContainer
+    TransparentBoxAroundContainer,
+    ListAroundLoopRow
 )
 
 /**
@@ -220,6 +221,38 @@ private object TransparentBoxAroundContainer : ComposeFoldRule {
         val counter = outer.alignment.counter.knownValue()
         return (primary == null || primary == PrimaryAlignment.START) &&
             (counter == null || counter == CounterAlignment.START)
+    }
+}
+
+/**
+ * A row, column or lazy list around one invisible container in the same direction that only holds a loop, e.g.
+ * `LazyRow { item { Row(Arrangement.spacedBy(8.dp)) { for (tag in tags) Chip(tag) } } }`. Both are drawn as one row
+ * of items. The outer container keeps its size, padding and placement and takes the inner spacing.
+ */
+private object ListAroundLoopRow : ComposeFoldRule {
+    override fun fold(layers: ComposeLayers): ContainerNode? {
+        val outer = layers.outer
+        val inner = layers.inner
+        if (!isPlainList(outer) || !isInvisibleLoop(inner) || outer.direction != inner.direction) return null
+        val counter = if (inner.alignment.counter == IrValue.Absent) outer.alignment.counter else inner.alignment.counter
+        return outer.copy(
+            children = inner.children,
+            spacing = inner.spacing,
+            spacingLocations = inner.spacingLocations,
+            alignment = outer.alignment.copy(counter = counter)
+        )
+    }
+
+    /** A leftover `Spacer` beside the inner container moves it, so [outer] must have no other child at all. */
+    private fun isPlainList(outer: ContainerNode): Boolean =
+        (outer.isPlainLayout || outer.isLazyContainer) && !outer.isOverlay &&
+            outer.direction is IrValue.Known && outer.children.size == 1
+
+    private fun isInvisibleLoop(inner: ContainerNode): Boolean {
+        if (!inner.isPlainLayout || inner.isOverlayOrScrollable || inner.isOptional || inner.hasUnreadModifier) return false
+        if (!inner.style.isUnset || !inner.padding.isAbsentOrZero() || !inner.margin.isAbsentOrZero()) return false
+        if (inner.constraints != SizingConstraints()) return false
+        return filterVisualComposeNodes(inner.children).singleOrNull() is RepeatNode
     }
 }
 

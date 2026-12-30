@@ -34,6 +34,7 @@ import alanna.diff.engine.scoring.namesSameComponent
 import alanna.diff.shared.ChildCountRange
 import alanna.diff.shared.drawsNothing
 import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.isDividerNode
 
 /**
  * Strict sequential sibling aligner used for Auto Layout Figma containers (NFR-06, NFR-07).
@@ -235,6 +236,12 @@ internal class SequentialChildAligner(
             compose.prepend(spreadChildren)
             return 0
         }
+        val dividedSteps = alignContentBetweenDividers(figma, figmaIndex, composeNode, context)
+        if (dividedSteps != null) {
+            compose.removeFirst()
+            steps.addAll(dividedSteps)
+            return 1
+        }
 
         val nextFigma = figma.getOrNull(figmaIndex + 1)
         val nextCompose = compose.nextOrNull()
@@ -356,6 +363,54 @@ internal class SequentialChildAligner(
         return children.mapIndexed { index, child ->
             withParentPadding(child as ContainerNode, composeNode, isFirst = index == 0, isLast = index == children.lastIndex)
         }
+    }
+
+    /**
+     * Pairs the content of a column that only adds dividers around it, when the design draws the content without
+     * lines. `Column { HorizontalDivider(); Row { ... }; HorizontalDivider() }` against a design row pairs the `Row`
+     * with the design row and reports the two dividers as extra. The distance to the dividers is not compared.
+     *
+     * The column is kept whole when the design has a divider or a border of its own at this place, or when the
+     * column fits the design layer at least as well as its content does.
+     *
+     * @param figma Design siblings.
+     * @param figmaIndex Index of the design sibling the column would pair with.
+     * @param composeNode Compose node at the head of the queue.
+     * @param context Hints and parent information.
+     * @return One step for each child of the column in source order, or `null` to keep the column whole.
+     */
+    private fun alignContentBetweenDividers(
+        figma: List<LayoutNode>,
+        figmaIndex: Int,
+        composeNode: LayoutNode,
+        context: SiblingContext
+    ): List<ChildAlignmentStep>? {
+        val design = figma[figmaIndex] as? ContainerNode ?: return null
+        val content = contentBetweenDividers(composeNode) ?: return null
+        val nearbyLayers = figma.subList((figmaIndex - 1).coerceAtLeast(0), (figmaIndex + 2).coerceAtMost(figma.size))
+        if (design.style.border is IrValue.Known || (nearbyLayers + design.children).any(::isDividerNode)) return null
+
+        val pair = context.foldPair(design, content)
+        val evidence = comparePreparedSiblings(pair.figma, pair.compose, context.matchHints)
+        val isConflict = pair.figma is ContainerNode && pair.compose is ContainerNode &&
+            isUnmatchedContainerConflict(pair.figma, pair.compose, evidence)
+        if (evidence == SiblingMatchEvidence.INCOMPATIBLE_TYPES || isConflict) return null
+
+        val whole = context.foldPair(design, composeNode)
+        val contentScore = scorer.scoreNodePair(pair.figma, pair.compose)
+        if (contentScore <= scorer.scoreNodePair(whole.figma, whole.compose)) return null
+        return filterVisualComposeNodes((composeNode as ContainerNode).children).map { child ->
+            if (child === content) ChildAlignmentStep.MatchedPair(pair.figma, pair.compose) else unmatchedComposeStep(child)
+        }
+    }
+
+    /** Returns the only child of a plain column, besides one or more dividers, or `null` for any other node. */
+    private fun contentBetweenDividers(node: LayoutNode): ContainerNode? {
+        if (node !is ContainerNode || node.role != ContainerRole.LAYOUT || node.isOptional) return null
+        if (node.direction.knownValue() != LayoutDirection.VERTICAL || node.isOverlayOrScrollable) return null
+        if (!node.style.drawsNothing || !node.padding.isAbsentOrZero()) return null
+        val (dividers, others) = filterVisualComposeNodes(node.children).partition(::isDividerNode)
+        return if (dividers.isEmpty()) null else others.singleOrNull() as? ContainerNode
     }
 
     /**

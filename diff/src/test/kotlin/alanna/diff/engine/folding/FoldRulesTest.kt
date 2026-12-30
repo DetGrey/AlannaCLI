@@ -1,5 +1,6 @@
 package alanna.diff.engine.folding
 
+import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
@@ -15,16 +16,19 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
@@ -56,6 +60,37 @@ class FoldRulesTest {
     @MethodSource("keptIconButtons")
     fun `keeps an icon button that is more than a touch target`(case: String, button: ContainerNode) {
         assertSame<LayoutNode>(button, foldSingleChildComposeContainer(button), case)
+    }
+
+    /** `LazyRow { item { Row(spacedBy(8.dp)) { for (...) ... } } }` draws one row of items with 8dp between them. */
+    @ParameterizedTest
+    @EnumSource(ContainerRole::class, names = ["LAZY_LIST", "LAYOUT"])
+    fun `folds a list around the row that holds its loop`(role: ContainerRole) {
+        val list = loopRow().copy(role = role, spacing = IrValue.Absent, children = listOf(loopRow()))
+
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(list))
+
+        assertEquals(loopRow().copy(role = role), folded)
+    }
+
+    /** The outer row places the inner one, so its placement along the row is the one that shows. */
+    @Test
+    fun `keeps the placement of the row around a loop row`() {
+        val centered = Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER))
+        val outer = loopRow().copy(spacing = IrValue.Absent, alignment = centered, children = listOf(loopRow()))
+
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(outer))
+
+        assertEquals(centered, folded.alignment)
+    }
+
+    /** An inner row that is seen, turns the items or holds more than the loop is a layer of its own. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("ownLoopLayers")
+    fun `keeps a list around a row that is a layer of its own`(case: String, inner: ContainerNode) {
+        val list = loopRow().copy(role = ContainerRole.LAZY_LIST, children = listOf(inner))
+
+        assertSame<LayoutNode>(list, foldSingleChildComposeContainer(list), case)
     }
 
     /**
@@ -242,6 +277,22 @@ class FoldRulesTest {
                 arguments("plain content", iconButton(control()))
             )
         }
+
+        private fun loopRow() = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            role = ContainerRole.LAYOUT,
+            spacing = IrValue.Known(Spacing.Uniform(8f)),
+            children = listOf(RepeatNode(listOf(TITLE)))
+        )
+
+        @JvmStatic
+        fun ownLoopLayers(): List<Arguments> = listOf(
+            arguments("painted", loopRow().copy(style = PAINT)),
+            arguments("padded", loopRow().copy(padding = IrValue.Known(PaddingValues.all(8f)))),
+            arguments("other direction", loopRow().copy(direction = IrValue.Known(LayoutDirection.VERTICAL))),
+            arguments("text beside the loop", loopRow().copy(children = listOf(SUBTITLE, RepeatNode(listOf(TITLE))))),
+            arguments("optional", loopRow().copy(isOptional = true))
+        )
 
         @JvmStatic
         fun ownLayers(): List<Arguments> = listOf(
