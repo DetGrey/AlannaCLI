@@ -2,6 +2,7 @@ package alanna.diff.engine.scoring
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
@@ -191,13 +192,42 @@ object NodeSimilarityScorer {
         }
 
         if (depth > 0 && figma.children.isNotEmpty() && compose.children.isNotEmpty()) {
-            val sampleCount = min(min(figma.children.size, compose.children.size), MAX_SAMPLED_CHILDREN)
-            for (i in 0 until sampleCount) {
-                // Divide nested score to keep direct node matches dominant over deep descendants
-                score += scoreNodePair(figma.children[i], compose.children[i], depth - 1) / 2
+            score += scoreContainerChildren(figma, compose, depth)
+        }
+        if (compose.direction.knownValue() == LayoutDirection.STACK) {
+            val soleBody = compose.children.singleOrNull() as? ContainerNode
+            if (soleBody != null && soleBody.style.isUnset && soleBody.direction.knownValue() != LayoutDirection.STACK) {
+                return maxOf(score, scoreContainers(figma, soleBody, depth))
             }
         }
         return score
+    }
+
+    /**
+     * Samples child similarity between [figma] and [compose]. For lazy lists and grids, children
+     * are templates rather than 1:1 positional slots, so each sampled design child takes its best
+     * matching Compose child instead of rewarding lazy lists that declare extra optional sections.
+     */
+    private fun scoreContainerChildren(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        depth: Int
+    ): Int {
+        if (compose.isLazyContainer) {
+            val sampledFigma = figma.children.take(MAX_SAMPLED_CHILDREN)
+            return sampledFigma.sumOf { figmaChild ->
+                (compose.children.maxOfOrNull { composeChild ->
+                    scoreNodePair(figmaChild, composeChild, depth - 1)
+                } ?: 0) / 2
+            }
+        }
+        val sampleCount = min(min(figma.children.size, compose.children.size), MAX_SAMPLED_CHILDREN)
+        var total = 0
+        for (i in 0 until sampleCount) {
+            // Divide nested score to keep direct node matches dominant over deep descendants
+            total += scoreNodePair(figma.children[i], compose.children[i], depth - 1) / 2
+        }
+        return total
     }
 
     /** Returns `true` when both texts have a known font size and the sizes are equal. */

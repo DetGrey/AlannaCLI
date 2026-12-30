@@ -1,8 +1,10 @@
 package alanna.diff.engine.folding
 
+import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
@@ -12,6 +14,7 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
@@ -72,6 +75,7 @@ internal fun foldSingleChildComposeContainer(
     }
     if (drawsTwoLayers(figma, matchHints)) return compose
     foldCollapsedSection(compose, figma)?.let { return it }
+    foldLayoutAroundLazyList(compose, figma)?.let { return it }
 
     var current: ContainerNode = compose
     repeat(MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH) {
@@ -113,7 +117,8 @@ private fun interface ComposeFoldRule {
 private val COMPOSE_FOLD_RULES: List<ComposeFoldRule> = listOf(
     SurfaceWithLayoutBody,
     TransparentIconControl,
-    BarSlotInset
+    BarSlotInset,
+    TransparentBoxAroundContainer
 )
 
 /**
@@ -175,6 +180,45 @@ private object BarSlotInset : ComposeFoldRule {
 }
 
 /**
+ * An unstyled, unpadded plain `Box` without fixed dimensions or non-default alignment wrapping a
+ * single container (e.g. a clickable wrapper around an input field). Promotes the inner container
+ * while retaining any constraints (such as `fillMaxWidth` or `weight`) from the outer `Box`.
+ */
+private object TransparentBoxAroundContainer : ComposeFoldRule {
+    override fun fold(layers: ComposeLayers): ContainerNode? {
+        val outer = layers.outer
+        val inner = layers.inner
+        if (!applies(outer, inner, layers.figma)) return null
+        return inner.copy(
+            isOptional = outer.isOptional || inner.isOptional,
+            constraints = inner.constraints.orElse(outer.constraints)
+        )
+    }
+
+    private fun applies(outer: ContainerNode, inner: ContainerNode, figma: LayoutNode?): Boolean {
+        if (!isCandidateOuter(outer) || inner.isOverlay) return false
+        return figma == null || (figma is ContainerNode && figma.direction == inner.direction)
+    }
+
+    fun isCandidateOuter(outer: ContainerNode): Boolean {
+        if (!outer.isPlainStack || outer.isOverlayOrScrollable || outer.hasUnreadModifier) return false
+        if (!outer.style.isUnset || !outer.padding.isAbsentOrZero()) return false
+        return hasNoFixedAxis(outer) && hasDefaultStartAlignment(outer)
+    }
+
+    private fun hasNoFixedAxis(outer: ContainerNode): Boolean =
+        outer.constraints.horizontal.knownValue() !is SizingRule.FIXED &&
+            outer.constraints.vertical.knownValue() !is SizingRule.FIXED
+
+    private fun hasDefaultStartAlignment(outer: ContainerNode): Boolean {
+        val primary = outer.alignment.primary.knownValue()
+        val counter = outer.alignment.counter.knownValue()
+        return (primary == null || primary == PrimaryAlignment.START) &&
+            (counter == null || counter == CounterAlignment.START)
+    }
+}
+
+/**
  * Returns `true` when the design has a layer of its own inside its only frame, e.g. a card with a painted
  * body. A Compose component with two layers is then compared layer by layer.
  */
@@ -221,7 +265,8 @@ private fun slotContent(
     isSlot: Boolean
 ): ContainerNode? {
     if (sole is ContainerNode) return sole
-    if (sole !is ChoiceNode || figma == null || !isBarSlotInsetWrapper(outer, isSlot)) return null
+    val canResolveChoice = isBarSlotInsetWrapper(outer, isSlot) || TransparentBoxAroundContainer.isCandidateOuter(outer)
+    if (sole !is ChoiceNode || figma == null || !canResolveChoice) return null
     return ChoiceBranchSelector().selectForSingleNode(figma, sole).nodes.singleOrNull() as? ContainerNode
 }
 
@@ -393,6 +438,73 @@ private fun foldCollapsedSection(compose: ContainerNode, figma: LayoutNode?): Co
     if (shownDesign.children.size != filterVisualComposeNodes(body.children).size) return null
     val foldedScore = NodeSimilarityScorer.scoreNodePair(shownDesign, folded)
     return folded.takeIf { foldedScore >= NodeSimilarityScorer.scoreNodePair(shownDesign, compose) }
+}
+
+/**
+ * Folds an undecorated `LAYOUT` container wrapping a single same-direction lazy list or grid
+ * (plus any optional siblings that are absent in [figma]) into one container.
+ *
+ * The outer container's padding is combined with the lazy container's padding, while the lazy
+ * container's spacing, scroll insets, role, and children are preserved. Optional siblings are
+ * verified absent against [figma] via [ChoiceBranchSelector] so a visible bar or button in the
+ * design keeps the wrapper intact.
+ */
+private fun foldLayoutAroundLazyList(compose: ContainerNode, figma: LayoutNode?): ContainerNode? {
+    if (figma !is ContainerNode) return null
+    val direction = unstyledLinearLayoutDirection(compose) ?: return null
+    val visual = filterVisualComposeNodes(compose.children)
+    val (optional, required) = visual.partition(::isVisuallyOptional)
+    val soleRequired = required.singleOrNull() ?: return null
+    val inner = resolveLazyContainer(soleRequired, figma) ?: return null
+    if (!inner.isLazyContainer || !inner.style.isUnset || inner.direction.knownValue() != direction) return null
+    if (optional.any { !isOptionalAbsentInDesign(it, inner, figma) }) return null
+
+    return foldBodyInto(compose, inner).copy(
+        scroll = inner.scroll,
+        role = inner.role,
+        hasUnreadModifier = compose.hasUnreadModifier || inner.hasUnreadModifier
+    )
+}
+
+/**
+ * Returns the linear direction (`VERTICAL` or `HORIZONTAL`) of [compose] when it is an unstyled,
+ * non-scrollable `LAYOUT` container with no explicit non-zero spacing, or `null` otherwise.
+ */
+private fun unstyledLinearLayoutDirection(compose: ContainerNode): LayoutDirection? {
+    if (compose.role != ContainerRole.LAYOUT || compose.isOverlayOrScrollable || !compose.style.isUnset) return null
+    val direction = compose.direction.knownValue()
+    if (direction != LayoutDirection.VERTICAL && direction != LayoutDirection.HORIZONTAL) return null
+    val spacing = compose.spacing.knownValue()
+    if (spacing != null && spacing != Spacing.Uniform(0f)) return null
+    return direction
+}
+
+/**
+ * Resolves [node] to a direct [ContainerNode], following up to [MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH]
+ * nested [ChoiceNode] selections against [figma].
+ */
+private fun resolveLazyContainer(
+    node: LayoutNode,
+    figma: ContainerNode,
+    remainingDepth: Int = MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH
+): ContainerNode? {
+    if (node is ContainerNode) return node
+    if (node !is ChoiceNode || remainingDepth <= 0) return null
+    val selected = ChoiceBranchSelector().selectForSingleNode(figma, node).nodes.singleOrNull() ?: return null
+    return resolveLazyContainer(selected, figma, remainingDepth - 1)
+}
+
+private fun isVisuallyOptional(node: LayoutNode): Boolean =
+    node.isOptional || (node is ChoiceNode && node.branches.any { filterVisualComposeNodes(it.nodes).isEmpty() })
+
+private fun isOptionalAbsentInDesign(
+    optionalNode: LayoutNode,
+    lazyChild: ContainerNode,
+    figma: ContainerNode
+): Boolean {
+    val choice = optionalNode as? ChoiceNode
+        ?: ChoiceNode(listOf(ChoiceBranch(listOf(optionalNode))), isOptional = true)
+    return ChoiceBranchSelector().selectInContainer(choice, listOf(lazyChild), figma.children).nodes.isEmpty()
 }
 
 /**

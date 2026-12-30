@@ -63,20 +63,9 @@ internal object ComposableInliner {
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
-        // 1. Direct call matching a local Composable function in the same source file (does not consume cross-file depth)
+        // 1. Direct call matching a local Composable or lazy-scope extension in the same source file
         if (receiverName == null) {
-            val helperFunction = context.intraFileComposables[calleeName]
-            if (helperFunction != null) {
-                val target = InlineTarget(
-                    calleeName = calleeName,
-                    functionKey = calleeName,
-                    function = helperFunction,
-                    parsedFile = context.parsedFile,
-                    filePath = context.filePath,
-                    document = context.document,
-                    intraFileComposables = context.intraFileComposables,
-                    crossFileDepth = context.crossFileDepth
-                )
+            resolveLocalInlineTarget(calleeName, context)?.let { target ->
                 return inlineComposable(target, call, location, context)
             }
         }
@@ -129,8 +118,45 @@ internal object ComposableInliner {
             callingFile = callingFile,
             receiverName = receiverName,
             namedArguments = namedArguments
+        ) ?: if (receiverName == null && context.inLazyListScope) {
+            lookupSession.resolveLazyScopeExtension(calleeName, callingFile)
+        } else null
+    }
+
+    private fun resolveLocalInlineTarget(calleeName: String, context: TransformContext): InlineTarget? {
+        val helperFunction = context.intraFileComposables[calleeName]
+            ?: findLocalLazyScopeExtension(calleeName, context)
+            ?: return null
+        return InlineTarget(
+            calleeName = calleeName,
+            functionKey = calleeName,
+            function = helperFunction,
+            parsedFile = context.parsedFile,
+            filePath = context.filePath,
+            document = context.document,
+            intraFileComposables = context.intraFileComposables,
+            crossFileDepth = context.crossFileDepth
         )
     }
+
+    private fun findLocalLazyScopeExtension(calleeName: String, context: TransformContext): KtNamedFunction? {
+        if (!context.inLazyListScope) return null
+        val ktFile = context.parsedFile?.ktFile ?: return null
+        return ktFile.declarations.filterIsInstance<KtNamedFunction>()
+            .singleOrNull { it.name == calleeName && isLazyScopeReceiver(it) }
+    }
+
+    /** Returns `true` when [function] is an extension on `LazyListScope`, `LazyGridScope`, or `LazyStaggeredGridScope`. */
+    internal fun isLazyScopeReceiver(function: KtNamedFunction): Boolean {
+        val receiver = function.receiverTypeReference?.text?.substringAfterLast('.') ?: return false
+        return receiver in LAZY_SCOPE_RECEIVERS
+    }
+
+    private val LAZY_SCOPE_RECEIVERS: Set<String> = setOf(
+        "LazyListScope",
+        "LazyGridScope",
+        "LazyStaggeredGridScope"
+    )
 
     /**
      * Inlines [target] into the IR tree with cycle protection, lambda-slot substitution,
@@ -191,7 +217,7 @@ internal object ComposableInliner {
         slots: Map<String, LambdaSlot>,
         callerContext: TransformContext
     ): TransformContext {
-        val isLazyExtension = target.function.receiverTypeReference?.text?.contains("LazyListScope") == true
+        val isLazyExtension = isLazyScopeReceiver(target.function)
         return callerContext.copy(
             filePath = target.filePath,
             document = target.document,

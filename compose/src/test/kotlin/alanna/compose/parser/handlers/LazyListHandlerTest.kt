@@ -1,7 +1,10 @@
 package alanna.compose.parser.handlers
 
+import alanna.compose.parser.ComposeIrTransformer
+import alanna.compose.parser.ExternalComposableResolver
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -14,11 +17,13 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -707,5 +712,54 @@ class LazyListHandlerTest {
         val container = assertIs<ContainerNode>(psi.handleCall(handler, "$calleeName {}").single())
 
         assertEquals(expected, container.role)
+    }
+
+    /**
+     * Verifies that a project `LazyListScope` extension function in a sibling file is inlined into
+     * the enclosing `LazyColumn`'s children.
+     */
+    @Test
+    fun `inlines LazyListScope extension function from sibling file`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val pkgDir = Files.createDirectories(tempDir.resolve("src/main/kotlin/com/example/ui"))
+        Files.writeString(
+            pkgDir.resolve("MealContent.kt"),
+            """
+            package com.example.ui
+            import androidx.compose.foundation.lazy.LazyListScope
+            import androidx.compose.material3.Text
+
+            fun LazyListScope.mealPlanItems() {
+                item { Text("Date") }
+                item { Text("Meal type") }
+            }
+            """.trimIndent()
+        )
+        val parsed = psi.createAndParse(
+            pkgDir,
+            "MealScreen.kt",
+            """
+            package com.example.ui
+            import androidx.compose.foundation.lazy.LazyColumn
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun MealScreen() {
+                LazyColumn {
+                    mealPlanItems()
+                }
+            }
+            """
+        )
+        val transformer = ComposeIrTransformer(externalComposableResolver = ExternalComposableResolver(psi.parser))
+        val root = assertIs<ContainerNode>(
+            transformer.transform(parsed, psi.resolver.resolve(parsed), material3 = TEST_MATERIAL3)
+        )
+
+        assertEquals(2, root.children.size)
+        assertEquals("Date", assertIs<TextNode>(root.children[0]).text)
+        assertEquals("Meal type", assertIs<TextNode>(root.children[1]).text)
     }
 }

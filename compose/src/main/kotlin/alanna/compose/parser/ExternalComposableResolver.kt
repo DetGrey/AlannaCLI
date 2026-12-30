@@ -122,6 +122,7 @@ class ExternalComposableLookupSession(
     private val kotlinDirFilesCache: MutableMap<Path, List<KotlinFileEntry>> = HashMap()
     private val resolutionCache: MutableMap<ResolutionCacheKey, ExternalComposableResolution?> = HashMap()
     private val modifierExtensions: MutableMap<Pair<Path, String>, ModifierExtension?> = HashMap()
+    private val lazyScopeExtensions: MutableMap<Pair<Path, String>, ExternalComposableResolution?> = HashMap()
     private val importedValues = HashMap<Path, Map<String, KtExpression>>()
     private val importedEnums = HashMap<Pair<Path, String>, KtClass?>()
 
@@ -245,24 +246,45 @@ class ExternalComposableLookupSession(
         val caller = callingFile.filePath.toAbsolutePath().normalize()
         val key = caller to name
         if (modifierExtensions.containsKey(key)) return modifierExtensions[key]
-        val resolved = findModifierExtension(name, callingFile, caller)
+        val resolved = findTopLevelExtension(name, callingFile, caller) { it.receiverTypeReference != null }
         modifierExtensions[key] = resolved
         return resolved
     }
 
     /**
-     * Searches for a unique top-level Modifier extension named [name], following an explicit project
-     * import across source roots when present, or checking the calling file and its package siblings.
+     * Resolves a unique top-level `LazyListScope`, `LazyGridScope`, or `LazyStaggeredGridScope`
+     * extension function in the calling file, its package, or via an explicit project import.
      */
-    private fun findModifierExtension(
+    internal fun resolveLazyScopeExtension(name: String, callingFile: ParsedKotlinFile): ExternalComposableResolution? {
+        val caller = callingFile.filePath.toAbsolutePath().normalize()
+        val key = caller to name
+        if (lazyScopeExtensions.containsKey(key)) return lazyScopeExtensions[key]
+        val resolved = findTopLevelExtension(name, callingFile, caller, ComposableInliner::isLazyScopeReceiver)?.let { ext ->
+            ExternalComposableResolution(
+                parsedFile = ext.parsedFile,
+                function = ext.function,
+                intraFileComposables = TargetComposableResolver.extractIntraFileComposables(ext.parsedFile.ktFile)
+            )
+        }
+        lazyScopeExtensions[key] = resolved
+        return resolved
+    }
+
+    /**
+     * Searches for a unique top-level extension function named [name] matching [predicate], following
+     * an explicit project import across source roots when present, or checking the calling file and
+     * its package siblings.
+     */
+    private fun findTopLevelExtension(
         name: String,
         callingFile: ParsedKotlinFile,
-        caller: Path
+        caller: Path,
+        predicate: (KtNamedFunction) -> Boolean
     ): ModifierExtension? {
         val file = callingFile.ktFile
         val explicitImport = findExplicitImport(file, name)
         if (explicitImport != null) {
-            return findImportedModifierExtension(explicitImport, callingFile)
+            return findImportedExtension(explicitImport, callingFile, predicate)
         }
         val directory = caller.parent ?: return null
         val candidates = readKotlinDirectoryFiles(directory).asSequence()
@@ -271,19 +293,20 @@ class ExternalComposableLookupSession(
             .filter { it.ktFile.packageFqName == file.packageFqName }
         return (sequenceOf(callingFile) + candidates).flatMap { candidate ->
             candidate.ktFile.declarations.asSequence().filterIsInstance<KtNamedFunction>().filter { function ->
-                function.name == name && function.receiverTypeReference != null &&
+                function.name == name && predicate(function) &&
                     (candidate === callingFile || !isPrivateDeclaration(function))
             }.map { ModifierExtension(it, candidate) }
         }.take(2).toList().singleOrNull()
     }
 
     /**
-     * Resolves an explicitly imported top-level Modifier extension across the project's source roots
+     * Resolves an explicitly imported top-level extension function across the project's source roots
      * without guessing between overloads.
      */
-    private fun findImportedModifierExtension(
+    private fun findImportedExtension(
         explicitImport: KtImportDirective,
-        callingFile: ParsedKotlinFile
+        callingFile: ParsedKotlinFile,
+        predicate: (KtNamedFunction) -> Boolean
     ): ModifierExtension? {
         val importPath = explicitImport.importPath ?: return null
         val fqName = importPath.fqName.asString()
@@ -298,7 +321,7 @@ class ExternalComposableLookupSession(
             .filter { it.ktFile.packageFqName.asString() == packageName }
             .flatMap { candidate ->
                 candidate.ktFile.declarations.asSequence().filterIsInstance<KtNamedFunction>().filter { function ->
-                    function.name == symbolName && function.receiverTypeReference != null &&
+                    function.name == symbolName && predicate(function) &&
                         !isPrivateDeclaration(function)
                 }.map { ModifierExtension(it, candidate) }
             }

@@ -207,4 +207,68 @@ class NodeSimilarityScorerTest {
 
         assertEquals(expected, countTextEvidence(design, compose, hints))
     }
+
+    /**
+     * Verifies that lazy containers sample each design child against the best-matching Compose
+     * template rather than positionally, so a single-repeat lazy list with matching item direction
+     * beats a multi-section lazy list whose items have a mismatched direction.
+     */
+    @Test
+    fun `scores lazy containers by best template match rather than child count`() {
+        val verticalCard = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL))
+        val horizontalCard = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL))
+        val figmaList = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(verticalCard, verticalCard, verticalCard)
+        )
+        val matchingLazy = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            role = ContainerRole.LAZY_LIST,
+            children = listOf(alanna.core.ir.RepeatNode(nodes = listOf(verticalCard)))
+        )
+        val mismatchedMultiSectionLazy = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            role = ContainerRole.LAZY_LIST,
+            children = listOf(
+                alanna.core.ir.RepeatNode(nodes = listOf(horizontalCard)),
+                horizontalCard,
+                horizontalCard
+            )
+        )
+
+        val matchingScore = NodeSimilarityScorer.scoreNodePair(figmaList, matchingLazy)
+        val mismatchedScore = NodeSimilarityScorer.scoreNodePair(figmaList, mismatchedMultiSectionLazy)
+
+        assertTrue(matchingScore > mismatchedScore)
+    }
+
+    /**
+     * Verifies that scoring a `STACK` container wrapping a single unstyled linear container
+     * looks through the wrapper so it matches a same-direction Figma card.
+     */
+    @Test
+    fun `looks through single-child STACK wrapper when scoring containers`() {
+        val figmaCard = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(TextNode("Title", IrValue.Known(16f)), TextNode("Body", IrValue.Known(14f)))
+        )
+        val wrappedCard = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            children = listOf(
+                ContainerNode(
+                    direction = IrValue.Known(LayoutDirection.VERTICAL),
+                    children = listOf(TextNode("", IrValue.Known(16f)), TextNode("", IrValue.Known(14f)))
+                )
+            )
+        )
+        val mismatchedRowCard = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(LeafNode(kind = LeafKind.ICON))
+        )
+
+        assertTrue(
+            NodeSimilarityScorer.scoreNodePair(figmaCard, wrappedCard) >
+                NodeSimilarityScorer.scoreNodePair(figmaCard, mismatchedRowCard)
+        )
+    }
 }

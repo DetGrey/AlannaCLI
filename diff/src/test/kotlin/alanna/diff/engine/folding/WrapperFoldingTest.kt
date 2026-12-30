@@ -31,6 +31,7 @@ import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
+import alanna.diff.testutils.text
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
@@ -970,5 +971,120 @@ class WrapperFoldingTest {
             assertEquals(SizingRule.FIXED(24f), leaf.constraints.horizontal.knownValue())
             assertEquals(SizingRule.FIXED(24f), leaf.constraints.vertical.knownValue())
         }
+    }
+
+    /**
+     * Verifies that an undecorated `Column` wrapping an optional bar (absent in Figma) and a
+     * `LazyColumn` folds into one `LAZY_LIST` container combining padding while preserving the
+     * lazy list's spacing, scroll insets, and children.
+     */
+    @Test
+    fun `folds undecorated layout column around lazy list when optional sibling is absent in design`() {
+        val optionalBar = ChoiceNode(
+            branches = listOf(
+                ChoiceBranch(listOf(ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Selected"))))),
+                ChoiceBranch(emptyList())
+            )
+        )
+        val itemTemplate = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("")))
+        val lazyList = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            spacing = IrValue.Known(Spacing.Uniform(16f)),
+            scroll = alanna.core.ir.ScrollBehavior(contentInsets = IrValue.Known(PaddingValues(bottomDp = 8f))),
+            role = ContainerRole.LAZY_LIST,
+            children = listOf(RepeatNode(nodes = listOf(itemTemplate)))
+        )
+        val outerColumn = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            padding = IrValue.Known(PaddingValues(startDp = 8f, endDp = 8f)),
+            role = ContainerRole.LAYOUT,
+            children = listOf(optionalBar, lazyList)
+        )
+        val figmaContent = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            spacing = IrValue.Known(Spacing.Uniform(16f)),
+            padding = IrValue.Known(PaddingValues.all(8f)),
+            children = listOf(
+                ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("First"))),
+                ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Second")))
+            )
+        )
+
+        val folded = foldSingleChildComposeContainer(outerColumn, figmaContent) as ContainerNode
+
+        assertEquals(ContainerRole.LAZY_LIST, folded.role)
+        assertEquals(Spacing.Uniform(16f), folded.spacing.knownValue())
+        assertEquals(PaddingValues(startDp = 8f, endDp = 8f), folded.padding.knownValue())
+        assertEquals(PaddingValues(bottomDp = 8f), folded.scrollContentInsets.knownValue())
+        assertEquals(lazyList.children, folded.children)
+    }
+
+    /**
+     * Verifies that an undecorated `Column` wrapping an optional bar and a `LazyColumn` is NOT
+     * folded when the optional bar is present in Figma, or when the outer `Column` is styled.
+     */
+    @Test
+    fun `does not fold layout column around lazy list when optional sibling matches design or outer is styled`() {
+        val bar = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text("Selected")))
+        val optionalBar = ChoiceNode(branches = listOf(ChoiceBranch(listOf(bar)), ChoiceBranch(emptyList())))
+        val lazyList = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            spacing = IrValue.Known(Spacing.Uniform(16f)),
+            scroll = alanna.core.ir.ScrollBehavior(),
+            role = ContainerRole.LAZY_LIST,
+            children = listOf(RepeatNode(nodes = listOf(text(""))))
+        )
+        val outerColumn = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            role = ContainerRole.LAYOUT,
+            children = listOf(optionalBar, lazyList)
+        )
+        val figmaWithBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(bar, text("Row 1"))
+        )
+
+        assertSame(outerColumn, foldSingleChildComposeContainer(outerColumn, figmaWithBar))
+
+        val styledOuter = outerColumn.copy(
+            style = StyleProperties(background = shellPaint),
+            children = listOf(lazyList)
+        )
+        val figmaWithoutBar = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(text("Row 1")))
+        assertSame(styledOuter, foldSingleChildComposeContainer(styledOuter, figmaWithoutBar))
+    }
+
+    /**
+     * Verifies that an unstyled, unpadded `Box` without fixed size or non-default alignment folds
+     * away around a single inner container while preserving outer fill constraints, whereas a
+     * fixed-size or non-START-aligned `Box` stays intact.
+     */
+    @Test
+    fun `folds unstyled fill Box around single container but keeps fixed or aligned Box`() {
+        val innerField = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            style = StyleProperties(background = shellPaint),
+            children = listOf(text("Date"), text("2026-12-14"))
+        )
+        val wrapperBox = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            role = ContainerRole.LAYOUT,
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())),
+            children = listOf(innerField)
+        )
+        val figmaField = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("Date"), text("2026-12-14"))
+        )
+
+        val folded = foldSingleChildComposeContainer(wrapperBox, figmaField) as ContainerNode
+        assertEquals(LayoutDirection.VERTICAL, folded.direction.knownValue())
+        assertEquals(SizingRule.FILL(), folded.constraints.horizontal.knownValue())
+
+        val fixedBox = wrapperBox.copy(constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(48f))))
+        assertSame(fixedBox, foldSingleChildComposeContainer(fixedBox, figmaField))
+
+        val centeredBox = wrapperBox.copy(alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER)))
+        assertSame(centeredBox, foldSingleChildComposeContainer(centeredBox, figmaField))
     }
 }

@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `ComposableInliner` and `ExternalComposableResolver` now resolve and inline project `LazyListScope`, `LazyGridScope`, and `LazyStaggeredGridScope` extension functions (in the same file, same package, or via explicit import) when called inside lazy list or grid containers.
+
 ### Fixed
 
+- `ComposeFolding` now folds an undecorated `LAYOUT` container wrapping a single same-direction lazy list or grid (including nested `ChoiceNode` branches and optional/spacer-only siblings that are absent in Figma) into one container combining outer and inner padding while preserving the lazy container's spacing, scroll insets, and role, and folds an unstyled, unpadded `Box` without fixed dimensions or non-default alignment wrapping a single container (including a `ChoiceNode` such as `TextField`) when its direction matches the design.
+- `NodeSimilarityScorer` now samples lazy list and grid children by best template match per design item rather than positionally, and looks through a single-child `STACK` wrapper around an unstyled linear container when scoring containers.
 - 22 more Compose modifiers no longer make the width, height and padding of the whole modifier chain unknown, because they do not change them: `hoverable`, `indication`, `draggable`, `anchoredDraggable`, `transformable`, `nestedScroll`, `pullToRefresh`, `onKeyEvent`, `onPreviewKeyEvent`, `focusProperties`, `bringIntoViewRequester`, `progressSemantics`, `onSizeChanged`, `onGloballyPositioned`, `onPlaced`, `layoutId`, `keepScreenOn`, `dropShadow`, `innerShadow`, `animateItem`, `animateEnterExit` and `sharedElement`. Differences that were hidden before, e.g. in `Modifier.onSizeChanged { }.size(60.dp)`, are now reported. The shadows and animations themselves are not compared.
 - An `if` or `when` in a modifier chain no longer makes the whole chain unknown. Both branches are read, and only values that differ between them are unknown. In `Modifier.size(50.dp).then(if (active) Modifier.background(Color.Red) else Modifier)` the size is compared and the background is not. When the code gives the condition a fixed value, only the branch that runs is read. A chain stays unknown when a branch cannot be read, or when its conditions give more than 32 combinations.
 - The project's own modifier functions, e.g. `fun Modifier.card(padded: Boolean = false): Modifier`, are now read in place of the call with its arguments, including `composed { ... }`. Findings point at the call. Functions with several `return`s, overloads and functions that call themselves stay unknown.
