@@ -99,7 +99,7 @@ private fun foldWrappers(
 }
 
 /**
- * Turns frames that only group children or hold a margin into spacing on both sides. The margins stay
+ * Turns frames that only group, place or hold a margin around children into spacing on both sides. The margins stay
  * when a wrapped section matches on both sides, see [SiblingMarginAlignment.hasMatchingWrappedSection].
  */
 private fun foldGrouping(
@@ -108,7 +108,10 @@ private fun foldGrouping(
     hints: LayoutMatchHints
 ): PreparedContainerPair {
     val keepWrappedMargin = SiblingMarginAlignment.hasMatchingWrappedSection(figma, compose, hints)
-    val unwrappedCompose = foldComposeSameDirectionRepeatWrappers(compose, figma, hints)
+    val withoutLayers = openPlacementLayers(compose, figma, hints)
+    val withoutLoopWrappers = foldComposeSameDirectionRepeatWrappers(withoutLayers, figma, hints)
+    val withoutGroups = openComposeGroups(withoutLoopWrappers, figma, hints)
+    val unwrappedCompose = openRowsAroundControls(withoutGroups, figma, hints)
     if (keepWrappedMargin) return PreparedContainerPair(unwrappedCompose, figma)
     val foldedCompose = foldComposeTextMainAxisMargins(unwrappedCompose, figma)
     val grouped = foldFigmaGroupingWrappers(figma, foldedCompose, hints)

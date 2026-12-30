@@ -65,8 +65,12 @@ data class RunScope(
  * @property composeMaxWidthDp The proven upper width bound at the current Compose node.
  * @property composeCentersTextVertically Whether the enclosing Compose container is a row that centres its
  *   children vertically, e.g. `Row(verticalAlignment = Alignment.CenterVertically)`.
+ * @property composeCentersHorizontally Whether the enclosing Compose container is a column that centres its
+ *   children horizontally, e.g. `Column(horizontalAlignment = Alignment.CenterHorizontally)`.
  * @property figmaPrimaryAlignment Primary alignment of the enclosing Figma container.
  * @property figmaWeightCount Number of direct Figma children in the enclosing container that carry a known weight.
+ * @property hasOneWeightPerSide True when one child has a weight in the design and one in the code. That child takes
+ *   all the remaining space, so `Modifier.weight(3f)` is drawn like `Modifier.weight(1f)`.
  * @property freePositionParent Parents of the current pair when the design parent is a frame without Auto Layout,
  *   so the design child's position can be compared with Compose padding.
  * @property designBounds Measured bounds of the enclosing design layer minus its padding, when the design
@@ -87,8 +91,10 @@ data class ParentScope(
     val isVerticalLazyList: Boolean = false,
     val composeMaxWidthDp: Float? = null,
     val composeCentersTextVertically: Boolean = false,
+    val composeCentersHorizontally: Boolean = false,
     val figmaPrimaryAlignment: IrValue<PrimaryAlignment> = IrValue.Absent,
     val figmaWeightCount: Int = 0,
+    val hasOneWeightPerSide: Boolean = false,
     val freePositionParent: FreePositionParent? = null,
     val designBounds: DesignBounds? = null,
     val designHeightOwnerId: String? = null,

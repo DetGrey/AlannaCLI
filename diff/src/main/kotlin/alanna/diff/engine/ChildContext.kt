@@ -1,5 +1,6 @@
 package alanna.diff.engine
 
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
@@ -8,6 +9,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
@@ -72,9 +74,9 @@ internal fun contextForPairedChildren(
     centeredTextSlot: Boolean
 ): ValidationContext = childContext.copy(
     parent = childContext.parent.copy(
-        composeCentersTextVertically = parentCompose is ContainerNode &&
-            parentCompose.direction.knownValue() == LayoutDirection.HORIZONTAL &&
-            parentCompose.alignment.counter.knownValue() == CounterAlignment.CENTER,
+        hasOneWeightPerSide = hasOneWeight(parentFigma) && hasOneWeight(parentCompose),
+        composeCentersTextVertically = centersChildrenAcross(parentCompose, LayoutDirection.HORIZONTAL),
+        composeCentersHorizontally = centersChildrenAcross(parentCompose, LayoutDirection.VERTICAL),
         freePositionParent = FreePositionPlacement.parentFor(parentFigma, parentCompose, context.run.matchHints),
         composeTextPlacement = childTextPlacement(parentCompose),
         surfaceBounds = context.pair.loopItemSurface,
@@ -83,6 +85,24 @@ internal fun contextForPairedChildren(
     ),
     pair = childContext.pair.copy(compareTextInSharedSlot = centeredTextSlot)
 )
+
+/**
+ * Returns `true` when [parent] lays out its children in [direction] and centres them on the other axis, e.g. a
+ * `Row(verticalAlignment = Alignment.CenterVertically)` for the horizontal direction.
+ */
+private fun centersChildrenAcross(parent: LayoutNode, direction: LayoutDirection): Boolean =
+    parent is ContainerNode &&
+        parent.direction.knownValue() == direction &&
+        parent.alignment.counter.knownValue() == CounterAlignment.CENTER
+
+/**
+ * Returns `true` when exactly one child of [parent] has a weight. A condition or loop can hold more weights, so the
+ * number is then not known.
+ */
+private fun hasOneWeight(parent: LayoutNode): Boolean =
+    parent is ContainerNode &&
+        parent.children.none { it is ChoiceNode || it is RepeatNode } &&
+        parent.children.count { it.constraints.weight != IrValue.Absent } == 1
 
 /**
  * Returns `true` for a Compose bar whose children are slots, such as a Material `TopAppBar`

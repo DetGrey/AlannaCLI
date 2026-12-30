@@ -2799,4 +2799,72 @@ class ConformanceDiffEngineTest {
             "Expected nested Scaffold FAB to pair with root overlay without missing/extra errors: $diagnostics"
         )
     }
+
+    /**
+     * A single weight takes all the remaining space whatever its value is, e.g. `Modifier.weight(3f)` for the text
+     * after an icon. With two weights the values decide how the space is shared.
+     */
+    @ParameterizedTest(name = "other weight in design {0}, in code {1} -> {2} mismatches")
+    @CsvSource("false, false, 0", "true, true, 1", "false, true, 1")
+    fun `compares the value of a weight only when weights share the space`(
+        designHasOther: Boolean,
+        codeHasOther: Boolean,
+        mismatches: Int
+    ) {
+        fun weighted(value: Float) = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(value), IrValue.Known(true))))
+        fun row(labelWeight: Float, hasOther: Boolean) = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            children = listOf(
+                text("Icon").copy(constraints = if (hasOther) weighted(1f) else SizingConstraints()),
+                text("My family").copy(constraints = weighted(labelWeight))
+            )
+        )
+
+        val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(SizingConstraintRule()))
+            .diff(row(labelWeight = 1f, designHasOther), row(labelWeight = 3f, codeHasOther))
+
+        assertEquals(mismatches, diagnostics.count { it.ruleId == RuleIds.LAYOUT_WEIGHT_MISMATCH })
+    }
+
+    /**
+     * A centred column that hugs its texts shows them in the same place as a filling design layer when its parent
+     * centres it too. Otherwise the texts stand at another place, or the column's background has another width.
+     */
+    @ParameterizedTest(name = "parent {0}, column {1}, own alignment {2}, painted {3} -> {4} mismatches")
+    @CsvSource(
+        "CENTER, CENTER, false, false, 0",
+        "START, CENTER, false, false, 1",
+        "CENTER, START, false, false, 1",
+        "CENTER, CENTER, true, false, 1",
+        "CENTER, CENTER, false, true, 1"
+    )
+    fun `accepts a hugging centred column only when its parent centres it`(
+        parentAlignment: CounterAlignment,
+        columnAlignment: CounterAlignment,
+        hasSelfAlignment: Boolean,
+        isPainted: Boolean,
+        mismatches: Int
+    ) {
+        val paint = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#3A233D"))))
+        fun column(alignment: CounterAlignment, children: List<LayoutNode>) = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            alignment = Alignment(counter = IrValue.Known(alignment)),
+            children = children
+        )
+        val info = column(CounterAlignment.CENTER, listOf(text("Version 2.4.0"), text("User ID")))
+            .copy(style = if (isPainted) paint else StyleProperties())
+        val designInfo = info.copy(constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
+        val composeInfo = info.copy(
+            alignment = Alignment(counter = IrValue.Known(columnAlignment)),
+            constraints = SizingConstraints(hasSelfAlignment = hasSelfAlignment)
+        )
+        val title = text("Settings")
+
+        val diagnostics = ConformanceDiffEngine(CompositeRuleEngine(SizingConstraintRule())).diff(
+            column(CounterAlignment.CENTER, listOf(title, designInfo)),
+            column(parentAlignment, listOf(title, composeInfo))
+        )
+
+        assertEquals(mismatches, diagnostics.count { it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH })
+    }
 }

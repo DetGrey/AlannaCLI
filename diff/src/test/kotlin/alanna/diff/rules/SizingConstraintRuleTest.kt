@@ -1544,6 +1544,30 @@ class SizingConstraintRuleTest {
     }
 
     /**
+     * A filling bar with an 8dp margin on a 412dp wide screen is 396dp wide, and not as wide as the screen.
+     */
+    @ParameterizedTest
+    @CsvSource("396, 0", "412, 1")
+    fun `subtracts the margin of a filling container from the parent space`(designWidth: Float, findings: Int) {
+        val figma = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(designWidth)))
+        )
+        val compose = figma.copy(
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())),
+            margin = IrValue.Known(PaddingValues.all(8f))
+        )
+        val context = ValidationContext(
+            parent = ParentScope(
+                direction = IrValue.Known(LayoutDirection.VERTICAL),
+                designBounds = DesignBounds(0f, 0f, 412f, 917f)
+            )
+        )
+
+        assertEquals(findings, rule.evaluate(figma, compose, context).size)
+    }
+
+    /**
      * A 343dp wide design layer in a section of loose layers, which has no bounds of its own, fills
      * a Compose column that passes 343dp on to its children. A narrower layer keeps the message.
      */
