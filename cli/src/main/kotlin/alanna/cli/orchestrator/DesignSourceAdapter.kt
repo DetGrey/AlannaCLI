@@ -21,6 +21,7 @@ import alanna.figma.transform.FigmaDesignHintsCollector
 import alanna.figma.transform.FigmaIrTransformer
 import alanna.figma.transform.InvalidRootNodeException
 import alanna.figma.transform.MissingAutoLayoutException
+import alanna.penpot.api.PenpotApiException
 import alanna.penpot.api.PenpotIngestionResult
 import alanna.penpot.api.PenpotIngestionService
 import alanna.penpot.target.PenpotTarget
@@ -193,7 +194,7 @@ class PenpotDesignAdapter(
                 "Expected a Penpot target for Penpot adapter, received '${target.provider.cliName}'."
             )
         )
-        val ingestion = when (val outcome = ingestDocument(penpotTarget)) {
+        val ingestion = when (val outcome = ingestDocument(penpotTarget, options)) {
             is PenpotIngestionOutcome.Failure -> return DesignExtractionOutcome.Failure(outcome.error)
             is PenpotIngestionOutcome.Success -> outcome.result
         }
@@ -201,12 +202,20 @@ class PenpotDesignAdapter(
         return transformDocument(ingestion, profiler, comparison)
     }
 
-    private fun ingestDocument(target: PenpotTarget): PenpotIngestionOutcome = try {
-        PenpotIngestionOutcome.Success(ingestionService.fetchParsedDocument(target))
+    private fun ingestDocument(target: PenpotTarget, options: IngestionOptions): PenpotIngestionOutcome = try {
+        val result = runBlocking {
+            ingestionService.fetchParsedDocument(
+                target = target,
+                refresh = options.refresh,
+                noCache = options.noCache,
+                token = options.token
+            )
+        }
+        PenpotIngestionOutcome.Success(result)
+    } catch (e: PenpotApiException) {
+        PenpotIngestionOutcome.Failure(PipelineFailure.DesignError.fromApiError(DesignProviderId.PENPOT, e))
     } catch (e: IllegalArgumentException) {
-        PenpotIngestionOutcome.Failure(
-            PipelineFailure.DesignError(DesignProviderId.PENPOT, "Penpot ingestion error: ${e.message}")
-        )
+        PenpotIngestionOutcome.Failure(PipelineFailure.DesignError.fromUnreadableResponse(DesignProviderId.PENPOT, e))
     } catch (e: IOException) {
         PenpotIngestionOutcome.Failure(
             PipelineFailure.DesignError(DesignProviderId.PENPOT, "Failed to read Penpot design '$target': ${e.message}")

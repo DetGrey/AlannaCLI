@@ -50,7 +50,7 @@ data class PenpotShape(
     val layoutGridRows: List<JsonElement> = emptyList(),
     val layoutGridColumns: List<JsonElement> = emptyList(),
     val appliedTokens: Map<String, String> = emptyMap(),
-    val content: PenpotTextContent? = null
+    val content: JsonElement? = null
 ) {
     /** Strongly-typed shape category derived from [type]. */
     val shapeType: PenpotShapeType get() = PenpotShapeType.fromRaw(type)

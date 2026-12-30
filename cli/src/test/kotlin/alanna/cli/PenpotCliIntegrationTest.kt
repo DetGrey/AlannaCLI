@@ -10,6 +10,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -131,6 +132,59 @@ class PenpotCliIntegrationTest {
         val root = Json.parseToJsonElement(result.stdout.trim()).jsonObject
         assertNotNull(root["design"])
         assertTrue(result.stdout.contains("LoginCard"))
+    }
+
+    /**
+     * Verifies that `alanna fetch` accepts a Penpot workspace URL and saves the downloaded board JSON.
+     */
+    @Test
+    fun `alanna fetch downloads a Penpot board URL to disk`(@TempDir tempDir: Path) {
+        val outputFile = tempDir.resolve("penpot/login.json")
+        val command = FetchCommand(
+            downloadPenpotBoard = { target, token ->
+                assertEquals("file-1", target.fileId)
+                assertEquals("page-1", target.pageId)
+                assertEquals("board-1", target.boardId)
+                assertEquals("my-token", token)
+                """{"id":"page-1","objects":{"board-1":{"id":"board-1","type":"frame"}}}"""
+            }
+        )
+
+        val result = command.test(
+            listOf(
+                "https://design.penpot.app/?screen=workspace&file-id=file-1&page-id=page-1&board-id=board-1",
+                outputFile.toString(),
+                "--token",
+                "my-token"
+            )
+        )
+
+        assertEquals(AlannaCommand.EXIT_CODE_OK, result.statusCode, result.stderr + result.stdout)
+        assertTrue(Files.isRegularFile(outputFile))
+        assertTrue(result.stdout.contains("Saved Penpot board board-1"))
+    }
+
+    /**
+     * Verifies that `alanna cache clear` recognizes a Penpot workspace URL and resolves PenpotBoard scope.
+     */
+    @Test
+    fun `alanna cache clear resolves PenpotBoard scope from Penpot URL`(@TempDir tempDir: Path) {
+        var capturedScope: ClearCacheCommand.CacheScope? = null
+        val clearCommand = ClearCacheCommand { scope ->
+            capturedScope = scope
+            1 to tempDir
+        }
+
+        val result = clearCommand.test(
+            listOf("https://design.penpot.app/?file-id=file-1&page-id=page-1&board-id=board-1")
+        )
+
+        assertEquals(AlannaCommand.EXIT_CODE_OK, result.statusCode, result.stderr + result.stdout)
+        val boardScope = assertIs<ClearCacheCommand.CacheScope.PenpotBoard>(capturedScope)
+        assertEquals("file-1", boardScope.fileId)
+        assertEquals("page-1", boardScope.pageId)
+        assertEquals("board-1", boardScope.boardId)
+        assertTrue(result.stdout.contains("Deleted 1 cached Penpot response"))
     }
 
     private fun samplePenpotColumnJson(gapDp: Int): String = """

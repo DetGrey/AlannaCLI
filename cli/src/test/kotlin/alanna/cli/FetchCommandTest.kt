@@ -30,7 +30,7 @@ class FetchCommandTest {
         response: String = FRAME_RESPONSE,
         failure: Exception? = null,
         onDownload: (FigmaTarget.Remote, String?) -> Unit = { _, _ -> }
-    ) = FetchCommand(downloadFrame = { target, token ->
+    ) = FetchCommand(downloadFigmaFrame = { target, token ->
         onDownload(target, token)
         failure?.let { throw it }
         response
@@ -127,7 +127,7 @@ class FetchCommandTest {
     @CsvSource(
         "figma/profile.json, is a local file",
         "abc123, requires a target node ID",
-        "https://example.com/design, Invalid Figma target"
+        "https://example.com/design, Invalid design target"
     )
     fun `rejects a target without a Figma frame`(figmaTarget: String, expectedMessage: String) {
         val result = runFetch(

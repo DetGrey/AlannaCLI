@@ -13,6 +13,24 @@ sealed interface PenpotTarget : DesignTarget {
         get() = DesignProviderId.PENPOT
 
     /**
+     * Target pointing to a remote Penpot file/page/board fetched via the Penpot RPC API
+     * (`/api/rpc/command/get-file`) with transparent local disk caching.
+     *
+     * @property host Base URL of the Penpot instance (e.g. `"https://design.penpot.app"`), without trailing slash.
+     * @property fileId UUID of the Penpot file (`file-id` query parameter).
+     * @property pageId UUID of the Penpot page (`page-id` query parameter).
+     * @property boardId Optional UUID of the target root board (`board-id` query parameter).
+     */
+    data class Remote(
+        val host: String,
+        val fileId: String,
+        val pageId: String,
+        val boardId: String? = null
+    ) : PenpotTarget {
+        override val localPath: Path? get() = null
+    }
+
+    /**
      * Target pointing to a local exported Penpot JSON file on disk.
      *
      * Supports both single-screen page-object exports (`{ "objects": { ... } }`) and full Penpot

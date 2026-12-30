@@ -90,7 +90,23 @@ class DesignTargetResolverTest {
     }
 
     /**
-     * Verifies that an explicit Penpot provider override takes precedence over Figma detection.
+     * Verifies that a Penpot workspace URL resolves automatically to PenpotTarget.Remote.
+     */
+    @Test
+    fun `parseUrl resolves Penpot workspace URL to PenpotTarget Remote`() {
+        val target = DesignTargetResolver.parseUrl(
+            "https://design.penpot.app/?screen=workspace&file-id=f1&page-id=p1&board-id=b1"
+        )
+
+        val remote = assertIs<PenpotTarget.Remote>(target)
+        assertEquals("https://design.penpot.app", remote.host)
+        assertEquals("f1", remote.fileId)
+        assertEquals("p1", remote.pageId)
+        assertEquals("b1", remote.boardId)
+    }
+
+    /**
+     * Verifies that an explicit Penpot provider override routes URL parsing to PenpotTargetParser.
      */
     @Test
     fun `parse respects explicit Penpot provider override`() {
@@ -100,6 +116,6 @@ class DesignTargetResolverTest {
                 explicitProvider = DesignProviderId.PENPOT
             )
         }
-        assertTrue(ex.message.orEmpty().contains("Penpot"))
+        assertTrue(ex.message.orEmpty().contains("file-id"))
     }
 }

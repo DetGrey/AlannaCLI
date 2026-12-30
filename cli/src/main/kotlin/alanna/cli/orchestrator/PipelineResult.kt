@@ -161,7 +161,24 @@ sealed interface PipelineFailure : ValidationResult, DumpIrResult {
     data class DesignError(
         val provider: DesignProviderId,
         override val message: String
-    ) : PipelineFailure
+    ) : PipelineFailure {
+        /**
+         * Shared formatting helpers for non-Figma design errors reported by `alanna check` and `alanna fetch`.
+         */
+        companion object {
+            /**
+             * Wraps a remote design API error, e.g. `Penpot API error: ...`.
+             */
+            fun fromApiError(provider: DesignProviderId, error: Throwable): DesignError =
+                DesignError(provider, "${provider.displayName} API error: ${error.message}")
+
+            /**
+             * Wraps an unreadable design response, e.g. `Penpot ingestion error: ...`.
+             */
+            fun fromUnreadableResponse(provider: DesignProviderId, error: IllegalArgumentException): DesignError =
+                DesignError(provider, "${provider.displayName} ingestion error: ${error.message}")
+        }
+    }
 
     /**
      * Error in Alanna itself, not in the user's code or design, e.g.

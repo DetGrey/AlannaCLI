@@ -17,6 +17,10 @@ import alanna.penpot.model.PenpotGradient
 import alanna.penpot.model.PenpotShape
 import alanna.penpot.model.PenpotStroke
 import alanna.penpot.model.PenpotTextContent
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import java.util.Locale
 import kotlin.math.abs
 
@@ -28,6 +32,11 @@ object PenpotStyleMapper {
 
     private const val GRADIENT_AXIS_TOLERANCE: Float = 0.05f
     private const val DEFAULT_FONT_WEIGHT: Int = 400
+
+    private val TEXT_JSON = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
 
     /**
      * Extracted text wording and typography fields from a Penpot `content` tree.
@@ -66,7 +75,8 @@ object PenpotStyleMapper {
      * string `fontSize`/`fontWeight`, and computes `lineHeightSp = fontSize * lineHeight`.
      */
     fun extractText(shape: PenpotShape): ExtractedText {
-        val paragraphs = collectParagraphs(shape.content)
+        val textContent = decodeTextContent(shape.content)
+        val paragraphs = collectParagraphs(textContent)
         val combinedText = paragraphs.joinToString("\n") { paragraph ->
             val runText = paragraph.children.joinToString("") { it.text.orEmpty() }
             if (runText.isNotEmpty()) runText else paragraph.text.orEmpty()
@@ -217,6 +227,11 @@ object PenpotStyleMapper {
             ?: return IrValue.Absent
         val blur = nonNegativeOrNull(dropShadow.blur) ?: return IrValue.Absent
         return if (blur > 0f) IrValue.Known(blur) else IrValue.Absent
+    }
+
+    private fun decodeTextContent(raw: JsonElement?): PenpotTextContent? {
+        val obj = raw as? JsonObject ?: return null
+        return runCatching { TEXT_JSON.decodeFromJsonElement<PenpotTextContent>(obj) }.getOrNull()
     }
 
     private fun collectParagraphs(content: PenpotTextContent?): List<PenpotTextContent> {

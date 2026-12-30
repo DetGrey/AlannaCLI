@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * Unit tests for [PenpotJsonParser] tree reconstruction, Flex visual child ordering,
@@ -124,6 +125,82 @@ class PenpotJsonParserTest {
 
         assertEquals(1, root.children.size)
         assertEquals(0, root.children.single().children.size)
+    }
+
+    /**
+     * Verifies that path shapes carrying string `content` data deserialize cleanly alongside text shapes.
+     */
+    @Test
+    fun `parses path shapes with string content without failing`() {
+        val json = """
+            {
+              "objects": {
+                "root": {
+                  "id": "root",
+                  "name": "IconFrame",
+                  "type": "frame",
+                  "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
+                  "shapes": ["vec-1"]
+                },
+                "vec-1": {
+                  "id": "vec-1",
+                  "name": "Arrow",
+                  "type": "path",
+                  "parentId": "root",
+                  "content": "M0,0 L10,10"
+                }
+              }
+            }
+        """.trimIndent()
+
+        val root = PenpotJsonParser.extractDocument(json)
+
+        assertEquals(1, root.children.size)
+        assertEquals(PenpotShapeType.PATH, root.children.single().shape.shapeType)
+    }
+
+    /**
+     * Verifies that a multi-board page fails fast when boardId is omitted and lists available boards.
+     */
+    @Test
+    fun `throws IllegalArgumentException listing available boards when page has multiple boards and boardId is null`() {
+        val json = """
+            {
+              "objects": {
+                "board-1": { "id": "board-1", "name": "Login", "type": "frame", "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}", "shapes": [] },
+                "board-2": { "id": "board-2", "name": "Profile", "type": "frame", "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}", "shapes": [] }
+              }
+            }
+        """.trimIndent()
+
+        val ex = assertFailsWith<IllegalArgumentException> {
+            PenpotJsonParser.extractDocument(json)
+        }
+
+        val message = ex.message.orEmpty()
+        assertTrue(message.contains("2 top-level boards"))
+        assertTrue(message.contains("'Login' (board-1)"))
+        assertTrue(message.contains("'Profile' (board-2)"))
+    }
+
+    /**
+     * Verifies that specifying boardId selects the requested board from a multi-board page.
+     */
+    @Test
+    fun `extracts requested board from multi-board page when boardId is provided`() {
+        val json = """
+            {
+              "objects": {
+                "board-1": { "id": "board-1", "name": "Login", "type": "frame", "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}", "shapes": [] },
+                "board-2": { "id": "board-2", "name": "Profile", "type": "frame", "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}", "shapes": [] }
+              }
+            }
+        """.trimIndent()
+
+        val root = PenpotJsonParser.extractDocument(json, boardId = "board-2")
+
+        assertEquals("board-2", root.id)
+        assertEquals("Profile", root.name)
     }
 
     /**

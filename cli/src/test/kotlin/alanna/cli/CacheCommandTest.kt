@@ -61,8 +61,8 @@ class CacheCommandTest {
      */
     @ParameterizedTest(name = "{index}: {1}")
     @CsvSource(
-        "' ', needs a Figma URL",
-        "figma/screen.json, Local Figma JSON files are not cached",
+        "' ', needs a Figma or Penpot URL",
+        "figma/screen.json, Local JSON files are not cached",
         "https://example.com/design, Invalid Figma URL"
     )
     fun `rejects an invalid value`(value: String, expectedMessage: String) {
@@ -103,7 +103,7 @@ class CacheCommandTest {
             Arguments.of("https://www.figma.com/design/abc123/App", ClearCacheCommand.CacheScope.FigmaFile("abc123")),
             Arguments.of(
                 "https://www.figma.com/design/abc123/App?node-id=108-559",
-                ClearCacheCommand.CacheScope.Frame("abc123", "108:559")
+                ClearCacheCommand.CacheScope.FigmaFrame("abc123", "108:559")
             )
         )
     }

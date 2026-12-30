@@ -9,15 +9,15 @@ import com.github.ajalt.clikt.parameters.options.option
  */
 class FigmaOptions : OptionGroup() {
 
-    /** The frame to use when the Figma target is a file key, e.g. `1:65` or `1-65`. */
+    /** The frame or board to use when targeting a Figma file key or Penpot board override. */
     val nodeId by option(
         "-n", "--node-id",
-        help = "Target Figma node ID (e.g. '1:65' or '1-65'), needed when the Figma target is a file key"
+        help = "Target Figma node ID (e.g. '1:65' or '1-65') or Penpot board UUID override"
     )
 
-    /** A Figma access token that is used instead of the `FIGMA_TOKEN` environment variable. */
+    /** An API access token used instead of `FIGMA_TOKEN` or `PENPOT_ACCESS_TOKEN`. */
     val token by option(
         "-t", "--token",
-        help = "Figma API access token (overrides FIGMA_TOKEN environment variable)"
+        help = "Design API access token (overrides FIGMA_TOKEN or PENPOT_ACCESS_TOKEN environment variable)"
     )
 }

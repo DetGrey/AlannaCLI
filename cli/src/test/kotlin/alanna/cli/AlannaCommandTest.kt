@@ -22,7 +22,7 @@ class AlannaCommandTest {
      */
     private fun rootCommand(): AlannaCommand = AlannaCommand(
         checkCommand = CheckCommand(orchestratorFactory = { error("The root command does not validate") }),
-        fetchCommand = FetchCommand(downloadFrame = { _, _ -> error("The root command does not fetch") }),
+        fetchCommand = FetchCommand(downloadFigmaFrame = { _, _ -> error("The root command does not fetch") }),
         cacheCommand = CacheCommand(ClearCacheCommand { error("The root command does not clear the cache") }),
         versionCommand = VersionCommand().apply { checkForUpdates = { error("The root command does not check for updates") } }
     )
