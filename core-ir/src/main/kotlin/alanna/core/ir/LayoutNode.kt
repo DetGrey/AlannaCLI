@@ -38,8 +38,8 @@ data class SourceLocation(
  * @property margin Space outside the container's painted area, e.g. the `8.dp` in
  * `Modifier.padding(8.dp).border(...)`, where the padding comes before the first background, border or clip.
  * [padding] holds only the space inside that area. The margin is never negative and, unlike CSS margins,
- * never collapses with a neighbour's margin. Design layers have no margin, and the diff engine does not
- * compare it yet.
+ * never collapses with a neighbour's margin. Design layers have no margin. The diff engine
+ * only subtracts it from the space a filling container gets, and does not compare it on its own.
  * @property hasUnreadModifier `true` when the container's modifier chain holds a call the source adapter
  * could not read, which may draw on the container, e.g. a project modifier such as
  * `Modifier.artworkLayer(R.drawable.bike, ...)` that paints an image with `drawBehind`. Design layers

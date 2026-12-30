@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Compose `Column` or `Row` that only groups its children is now opened when the design has the children directly in the parent, e.g. three settings rows in a `Column` inside a `LazyColumn`. The only `Column` in a list is also opened when the design divides its content into sections. Every distance between the children is kept, and the group stays when it paints, pads, has a size of its own or does not fit the design better when opened.
 - The value of a layout weight is no longer compared when one child has a weight on each side, because `Modifier.weight(3f)` then takes the same space as `Modifier.weight(1f)`.
 - A hugging Compose `Column` that centres its content no longer gives `SIZING_HORIZONTAL_MISMATCH` against a filling, centred design layer when its parent centres the column too. Both draw the content in the same place.
+- A bar at the bottom of the screen is now compared with the design's freely placed bar instead of the invisible `Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter)` or bottom-arranged `Column` around it. The padding of the invisible layer is subtracted from the bar's width. The distance to the bottom of the screen is not compared.
+- A `Row` inside a `Row` is now opened when it holds a text field that the design has directly in the outer row. The text fields are compared, and other children of the inner row are reported as extra.
+- A design frame with only one card is no longer folded into the card when the code draws the cards in a loop, e.g. a day with one meal in `Column { meals.forEach { MealCard(it) } }`.
 
 ## [0.10.0] - 2026-12-30
 

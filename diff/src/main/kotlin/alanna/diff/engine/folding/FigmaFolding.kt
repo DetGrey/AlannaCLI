@@ -293,12 +293,35 @@ internal fun foldSingleChildFigmaContainer(
         return figma
     }
 
+    if (holdsOnlyLoopItem(figma, effectiveCompose, matchHints)) return figma
+
     val context = FigmaFoldContext(effectiveCompose, matchHints)
     // The unfolded frame comes first, followed by one result for each folded layer.
     val fold = generateSequence(FigmaFold(figma)) { nextFigmaFold(it, context) }
         .take(MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH + 1)
         .last()
     return if (fold.container !== figma && fitsComposeBetter(fold, figma, effectiveCompose)) fold.container else figma
+}
+
+/**
+ * Returns `true` when [figma] is a plain list frame that shows a single item, and [compose] draws its items in a
+ * loop, e.g. `Column { items.forEach { Card { ... } } }`. The frame and the item are then two separate layers, just
+ * as when the design shows several items, so the frame must not be folded into the item.
+ *
+ * This requires that the design item and the loop's item both paint something, such as a card, and have the same
+ * direction. When [compose] itself paints or has padding, it may be the item, so the frame can still be folded.
+ *
+ * @param figma Design frame that could be folded into its child.
+ * @param compose Compose container after its own folding.
+ * @param matchHints Design section hints confirming undecorated frames.
+ */
+private fun holdsOnlyLoopItem(figma: ContainerNode, compose: ContainerNode, matchHints: LayoutMatchHints): Boolean {
+    val item = figma.children.singleOrNull() as? ContainerNode ?: return false
+    val loop = filterVisualComposeNodes(compose.children).singleOrNull() as? RepeatNode ?: return false
+    val template = filterVisualComposeNodes(loop.nodes).singleOrNull() as? ContainerNode ?: return false
+    if (!isNeutralInnerContainer(figma, matchHints)) return false
+    if (!compose.style.isUnset || !compose.padding.isAbsentOrZero()) return false
+    return !item.style.isUnset && !template.style.isUnset && item.direction == template.direction
 }
 
 /**

@@ -19,6 +19,7 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.hasPositiveWeight
 import alanna.core.ir.isFullFill
+import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.diff.shared.LayoutDiagnostic
 import alanna.diff.shared.RuleIds
@@ -624,7 +625,8 @@ private fun KnownAxisPair.isMeasuredHugSize(): Boolean {
  * layer fills that space as `Modifier.fillMaxWidth()` does. A 327dp wide layer in a 327dp wide list
  * frame is drawn the same as a filling Compose row. When the design parent has no bounds of its
  * own, e.g. a section of loose layers, a fixed width is compared with the width that the Compose
- * parent passes on to its children instead.
+ * parent passes on to its children instead. A Compose margin is subtracted first, e.g. a filling bar with an 8dp
+ * margin on a 412dp wide screen is 396dp wide.
  *
  * @return `true` when FIXED and a full FILL describe the same size.
  */
@@ -639,7 +641,13 @@ private fun KnownAxisPair.isFixedParentSpace(): Boolean {
         axis == LayoutAxis.HORIZONTAL -> context.parent.composeMaxWidthDp ?: return false
         else -> return false
     }
-    return isWithinDesignRounding(spaceDp, fixedDp)
+    return isWithinDesignRounding(spaceDp - marginDp(compose, axis), fixedDp)
+}
+
+/** Returns the known margin of [node] on both edges of [axis] together, or 0 when it has none. */
+private fun marginDp(node: LayoutNode, axis: LayoutAxis): Float {
+    val margin = (node as? ContainerNode)?.margin?.knownOrZero() ?: return 0f
+    return axis.edges.fold(0f) { sum, edge -> sum + (margin.effectiveDp(edge).knownValue() ?: 0f) }
 }
 
 /**

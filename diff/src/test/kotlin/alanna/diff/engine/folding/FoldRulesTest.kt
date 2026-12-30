@@ -15,6 +15,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
@@ -65,6 +66,31 @@ class FoldRulesTest {
         val card = frame(PAINT, PaddingValues.all(16f), frame(StyleProperties(), PaddingValues(), TITLE, SUBTITLE))
 
         val folded = assertIs<ContainerNode>(foldSingleChildFigmaContainer(card, column(TITLE, SUBTITLE)))
+
+        assertEquals(listOf<LayoutNode>(TITLE, SUBTITLE), folded.children)
+    }
+
+    /**
+     * One painted card in a plain frame is the only item of a loop, so the frame pairs with the column around it.
+     */
+    @Test
+    fun `keeps a frame around the only item of a loop`() {
+        val card = frame(PAINT, PaddingValues.all(16f), TITLE, SUBTITLE)
+        val meals = frame(StyleProperties(), PaddingValues(), card)
+
+        assertSame<LayoutNode>(meals, foldSingleChildFigmaContainer(meals, column(RepeatNode(listOf(card)))))
+    }
+
+    /**
+     * A plain or sideways loop item is not the card in the design, and a painted column is the card itself.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("columnsWithoutLoopedCard")
+    fun `folds a frame around a card that the code does not loop over`(case: String, compose: ContainerNode) {
+        val card = frame(PAINT, PaddingValues.all(16f), TITLE, SUBTITLE)
+        val list = frame(StyleProperties(), PaddingValues(), card)
+
+        val folded = assertIs<ContainerNode>(foldSingleChildFigmaContainer(list, compose), case)
 
         assertEquals(listOf<LayoutNode>(TITLE, SUBTITLE), folded.children)
     }
@@ -222,6 +248,17 @@ class FoldRulesTest {
             arguments("painted frame", frame(PAINT, PaddingValues(), TITLE, SUBTITLE)),
             arguments("padded frame in a padded card", frame(StyleProperties(), PaddingValues.all(8f), TITLE, SUBTITLE))
         )
+
+        /** Columns with a loop, where the loop's item is not the painted card in the design. */
+        @JvmStatic
+        fun columnsWithoutLoopedCard(): List<Arguments> {
+            val card = frame(PAINT, PaddingValues.all(16f), TITLE, SUBTITLE)
+            return listOf(
+                arguments("plain item", column(RepeatNode(listOf(card.copy(style = StyleProperties()))))),
+                arguments("sideways item", column(RepeatNode(listOf(card.copy(direction = IrValue.Known(LayoutDirection.HORIZONTAL)))))),
+                arguments("painted column", column(RepeatNode(listOf(card))).copy(style = PAINT))
+            )
+        }
     }
 
     /**
