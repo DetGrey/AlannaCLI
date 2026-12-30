@@ -256,15 +256,17 @@ private fun statusBarLeaves(node: LayoutNode): Sequence<LayoutNode> =
     if (node is ContainerNode) node.children.asSequence().flatMap(::statusBarLeaves) else sequenceOf(node)
 
 /**
- * Returns `true` when [rawName] matches a known OS system-chrome overlay name
- * (exact match or followed by whitespace, `/`, `-`, or `_`).
+ * Returns `true` when [rawName] (or any `/`-separated path segment, e.g. `System / Status Bar`)
+ * matches a known OS system-chrome overlay name (exact match or followed by whitespace, `-`, or `_`).
  * Spaces inside the name are ignored, so `HomeIndicator` matches `Home Indicator`.
  */
 internal fun isSystemUiOverlayName(rawName: String?): Boolean {
     if (rawName.isNullOrBlank()) return false
-    val normalized = rawName.trim().lowercase(Locale.ROOT)
-    return SYSTEM_UI_PREFIXES.any { prefix ->
-        isOverlayPrefix(normalized, prefix) || isOverlayPrefix(normalized, prefix.replace(" ", ""))
+    val segments = rawName.split('/').map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
+    return segments.any { segment ->
+        SYSTEM_UI_PREFIXES.any { prefix ->
+            isOverlayPrefix(segment, prefix) || isOverlayPrefix(segment, prefix.replace(" ", ""))
+        }
     }
 }
 

@@ -87,6 +87,13 @@ object PenpotIrTransformer {
         if (!isRoot && node.children.isEmpty() && shape.fills.hasVisibleImage()) {
             return mapImageLeaf(shape, parentFlexDir)
         }
+        if (!isRoot && PenpotVectorMapper.isVectorDrawing(node)) {
+            return PenpotVectorMapper.mapVectorDrawing(
+                node = node,
+                parentFlexDir = parentFlexDir,
+                isOverlay = isAbsoluteOverlay(shape, parentFlexDir, isRoot = false)
+            )
+        }
         return mapContainer(node, parentFlexDir, isRoot)
     }
 

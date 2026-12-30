@@ -36,7 +36,7 @@ internal fun buildRepeatFindings(
             LayoutDiagnostic(
                 ruleId = RuleIds.REPEAT_COUNT_MISMATCH,
                 severity = DiagnosticSeverity.ERROR,
-                message = "Expected $knownCount repeated item(s) from Compose loop, but found ${matchedGroups.size} matching item(s) in Figma.",
+                message = "Expected $knownCount repeated item(s) from Compose loop, but found ${matchedGroups.size} matching item(s) in design.",
                 expected = knownCount.toString(),
                 actual = matchedGroups.size.toString()
             ).withNodes(parentFigma, repeat)
@@ -65,7 +65,7 @@ internal fun buildTypeMismatch(figma: LayoutNode, compose: LayoutNode): LayoutDi
     return LayoutDiagnostic(
         ruleId = RuleIds.NODE_TYPE_MISMATCH,
         severity = DiagnosticSeverity.ERROR,
-        message = "Expected a Figma $expected node, but found a Compose $actual node at this position.",
+        message = "Expected a design $expected node, but found a Compose $actual node at this position.",
         expected = expected,
         actual = actual
     ).withNodes(figma, compose)
@@ -77,7 +77,7 @@ internal fun buildMissingNode(figma: LayoutNode, parentCompose: LayoutNode): Lay
     return LayoutDiagnostic(
         ruleId = RuleIds.MISSING_NODE_ERROR,
         severity = DiagnosticSeverity.ERROR,
-        message = "Figma child $expected has no matching Compose node.",
+        message = "Design child $expected has no matching Compose node.",
         expected = expected
     ).withNodes(figma, parentCompose)
 }
@@ -88,7 +88,7 @@ internal fun buildExtraNode(parentFigma: ContainerNode, compose: LayoutNode): La
     return LayoutDiagnostic(
         ruleId = RuleIds.EXTRA_NODE_WARNING,
         severity = DiagnosticSeverity.WARNING,
-        message = "Compose child $actual has no matching Figma node.",
+        message = "Compose child $actual has no matching design node.",
         actual = actual
     ).withNodes(parentFigma, compose)
 }

@@ -1,5 +1,7 @@
 package alanna.figma.cache
 
+import alanna.design.cache.CachedDesignEntry
+
 /**
  * Cache abstraction for Figma REST API node responses.
  *
@@ -12,9 +14,9 @@ interface FigmaCache {
      *
      * @param fileKey The Figma file key (e.g. "V123abc").
      * @param nodeId The Figma node identifier (e.g. "1:23").
-     * @return [CachedNode] containing raw JSON and last modified timestamp, or null on cache miss.
+     * @return [CachedDesignEntry] containing raw JSON and last modified timestamp, or null on cache miss.
      */
-    fun get(fileKey: String, nodeId: String): CachedNode?
+    fun get(fileKey: String, nodeId: String): CachedDesignEntry?
 
     /**
      * Stores the raw JSON response for the given Figma file key and node id.

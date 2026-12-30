@@ -13,11 +13,11 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.transform.PreDiffWarning
+import alanna.design.DesignIngestionSource
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.shared.DiagnosticSeverity
 import alanna.diff.shared.RuleIds
 import alanna.figma.api.FigmaIngestionService
-import alanna.figma.api.FigmaIngestionSource
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.InMemoryFigmaCache
 import alanna.figma.target.FigmaTarget
@@ -164,7 +164,7 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
 
         val success = assertIs<ValidationResult.Success>(result)
         val profile = assertNotNull(success.profile)
-        assertEquals(FigmaIngestionSource.LOCAL_FILE, profile.ingestionSource)
+        assertEquals(DesignIngestionSource.LOCAL_FILE, profile.ingestionSource)
         assertEquals(0L, profile.externalNetworkNanos)
         assertEquals(
             listOf(

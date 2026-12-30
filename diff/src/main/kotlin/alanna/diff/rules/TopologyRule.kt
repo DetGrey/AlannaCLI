@@ -268,7 +268,7 @@ class TopologyRule : LayoutValidationRule {
         if (gaps == null) {
             context.noteNotCompared(
                 "primary alignment",
-                "${arrangement.name} has no Figma alignment, and the design gaps could not be measured",
+                "${arrangement.name} has no design alignment, and the design gaps could not be measured",
                 figma,
                 compose
             )
@@ -689,7 +689,7 @@ class TopologyRule : LayoutValidationRule {
             LayoutDiagnostic(
                 ruleId = RuleIds.CHILD_COUNT_MISMATCH,
                 severity = DiagnosticSeverity.ERROR,
-                message = "Expected $figmaCount visible child(ren) from Figma, but Compose produces $actualFormatted.",
+                message = "Expected $figmaCount visible child(ren) from design, but Compose produces $actualFormatted.",
                 expected = figmaCount.toString(),
                 actual = actualFormatted
             ).withNodes(figma, compose)

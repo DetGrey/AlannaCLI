@@ -54,3 +54,18 @@ internal fun PenpotStroke.isVisibleStroke(): Boolean {
     val widths = listOf(strokeWidth, strokeWidthTop, strokeWidthRight, strokeWidthBottom, strokeWidthLeft)
     return widths.any { (nonNegativeOrNull(it) ?: 0f) > 0f }
 }
+
+/**
+ * Returns `true` when this shape carries no visible fill, stroke, shadow, clipping, or (unless ignored)
+ * corner radius — mirroring `FigmaIrTransformer.isUnstyledFrame`.
+ */
+internal fun PenpotShape.isUnstyledFrame(ignoreCornerRadius: Boolean): Boolean {
+    val clips = showContent == false
+    val hasShadow = shadow.any { !it.hidden }
+    val hasStroke = strokes.any { it.isVisibleStroke() }
+    val hasRadius = !ignoreCornerRadius && hasPositiveCornerRadius()
+    return !clips && !hasShadow && !hasStroke && !fills.hasVisibleFill() && !hasRadius
+}
+
+private fun PenpotShape.hasPositiveCornerRadius(): Boolean =
+    listOf(r1, r2, r3, r4).any { (nonNegativeOrNull(it) ?: 0f) > 0f }

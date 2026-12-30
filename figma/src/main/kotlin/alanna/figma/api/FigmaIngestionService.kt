@@ -16,24 +16,14 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 
 /**
- * Backward-compatible alias for [DesignIngestionSource] used by Figma ingestion callers.
- */
-typealias FigmaIngestionSource = DesignIngestionSource
-
-/**
- * Backward-compatible alias for [DesignIngestionMetrics] used by Figma ingestion callers.
- */
-typealias FigmaIngestionMetrics = DesignIngestionMetrics
-
-/**
- * Combined result pairing a parsed [FigmaNode] AST root with its [FigmaIngestionMetrics].
+ * Combined result pairing a parsed [FigmaNode] AST root with its [DesignIngestionMetrics].
  *
  * @property document Strongly-typed root [FigmaNode] extracted from the Figma response.
  * @property metrics Local vs. external network timing breakdown for this ingestion call.
  */
 data class FigmaIngestionResult(
     val document: FigmaNode,
-    val metrics: FigmaIngestionMetrics
+    val metrics: DesignIngestionMetrics
 )
 
 /**
@@ -125,7 +115,7 @@ class FigmaIngestionService(
      * @param refresh Whether to bypass cache reads and force a live remote fetch.
      * @param noCache Whether to enforce ephemeral zero-disk caching.
      * @param token Optional per-call Figma API token override.
-     * @return [FigmaIngestionResult] pairing the parsed [FigmaNode] with [FigmaIngestionMetrics].
+     * @return [FigmaIngestionResult] pairing the parsed [FigmaNode] with [DesignIngestionMetrics].
      */
     suspend fun fetchParsedDocument(
         target: FigmaTarget,
@@ -179,8 +169,8 @@ class FigmaIngestionService(
         val localNanos = elapsedNanosSince(localStart)
         return FigmaIngestionResult(
             document = document,
-            metrics = FigmaIngestionMetrics(
-                source = FigmaIngestionSource.LOCAL_FILE,
+            metrics = DesignIngestionMetrics(
+                source = DesignIngestionSource.LOCAL_FILE,
                 localDurationNanos = localNanos,
                 networkDurationNanos = 0L
             )
@@ -206,8 +196,8 @@ class FigmaIngestionService(
             val parseNanos = elapsedNanosSince(parseStart)
             return FigmaIngestionResult(
                 document = document,
-                metrics = FigmaIngestionMetrics(
-                    source = FigmaIngestionSource.CACHE_HIT,
+                metrics = DesignIngestionMetrics(
+                    source = DesignIngestionSource.CACHE_HIT,
                     localDurationNanos = lookupNanos + parseNanos,
                     networkDurationNanos = 0L
                 )
@@ -230,8 +220,8 @@ class FigmaIngestionService(
 
         return FigmaIngestionResult(
             document = document,
-            metrics = FigmaIngestionMetrics(
-                source = FigmaIngestionSource.REMOTE_API,
+            metrics = DesignIngestionMetrics(
+                source = DesignIngestionSource.REMOTE_API,
                 localDurationNanos = lookupNanos + postNanos,
                 networkDurationNanos = networkNanos
             )

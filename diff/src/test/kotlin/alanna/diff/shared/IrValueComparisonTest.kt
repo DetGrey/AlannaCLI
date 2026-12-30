@@ -105,7 +105,7 @@ class IrValueComparisonTest {
             Arguments.of(
                 IrValue.Unknown(null),
                 IrValue.Absent,
-                "Figma value is unknown"
+                "Design value is unknown"
             ),
             Arguments.of(
                 IrValue.Absent,

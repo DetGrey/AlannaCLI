@@ -321,9 +321,9 @@ class TerminalConsoleReporterTest {
          */
         @JvmStatic
         fun figmaReferenceCases(): List<Arguments> = listOf(
-            Arguments.of("HeaderColumn", "1:46", " (Figma: HeaderColumn [1:46])"),
-            Arguments.of("HeaderColumn", null, " (Figma: HeaderColumn)"),
-            Arguments.of(null, "1:46", " (Figma: 1:46)"),
+            Arguments.of("HeaderColumn", "1:46", " (Design: HeaderColumn [1:46])"),
+            Arguments.of("HeaderColumn", null, " (Design: HeaderColumn)"),
+            Arguments.of(null, "1:46", " (Design: 1:46)"),
             Arguments.of(null, null, ""),
             Arguments.of("   ", "\t", "")
         )
@@ -350,7 +350,7 @@ class TerminalConsoleReporterTest {
         val output = reporter.format(DiffReport(emptyList(), listOf(notComparedValue)))
 
         assertEquals(
-            "[OK] Layout conforms to Figma specification (0 errors, 0 warnings, 1 value not compared, use --verbose to list them).",
+            "[OK] Layout conforms to design specification (0 errors, 0 warnings, 1 value not compared, use --verbose to list them).",
             output
         )
     }
@@ -365,8 +365,8 @@ class TerminalConsoleReporterTest {
         val output = reporter.format(DiffReport(emptyList(), listOf(notComparedValue)))
 
         assertEquals(
-            "app/Screen.kt:42:9: [NOT COMPARED] text color: Theme color 'primary' could not be resolved (Figma: Title [1:23])\n\n" +
-                "[OK] Layout conforms to Figma specification (0 errors, 0 warnings, 1 value not compared).",
+            "app/Screen.kt:42:9: [NOT COMPARED] text color: Theme color 'primary' could not be resolved (Design: Title [1:23])\n\n" +
+                "[OK] Layout conforms to design specification (0 errors, 0 warnings, 1 value not compared).",
             output
         )
     }
@@ -406,7 +406,7 @@ class TerminalConsoleReporterTest {
 
         val output = reporter.format(DiffReport(emptyList(), material3 = material3))
 
-        assertEquals("$expectedNote\n\n[OK] Layout conforms to Figma specification (0 errors, 0 warnings).", output)
+        assertEquals("$expectedNote\n\n[OK] Layout conforms to design specification (0 errors, 0 warnings).", output)
     }
 
     /**

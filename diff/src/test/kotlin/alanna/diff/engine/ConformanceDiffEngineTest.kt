@@ -373,7 +373,7 @@ class ConformanceDiffEngineTest {
             LayoutDiagnostic(
                 "EXTRA_NODE_WARNING",
                 DiagnosticSeverity.WARNING,
-                "Compose child 'Help' (text) has no matching Figma node.",
+                "Compose child 'Help' (text) has no matching design node.",
                 actual = "'Help' (text)",
                 sourceLocation = help.sourceLocation,
                 figmaNodeId = figma.id,
@@ -383,7 +383,7 @@ class ConformanceDiffEngineTest {
             LayoutDiagnostic(
                 "MISSING_NODE_ERROR",
                 DiagnosticSeverity.ERROR,
-                "Figma child 'Help' (text) has no matching Compose node.",
+                "Design child 'Help' (text) has no matching Compose node.",
                 expected = "'Help' (text)",
                 sourceLocation = parentLocation,
                 figmaNodeId = help.id,
@@ -413,7 +413,7 @@ class ConformanceDiffEngineTest {
                 LayoutDiagnostic(
                     "NODE_TYPE_MISMATCH",
                     DiagnosticSeverity.ERROR,
-                    "Expected a Figma text node, but found a Compose leaf (ICON) node at this position.",
+                    "Expected a design text node, but found a Compose leaf (ICON) node at this position.",
                     expected = "text",
                     actual = "leaf (ICON)",
                     sourceLocation = icon.sourceLocation,

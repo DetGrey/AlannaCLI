@@ -6,9 +6,9 @@ import alanna.cli.orchestrator.ValidationPipelineOrchestrator
 import alanna.cli.orchestrator.ValidationResult
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.design.DesignIngestionSource
 import alanna.diff.report.TerminalConsoleReporter
 import alanna.figma.api.FigmaIngestionService
-import alanna.figma.api.FigmaIngestionSource
 import alanna.figma.api.FigmaRestClient
 import alanna.figma.cache.DiskFigmaCache
 import alanna.figma.target.FigmaTarget
@@ -107,7 +107,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             )
             println(ProfileTableFormatter.format(medianProfile))
 
-            assertEquals(FigmaIngestionSource.CACHE_HIT, medianProfile.ingestionSource)
+            assertEquals(DesignIngestionSource.CACHE_HIT, medianProfile.ingestionSource)
             assertEquals(0L, medianProfile.externalNetworkNanos)
             assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against $PRIMARY_SCREEN.")
             assertTrue(
@@ -183,7 +183,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             )
             println(ProfileTableFormatter.format(medianProfile))
 
-            assertEquals(FigmaIngestionSource.REMOTE_API, medianProfile.ingestionSource)
+            assertEquals(DesignIngestionSource.REMOTE_API, medianProfile.ingestionSource)
             assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against $PRIMARY_SCREEN.")
             assertTrue(
                 medianProfile.externalNetworkMillis >= 40.0,
@@ -251,7 +251,7 @@ class PipelineLatencyBenchmarkTest(private val psi: PsiTestEnvironment) {
             )
             println(ProfileTableFormatter.format(medianProfile))
 
-            assertEquals(FigmaIngestionSource.CACHE_HIT, medianProfile.ingestionSource)
+            assertEquals(DesignIngestionSource.CACHE_HIT, medianProfile.ingestionSource)
             assertEquals(0L, medianProfile.externalNetworkNanos)
             assertTrue(medianRun.diagnosticCount > 0, "Expected real diff diagnostics against $screen.")
             assertTrue(

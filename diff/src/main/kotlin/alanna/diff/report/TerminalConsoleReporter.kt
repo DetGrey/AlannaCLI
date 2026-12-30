@@ -50,7 +50,7 @@ class TerminalConsoleReporter(
         }
         if (diagnostics.isEmpty()) {
             val message = if (notCompared.isEmpty()) CONFORMING_MESSAGE
-                else "[OK] Layout conforms to Figma specification (0 errors, 0 warnings, ${formatNotCompared(notCompared.size)})."
+                else "[OK] Layout conforms to design specification (0 errors, 0 warnings, ${formatNotCompared(notCompared.size)})."
             sink.append(colorize(message, ANSI_GREEN))
             return
         }
@@ -80,8 +80,8 @@ class TerminalConsoleReporter(
     private fun formatNotComparedLine(value: NotComparedValue): String {
         val locationPrefix = formatLocationPrefix(value.sourceLocation)
         val tag = colorize("[NOT COMPARED]", ANSI_CYAN)
-        val figmaReference = formatFigmaReference(value.figmaNodeName, value.figmaNodeId)
-        return "$locationPrefix$tag ${value.property}: ${value.reason}$figmaReference"
+        val designReference = formatDesignReference(value.figmaNodeName, value.figmaNodeId)
+        return "$locationPrefix$tag ${value.property}: ${value.reason}$designReference"
     }
 
     /**
@@ -99,8 +99,8 @@ class TerminalConsoleReporter(
     private fun formatDiagnosticLine(diagnostic: LayoutDiagnostic): String {
         val locationPrefix = formatLocationPrefix(diagnostic.sourceLocation)
         val severityTag = formatSeverityTag(diagnostic.severity, diagnostic.ruleId)
-        val figmaReference = formatFigmaReference(diagnostic.figmaNodeName, diagnostic.figmaNodeId)
-        return "$locationPrefix$severityTag ${diagnostic.message}$figmaReference"
+        val designReference = formatDesignReference(diagnostic.figmaNodeName, diagnostic.figmaNodeId)
+        return "$locationPrefix$severityTag ${diagnostic.message}$designReference"
     }
 
     /**
@@ -127,16 +127,16 @@ class TerminalConsoleReporter(
     }
 
     /**
-     * Formats optional Figma layer name and node ID traceability metadata as a trailing suffix.
+     * Formats optional design layer name and node ID traceability metadata as a trailing suffix.
      */
-    private fun formatFigmaReference(nodeName: String?, nodeId: String?): String {
+    private fun formatDesignReference(nodeName: String?, nodeId: String?): String {
         val cleanName = nodeName?.trim().orEmpty()
         val cleanId = nodeId?.trim().orEmpty()
 
         return when {
-            cleanName.isNotEmpty() && cleanId.isNotEmpty() -> " (Figma: $cleanName [$cleanId])"
-            cleanName.isNotEmpty() -> " (Figma: $cleanName)"
-            cleanId.isNotEmpty() -> " (Figma: $cleanId)"
+            cleanName.isNotEmpty() && cleanId.isNotEmpty() -> " (Design: $cleanName [$cleanId])"
+            cleanName.isNotEmpty() -> " (Design: $cleanName)"
+            cleanId.isNotEmpty() -> " (Design: $cleanId)"
             else -> ""
         }
     }
@@ -181,6 +181,6 @@ class TerminalConsoleReporter(
         const val ANSI_CYAN: String = "\u001B[36m"
 
         /** Status line emitted when no conformance errors or warnings are reported. */
-        const val CONFORMING_MESSAGE: String = "[OK] Layout conforms to Figma specification (0 errors, 0 warnings)."
+        const val CONFORMING_MESSAGE: String = "[OK] Layout conforms to design specification (0 errors, 0 warnings)."
     }
 }

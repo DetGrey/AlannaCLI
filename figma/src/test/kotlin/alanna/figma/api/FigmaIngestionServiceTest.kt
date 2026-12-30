@@ -1,5 +1,6 @@
 package alanna.figma.api
 
+import alanna.design.DesignIngestionSource
 import alanna.figma.cache.InMemoryFigmaCache
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaLayoutMode
@@ -247,7 +248,7 @@ class FigmaIngestionServiceTest {
             alanna.figma.target.FigmaTarget.Remote(fileKey = "file123", nodeId = "1:65")
         )
 
-        assertEquals(FigmaIngestionSource.CACHE_HIT, result.metrics.source)
+        assertEquals(DesignIngestionSource.CACHE_HIT, result.metrics.source)
         assertEquals(0L, result.metrics.networkDurationNanos)
         assertEquals(1_000_000L, result.metrics.localDurationNanos)
         assertIs<FigmaFrameNode>(result.document)
@@ -277,7 +278,7 @@ class FigmaIngestionServiceTest {
             alanna.figma.target.FigmaTarget.Remote(fileKey = "file123", nodeId = "1:65")
         )
 
-        assertEquals(FigmaIngestionSource.REMOTE_API, result.metrics.source)
+        assertEquals(DesignIngestionSource.REMOTE_API, result.metrics.source)
         assertEquals(51_000_000L, result.metrics.networkDurationNanos)
         assertEquals(2_000_000L, result.metrics.localDurationNanos)
         assertIs<FigmaFrameNode>(result.document)
@@ -304,7 +305,7 @@ class FigmaIngestionServiceTest {
             alanna.figma.target.FigmaTarget.LocalFile(jsonPath = jsonFile, nodeId = "1:65")
         )
 
-        assertEquals(FigmaIngestionSource.LOCAL_FILE, result.metrics.source)
+        assertEquals(DesignIngestionSource.LOCAL_FILE, result.metrics.source)
         assertEquals(0L, result.metrics.networkDurationNanos)
         assertEquals(2_000_000L, result.metrics.localDurationNanos)
         assertIs<FigmaFrameNode>(result.document)

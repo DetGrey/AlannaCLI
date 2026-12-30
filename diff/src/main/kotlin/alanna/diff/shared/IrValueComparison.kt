@@ -59,7 +59,7 @@ fun <T : Any> compareIrValue(
     compose: IrValue<T>
 ): IrValueComparison<T> {
     if (figma is IrValue.Unknown) {
-        return IrValueComparison.Skipped(figma.reason ?: "Figma value is unknown")
+        return IrValueComparison.Skipped(figma.reason ?: "Design value is unknown")
     }
     if (compose is IrValue.Unknown) {
         return IrValueComparison.Skipped(compose.reason ?: "Compose value is unknown")

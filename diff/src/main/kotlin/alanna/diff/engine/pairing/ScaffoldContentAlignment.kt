@@ -365,7 +365,7 @@ internal object ScaffoldContentAlignment {
         return LayoutDiagnostic(
             ruleId = RuleIds.CHILD_ORDER_MISMATCH,
             severity = DiagnosticSeverity.ERROR,
-            message = "Figma places '$fixedLabel' $expectedOrder '$repeatedLabel', but Compose places it $actualOrder.",
+            message = "Design places '$fixedLabel' $expectedOrder '$repeatedLabel', but Compose places it $actualOrder.",
             expected = "$fixedLabel $expectedOrder $repeatedLabel",
             actual = "$fixedLabel $actualOrder $repeatedLabel"
         ).withNodes(fixed.figma, fixed.compose)

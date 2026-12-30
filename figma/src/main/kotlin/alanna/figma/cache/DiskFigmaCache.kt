@@ -1,5 +1,6 @@
 package alanna.figma.cache
 
+import alanna.design.cache.CachedDesignEntry
 import alanna.design.cache.DiskDesignCache
 import java.nio.file.Path
 
@@ -15,7 +16,7 @@ class DiskFigmaCache(
 
     private val delegate = DiskDesignCache(cacheDir)
 
-    override fun get(fileKey: String, nodeId: String): CachedNode? =
+    override fun get(fileKey: String, nodeId: String): CachedDesignEntry? =
         delegate.get(FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId))
 
     override fun put(fileKey: String, nodeId: String, json: String) {

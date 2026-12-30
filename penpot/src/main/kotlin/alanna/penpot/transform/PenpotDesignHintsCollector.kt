@@ -4,7 +4,6 @@ import alanna.core.ir.DesignBounds
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DesignVerticalBounds
 import alanna.penpot.model.PenpotNode
-import alanna.penpot.model.PenpotShape
 import alanna.penpot.model.PenpotShapeType
 
 /**
@@ -28,7 +27,7 @@ object PenpotDesignHintsCollector {
             val shape = current.shape
             if (!shape.isVisible) continue
             if (shape.id.isNotBlank()) {
-                buildHintsFor(shape)?.let { put(shape.id, it) }
+                buildHintsFor(current)?.let { put(shape.id, it) }
             }
             for (child in current.children.asReversed()) {
                 pending.add(child)
@@ -59,9 +58,11 @@ object PenpotDesignHintsCollector {
         }
     }
 
-    private fun buildHintsFor(shape: PenpotShape): DesignSectionHints? {
+    private fun buildHintsFor(node: PenpotNode): DesignSectionHints? {
+        val shape = node.shape
         val bounds = shape.validBounds()
-        val isVector = shape.shapeType in VECTOR_TYPES && shape.shadow.none { !it.hidden }
+        val isVector = (shape.shapeType in VECTOR_TYPES && shape.shadow.none { !it.hidden }) ||
+            PenpotVectorMapper.isVectorDrawing(node)
         if (isVector && bounds != null) {
             return DesignSectionHints(
                 verticalBounds = null,
@@ -77,8 +78,8 @@ object PenpotDesignHintsCollector {
         val verticalBounds = bounds?.let {
             if (it.bottom > it.top) DesignVerticalBounds(it.top, it.bottom) else null
         }
-        val drawsNothing = isUnstyledFrame(shape, ignoreCornerRadius = true)
-        val isUndecorated = isUnstyledFrame(shape, ignoreCornerRadius = false)
+        val drawsNothing = shape.isUnstyledFrame(ignoreCornerRadius = true)
+        val isUndecorated = shape.isUnstyledFrame(ignoreCornerRadius = false)
         return DesignSectionHints(
             verticalBounds = verticalBounds,
             isUndecoratedFrame = isUndecorated,
@@ -87,21 +88,6 @@ object PenpotDesignHintsCollector {
             drawsNothing = drawsNothing
         )
     }
-
-    /**
-     * Checks whether [shape] carries no visible fill, stroke, shadow, clipping, or (unless ignored)
-     * corner radius — mirroring `FigmaIrTransformer.isUnstyledFrame`.
-     */
-    private fun isUnstyledFrame(shape: PenpotShape, ignoreCornerRadius: Boolean): Boolean {
-        val clips = shape.showContent == false
-        val hasShadow = shape.shadow.any { !it.hidden }
-        val hasStroke = shape.strokes.any { it.isVisibleStroke() }
-        val hasRadius = !ignoreCornerRadius && hasCornerRadius(shape)
-        return !clips && !hasShadow && !hasStroke && !shape.fills.hasVisibleFill() && !hasRadius
-    }
-
-    private fun hasCornerRadius(shape: PenpotShape): Boolean =
-        listOf(shape.r1, shape.r2, shape.r3, shape.r4).any { (nonNegativeOrNull(it) ?: 0f) > 0f }
 
     private val VECTOR_TYPES = setOf(PenpotShapeType.PATH, PenpotShapeType.BOOL, PenpotShapeType.SVG_RAW)
 }

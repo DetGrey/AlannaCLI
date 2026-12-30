@@ -1,23 +1,25 @@
 # Alanna CLI architecture
 
-Alanna extracts layout information from Jetpack Compose source and Figma designs into a shared intermediate representation (IR), and then compares the two. The Compose path reads Kotlin syntax through PSI and can extract a layout without building the target Android project.
+Alanna extracts layout information from Jetpack Compose source and Figma or Penpot designs into a shared intermediate representation (IR), and then compares the two. The Compose path reads Kotlin syntax through PSI and can extract a layout without building the target Android project.
 
 ## Modules and data flow
 
-| Module                | Responsibility                                                                                 | Main entry points                                                               |
-|-----------------------|------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
-| `:cli` (cli/)         | Parses command-line arguments, runs the pipeline and writes reports or IR output.              | `Main.kt`, `CheckCommand.kt`, `ValidationPipelineOrchestrator.kt`               |
-| `:compose` (compose/) | Parses Kotlin, locates the target composable and maps its layout to IR.                        | `KotlinFileParser.kt`, `TargetComposableResolver.kt`, `ComposeIrTransformer.kt` |
-| `:figma` (figma/)     | Loads Figma node data and converts the selected design to IR.                                  | `FigmaTargetParser.kt`, `FigmaIngestionService.kt`, `FigmaIrTransformer.kt`     |
-| `:diff` (diff/)       | Pairs the nodes of the two layout trees, compares each pair and formats the findings.          | `ConformanceDiffEngine.kt`, `IrConformanceDiffVisitor.kt`, `rules/`             |
-| `:core-ir` (core-ir/) | Defines the shared layout model and provides normalization, building blocks and tree printing. | `LayoutNode.kt`, `IrValue.kt`, `transform/`, `AsciiTreePrinter.kt`              |
+| Module                            | Responsibility                                                                                                  | Main entry points                                                               |
+|-----------------------------------|-----------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
+| `:cli` (cli/)                     | Parses command-line arguments, runs the pipeline and writes reports or IR output.                               | `Main.kt`, `CheckCommand.kt`, `ValidationPipelineOrchestrator.kt`               |
+| `:compose` (compose/)             | Parses Kotlin, locates the target composable and maps its layout to IR.                                         | `KotlinFileParser.kt`, `TargetComposableResolver.kt`, `ComposeIrTransformer.kt` |
+| `:figma` (figma/)                 | Loads Figma node data and converts the selected design to IR.                                                   | `FigmaTargetParser.kt`, `FigmaIngestionService.kt`, `FigmaIrTransformer.kt`     |
+| `:penpot` (penpot/)               | Loads Penpot JSON or RPC data and converts the selected board to IR.                                            | `PenpotTargetParser.kt`, `PenpotIngestionService.kt`, `PenpotIrTransformer.kt`  |
+| `:design-common` (design-common/) | Shares provider-neutral target contracts, atomic disk caching, OS TLS trust, and value helpers across providers.| `DesignTarget.kt`, `DiskDesignCache.kt`, `SystemTrustManager.kt`, `DesignValues.kt` |
+| `:diff` (diff/)                   | Pairs the nodes of the two layout trees, compares each pair and formats the findings.                           | `ConformanceDiffEngine.kt`, `IrConformanceDiffVisitor.kt`, `rules/`             |
+| `:core-ir` (core-ir/)             | Defines the shared layout model and provides normalization, building blocks and tree printing.                  | `LayoutNode.kt`, `IrValue.kt`, `transform/`, `AsciiTreePrinter.kt`              |
 
-`:cli` depends on the four other modules. `:compose`, `:figma` and `:diff` depend only on `:core-ir`, which depends on none of them. The shared boundary is `LayoutNode`: `:diff` sees two layout trees and knows nothing about Kotlin syntax or Figma's API.
+`:cli` depends on the other modules. `:compose` and `:diff` depend only on `:core-ir`; `:figma` and `:penpot` depend on `:core-ir` and `:design-common`; `:core-ir` depends on none of them. The shared boundary is `LayoutNode`: `:diff` sees two layout trees and knows nothing about Kotlin syntax, Figma's API, or Penpot's API.
 
 `alanna check` runs these steps in order:
 
 1. **Compose** — `KotlinFileParser` parses the source, `TargetComposableResolver` selects the composable and `ComposeIrTransformer` builds the layout tree. The orchestrator then applies spacer desugaring and redundant-box flattening.
-2. **Figma** — `FigmaIngestionService` loads the requested design and `FigmaIrTransformer` builds the layout tree. The orchestrator removes system UI such as the status bar and applies redundant-box flattening.
+2. **Design** — `DesignTargetResolver` auto-detects Figma or Penpot (or respects `--provider`), and the matching `DesignSourceAdapter` (`FigmaDesignAdapter` or `PenpotDesignAdapter`) loads the design and builds the layout tree. The orchestrator removes system UI such as the status bar and applies redundant-box flattening.
 3. **Comparison** — `ConformanceDiffEngine` starts `IrConformanceDiffVisitor`, which walks both trees. For each pair of containers it folds wrappers that draw nothing of their own, pairs the children and calls the four rules in `rules/`. The result is a `DiffReport` with the findings and the values that could not be compared.
 4. **Report** — `ReporterFactory` writes the result as terminal text or JSON.
 
@@ -38,6 +40,7 @@ Source root [cli/src/main/kotlin/alanna/cli](cli/src/main/kotlin/alanna/cli).
 | Change `alanna cache clear` or `alanna version`                 | `CacheCommand.kt`, `VersionCommand.kt`                               | `CacheCommandTest.kt`, `VersionCommandTest.kt` |
 | Add a command or change the root command                        | `AlannaCommand.kt`                                                   | `AlannaCommandTest.kt`                         |
 | Change an option or behaviour that all commands share           | `AlannaSubcommand.kt`, `FigmaOptions.kt`                             | the test of each command                       |
+| Auto-detect Figma vs. Penpot targets or dispatch to an adapter  | `DesignTargetResolver.kt`, `DesignSourceAdapter.kt`                  | `DesignTargetResolverTest.kt`, `PenpotCliIntegrationTest.kt` |
 | Trace which extraction steps run and how failures propagate     | `orchestrator/ValidationPipelineOrchestrator.kt`                     | `ValidationPipelineOrchestratorTest.kt`        |
 | Find the inputs and results passed across the pipeline boundary | `orchestrator/ValidationConfig.kt`, `orchestrator/PipelineResult.kt` | `ValidationPipelineOrchestratorTest.kt`        |
 
@@ -80,6 +83,18 @@ Source root [figma/src/main/kotlin/alanna/figma](figma/src/main/kotlin/alanna/fi
 | Investigate how Auto Layout, sizing, and alignment map to IR     | `transform/FigmaIrTransformer.kt`, `transform/FigmaConstraintNormalizer.kt`          | `FigmaIrTransformerTest.kt`, `FigmaConstraintNormalizerTest.kt` |
 | Investigate how fills, strokes, text and vector layers map to IR | `transform/FigmaStyleMapper.kt`, `transform/FigmaVectorMapper.kt`                    | `FigmaIrTransformerTest.kt`                                     |
 | Find the section, bounds and shadow hints used for matching      | `transform/FigmaDesignHintsCollector.kt`                                             | `FigmaDesignHintsCollectorTest.kt`                              |
+
+### Penpot ingestion and mapping
+
+Source root [penpot/src/main/kotlin/alanna/penpot](penpot/src/main/kotlin/alanna/penpot).
+
+| Task                                                                    | Start in                                                                                | Relevant tests                                        |
+|-------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|-------------------------------------------------------|
+| Interpret a Penpot workspace URL or local JSON target                   | `target/PenpotTargetParser.kt`                                                          | `PenpotTargetParserTest.kt`                           |
+| Trace Penpot RPC fetching, subtree pruning, or JSON tree reconstruction | `api/PenpotIngestionService.kt`, `api/PenpotRestClient.kt`, `model/PenpotJsonParser.kt` | `PenpotIngestionServiceTest.kt`, `PenpotRestClientTest.kt`, `PenpotJsonParserTest.kt` |
+| Find the Penpot cache path or investigate disk cache behavior           | `cache/PenpotCachePathResolver.kt`, `cache/DiskPenpotCache.kt`                          | `DiskPenpotCacheTest.kt`                              |
+| Investigate Flex, CSS Grid, sizing, `appliedTokens`, and style mapping  | `transform/PenpotIrTransformer.kt`, `transform/PenpotConstraintNormalizer.kt`, `transform/PenpotStyleMapper.kt` | `PenpotIrTransformerTest.kt` |
+| Find the section and bounds hints used for matching                     | `transform/PenpotDesignHintsCollector.kt`                                               | `PenpotIrTransformerTest.kt`                          |
 
 ### Comparison
 
@@ -144,7 +159,8 @@ Use these before writing a new helper. Each answers a question that several file
 | What are the shape, border, colours, padding or children of a call?     | `HandlerExtractionUtils`                                               | `compose` `HandlerExtractionUtils.kt`                 |
 | What does a composable lambda passed to a call draw?                    | `LambdaSlot.evaluate`                                                  | `compose` `TransformContext.kt`                       |
 | Does a Figma layer draw an image?                                       | `hasVisibleImage`                                                      | `figma` `FigmaValues.kt`                              |
-| Is a number or box from Figma valid?                                    | `mapNonNegative`, `nonNegativeOrNull`, `validBounds`                   | `figma` `FigmaValues.kt`                              |
+| Is a number or box from Figma or Penpot valid, or is a leaf tint split? | `DesignValues` (`mapNonNegative`, `validBounds`, `extractLeafTintAndStyle`) | `design-common` `DesignValues.kt`                 |
+| How does atomic design JSON caching or OS TLS trust work?               | `DiskDesignCache`, `DesignCachePathResolver`, `SystemTrustManager`     | `design-common` `DiskDesignCache.kt`, `SystemTrustManager.kt` |
 | Do two values differ, or can they not be compared?                      | `compareIrValue`, `ValidationContext.compareOrNote`, `noteNotCompared` | `diff` `IrValueComparison.kt`, `ValidationContext.kt` |
 | Is a difference large enough to report, or only rounding in the design? | `ValidationContext.isWithinTolerance`, `isWithinDesignRounding`        | `diff` `ValidationContext.kt`                         |
 | How is an "expected X, found Y" finding built?                          | `valueMismatch`, `findDpMismatch`                                      | `diff` `RuleComparisonUtils.kt`                       |

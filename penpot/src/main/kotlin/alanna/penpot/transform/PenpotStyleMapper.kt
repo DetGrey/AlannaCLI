@@ -14,6 +14,8 @@ import alanna.core.ir.withAlpha
 import alanna.design.DesignValues
 import alanna.penpot.model.PenpotFill
 import alanna.penpot.model.PenpotGradient
+import alanna.penpot.model.PenpotGrowType
+import alanna.penpot.model.PenpotItemSizing
 import alanna.penpot.model.PenpotShape
 import alanna.penpot.model.PenpotStroke
 import alanna.penpot.model.PenpotTextContent
@@ -93,6 +95,10 @@ object PenpotStyleMapper {
         val rawAlign = firstParagraph?.textAlign ?: firstRun?.textAlign
         val fills = firstRun?.fills?.ifEmpty { firstParagraph.fills }.orEmpty().ifEmpty { shape.fills }
 
+        val hugsHorizontal = shape.textGrowType == PenpotGrowType.AUTO_WIDTH &&
+            (shape.itemHSizing == null || shape.itemHSizing == PenpotItemSizing.AUTO)
+        val textAlign = if (hugsHorizontal) IrValue.Absent else mapTextAlign(rawAlign)
+
         return ExtractedText(
             text = combinedText,
             fontSizeSp = mapFontSize(parsedFontSize),
@@ -100,7 +106,7 @@ object PenpotStyleMapper {
             fontFamily = mapFontFamily(rawFamily),
             lineHeightSp = mapLineHeight(parsedFontSize, rawLineHeight),
             color = mapFillColor(fills, shape.opacity, fillTokenName = shape.appliedTokens[TOKEN_KEY_FILL]),
-            textAlign = mapTextAlign(rawAlign)
+            textAlign = textAlign
         )
     }
 

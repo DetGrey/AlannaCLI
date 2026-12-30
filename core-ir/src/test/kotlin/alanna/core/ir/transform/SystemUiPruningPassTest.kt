@@ -8,8 +8,8 @@ import alanna.core.ir.DesignVerticalBounds
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
-import alanna.core.ir.LeafKind
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
@@ -39,6 +39,9 @@ class SystemUiPruningPassTest {
             "Status Bar",
             "StatusBar",
             "StatusBar / iPhone 13",
+            "System / Status Bar",
+            "System / System / Status Bar",
+            "iOS / Home Indicator",
             "Home Indicator",
             "HomeIndicator",
             "System Navigation Bar"
@@ -157,16 +160,21 @@ class SystemUiPruningPassTest {
             name = "Order Status Bar",
             children = listOf(innerRow)
         )
+        val navTopBar = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Navigation / AppTopBar"
+        )
         val root = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             name = "Status Bar",
-            children = listOf(orderStatusBar)
+            children = listOf(orderStatusBar, navTopBar)
         )
 
         val pruned = assertIs<ContainerNode>(root.pruneSystemUiNodes(maxDepth = 2))
-        assertEquals(1, pruned.children.size)
-        val preservedOrderBar = assertIs<ContainerNode>(pruned.children.single())
+        assertEquals(2, pruned.children.size)
+        val preservedOrderBar = assertIs<ContainerNode>(pruned.children[0])
         assertEquals("Order Status Bar", preservedOrderBar.name)
+        assertEquals("Navigation / AppTopBar", assertIs<ContainerNode>(pruned.children[1]).name)
         val preservedInner = assertIs<ContainerNode>(preservedOrderBar.children.single())
         assertEquals(1, preservedInner.children.size)
     }

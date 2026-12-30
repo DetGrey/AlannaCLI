@@ -7,6 +7,7 @@ import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PrimaryAlignment
@@ -558,5 +559,190 @@ class PenpotIrTransformerTest {
         assertEquals(Spacing.Uniform(8f), root.spacing.knownValue())
         val hFixed = assertIs<SizingRule.FIXED>(root.constraints.horizontal.knownValue())
         assertEquals(DimensionValue.Literal(100f), hFixed.measure.knownValue())
+    }
+
+    /**
+     * Verifies that an unstyled non-layout frame containing a group of single-color paths
+     * collapses into a LeafKind.ICON preserving the color token as tint and marks isVectorDrawing.
+     */
+    @Test
+    fun `collapses unstyled vector icon frame into LeafKind ICON with token tint`() {
+        val json = """
+            {
+              "objects": {
+                "root": {
+                  "id": "root",
+                  "name": "Row",
+                  "type": "frame",
+                  "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
+                  "layout": "flex",
+                  "layoutFlexDir": "row",
+                  "shapes": ["icon-frame"]
+                },
+                "icon-frame": {
+                  "id": "icon-frame",
+                  "name": "Icon / Person",
+                  "type": "frame",
+                  "parentId": "root",
+                  "selrect": { "x": 0, "y": 0, "width": 24, "height": 24 },
+                  "fills": [],
+                  "strokes": [],
+                  "shapes": ["vec-group"]
+                },
+                "vec-group": {
+                  "id": "vec-group",
+                  "name": "vector",
+                  "type": "group",
+                  "parentId": "icon-frame",
+                  "shapes": ["p1", "p2"]
+                },
+                "p1": {
+                  "id": "p1",
+                  "name": "Head",
+                  "type": "path",
+                  "parentId": "vec-group",
+                  "fills": [{ "fillColor": "#5c8d89", "fillOpacity": 1 }],
+                  "appliedTokens": { "fill": "color.primary" }
+                },
+                "p2": {
+                  "id": "p2",
+                  "name": "Body",
+                  "type": "path",
+                  "parentId": "vec-group",
+                  "fills": [{ "fillColor": "#5c8d89", "fillOpacity": 1 }],
+                  "appliedTokens": { "fill": "color.primary" }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val tree = PenpotJsonParser.extractDocument(json)
+        val root = assertIs<ContainerNode>(PenpotIrTransformer.transform(tree))
+        val icon = assertIs<LeafNode>(root.children.single())
+        val hints = PenpotDesignHintsCollector.collectDesignSectionHints(tree)
+
+        assertEquals(LeafKind.ICON, icon.kind)
+        assertEquals("Icon / Person", icon.name)
+        assertEquals(ColorValue.TokenRef("color.primary", IrValue.Known("#FF5C8D89")), icon.tint.knownValue())
+        assertTrue(assertNotNull(hints["icon-frame"]).isVectorDrawing)
+    }
+
+    /**
+     * Verifies that a multi-color vector icon frame collapses to ICON with Unknown tint,
+     * while a decorated icon frame with its own background stays a ContainerNode.
+     */
+    @Test
+    fun `keeps decorated icon frame as container and marks multi-color icon tint as Unknown`() {
+        val json = """
+            {
+              "objects": {
+                "root": {
+                  "id": "root",
+                  "name": "Row",
+                  "type": "frame",
+                  "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
+                  "layout": "flex",
+                  "layoutFlexDir": "row",
+                  "shapes": ["badge", "multi-icon"]
+                },
+                "multi-icon": {
+                  "id": "multi-icon",
+                  "name": "MultiIcon",
+                  "type": "frame",
+                  "parentId": "root",
+                  "selrect": { "x": 0, "y": 0, "width": 24, "height": 24 },
+                  "shapes": ["m1", "m2"]
+                },
+                "m1": { "id": "m1", "name": "A", "type": "path", "parentId": "multi-icon", "fills": [{ "fillColor": "#ff0000", "fillOpacity": 1 }] },
+                "m2": { "id": "m2", "name": "B", "type": "path", "parentId": "multi-icon", "fills": [{ "fillColor": "#00ff00", "fillOpacity": 1 }] },
+                "badge": {
+                  "id": "badge",
+                  "name": "IconBadge",
+                  "type": "frame",
+                  "parentId": "root",
+                  "selrect": { "x": 30, "y": 0, "width": 48, "height": 48 },
+                  "fills": [{ "fillColor": "#eeeeee", "fillOpacity": 1 }],
+                  "shapes": ["b1"]
+                },
+                "b1": { "id": "b1", "name": "Glyph", "type": "path", "parentId": "badge", "fills": [{ "fillColor": "#111111", "fillOpacity": 1 }] }
+              }
+            }
+        """.trimIndent()
+
+        val root = assertIs<ContainerNode>(PenpotIrTransformer.transform(PenpotJsonParser.extractDocument(json)))
+
+        val multiIcon = assertIs<LeafNode>(root.children[0])
+        assertEquals(LeafKind.ICON, multiIcon.kind)
+        assertIs<IrValue.Unknown>(multiIcon.tint)
+        val badge = assertIs<ContainerNode>(root.children[1])
+        assertEquals("IconBadge", badge.name)
+    }
+
+    /**
+     * Verifies that Penpot text growType maps auto-width to HUG/HUG (with Absent textAlign),
+     * auto-height to FIXED/HUG, and yields to explicit layoutItemHSizing overrides.
+     */
+    @Test
+    fun `maps Penpot text growType to HUG sizing and omits textAlign for auto-width`() {
+        val json = """
+            {
+              "objects": {
+                "root": {
+                  "id": "root",
+                  "name": "Col",
+                  "type": "frame",
+                  "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
+                  "layout": "flex",
+                  "layoutFlexDir": "column",
+                  "shapes": ["t-fill", "t-height", "t-width"]
+                },
+                "t-width": {
+                  "id": "t-width",
+                  "name": "AutoWidth",
+                  "type": "text",
+                  "parentId": "root",
+                  "growType": "auto-width",
+                  "selrect": { "x": 0, "y": 0, "width": 80, "height": 20 },
+                  "content": { "type": "root", "children": [{ "type": "paragraph-set", "children": [{ "type": "paragraph", "textAlign": "center", "children": [{ "text": "Hi", "fontSize": "14" }] }] }] }
+                },
+                "t-height": {
+                  "id": "t-height",
+                  "name": "AutoHeight",
+                  "type": "text",
+                  "parentId": "root",
+                  "growType": "auto-height",
+                  "selrect": { "x": 0, "y": 24, "width": 120, "height": 24 },
+                  "content": { "type": "root", "children": [{ "type": "paragraph-set", "children": [{ "type": "paragraph", "textAlign": "left", "children": [{ "text": "Name", "fontSize": "16" }] }] }] }
+                },
+                "t-fill": {
+                  "id": "t-fill",
+                  "name": "ExplicitFill",
+                  "type": "text",
+                  "parentId": "root",
+                  "growType": "auto-width",
+                  "layoutItemHSizing": "fill",
+                  "selrect": { "x": 0, "y": 52, "width": 200, "height": 24 },
+                  "content": { "type": "root", "children": [{ "type": "paragraph-set", "children": [{ "type": "paragraph", "textAlign": "right", "children": [{ "text": "Full", "fontSize": "16" }] }] }] }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val root = assertIs<ContainerNode>(PenpotIrTransformer.transform(PenpotJsonParser.extractDocument(json)))
+
+        val autoWidth = assertIs<TextNode>(root.children[0])
+        assertEquals(SizingRule.HUG, autoWidth.constraints.horizontal.knownValue())
+        assertEquals(SizingRule.HUG, autoWidth.constraints.vertical.knownValue())
+        assertEquals(IrValue.Absent, autoWidth.textAlign)
+
+        val autoHeight = assertIs<TextNode>(root.children[1])
+        assertIs<SizingRule.FIXED>(autoHeight.constraints.horizontal.knownValue())
+        assertEquals(SizingRule.HUG, autoHeight.constraints.vertical.knownValue())
+        assertEquals(TextAlign.START, autoHeight.textAlign.knownValue())
+
+        val explicitFill = assertIs<TextNode>(root.children[2])
+        assertEquals(SizingRule.FILL(), explicitFill.constraints.horizontal.knownValue())
+        assertEquals(SizingRule.HUG, explicitFill.constraints.vertical.knownValue())
+        assertEquals(TextAlign.END, explicitFill.textAlign.knownValue())
     }
 }

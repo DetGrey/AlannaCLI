@@ -51,6 +51,7 @@ data class PenpotShape(
     val layoutGridRows: List<JsonElement> = emptyList(),
     val layoutGridColumns: List<JsonElement> = emptyList(),
     val appliedTokens: Map<String, String> = emptyMap(),
+    val growType: String? = null,
     val content: JsonElement? = null
 ) {
     /** Strongly-typed shape category derived from [type]. */
@@ -79,6 +80,9 @@ data class PenpotShape(
 
     /** Strongly-typed Flex cross-axis alignment. */
     val alignItems: PenpotAlignItems? get() = PenpotAlignItems.fromRawOrNull(layoutAlignItems)
+
+    /** Strongly-typed text growth mode derived from [growType]. */
+    val textGrowType: PenpotGrowType? get() = PenpotGrowType.fromRawOrNull(growType)
 
     /** `true` when this shape is visible on the canvas. */
     val isVisible: Boolean get() = !hidden

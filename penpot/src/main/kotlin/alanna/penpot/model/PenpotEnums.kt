@@ -119,6 +119,29 @@ enum class PenpotGridDir {
 }
 
 /**
+ * Text box growth mode on a Penpot text shape (`growType`), mirroring Figma's `textAutoResize`.
+ */
+enum class PenpotGrowType {
+    AUTO_WIDTH,
+    AUTO_HEIGHT,
+    FIXED,
+    UNKNOWN;
+
+    companion object {
+        /**
+         * Maps a raw JSON `growType` value (`"auto-width"`, `"auto-height"`, `"fixed"`) to a [PenpotGrowType].
+         */
+        fun fromRawOrNull(raw: String?): PenpotGrowType? = when (raw?.trim()?.lowercase(Locale.ROOT)) {
+            null, "" -> null
+            "auto-width" -> AUTO_WIDTH
+            "auto-height" -> AUTO_HEIGHT
+            "fixed" -> FIXED
+            else -> UNKNOWN
+        }
+    }
+}
+
+/**
  * Per-axis sizing mode for a Penpot shape (`layoutItemHSizing` / `layoutItemVSizing`).
  */
 enum class PenpotItemSizing {

@@ -1,5 +1,6 @@
 package alanna.figma.cache
 
+import alanna.design.cache.CachedDesignEntry
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
@@ -11,16 +12,16 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class InMemoryFigmaCache : FigmaCache {
 
-    private val entries = ConcurrentHashMap<String, CachedNode>()
+    private val entries = ConcurrentHashMap<String, CachedDesignEntry>()
 
-    override fun get(fileKey: String, nodeId: String): CachedNode? {
+    override fun get(fileKey: String, nodeId: String): CachedDesignEntry? {
         val key = FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId)
         return entries[key]
     }
 
     override fun put(fileKey: String, nodeId: String, json: String) {
         val key = FigmaCachePathResolver.buildCacheFileName(fileKey, nodeId)
-        entries[key] = CachedNode(json = json, lastModified = Instant.now())
+        entries[key] = CachedDesignEntry(json = json, lastModified = Instant.now())
     }
 
     override fun remove(fileKey: String, nodeId: String): Boolean {

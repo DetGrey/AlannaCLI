@@ -12,9 +12,11 @@ import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.map
 import alanna.penpot.model.PenpotAlignItems
 import alanna.penpot.model.PenpotFlexDir
+import alanna.penpot.model.PenpotGrowType
 import alanna.penpot.model.PenpotItemSizing
 import alanna.penpot.model.PenpotJustifyContent
 import alanna.penpot.model.PenpotShape
+import alanna.penpot.model.PenpotShapeType
 
 /**
  * Translates Penpot Flex sizing (`layoutItemHSizing`, `layoutItemVSizing`, min/max bounds)
@@ -37,8 +39,10 @@ object PenpotConstraintNormalizer {
         parentFlexDir: PenpotFlexDir? = null
     ): SizingConstraints {
         val bounds = shape.validBounds()
-        val horizontal = resolveAxisRule(shape.itemHSizing, bounds?.width, shape.appliedTokens[TOKEN_KEY_WIDTH])
-        val vertical = resolveAxisRule(shape.itemVSizing, bounds?.height, shape.appliedTokens[TOKEN_KEY_HEIGHT])
+        val effectiveHSizing = shape.itemHSizing ?: defaultTextSizing(shape, isHorizontal = true)
+        val effectiveVSizing = shape.itemVSizing ?: defaultTextSizing(shape, isHorizontal = false)
+        val horizontal = resolveAxisRule(effectiveHSizing, bounds?.width, shape.appliedTokens[TOKEN_KEY_WIDTH])
+        val vertical = resolveAxisRule(effectiveVSizing, bounds?.height, shape.appliedTokens[TOKEN_KEY_HEIGHT])
         val weight = resolveLayoutWeight(shape.itemHSizing, shape.itemVSizing, parentFlexDir)
         return SizingConstraints(
             horizontal = horizontal,
@@ -89,6 +93,15 @@ object PenpotConstraintNormalizer {
             primary = primary.knownOrUnknown("Penpot primary alignment could not be established"),
             counter = counter.knownOrUnknown("Penpot counter alignment could not be established")
         )
+    }
+
+    private fun defaultTextSizing(shape: PenpotShape, isHorizontal: Boolean): PenpotItemSizing? {
+        if (shape.shapeType != PenpotShapeType.TEXT) return null
+        return when (shape.textGrowType) {
+            PenpotGrowType.AUTO_WIDTH -> PenpotItemSizing.AUTO
+            PenpotGrowType.AUTO_HEIGHT -> if (isHorizontal) null else PenpotItemSizing.AUTO
+            PenpotGrowType.FIXED, PenpotGrowType.UNKNOWN, null -> null
+        }
     }
 
     private fun resolveAxisRule(
