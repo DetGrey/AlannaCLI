@@ -125,6 +125,8 @@ private val COMPOSE_FOLD_RULES: List<ComposeFoldRule> = listOf(
  * A `Card` or `Surface`, or a styled plain `Box`, around one unstyled `Column`, `Row` or `Box`, e.g.
  * `Card { Column(Modifier.padding(16.dp)) { ... } }`. Both are drawn as one painted container with padding.
  * A styled `Box` is only folded when its body has the same direction as the design.
+ *
+ * The body can also be a single text with its own padding, e.g. `Surface { Text("Label", Modifier.padding(8.dp)) }`.
  */
 private object SurfaceWithLayoutBody : ComposeFoldRule {
     override fun fold(layers: ComposeLayers): ContainerNode? =
@@ -141,11 +143,14 @@ private object SurfaceWithLayoutBody : ComposeFoldRule {
             (figma == null || (figma is ContainerNode && figma.direction == inner.direction))
         return (isSurface || isStyledBoxMatchingDesignDirection) &&
             !outer.isScrollable &&
-            inner.isPlainLayout &&
+            (inner.isPlainLayout || (isSurface && isPaddedText(inner))) &&
             !inner.isOverlayOrScrollable &&
             inner.style.isUnset &&
             inner.direction is IrValue.Known
     }
+
+    /** `true` for the box that the parser puts around a text to hold the padding from the text's own modifier. */
+    private fun isPaddedText(node: ContainerNode): Boolean = node.role == null && node.children.singleOrNull() is TextNode
 }
 
 /**

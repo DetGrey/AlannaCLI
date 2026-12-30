@@ -1,5 +1,6 @@
 package alanna.compose.parser
 
+import alanna.compose.parser.ControlFlowParser.COLLECTION_LOOP_CALLEE_NAMES
 import alanna.compose.parser.LoadingConditions.classifyIfLoadingBranches
 import alanna.compose.parser.LoadingConditions.isLoadingWhenCondition
 import alanna.compose.parser.RepeatNodeFactory.createRepeatNode
@@ -39,7 +40,14 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
  */
 internal object ControlFlowParser {
 
-    private val SAFE_LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed")
+    /**
+     * Collection functions that run their lambda once per item. `map` counts too, because a composable called in
+     * its lambda is drawn for every item. A `map` that only converts data draws nothing and gives no repeat.
+     */
+    internal val COLLECTION_LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed", "map", "mapIndexed")
+
+    /** Lazy list entries that draw their content once. A `stickyHeader` only behaves differently when scrolling. */
+    internal val SINGLE_LAZY_ITEM_CALLEE_NAMES: Set<String> = setOf("item", "stickyHeader")
 
     /**
      * Makes the block's property initializers available to its parser and reads its UI in source order.
@@ -159,8 +167,8 @@ internal object ControlFlowParser {
     }
 
     /**
-     * Reads a lazy list entry: `item { ... }` as its content, and `items(list) { ... }` or
-     * `itemsIndexed(list) { ... }` as the template of a repeat.
+     * Reads a lazy list entry: `item { ... }` or `stickyHeader { ... }` as its content, and `items(list) { ... }`
+     * or `itemsIndexed(list) { ... }` as the template of a repeat.
      */
     internal fun parseLazyItemCall(
         calleeName: String,
@@ -169,14 +177,14 @@ internal object ControlFlowParser {
     ): List<LayoutNode> {
         val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
         val nodes = extractNodesFromBlock(body, context.copy(inLazyListScope = false))
-        if (calleeName == "item") return nodes
+        if (calleeName in SINGLE_LAZY_ITEM_CALLEE_NAMES) return nodes
         val count = extractItemsCount(call, context.effectiveDeclarations)
         return createRepeatNode(nodes, count, context.extractSourceLocation(call, context))
     }
 
     /**
-     * Reads the body of `repeat(3) { ... }`, `items.forEach { ... }` or `items.forEachIndexed { ... }` as the
-     * template of a repeat.
+     * Reads the body of `repeat(3) { ... }` or of a collection loop such as `items.forEach { ... }` or
+     * `items.map { ... }` as the template of a repeat, see [COLLECTION_LOOP_CALLEE_NAMES].
      */
     internal fun parseLoopCall(
         calleeName: String,
@@ -249,7 +257,7 @@ internal object ControlFlowParser {
             val slot = context.lambdaSlots[receiverName] ?: return emptyList()
             return wrapInConditionalNodes(expr, slot.evaluate(), slot.callerContext)
         }
-        val isLoop = selectorName in SAFE_LOOP_CALLEE_NAMES
+        val isLoop = selectorName in COLLECTION_LOOP_CALLEE_NAMES
         // Other safe-call selectors are outside the supported UI pattern.
         if (!isLoop && selectorName != "let") return emptyList()
         val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()

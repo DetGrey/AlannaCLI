@@ -2,6 +2,8 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
@@ -369,7 +371,7 @@ class AppBarHandlerTest {
         assertEquals(IrValue.Known(SizingRule.HUG), bar.constraints.vertical)
         assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(80f)), bar.constraints.minHeight)
         assertEquals(
-            alanna.core.ir.BackgroundStyle.Solid(alanna.core.ir.ColorValue.TokenRef("surfaceContainer")),
+            BackgroundStyle.Solid(ColorValue.TokenRef("surfaceContainer")),
             bar.style.background.knownValue()
         )
     }
@@ -384,7 +386,7 @@ class AppBarHandlerTest {
         )
 
         assertEquals(
-            alanna.core.ir.BackgroundStyle.Solid(alanna.core.ir.ColorValue.Literal("#FF112233")),
+            BackgroundStyle.Solid(ColorValue.Literal("#FF112233")),
             bar.style.background.knownValue()
         )
     }
@@ -568,5 +570,70 @@ class AppBarHandlerTest {
         assertEquals("Shop", assertIs<TextNode>(bar.children[0]).text)
         assertIs<LeafNode>(bar.children[1])
         assertIs<LeafNode>(bar.children[2])
+    }
+
+    /** Transforms a screen whose root is the `BottomAppBar` in [call]. */
+    private fun bottomAppBar(call: String, psi: PsiTestEnvironment, tempDir: Path): ContainerNode =
+        assertIs<ContainerNode>(
+            psi.createAndTransform(tempDir, "BottomBarScreen.kt", """
+                @Composable
+                fun BottomBarScreen() {
+                    $call
+                }
+            """)
+        )
+
+    /** `BottomAppBar` has a fixed height, a background and content placed from the start. */
+    @Test
+    fun `gives BottomAppBar the Material height, background and arrangement`(psi: PsiTestEnvironment) {
+        val bar = assertIs<ContainerNode>(psi.handleCall(handler, "BottomAppBar {}").single())
+
+        assertEquals(IrValue.Known(SizingRule.FIXED(80f)), bar.constraints.vertical)
+        assertEquals(IrValue.Known(PrimaryAlignment.START), bar.alignment.primary)
+        assertEquals(BackgroundStyle.Solid(ColorValue.TokenRef("surfaceContainer")), bar.style.background.knownValue())
+    }
+
+    /** The end padding grows by 12dp with a floating action button, also when `contentPadding` is given. */
+    @ParameterizedTest(name = "{0} -> start {1}, top {2}, end {3}, bottom {4}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "BottomAppBar { Text(\"A\") } | 4 | 4 | 4 | 0",
+            "BottomAppBar(actions = { Text(\"A\") }) | 4 | 4 | 4 | 0",
+            "BottomAppBar(actions = { Text(\"A\") }, floatingActionButton = { Text(\"F\") }) | 4 | 4 | 16 | 0",
+            "BottomAppBar(contentPadding = PaddingValues(8.dp)) { Text(\"A\") } | 8 | 8 | 8 | 8",
+            "BottomAppBar(actions = { Text(\"A\") }, floatingActionButton = { Text(\"F\") }, contentPadding = PaddingValues(8.dp)) | 8 | 8 | 20 | 8"
+        ]
+    )
+    fun `reads the padding of BottomAppBar`(
+        call: String, startDp: Float, topDp: Float, endDp: Float, bottomDp: Float, psi: PsiTestEnvironment, @TempDir tempDir: Path
+    ) {
+        val padding = bottomAppBar(call, psi, tempDir).padding.knownValue()
+
+        assertEquals(listOf(startDp, topDp, endDp, bottomDp), padding?.let { listOf(it.startDp, it.topDp, it.endDp, it.bottomDp) })
+    }
+
+    /** The actions fill the free width in a row of their own, so the button ends up at the end of the bar. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = [
+            "BottomAppBar(actions = { Text(\"A\"); Text(\"B\") }, floatingActionButton = { Text(\"F\") })",
+            "BottomAppBar({ Text(\"A\"); Text(\"B\") }, floatingActionButton = { Text(\"F\") })"
+        ]
+    )
+    fun `reads both the actions and the button of BottomAppBar`(call: String, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val (actions, button) = bottomAppBar(call, psi, tempDir).children
+
+        assertEquals(listOf("A", "B"), assertIs<ContainerNode>(actions).children.map { assertIs<TextNode>(it).text })
+        assertEquals(1f, assertIs<ContainerNode>(actions).constraints.weight.knownValue()?.value?.knownValue())
+        assertEquals("F", assertIs<TextNode>(button).text)
+    }
+
+    /** Without a button there is nothing to push to the end, so the actions sit directly in the bar. */
+    @Test
+    fun `places the actions directly in a BottomAppBar without a button`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val bar = bottomAppBar("BottomAppBar(actions = { Text(\"A\"); Text(\"B\") })", psi, tempDir)
+
+        assertEquals(listOf("A", "B"), bar.children.map { assertIs<TextNode>(it).text })
     }
 }

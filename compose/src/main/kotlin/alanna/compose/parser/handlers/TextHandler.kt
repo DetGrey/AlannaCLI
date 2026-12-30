@@ -38,11 +38,12 @@ import java.util.IllegalFormatException
 import java.util.Locale
 
 /**
- * Call handler for typography and text elements: `Text` (FR-01, FR-09).
+ * Call handler for typography and text elements: `Text` and `BasicText` (FR-01, FR-09). Both take the same `text`,
+ * `style`, `maxLines` and `overflow` arguments.
  */
 class TextHandler : ComposableCallHandler {
 
-    override val supportedCallees: Set<String> = setOf("Text")
+    override val supportedCallees: Set<String> = setOf("Text", "BasicText")
 
     /**
      * Reads the text preview, typography, and explicit line settings into a text node.
@@ -61,34 +62,30 @@ class TextHandler : ComposableCallHandler {
      *
      * @property role Name of the theme style, e.g. `bodyMedium`, when the style comes from the theme.
      * @property style Resolved values.
-     * @property copyCall The `.copy(...)` call on the style, if any.
+     * @property copyCalls The `.copy(...)` calls on the style, in the order they apply.
      */
     private data class ResolvedTextStyle(
         val role: String?,
         val style: ComposeTextStyle,
-        val copyCall: KtCallExpression?
+        val copyCalls: List<KtCallExpression>
     )
 
     /**
      * Resolves the style of a `Text` call, e.g. `style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp)`.
+     * A style kept in a `val`, e.g. `val label = MaterialTheme.typography.labelSmall`, is read from its declaration.
      */
     private fun resolveStyle(call: KtCallExpression, context: TransformContext): ResolvedTextStyle {
         // Step 1. In bodyMedium.copy(...), look before .copy() to find the style name bodyMedium.
-        val styleArgument = PsiExpressionUtils.findArgumentExpression(call, "style")
-        val style = styleArgument as? KtDotQualifiedExpression
-        val copyCall = (style?.selectorExpression as? KtCallExpression)
-            ?.takeIf { PsiExpressionUtils.extractIdentifierName(it) == "copy" }
-        val roleExpression = if (copyCall == null) style else KtPsiUtil.deparenthesize(style.receiverExpression)
-        val role = extractRole(roleExpression)
-        val styleExpression = if (copyCall == null) styleArgument else style.receiverExpression
-        val baseStyle = context.typographyStyles[role] ?: resolveTextStyle(styleExpression, context) ?: ComposeTextStyle()
+        val (baseExpression, copyCalls) = splitStyleCopies(PsiExpressionUtils.findArgumentExpression(call, "style"), context)
+        val role = extractRole(baseExpression as? KtDotQualifiedExpression)
+        val baseStyle = context.typographyStyles[role] ?: resolveTextStyle(baseExpression, context) ?: ComposeTextStyle()
 
         // Step 2. Apply changes from .copy() first, then use any values set directly on Text.
-        val copiedStyle = copyCall?.let {
-            baseStyle.withArguments(
-                it, context.themeTokens, localDeclarations = context.effectiveDeclarations, themeFiles = context.themeFiles
+        val copiedStyle = copyCalls.fold(baseStyle) { style, copyCall ->
+            style.withArguments(
+                copyCall, context.themeTokens, localDeclarations = context.effectiveDeclarations, themeFiles = context.themeFiles
             )
-        } ?: baseStyle
+        }
         val finalStyle = copiedStyle.withArguments(
             call,
             context.themeTokens,
@@ -96,25 +93,48 @@ class TextHandler : ComposableCallHandler {
             localDeclarations = context.effectiveDeclarations,
             themeFiles = context.themeFiles
         )
-        return ResolvedTextStyle(role, finalStyle, copyCall)
+        return ResolvedTextStyle(role, finalStyle, copyCalls)
     }
 
     /**
-     * Builds the [TextNode] of a `Text` call with typography, color, line settings, and source location.
+     * Splits a style into the style it starts from and its `.copy(...)` calls in the order they apply. Names are
+     * followed to their `val`, so `label.copy(fontSize = 15.sp)` with `val label = bodyMedium.copy(...)` gives
+     * `bodyMedium` and both calls. A name that leads back to itself is not followed again.
+     *
+     * @param styleArgument The `style` argument, or `null` when it is left out.
+     */
+    private fun splitStyleCopies(
+        styleArgument: KtExpression?,
+        context: TransformContext
+    ): Pair<KtExpression?, List<KtCallExpression>> {
+        val copyCalls = ArrayDeque<KtCallExpression>()
+        var expression = styleArgument?.let { PsiExpressionUtils.resolveValue(it, context.effectiveDeclarations) }
+        while (true) {
+            val style = expression as? KtDotQualifiedExpression
+            val copyCall = (style?.selectorExpression as? KtCallExpression)
+                ?.takeIf { PsiExpressionUtils.extractIdentifierName(it) == "copy" && it !in copyCalls }
+                ?: return expression to copyCalls
+            copyCalls.addFirst(copyCall)
+            expression = PsiExpressionUtils.resolveValue(style.receiverExpression, context.effectiveDeclarations)
+        }
+    }
+
+    /**
+     * Builds the [TextNode] of a `Text` or `BasicText` call with typography, color, line settings, and source location.
      * Its wording is empty and is filled in by [extractConditionalOrSingleText], because
      * `Text(if (open) "Hide" else "Show")` gives one node for each branch.
      *
-     * @param call The `Text(...)` call.
+     * @param call The `Text(...)` or `BasicText(...)` call.
      * @param location Source location of [call].
      * @param context Active transformation context.
      * @return Node with every property except its wording.
      */
     private fun buildTextNode(call: KtCallExpression, location: SourceLocation, context: TransformContext): TextNode {
-        val (role, style, copyCall) = resolveStyle(call, context)
+        val (role, style, copyCalls) = resolveStyle(call, context)
         val possibleWeights = style.possibleFontWeights.map(style::effectiveFontWeight).toSortedSet()
         val weight = possibleWeights.singleOrNull() ?: style.fontWeight?.let(style::effectiveFontWeight)
         val textAlign = PsiExpressionUtils.findArgumentExpression(call, "textAlign")
-            ?: copyCall?.let { PsiExpressionUtils.findArgumentExpression(it, "textAlign") }
+            ?: copyCalls.asReversed().firstNotNullOfOrNull { PsiExpressionUtils.findArgumentExpression(it, "textAlign") }
         val fontFamily = style.fontResources?.let { context.fontResources?.resolveFamily(it) }
         return TextNode(
             text = "",
@@ -123,7 +143,7 @@ class TextHandler : ComposableCallHandler {
             color = style.color.knownOrUnknown("Text color could not be read"),
             textAlign = extractTextAlignment(textAlign, context.effectiveDeclarations),
             sourceLocation = location,
-            name = "Text",
+            name = PsiExpressionUtils.extractIdentifierName(call),
             typographyRole = role,
             maxLines = extractMaxLines(call, context),
             overflow = extractTextOverflow(call, context),

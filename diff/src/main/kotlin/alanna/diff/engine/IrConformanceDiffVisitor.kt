@@ -19,6 +19,7 @@ import alanna.diff.engine.pairing.ChildAlignmentResult
 import alanna.diff.engine.pairing.ChildAlignmentStep
 import alanna.diff.engine.pairing.ChildAlignmentStrategy
 import alanna.diff.engine.pairing.HoistedOverlays
+import alanna.diff.engine.pairing.RepeatListPairing
 import alanna.diff.engine.pairing.RepeatNodeMatcher
 import alanna.diff.engine.pairing.ScaffoldContentAlignment
 import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
@@ -57,6 +58,7 @@ class IrConformanceDiffVisitor(
     private val choiceBranchSelector: ChoiceBranchSelector = ChoiceBranchSelector(),
     private val repeatNodeMatcher: RepeatNodeMatcher = RepeatNodeMatcher()
 ) {
+    private val repeatListPairing = RepeatListPairing(repeatNodeMatcher)
 
     /**
      * Synchronously traverses [figma] and [compose] using [context], collecting all emitted [LayoutDiagnostic] findings into [collector].
@@ -160,7 +162,7 @@ class IrConformanceDiffVisitor(
                     collector.addAll(nodePairEvaluator.evaluate(design, item, context))
                 }
                 val alignableChildren = stripChildDesignShadowLayers(contentFigma.children, context.run.matchHints)
-                val match = repeatNodeMatcher.match(repeat, alignableChildren, 0L, null, context.run.matchHints)
+                val match = repeatNodeMatcher.match(repeat, alignableChildren, 0L, emptyList(), context.run.matchHints)
                 val childContext = context.withParent(
                     direction = contentFigma.direction,
                     containerLabel = contentFigma.name ?: repeat.name,
@@ -471,7 +473,8 @@ class IrConformanceDiffVisitor(
 
         /**
          * Checks the repeat count when it is known, then adds each group to the stack for checking.
-         * The groups share a set of findings already reported for this repeat.
+         * The groups share a set of findings already reported for this repeat. When the repeat ends with a loop
+         * that took several layers, those layers are compared with the inner loop, see [scheduleInnerLoop].
          */
         private fun scheduleMatchedRepeat(
             parentFigma: ContainerNode,
@@ -491,11 +494,35 @@ class IrConformanceDiffVisitor(
                     pending.addLast {
                         collector.addAllDeduplicated(iterationCollector.diagnostics(), seenKeys)
                     }
-                    val pairCount = minOf(group.size, repeat.nodes.size)
+                    val innerLoop = (repeat.nodes.lastOrNull() as? RepeatNode)?.takeIf { group.size > repeat.nodes.size }
+                    if (innerLoop != null) {
+                        scheduleInnerLoop(parentFigma, innerLoop, group.drop(repeat.nodes.lastIndex), context, iterationCollector)
+                    }
+                    val pairCount = if (innerLoop != null) repeat.nodes.lastIndex else minOf(group.size, repeat.nodes.size)
                     for (index in (pairCount - 1) downTo 0) {
                         schedulePair(group[index], repeat.nodes[index], context, iterationCollector)
                     }
                 }
+            }
+        }
+
+        /**
+         * Compares the design [layers] that a loop inside another loop took. Each layer is one item, or a frame
+         * around several items, e.g. a grid row, see [RepeatListPairing.isFrameOfItems].
+         */
+        private fun scheduleInnerLoop(
+            parentFigma: ContainerNode,
+            loop: RepeatNode,
+            layers: List<LayoutNode>,
+            context: ValidationContext,
+            collector: DiagnosticCollector
+        ) {
+            val hints = context.run.matchHints
+            if (layers.all { repeatListPairing.isFrameOfItems(it, loop, hints) }) {
+                layers.asReversed().forEach { schedulePair(it, loop, context, collector) }
+            } else {
+                val match = repeatNodeMatcher.match(loop, layers, 0L, emptyList(), hints)
+                scheduleMatchedRepeat(parentFigma, loop, match.matchedGroups, context, collector)
             }
         }
     }

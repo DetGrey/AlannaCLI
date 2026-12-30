@@ -64,6 +64,7 @@ data class Material3Defaults private constructor(
     internal val searchBar: SearchBar = SearchBar(),
     internal val segmentedButton: SegmentedButton = SegmentedButton(),
     internal val navigation: Navigation = Navigation(),
+    internal val bottomAppBar: BottomAppBar = BottomAppBar(),
     internal val dialog: Dialog = Dialog(),
     internal val tooltip: Tooltip = Tooltip(),
     internal val dragHandle: DragHandle = DragHandle(),
@@ -190,6 +191,16 @@ data class Material3Defaults private constructor(
         val heightDp: Float = 64f,
         val mediumHeightDp: Float = 112f,
         val largeHeightDp: Float = 152f
+    )
+
+    /** `BottomAppBar` (`AppBar.kt`, `BottomAppBarTokens`). */
+    internal data class BottomAppBar(
+        val heightDp: Float = 80f,
+        val containerColor: String = "surfaceContainer",
+        /** Padding at the start, end and top (`BottomAppBarDefaults.ContentPadding`). There is none at the bottom. */
+        val contentPaddingDp: Float = 4f,
+        /** Extra space after the floating action button (`FABHorizontalPadding`). */
+        val fabEndPaddingDp: Float = 12f
     )
 
     /** `Icon` without a size modifier whose painter has no size of its own (`SmallIconButtonTokens.IconSize`). */

@@ -363,4 +363,44 @@ class TextHandlerTest {
             stringResources = stringResources,
             material3 = TEST_MATERIAL3
         )
+
+    /** `BasicText` takes the same text and style arguments as `Text`. */
+    @Test
+    fun `reads BasicText like Text`(psi: PsiTestEnvironment) {
+        val text = extractText("BasicText(\"Label\", style = MaterialTheme.typography.bodyMedium)", psi)
+
+        assertEquals(Triple("Label", "bodyMedium", IrValue.Known(14f)), Triple(text.text, text.typographyRole, text.fontSizeSp))
+    }
+
+    /** A style kept in a local `val` is read from its declaration. A name without a declaration stays unread. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "labelStyle, bodyMedium, 700",
+        "labelStyle.copy(fontWeight = FontWeight.Normal), bodyMedium, 400",
+        "'labelStyle.copy(fontSize = 20.sp)', bodyMedium, 700",
+        "unknownStyle, , "
+    )
+    fun `reads a style kept in a local val`(style: String, role: String?, weight: Int?, psi: PsiTestEnvironment) {
+        val declaration = psi.parseCall("argument(MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))")
+            .valueArguments.single().getArgumentExpression()!!
+        val call = psi.parseCall("Text(value, style = $style)")
+
+        val text = assertIs<TextNode>(
+            handler.handle(call, dummyLocation, context(localDeclarations = mapOf("labelStyle" to declaration))).single()
+        )
+
+        assertEquals(role to weight, text.typographyRole to (text.fontWeight as? IrValue.Known)?.value)
+    }
+
+    /** A `val` that shadows the name it reads, e.g. `val style = style.copy(...)`, is followed only once. */
+    @Test
+    fun `stops when a style val leads back to itself`(psi: PsiTestEnvironment) {
+        val declaration = psi.parseCall("argument(style.copy(fontWeight = FontWeight.Bold))").valueArguments.single().getArgumentExpression()!!
+
+        val text = assertIs<TextNode>(
+            handler.handle(psi.parseCall("Text(value, style = style)"), dummyLocation, context(localDeclarations = mapOf("style" to declaration))).single()
+        )
+
+        assertEquals(IrValue.Known(700), text.fontWeight)
+    }
 }

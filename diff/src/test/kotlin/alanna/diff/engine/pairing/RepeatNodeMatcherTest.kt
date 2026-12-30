@@ -68,7 +68,7 @@ class RepeatNodeMatcherTest {
             repeat = RepeatNode(nodes = listOf(item), count = IrValue.Unknown()),
             remainingFigma = listOf(card("Item 1"), card("Item 2"), card("Tab Bar")),
             requiredTrailingSlots = 0,
-            nextRequiredSibling = null,
+            requiredSiblings = emptyList(),
             matchHints = LayoutMatchHints(compose = hints)
         )
 
@@ -223,7 +223,7 @@ class RepeatNodeMatcherTest {
             repeat = RepeatNode(nodes = listOf(category), count = IrValue.Unknown()),
             remainingFigma = listOf(card("Fruits"), card("Meat"), card("Pantry staples not added (4)")),
             requiredTrailingSlots = 0,
-            nextRequiredSibling = null,
+            requiredSiblings = emptyList(),
             matchHints = LayoutMatchHints(compose = hints),
             nextOptionalSibling = pantry
         )
@@ -258,5 +258,105 @@ class RepeatNodeMatcherTest {
         assertEquals(3, result.matchedGroups.size)
         assertEquals(listOf(2, 1, 1), result.matchedGroups.map { it.size })
         assertEquals(4, result.consumedFigmaCount)
+    }
+
+    /** A header text for a group of rows. */
+    private fun header(label: String): TextNode = TextNode(text = label, fontSizeSp = IrValue.Known(14f))
+
+    /** `groups.forEach { Header(it); it.rows.forEach { Row(...) } }` takes each header with all of its rows. */
+    @Test
+    fun `gives each header the rows of the loop inside the loop`() {
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(header("group"), RepeatNode(nodes = listOf(card("row"))))),
+            remainingFigma = listOf(header("One"), card("a"), card("b"), card("c"), header("Two"), card("d")),
+            followingCompose = emptyList()
+        )
+
+        assertEquals(listOf(4, 2), result.matchedGroups.map { it.size })
+        assertEquals(6, result.consumedFigmaCount)
+    }
+
+    /** The inner loop stops at its known count and leaves layers for the siblings declared after the outer loop. */
+    @ParameterizedTest(name = "inner count {0}, siblings after {1} -> consumed {2}")
+    @CsvSource("2, 0, 3", ", 1, 3", ", 0, 4")
+    fun `limits the loop inside a loop by its count and the siblings after it`(
+        innerCount: Int?,
+        followerCount: Int,
+        expectedConsumed: Int
+    ) {
+        val count: IrValue<Int> = innerCount?.let { IrValue.Known(it) } ?: IrValue.Unknown("dynamic")
+        val rows = RepeatNode(nodes = listOf(card("row")), count = count)
+
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(header("group"), rows)),
+            remainingFigma = listOf(header("One"), card("a"), card("b"), card("Summary")),
+            followingCompose = List(followerCount) { card("Summary") }
+        )
+
+        assertEquals(expectedConsumed, result.consumedFigmaCount)
+    }
+
+    /** Only a loop at the end of the item can take several layers. An ordinary last node still takes one. */
+    @Test
+    fun `gives an ordinary last node one layer`() {
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(header("group"), card("row"))),
+            remainingFigma = listOf(header("One"), card("a"), card("b")),
+            followingCompose = emptyList()
+        )
+
+        assertEquals(listOf(2), result.matchedGroups.map { it.size })
+    }
+
+    /** `Item(); HorizontalDivider()` still takes every item when the design draws no lines. */
+    @Test
+    fun `matches items when the design has no dividers`() {
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(card("row"), LeafNode(kind = LeafKind.DIVIDER))),
+            remainingFigma = listOf(card("a"), card("b")),
+            followingCompose = emptyList()
+        )
+
+        assertEquals(listOf(1, 1), result.matchedGroups.map { it.size })
+    }
+
+    /**
+     * A design row with several pictures is a frame around loop items. A row that holds one item's own content, in
+     * the same direction as the item, is not.
+     */
+    @ParameterizedTest(name = "item direction {0}, {1} children -> {2}")
+    @CsvSource("VERTICAL, 2, true", "VERTICAL, 1, false", "HORIZONTAL, 2, false")
+    fun `recognises a design row around several loop items`(itemDirection: LayoutDirection, childCount: Int, expected: Boolean) {
+        val item = card("Item").copy(direction = IrValue.Known(itemDirection))
+        val row = ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = List(childCount) { item })
+
+        val isFrame = RepeatListPairing(matcher).isFrameOfItems(row, RepeatNode(nodes = listOf(item)), LayoutMatchHints())
+
+        assertEquals(expected, isFrame)
+    }
+
+    /**
+     * Two siblings after the loop reserve both design layers. The loop still takes the layers that fit it better
+     * than every sibling. It leaves them when a sibling fits equally well or better, also when it is not the first.
+     */
+    @ParameterizedTest(name = "siblings after the loop: {0}, {1} -> consumed {2}")
+    @CsvSource("ROW, ROW, 2", "SAME, ROW, 0", "ROW, SAME, 0", "ROW, BETTER, 0")
+    fun `takes layers from siblings the design lacks`(first: String, second: String, expectedConsumed: Int) {
+        val siblings = mapOf(
+            "ROW" to ContainerNode(
+                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+                children = listOf(TextNode(text = "Download", fontSizeSp = IrValue.Known(14f)))
+            ),
+            "SAME" to card("Item"),
+            "BETTER" to card("Design")
+        )
+
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(card("Item"))),
+            remainingFigma = listOf(card("Design"), card("Design")),
+            followingCompose = listOf(siblings.getValue(first), siblings.getValue(second))
+        )
+
+        assertEquals(expectedConsumed, result.consumedFigmaCount)
     }
 }

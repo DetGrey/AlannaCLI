@@ -85,6 +85,8 @@ class ControlFlowParserTest {
         delimiter = '|',
         value = [
             "listOf(\"Alice\", \"Bob\").forEach { name -> Text(text = name) } | name     | UNKNOWN | 0",
+            "names.map { name -> Text(text = name) }                       | name     | UNKNOWN | 0",
+            "names.mapIndexed { index, name -> Text(text = name) }         | name     | UNKNOWN | 0",
             "for (item in listOf(\"A\", \"B\")) { Text(text = item) }          | item     | UNKNOWN | 0",
             "repeat(3) { Text(text = \"repeated\") }                           | repeated | KNOWN   | 3",
             "repeat(0) { Text(text = \"zero\") }                               | zero     | KNOWN   | 0"
@@ -182,8 +184,10 @@ class ControlFlowParserTest {
     /**
      * Checks that a loop yielding no UI nodes does not emit a RepeatNode.
      */
-    @Test
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["repeat(3) { val x = it * 2 }", "val labels = names.map { it.uppercase() }", "names.map { it.uppercase() }"])
     fun `loop yielding no UI nodes emits no RepeatNode`(
+        loopCode: String,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
@@ -198,9 +202,7 @@ class ControlFlowParserTest {
             @Composable
             fun NoUiLoopScreen() {
                 Column {
-                    repeat(3) {
-                        val x = it * 2
-                    }
+                    $loopCode
                 }
             }
             """

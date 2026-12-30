@@ -425,4 +425,29 @@ class FoldRulesTest {
 
         assertEquals(expectedUnwrapped, folded is LeafNode)
     }
+
+    /**
+     * A surface around one text with its own padding is drawn as one padded frame. Two texts, or a plain styled
+     * `Box` instead of a surface, are not that case.
+     */
+    @ParameterizedTest(name = "role={0} texts={1} folds={2}")
+    @org.junit.jupiter.params.provider.CsvSource("SURFACE, 1, true", "SURFACE, 2, false", "LAYOUT, 1, false")
+    fun `folds a surface with one padded text`(role: ContainerRole, textCount: Int, expectedFolded: Boolean) {
+        val padding = IrValue.Known(PaddingValues.all(8f))
+        val paddedText = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            padding = padding,
+            children = listOf(TITLE, SUBTITLE).take(textCount)
+        )
+        val outer = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            role = role,
+            style = PAINT,
+            children = listOf(paddedText)
+        )
+
+        val folded = foldSingleChildComposeContainer(outer) as ContainerNode
+
+        assertEquals(expectedFolded, folded.padding == padding && folded.style == PAINT)
+    }
 }

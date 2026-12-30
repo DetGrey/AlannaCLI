@@ -39,7 +39,8 @@ private const val REPEAT_HEAD_MISMATCH_PENALTY: Int = -4
  * dot containers against multi-child content cards, and text templates against pure graphic
  * containers) so list matching ranks true homogeneous item containers highest.
  *
- * @param figmaGroup Candidate consecutive Figma nodes matching `template.size`.
+ * @param figmaGroup Candidate consecutive Figma nodes, one per template node. A template that ends with a loop
+ *   can have more, and the extra nodes are then scored against that loop.
  * @param template Single-iteration template nodes from [RepeatNode.nodes].
  * @return Average item similarity score (`0` if incompatible or empty).
  */
@@ -47,14 +48,15 @@ internal fun scoreRepeatTemplateGroup(
     figmaGroup: List<LayoutNode>,
     template: List<LayoutNode>
 ): Int {
-    if (template.isEmpty() || figmaGroup.size != template.size) return 0
+    val endsWithLoop = template.lastOrNull() is RepeatNode
+    if (template.isEmpty() || figmaGroup.size < template.size || (figmaGroup.size > template.size && !endsWithLoop)) return 0
     var total = 0
-    for (index in template.indices) {
-        val itemScore = scoreRepeatTemplateItem(figmaGroup[index], template[index])
+    for ((index, figma) in figmaGroup.withIndex()) {
+        val itemScore = scoreRepeatTemplateItem(figma, template[minOf(index, template.lastIndex)])
         if (itemScore <= 0) return 0
         total += itemScore
     }
-    return total / template.size
+    return total / figmaGroup.size
 }
 
 /**

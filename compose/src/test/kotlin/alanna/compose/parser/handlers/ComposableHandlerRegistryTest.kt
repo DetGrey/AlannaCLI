@@ -26,7 +26,7 @@ class ComposableHandlerRegistryTest {
             "Column", "Row", "Box",
             "LazyColumn", "LazyRow",
             "Icon", "Image", "Spacer", "Divider", "HorizontalDivider", "VerticalDivider",
-            "Text",
+            "Text", "BasicText",
             "Card", "ElevatedCard", "OutlinedCard", "Surface",
             "Button", "ElevatedButton", "FilledTonalButton", "OutlinedButton", "TextButton",
             "IconButton", "IconToggleButton", "FilledIconButton", "FilledTonalIconButton",
@@ -40,7 +40,7 @@ class ComposableHandlerRegistryTest {
             "Checkbox", "TriStateCheckbox", "RadioButton", "Switch",
             "AssistChip", "FilterChip", "InputChip", "SuggestionChip",
             "BadgedBox", "Badge",
-            "ListItem", "DropdownMenuItem", "Tab", "SecondaryTabRow", "Snackbar"
+            "ListItem", "DropdownMenuItem", "Tab", "SecondaryTabRow", "Snackbar", "SnackbarHost"
         ]
     )
     fun `default registry resolves all built-in composable callees`(calleeName: String) {

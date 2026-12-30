@@ -4,6 +4,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
+import alanna.diff.engine.folding.isNeutralInnerContainer
 import alanna.diff.engine.scoring.minimumRepeatTemplateScore
 import alanna.diff.engine.scoring.scoreRepeatTemplateGroup
 
@@ -34,7 +35,7 @@ internal class RepeatListPairing(private val repeatMatcher: RepeatNodeMatcher) {
         repeat = repeat,
         remainingFigma = figma,
         requiredTrailingSlots = 0L,
-        nextRequiredSibling = null,
+        requiredSiblings = emptyList(),
         matchHints = matchHints
     )
 
@@ -69,6 +70,20 @@ internal class RepeatListPairing(private val repeatMatcher: RepeatNodeMatcher) {
             averageScoreScaled = averageScoreScaled,
             matchedGroupCount = match.matchedGroups.size
         )
+    }
+
+    /**
+     * Returns `true` when [layer] is a frame around several items of [repeat], e.g. a design row with two pictures
+     * in a grid, and not one item. The frame draws nothing, all its children fit the loop, and it lays them out in
+     * another direction than the content of one item.
+     */
+    fun isFrameOfItems(layer: LayoutNode, repeat: RepeatNode, matchHints: LayoutMatchHints): Boolean {
+        val frame = layer as? ContainerNode ?: return false
+        val firstNode = repeat.nodes.firstOrNull() ?: return false
+        if (firstNode is ContainerNode && firstNode.direction == frame.direction) return false
+        if (!isNeutralInnerContainer(frame, matchHints)) return false
+        val match = matchWithoutFollowers(repeat, frame.children, matchHints)
+        return match.matchedGroups.size >= 2 && match.consumedFigmaCount == frame.children.size
     }
 
     /**

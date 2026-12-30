@@ -23,8 +23,9 @@ import alanna.diff.shared.isPureDividerWrapper
 /**
  * Result of matching a Compose [RepeatNode] template against consecutive Figma sibling nodes.
  *
- * @property matchedGroups Ordered list of matched Figma node groups; each inner list has the same
- *                         length as [RepeatNode.nodes] and represents one matched iteration.
+ * @property matchedGroups Ordered list of matched Figma node groups; each inner list represents one matched
+ *                         iteration and has the same length as [RepeatNode.nodes]. It is one shorter without the
+ *                         divider at the end, and longer when a loop at the end took several layers.
  * @property consumedFigmaCount Total number of Figma sibling nodes consumed across all matched groups.
  */
 data class RepeatMatchResult(
@@ -60,7 +61,7 @@ class RepeatNodeMatcher(
         repeat = repeat,
         remainingFigma = if (remainingFigma is RandomAccess) remainingFigma else remainingFigma.toList(),
         requiredTrailingSlots = ChildCountRange.of(followingCompose).min,
-        nextRequiredSibling = followingCompose.firstOrNull { !it.isOptional },
+        requiredSiblings = followingCompose.filterNot { it.isOptional },
         nextOptionalSibling = followingCompose.firstOrNull()?.takeIf { it.isOptional }
     )
 
@@ -70,7 +71,7 @@ class RepeatNodeMatcher(
      * @param repeat Compose template to match.
      * @param remainingFigma Unconsumed Figma siblings in a random-access list.
      * @param requiredTrailingSlots Minimum Figma slots reserved for subsequent Compose siblings.
-     * @param nextRequiredSibling First required Compose sibling after the repeat, if any.
+     * @param requiredSiblings Compose siblings after the repeat that are always shown, in order.
      * @param nextOptionalSibling Adjacent optional sibling that can own a wrapped section.
      * @return Matched iteration groups and the number of Figma nodes they consume.
      */
@@ -78,15 +79,16 @@ class RepeatNodeMatcher(
         repeat: RepeatNode,
         remainingFigma: List<LayoutNode>,
         requiredTrailingSlots: Long,
-        nextRequiredSibling: LayoutNode?,
+        requiredSiblings: List<LayoutNode>,
         matchHints: LayoutMatchHints = LayoutMatchHints(),
         nextOptionalSibling: LayoutNode? = null
     ): RepeatMatchResult {
         val template = repeat.nodes
         if (template.isEmpty()) return RepeatMatchResult(matchedGroups = emptyList(), consumedFigmaCount = 0)
-        val followers = LoopFollowers(requiredTrailingSlots, nextRequiredSibling, nextOptionalSibling)
-        val shortTemplate = withoutOptionalDivider(template)
+        val followers = LoopFollowers(requiredTrailingSlots, requiredSiblings, nextOptionalSibling)
+        val shortTemplate = withoutEndDivider(template)
         val maxIterations = resolveMaxIterations(repeat.count)
+        val isCrowdedOut = remainingFigma.size < shortTemplate.size + followers.requiredSlots
 
         val matchedGroups = mutableListOf<List<LayoutNode>>()
         var cursor = 0
@@ -94,33 +96,98 @@ class RepeatNodeMatcher(
             val available = remainingFigma.subList(cursor, remainingFigma.size)
             // The last item often lacks the divider that the other items end with.
             val item = listOf(template, shortTemplate).firstOrNull { nodes ->
-                available.size >= nodes.size + followers.requiredSlots && startsWithItem(available, nodes, matchHints)
+                (isCrowdedOut || available.size >= nodes.size + followers.requiredSlots) &&
+                    startsWithItem(available, nodes, matchHints)
             } ?: break
+            if (isCrowdedOut && !fitsLoopBetterThanFollowers(available.first(), item.first(), followers, matchHints)) break
             if (belongsToFollower(available, item, shortTemplate, followers, matchHints)) break
 
-            matchedGroups.add(item.mapIndexed { index, node -> prepareCandidatePair(available[index], node, matchHints).figma })
-            cursor += item.size
+            val innerLoopStart = item.lastIndex
+            val layerCount = innerLoopStart + countInnerLoopLayers(available, item, followers, matchHints)
+            matchedGroups.add(
+                List(layerCount) { index ->
+                    prepareCandidatePair(available[index], item[minOf(index, innerLoopStart)], matchHints).figma
+                }
+            )
+            cursor += layerCount
         }
         return RepeatMatchResult(matchedGroups = matchedGroups, consumedFigmaCount = cursor)
+    }
+
+    /**
+     * Counts the design layers that belong to the last node of one loop item. This is one layer, unless the item
+     * ends with a loop of its own, e.g. `groups.forEach { Header(it); it.rows.forEach { Row(...) } }`. The inner loop
+     * then takes every row up to the next header.
+     *
+     * @param available Design layers the outer loop can still take.
+     * @param item Template nodes of one outer loop item.
+     * @param followers Siblings declared after the outer loop.
+     * @param hints Hints used to compare design and Compose nodes.
+     */
+    private fun countInnerLoopLayers(
+        available: List<LayoutNode>,
+        item: List<LayoutNode>,
+        followers: LoopFollowers,
+        hints: LayoutMatchHints
+    ): Int {
+        val innerLoop = item.last() as? RepeatNode
+        if (innerLoop == null || item.size < 2) return 1
+        val layers = available.subList(item.lastIndex, available.size)
+        return match(innerLoop, layers, followers.requiredSlots, listOf(item.first()) + followers.required, hints).consumedFigmaCount.coerceAtLeast(1)
     }
 
     /**
      * The Compose siblings declared after a loop, which may own the design layer the loop would take next.
      *
      * @property requiredSlots Fewest design layers these siblings need.
-     * @property nextRequired First sibling that is always shown, if any.
+     * @property required Siblings that are always shown, in order.
      * @property nextOptional Sibling right after the loop when it is optional.
      */
     private class LoopFollowers(
         val requiredSlots: Long,
-        val nextRequired: LayoutNode?,
+        val required: List<LayoutNode>,
         val nextOptional: LayoutNode?
-    )
+    ) {
+        /** First sibling that is always shown, if any. */
+        val nextRequired: LayoutNode? = required.firstOrNull()
+    }
 
-    /** Returns [template] without an optional divider at its end, e.g. `Item(); if (!isLast) HorizontalDivider()`. */
-    private fun withoutOptionalDivider(template: List<LayoutNode>): List<LayoutNode> {
+    /**
+     * Returns `true` when [layer] fits the loop better than every sibling that is always shown after it.
+     *
+     * This decides who gets a layer when those siblings would reserve all the design layers that are left, e.g.
+     * `items.forEach { Row(it) }; Button(); Footer()` against a design with two rows and nothing below them. The
+     * design then lacks some of the siblings, and the rows belong to the loop. With an equal score the sibling
+     * keeps its layer.
+     *
+     * @param layer Design layer the loop would take next.
+     * @param templateHead First node of the loop template.
+     * @param followers Siblings declared after the loop.
+     * @param hints Hints used to compare design and Compose nodes.
+     */
+    private fun fitsLoopBetterThanFollowers(
+        layer: LayoutNode,
+        templateHead: LayoutNode,
+        followers: LoopFollowers,
+        hints: LayoutMatchHints
+    ): Boolean {
+        val loopScore = scoreCandidate(layer, templateHead, hints)
+        return loopScore > 0 && followers.required.all { scoreCandidate(layer, it, hints) < loopScore }
+    }
+
+    /** Scores [layer] against [candidate] after both are folded for comparison. */
+    private fun scoreCandidate(layer: LayoutNode, candidate: LayoutNode, hints: LayoutMatchHints): Int {
+        val pair = prepareCandidatePair(layer, candidate, hints)
+        return scorer.scoreNodePair(pair.figma, pair.compose)
+    }
+
+    /**
+     * Returns [template] without a divider at its end, e.g. `Item(); HorizontalDivider()` for a design that draws no
+     * lines, or `Item(); if (!isLast) HorizontalDivider()` for the last item.
+     */
+    private fun withoutEndDivider(template: List<LayoutNode>): List<LayoutNode> {
         val last = template.last()
-        return if (template.size >= 2 && last.isOptional && isDividerNode(last)) template.dropLast(1) else template
+        return if (template.size >= 2 && isDividerNode(last)) template.dropLast(1) else template
     }
 
     /**
@@ -128,7 +195,7 @@ class RepeatNodeMatcher(
      *
      * @param available Design layers the loop can still take.
      * @param item Template nodes the next layers would be paired with.
-     * @param shortTemplate Shortest form of one loop item, see [withoutOptionalDivider].
+     * @param shortTemplate Shortest form of one loop item, see [withoutEndDivider].
      * @param followers Siblings declared after the loop.
      * @param hints Hints used to compare design and Compose nodes.
      */
@@ -242,10 +309,7 @@ class RepeatNodeMatcher(
         nextFollowing: LayoutNode,
         matchHints: LayoutMatchHints
     ): Boolean {
-        val following = prepareCandidatePair(figmaNode, nextFollowing, matchHints)
-        val followingScore = scorer.scoreNodePair(following.figma, following.compose)
-        if (followingScore <= 0) return false
-        val template = prepareCandidatePair(figmaNode, templateHead, matchHints)
-        return followingScore > scorer.scoreNodePair(template.figma, template.compose)
+        val followingScore = scoreCandidate(figmaNode, nextFollowing, matchHints)
+        return followingScore > 0 && followingScore > scoreCandidate(figmaNode, templateHead, matchHints)
     }
 }
