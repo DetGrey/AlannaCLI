@@ -7,7 +7,6 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
-import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
@@ -36,12 +35,12 @@ import kotlin.test.assertNotNull
 @ExtendWith(PsiTestExtension::class)
 class ComposeIrTransformerTest {
 
-    /** Preserves a width only when the sibling extension is verified to leave layout unchanged. */
+    /** Preserves a width only when the sibling extension can be read and does not change the width. */
     @ParameterizedTest
-    @CsvSource("toggleable(true, onValueChange = {}); true", "width(200.dp); false", delimiter = ';')
-    fun `retains sizing through a sibling modifier extension only when layout neutral`(
+    @CsvSource("toggleable(true, onValueChange = {}); true", "customSize(); false", delimiter = ';')
+    fun `retains sizing through a sibling modifier extension only when it can be read`(
         extensionBody: String,
-        neutral: Boolean,
+        readable: Boolean,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
     ) {
@@ -61,7 +60,7 @@ class ComposeIrTransformerTest {
         val transformer = ComposeIrTransformer(externalComposableResolver = ExternalComposableResolver(psi.parser))
         val width = transformer.transform(parsed, psi.resolver.resolve(parsed), material3 = TEST_MATERIAL3).constraints.horizontal
 
-        if (neutral) assertEquals(SizingRule.FIXED(120f), width.knownValue())
+        if (readable) assertEquals(SizingRule.FIXED(120f), width.knownValue())
         else assertIs<IrValue.Unknown>(width)
     }
 

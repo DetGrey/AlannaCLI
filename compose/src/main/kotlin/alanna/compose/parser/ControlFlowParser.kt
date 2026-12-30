@@ -26,13 +26,10 @@ import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
-import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtSafeQualifiedExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtValueArgumentList
-import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
-import org.jetbrains.kotlin.psi.KtWhenEntry
 import org.jetbrains.kotlin.psi.KtWhenExpression
 
 /**
@@ -52,12 +49,7 @@ internal object ControlFlowParser {
         context: TransformContext
     ): List<LayoutNode> {
         val statements = block.statements
-        val blockDeclarations = statements.filterIsInstance<KtProperty>().mapNotNull { prop ->
-            if (!PsiExpressionUtils.hasFixedValue(prop)) return@mapNotNull null
-            val name = prop.name ?: return@mapNotNull null
-            val init = prop.initializer ?: return@mapNotNull null
-            name to init
-        }.toMap()
+        val blockDeclarations = PsiExpressionUtils.collectFixedValues(block)
 
         val activeContext = if (blockDeclarations.isNotEmpty()) {
             context.copy(localDeclarations = context.localDeclarations + blockDeclarations)
@@ -232,7 +224,7 @@ internal object ControlFlowParser {
      * branch per entry, including entries that emit no UI.
      */
     internal fun parseWhen(expr: KtWhenExpression, context: TransformContext): List<LayoutNode> {
-        val selected = selectKnownWhenEntry(expr, context)
+        val selected = StaticValues.selectWhenEntry(expr, context)
         if (selected != null) return selected.expression?.let { parseBranchExpression(it, context) }.orEmpty()
         val branches = expr.entries.map { entry ->
             ChoiceBranch(
@@ -266,35 +258,6 @@ internal object ControlFlowParser {
         // Safe-call loops (e.g. `items?.forEach { ... }`) produce an optional RepeatNode.
         val location = context.extractSourceLocation(call, context)
         return createRepeatNode(nodes, IrValue.Unknown("Dynamic collection size"), location).map { it.markOptional() }
-    }
-
-    /**
-     * Selects the `when` entry that runs, when the code proves it. Each entry is checked in order, so
-     * an entry is only selected when every condition before it is known to be false, e.g.
-     * `when (mode) { Mode.Edit -> ...; else -> ... }` after `mode = Mode.Edit`.
-     *
-     * @param expression The `when` expression.
-     * @param context Context holding the values known in the code.
-     * @return The entry that runs, or `null` when a condition before it is not known.
-     */
-    private fun selectKnownWhenEntry(
-        expression: KtWhenExpression,
-        context: TransformContext
-    ): KtWhenEntry? {
-        val subjectExpression = expression.subjectExpression
-        val subject = if (subjectExpression == null) null
-            else StaticValues.resolve(subjectExpression, context) ?: return null
-        for (entry in expression.entries) {
-            if (entry.isElse) return entry
-            for (condition in entry.conditions) {
-                val value = (condition as? KtWhenConditionWithExpression)?.expression ?: return null
-                val matches = if (subject == null) StaticValues.resolveCondition(value, context)
-                    else StaticValues.resolve(value, context)?.let { it == subject }
-                if (matches == null) return null
-                if (matches) return entry
-            }
-        }
-        return null
     }
 
     private fun parseBranchExpression(

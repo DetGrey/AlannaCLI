@@ -22,6 +22,9 @@ import org.jetbrains.kotlin.psi.KtPrefixExpression
 import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtSafeQualifiedExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
+import org.jetbrains.kotlin.psi.KtWhenEntry
+import org.jetbrains.kotlin.psi.KtWhenExpression
 
 /**
  * Reads values that are written in the code without running it, e.g. `false` in
@@ -40,6 +43,32 @@ internal object StaticValues {
     /** Resolves a Boolean condition, preserving unknown conditions. */
     fun resolveCondition(expression: KtExpression?, context: TransformContext): Boolean? =
         resolve(expression, context).asBoolean()
+
+    /**
+     * Selects the `when` entry that runs, when the code proves it. Each entry is checked in order, so
+     * an entry is only selected when every condition before it is known to be false, e.g.
+     * `when (mode) { Mode.Edit -> ...; else -> ... }` after `mode = Mode.Edit`.
+     *
+     * @param expression The `when` expression.
+     * @param context Context holding the values known in the code.
+     * @return The entry that runs, or `null` when a condition before it is not known.
+     */
+    fun selectWhenEntry(expression: KtWhenExpression, context: TransformContext): KtWhenEntry? {
+        val subjectExpression = expression.subjectExpression
+        val subject = if (subjectExpression == null) null
+            else resolve(subjectExpression, context) ?: return null
+        for (entry in expression.entries) {
+            if (entry.isElse) return entry
+            for (condition in entry.conditions) {
+                val value = (condition as? KtWhenConditionWithExpression)?.expression ?: return null
+                val matches = if (subject == null) resolveCondition(value, context)
+                    else resolve(value, context)?.let { it == subject }
+                if (matches == null) return null
+                if (matches) return entry
+            }
+        }
+        return null
+    }
 
     /** Resolves a value while bounding recursive initializer chains. */
     private fun resolve(expression: KtExpression?, context: TransformContext, depth: Int): JsonElement? {

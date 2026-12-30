@@ -10,9 +10,6 @@
     <ID>CyclomaticComplexMethod:ComposeThemeParser.kt:ComposeThemeParser$private fun extractPalette: Map&lt;String, String&gt;</ID>
     <ID>CyclomaticComplexMethod:ComposeTypographyParser.kt:private fun parseFontFamily: ParsedFontFamily</ID>
     <ID>CyclomaticComplexMethod:ComposeValueParser.kt:ComposeValueParser$private fun extractFloat: Float?</ID>
-    <ID>CyclomaticComplexMethod:ModifierExpressionFinder.kt:ModifierExpressionFinder$internal fun hasUnreadableModifier: Boolean</ID>
-    <ID>CyclomaticComplexMethod:ModifierExpressionFinder.kt:ModifierExpressionFinder$private fun isLayoutNeutralModifier: Boolean</ID>
-    <ID>CyclomaticComplexMethod:ModifierExpressionFinder.kt:ModifierExpressionFinder$private fun isNeutralProjectExtension: Boolean</ID>
     <ID>CyclomaticComplexMethod:StaticValues.kt:StaticValues$private fun evaluateBinary: JsonElement?</ID>
     <ID>CyclomaticComplexMethod:TextHandler.kt:TextHandler$private fun collectConditionalBranchExpressions: List&lt;KtExpression&gt;?</ID>
     <ID>CyclomaticComplexMethod:ThemeFinder.kt:ThemeFinder$private fun findThemePathsFromImports</ID>

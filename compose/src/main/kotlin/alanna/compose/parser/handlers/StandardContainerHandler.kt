@@ -240,6 +240,7 @@ class StandardContainerHandler : ComposableCallHandler {
             modifiers.offset != IrValue.Absent ||
             modifiers.aspectRatio != IrValue.Absent ||
             modifiers.drawnBackdropImages.isNotEmpty() ||
+            modifiers.mayDrawPicture ||
             modifiers.unreadableChain != null
 
     /**

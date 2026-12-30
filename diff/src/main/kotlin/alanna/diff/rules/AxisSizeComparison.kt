@@ -95,6 +95,7 @@ private fun <T : AxisPair> matchesWhen(condition: (T) -> Boolean): SizingCheck<T
 private val WRITTEN_SIZE_CHECKS: List<SizingCheck<AxisPair>> = listOf(
     AxisPair::compareClampedIntrinsicIcon,
     AxisPair::compareVectorIconBounds,
+    AxisPair::settleSizeFromAspectRatio,
     matchesWhen(AxisPair::isTextInSharedSlot),
     matchesWhen(AxisPair::isTextPlacedByParent),
     AxisPair::skipInferredSizeInOtherDirection,
@@ -268,6 +269,44 @@ private fun AxisPair.compareVectorIconBounds(): SizingOutcome? {
     if (composeDp in minBoxDp..maxBoxDp) return SizingOutcome.Matches
     return SizingOutcome.Compared(compareFixedMeasures(SizingRule.FIXED(glyphAxisDp), SizingRule.FIXED(composeDp)))
 }
+
+/**
+ * Settles a size that `Modifier.aspectRatio(...)` gives, e.g. the height of
+ * `Modifier.fillMaxWidth().aspectRatio(1.5f)`. Such a size does not follow the content, so it is not read as `HUG`.
+ * [SizingConstraintRule] compares the ratio itself with the design.
+ *
+ * With a ratio and no size, as in `Modifier.aspectRatio(1f)`, the element takes the space its parent gives. That
+ * agrees with a design layer that fills its parent. Any other design size is recorded as not compared.
+ *
+ * @return The result, or `null` when the ratio does not decide the size on [axis].
+ */
+private fun AxisPair.settleSizeFromAspectRatio(): SizingOutcome? {
+    if (!followsAspectRatio(compose, axis, context)) return null
+    val otherSizeIsSet = !followsAspectRatio(compose, axis.opposite, context)
+    if (otherSizeIsSet || LayoutAxis.entries.any { it.sizingOf(figma).knownValue() is SizingRule.FILL }) {
+        return SizingOutcome.Matches
+    }
+    context.noteNotCompared(
+        "${axis.label} sizing",
+        "The code only sets an aspect ratio, so the ${axis.sizeName} depends on the space around the element",
+        figma,
+        compose
+    )
+    return SizingOutcome.NotCompared
+}
+
+/**
+ * Returns `true` when an aspect ratio decides the size of [compose] on [axis]: the code sets a ratio, and neither
+ * a size nor a weight on that axis, e.g. the height in `Modifier.weight(1f).aspectRatio(1f)` inside a `Row`.
+ *
+ * @param compose Compose node.
+ * @param axis Axis to check.
+ * @param context Context of the pair, with the direction of the parent.
+ */
+internal fun followsAspectRatio(compose: LayoutNode, axis: LayoutAxis, context: ValidationContext): Boolean =
+    compose.constraints.aspectRatio != IrValue.Absent &&
+        axis.sizingOf(compose) == IrValue.Absent &&
+        !(axis.isPrimaryIn(context.parent.direction) && compose.constraints.weight is IrValue.Known)
 
 /**
  * Checks whether a Figma icon leaf carries a fixed icon-box size on [axis] that is larger than its

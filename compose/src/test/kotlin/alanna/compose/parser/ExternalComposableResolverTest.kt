@@ -787,6 +787,6 @@ class ExternalComposableResolverTest {
         val resolved = session.resolveModifierExtension("backdropArt", parsedScreen)
 
         assertNotNull(resolved)
-        assertEquals("backdropArt", resolved.name)
+        assertEquals("backdropArt", resolved.function.name)
     }
 }

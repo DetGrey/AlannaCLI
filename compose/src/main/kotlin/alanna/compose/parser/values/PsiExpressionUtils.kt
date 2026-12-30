@@ -91,6 +91,18 @@ object PsiExpressionUtils {
         !property.isVar && property.getter == null && !property.hasModifier(KtTokens.OPEN_KEYWORD)
 
     /**
+     * Collects the immutable `val`s declared directly in [block], e.g. `gap` in `{ val gap = 8.dp; ... }`.
+     *
+     * @return Value expressions by name. A `var` and a value without initializer are left out.
+     */
+    internal fun collectFixedValues(block: KtBlockExpression): Map<String, KtExpression> = buildMap {
+        for (property in block.statements.filterIsInstance<KtProperty>()) {
+            if (!hasFixedValue(property)) continue
+            put(property.name ?: continue, property.initializer ?: continue)
+        }
+    }
+
+    /**
      * Reads the member name of a constant on the requested Kotlin owner.
      * Accepts qualified names and matching imports, including imported aliases.
      *

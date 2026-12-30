@@ -4,6 +4,7 @@ import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownValue
 import alanna.diff.shared.DiagnosticSeverity
 import alanna.diff.shared.LayoutDiagnostic
@@ -25,8 +26,8 @@ import kotlin.math.abs
  * 2. **Layout weight:** Compares `LayoutWeight.value` and `LayoutWeight.fill` when both sides
  *    provide `Known` weights, and warns when a multi-child linear container uses unconditional
  *    primary-axis `FILL` without `Modifier.weight(...)`.
- * 3. **Aspect ratio:** Compares `constraints.aspectRatio` within [aspectRatioTolerance] when both
- *    sides are `IrValue.Known`.
+ * 3. **Aspect ratio:** Compares `constraints.aspectRatio` within [aspectRatioTolerance]. When the ratio decides
+ *    the width or height in the code, it is compared with the measured ratio of the design layer.
  * 4. **Hardcoded coordinate offsets:** Emits [RuleIds.HARDCODED_OFFSET_WARNING] (`WARNING`) for static
  *    non-zero `Modifier.offset` / `Modifier.absoluteOffset` coordinates while ignoring `0dp`
  *    no-ops and dynamic lambda offsets (`IrValue.Unknown`).
@@ -135,6 +136,8 @@ class SizingConstraintRule(
 
     /**
      * Validates `constraints.aspectRatio` within [aspectRatioTolerance] when both sides are [IrValue.Known].
+     * Figma has no ratio of its own, so the design's ratio is measured when the code leaves a size to the ratio,
+     * e.g. `Modifier.fillMaxWidth().aspectRatio(1.5f)` against a layer of 252 x 168dp.
      */
     private fun validateAspectRatio(
         figma: LayoutNode,
@@ -142,17 +145,42 @@ class SizingConstraintRule(
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
+        val usesMeasuredRatio = figma.constraints.aspectRatio == IrValue.Absent &&
+            LayoutAxis.entries.any { followsAspectRatio(compose, it, context) }
+        val designSize = if (usesMeasuredRatio) measureDesign(figma, context) else null
+        val designRatio = when {
+            !usesMeasuredRatio -> figma.constraints.aspectRatio
+            designSize != null -> IrValue.Known(designSize.widthDp / designSize.heightDp)
+            else -> IrValue.Unknown("The design layer has no measured width and height")
+        }
         val (expected, actual) = context.compareOrNote(
-            "aspect ratio", figma, compose, figma.constraints.aspectRatio, compose.constraints.aspectRatio
+            "aspect ratio", figma, compose, designRatio, compose.constraints.aspectRatio
         ) ?: return
         if (expected.isFinite() && actual.isFinite() && abs(actual - expected) <= aspectRatioTolerance) {
             return
         }
+        // The design rounds its sizes, so 358 x 90dp also agrees with a ratio of 4, which gives a height of 89.5dp.
+        if (designSize != null && context.isWithinTolerance(designSize.heightDp, designSize.widthDp / actual)) return
 
         val expectedFormatted = formatDecimal(expected)
         val actualFormatted = formatDecimal(actual)
         diagnostics.add(valueMismatch(RuleIds.ASPECT_RATIO_MISMATCH, "aspect ratio", expectedFormatted, actualFormatted, figma, compose))
     }
+
+    /**
+     * Returns the size of the design layer [figma]: its fixed width and height, or else its measured bounds.
+     *
+     * @return The size, or `null` when it is not known or has no area.
+     */
+    private fun measureDesign(figma: LayoutNode, context: ValidationContext): DesignSize? {
+        val bounds = context.pair.sectionBounds ?: context.run.matchHints.findDesignBounds(figma)
+        val (widthDp, heightDp) = LayoutAxis.entries.map { axis ->
+            axis.sizingOf(figma).fixedDpOrNull() ?: bounds?.let(axis::lengthOf) ?: return null
+        }
+        return DesignSize(widthDp, heightDp).takeIf { widthDp > 0f && heightDp > 0f }
+    }
+
+    private class DesignSize(val widthDp: Float, val heightDp: Float)
 
     /**
      * Warns when Compose uses a static non-zero `Modifier.offset` or `Modifier.absoluteOffset`

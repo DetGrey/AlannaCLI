@@ -84,6 +84,18 @@ class ContentHeightTest {
         assertEquals(expectedDp, ContentHeight.drawnHeightDp(button(padding, lineHeightSp = 28f)))
     }
 
+    /** `Modifier.fillMaxWidth().aspectRatio(1.5f)` gives the height from the width, so the content does not decide it. */
+    @Test
+    fun `does not compute a height that follows an aspect ratio`() {
+        val node = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            constraints = SizingConstraints(aspectRatio = IrValue.Known(1.5f)),
+            children = listOf(text(20f))
+        )
+
+        assertNull(ContentHeight.drawnHeightDp(node))
+    }
+
     /** A touch target raises the height a node takes up in its parent, not its drawn height. */
     @Test
     fun `raises the layout height to the touch target`() {

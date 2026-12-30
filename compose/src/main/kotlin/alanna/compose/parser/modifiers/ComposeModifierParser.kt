@@ -2,10 +2,7 @@ package alanna.compose.parser.modifiers
 
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.material3.Material3Defaults
-import alanna.compose.parser.modifiers.ComposeModifierParser.MODIFIER_READERS
 import alanna.compose.parser.modifiers.ModifierExpressionFinder.findModifierExpression
-import alanna.compose.parser.modifiers.ModifierExpressionFinder.hasUnreadableModifier
-import alanna.compose.parser.modifiers.ModifierExpressionFinder.unrollModifierCalls
 import alanna.compose.parser.values.ComposeColorParser
 import alanna.compose.parser.values.ComposeValueParser
 import alanna.compose.parser.values.PsiExpressionUtils
@@ -51,12 +48,35 @@ private class ModifierSource(
 
 /**
  * Size collected for one axis: the sizing rule, its bounds, and the line of the call that set the rule.
+ *
+ * The first size in a chain wins, because it fixes the space the rest of the chain is measured in:
+ * `Modifier.size(100.dp).size(60.dp)` is 100dp. Use [setFirst] for such sizes, [setAlways] for the modifiers
+ * that ignore the size before them, and [setOpen] for a size that a later call can still replace.
  */
 private class AxisSize {
     var sizing: IrValue<SizingRule> = IrValue.Absent
+        private set
     var min: IrValue<DimensionValue> = IrValue.Absent
     var max: IrValue<DimensionValue> = IrValue.Absent
     var location: SourceLocation? = null
+    private var isFixedByChain = false
+
+    /** Sets [size] unless an earlier call already fixed the size, e.g. `width(60.dp)` after `width(100.dp)`. */
+    fun setFirst(size: IrValue<SizingRule>) {
+        if (!isFixedByChain) setAlways(size)
+    }
+
+    /** Sets [size] whatever came before it, e.g. `requiredWidth(60.dp)` after `width(100.dp)`. */
+    fun setAlways(size: IrValue<SizingRule>) {
+        sizing = size
+        isFixedByChain = true
+    }
+
+    /** Sets [size] and lets a later call replace it, e.g. `wrapContentWidth()` before `width(60.dp)`. */
+    fun setOpen(size: IrValue<SizingRule>) {
+        sizing = size
+        isFixedByChain = false
+    }
 }
 
 /**
@@ -64,7 +84,6 @@ private class AxisSize {
  * An absent value means no modifier in the chain set it.
  */
 private class ModifierAccumulator {
-    var hasPaddingCall = false
     // Padding read before the first background, border or clip, and padding read after it.
     var leadingPadding = PaddingValues()
     var padding = PaddingValues()
@@ -89,6 +108,10 @@ private class ModifierAccumulator {
     var hasHorizontalScroll = false
     var matchHeightConstraintsFirst = false
     val drawnBackdropImages = mutableListOf<LeafNode>()
+    // Set by `paint(painter)`, which can also give the element the picture's size.
+    var paintsPicture = false
+    // Set by `basicMarquee()`, which lets the content after it be wider than the element.
+    var hasMarquee = false
 }
 
 /** Reads one modifier call into the values collected for its chain. */
@@ -107,7 +130,7 @@ object ComposeModifierParser {
      * Modifiers that start the painted area of an element. Padding before the first of them, as in
      * `Modifier.padding(8.dp).border(...)`, lies outside that area and is read as margin.
      */
-    private val PAINT_MODIFIERS: Set<String> = setOf("background", "border", "clip", "maskClip")
+    private val PAINT_MODIFIERS: Set<String> = setOf("background", "border", "clip", "maskClip", "paint")
 
     /**
      * Parses the modifier chain from the given composable [call], if present,
@@ -130,30 +153,76 @@ object ComposeModifierParser {
         return parseExpression(findModifierExpression(call, source.locals), source)
     }
 
-    /** Parses built-in operations and preserves constraints through verified neutral extensions. */
+    /**
+     * Reads the chain in [modifierExpr]. When an `if` or `when` in it can run in more than one way, a value
+     * that depends on the branch is unknown and the others are read. When a part of the chain cannot be read,
+     * the sizes are unknown.
+     */
     private fun parseExpression(modifierExpr: KtExpression?, source: ModifierSource): ModifierValues {
         if (modifierExpr == null) return ModifierValues()
+        val chain = ModifierChainReader.read(modifierExpr, source.locals, source.context)
+        val values = ModifierValues.merge(chain.variants.map { parseCalls(it, source) })
+        if (chain.isFullyRead) return values
 
-        val state = parseCalls(unrollModifierCalls(modifierExpr, source.locals), source)
+        val unreadable = IrValue.Unknown("Modifier chain could not be fully read")
+        // Only a visible padding call can justify adding a synthetic padding wrapper.
+        val hasPaddingCall = chain.variants.any { calls -> calls.any { it.name == "padding" } }
+        return values.copy(
+            padding = if (hasPaddingCall) values.padding + unknownPadding("Modifier padding is incomplete") else values.padding,
+            horizontalSizing = unreadable,
+            verticalSizing = unreadable,
+            unreadableChain = unreadable
+        )
+    }
+
+    /**
+     * Parses [calls] from left to right into the values they set, e.g. `padding(8.dp)` and then `fillMaxWidth()`.
+     */
+    private fun parseCalls(calls: List<ModifierCall>, source: ModifierSource): ModifierValues {
+        val state = ModifierAccumulator()
+        for (call in calls) {
+            // A call inside a project function is read with the names visible in that function.
+            applyCall(state, call, ModifierSource(call.locals, source.themeTokens, source.material3, call.context))
+        }
         deriveAspectRatioSizes(state)
+        if (state.paintsPicture) {
+            for (axis in state.axes) axis.setOpen(axis.sizing.orElse(IrValue.Unknown("Size may come from the painted picture")))
+        }
+        return buildValues(state)
+    }
+
+    /** Reads one call into [state] and remembers its line for each axis it sets. */
+    private fun applyCall(state: ModifierAccumulator, call: ModifierCall, source: ModifierSource) {
+        val reader = MODIFIER_READERS[call.name]
+        if (reader == null) {
+            if (call.name == ModifierExpressionFinder.DRAW_BEHIND_NAME) {
+                state.drawnBackdropImages += ModifierExpressionFinder.extractDrawnBackdropImages(call.call, call.location)
+            }
+            return
+        }
+        state.currentLocation = call.location
+        if (call.name in PAINT_MODIFIERS) state.hasPaint = true
+        val before = state.axes.map { it.sizing }
+        reader(state, call.call, source)
+        // Remember the line of the call that set each axis, e.g. `.height(40.dp)` on its own line.
+        state.axes.forEachIndexed { index, axis ->
+            if (axis.sizing !== before[index]) axis.location = state.currentLocation
+        }
+    }
+
+    /** Builds the values of one chain from what its calls set. */
+    private fun buildValues(state: ModifierAccumulator): ModifierValues {
         // `Modifier.padding(8.dp).border(...)`: the padding before the first paint lies outside the
         // painted area. Without a paint, as in `Modifier.padding(8.dp)`, all padding stays inside.
         val (innerPadding, margin) = if (state.hasPaint) state.padding to state.leadingPadding
             else state.leadingPadding + state.padding to PaddingValues()
         val paddingLocations = if (state.hasPaint) state.paddingLocations
             else mergeLocations(state.leadingPaddingLocations, state.paddingLocations)
-
-        val unreadable = if (hasUnreadableModifier(modifierExpr, source.locals, mutableSetOf(), source.context)) {
-            IrValue.Unknown("Modifier chain could not be fully read")
-        } else null
         return ModifierValues(
-            // Only a visible padding call can justify adding a synthetic padding wrapper.
-            padding = if (unreadable != null && state.hasPaddingCall) {
-                innerPadding + unknownPadding("Modifier padding is incomplete")
-            } else innerPadding,
+            padding = innerPadding,
             margin = margin,
-            horizontalSizing = unreadable ?: state.width.sizing,
-            verticalSizing = unreadable ?: state.height.sizing,
+            horizontalSizing = state.width.sizing,
+            verticalSizing = state.height.sizing,
             background = state.background,
             cornerRadius = state.cornerRadius,
             border = state.border,
@@ -172,36 +241,9 @@ object ComposeModifierParser {
             widthLocation = state.width.location,
             heightLocation = state.height.location,
             paddingLocations = paddingLocations,
-            unreadableChain = unreadable,
-            drawnBackdropImages = state.drawnBackdropImages
+            drawnBackdropImages = state.drawnBackdropImages,
+            mayDrawPicture = state.paintsPicture
         )
-    }
-
-    /**
-     * Parses the calls of one chain from left to right into the values they set, e.g. `padding(8.dp)` and then
-     * `fillMaxWidth()`. A call without an entry in [MODIFIER_READERS], such as `clickable`, sets nothing.
-     */
-    private fun parseCalls(calls: List<KtCallExpression>, source: ModifierSource): ModifierAccumulator {
-        val state = ModifierAccumulator()
-        for (call in calls) {
-            val name = PsiExpressionUtils.extractIdentifierName(call) ?: continue
-            val reader = MODIFIER_READERS[name]
-            if (reader == null) {
-                state.drawnBackdropImages.addAll(
-                    ModifierExpressionFinder.extractDrawnBackdropImages(call, name, source.context)
-                )
-                continue
-            }
-            state.currentLocation = source.context?.locateInFile(call)
-            if (name in PAINT_MODIFIERS) state.hasPaint = true
-            val before = state.axes.map { it.sizing }
-            reader(state, call, source)
-            // Remember the line of the call that set each axis, e.g. `.height(40.dp)` on its own line.
-            state.axes.forEachIndexed { index, axis ->
-                if (axis.sizing !== before[index]) axis.location = state.currentLocation
-            }
-        }
-        return state
     }
 
     /** Joins the source locations of two padding groups edge by edge, keeping their order. */
@@ -215,18 +257,19 @@ object ComposeModifierParser {
      * Reads size modifiers, e.g. `Modifier.width(120.dp)`, `fillMaxWidth()` or `weight(1f)`.
      */
     private val SIZE_READERS: Map<String, ModifierReader> = buildMap {
-        for (name in listOf("size", "requiredSize")) put(name) { state, call, source ->
+        // `size` keeps an earlier size, while `requiredSize` ignores it.
+        for ((name, set) in listOf("size" to AxisSize::setFirst, "requiredSize" to AxisSize::setAlways)) put(name) { state, call, source ->
             val (width, height) = parseSize(call, source.locals)
-            if (width != null) state.width.sizing = IrValue.Known(width)
-            if (height != null) state.height.sizing = IrValue.Known(height)
+            if (width != null) set(state.width, IrValue.Known(width))
+            if (height != null) set(state.height, IrValue.Known(height))
         }
-        for (name in listOf("width", "requiredWidth")) put(name) { state, call, source ->
+        for ((name, set) in listOf("width" to AxisSize::setFirst, "requiredWidth" to AxisSize::setAlways)) put(name) { state, call, source ->
             val width = parseSingleDimension(call, "width", source.locals)
-            if (width != null) state.width.sizing = IrValue.Known(width)
+            if (width != null) set(state.width, IrValue.Known(width))
         }
-        for (name in listOf("height", "requiredHeight")) put(name) { state, call, source ->
+        for ((name, set) in listOf("height" to AxisSize::setFirst, "requiredHeight" to AxisSize::setAlways)) put(name) { state, call, source ->
             val height = parseSingleDimension(call, "height", source.locals)
-            if (height != null) state.height.sizing = IrValue.Known(height)
+            if (height != null) set(state.height, IrValue.Known(height))
         }
         put("heightIn") { state, call, source -> applyBounds(state.height, call, BoundArguments("min", 0, "max", 1), source) }
         put("widthIn") { state, call, source -> applyBounds(state.width, call, BoundArguments("min", 0, "max", 1), source) }
@@ -241,19 +284,34 @@ object ComposeModifierParser {
         }
         // `windowInsetsTopHeight(WindowInsets.statusBars)` depends on the device, but sets no width or padding.
         for (name in listOf("windowInsetsTopHeight", "windowInsetsBottomHeight")) put(name) { state, _, _ ->
-            state.height.sizing = IrValue.Unknown("Height comes from the window insets")
+            state.height.setFirst(IrValue.Unknown("Height comes from the window insets"))
         }
-        put("fillMaxWidth") { state, call, source -> fill(parseFraction(call, source.locals), state.width) }
+        // In a `FlowRow` the height follows the tallest element in the same line.
+        put("fillMaxRowHeight") { state, _, _ ->
+            state.height.setFirst(IrValue.Unknown("Height follows the tallest element in the row"))
+        }
+        // The menu's own argument decides whether it takes the width of its text field.
+        put("exposedDropdownSize") { state, _, _ ->
+            state.width.setFirst(IrValue.Unknown("Width comes from the menu's text field"))
+        }
+        put("fillMaxWidth") { state, call, source -> fillWidth(state, parseFraction(call, source.locals)) }
         put("fillMaxHeight") { state, call, source -> fill(parseFraction(call, source.locals), state.height) }
-        put("fillMaxSize") { state, call, source -> fill(parseFraction(call, source.locals), state.width, state.height) }
+        put("fillMaxSize") { state, call, source ->
+            val fraction = parseFraction(call, source.locals)
+            fillWidth(state, fraction)
+            fill(fraction, state.height)
+        }
         // `Modifier.matchParentSize()` in a `Box` takes the box's size, like `fillMaxSize()`,
-        // but without making the box larger, e.g. a background `Canvas` behind the content.
-        put("matchParentSize") { state, _, _ -> fill(IrValue.Known(1f), state.width, state.height) }
-        put("wrapContentWidth") { state, call, source -> state.width.sizing = parseWrappingWidth(call, source.locals) }
-        put("wrapContentHeight") { state, _, _ -> state.height.sizing = IrValue.Known(SizingRule.HUG) }
+        // but without making the box larger, e.g. a background `Canvas` behind the content. The box
+        // decides the size, so an earlier size in the chain has no effect.
+        put("matchParentSize") { state, _, _ ->
+            for (axis in state.axes) axis.setAlways(IrValue.Known(SizingRule.FILL(fraction = IrValue.Known(1f))))
+        }
+        put("wrapContentWidth") { state, call, source -> state.width.setOpen(parseWrappingWidth(call, source.locals)) }
+        put("wrapContentHeight") { state, _, _ -> state.height.setOpen(IrValue.Known(SizingRule.HUG)) }
         put("wrapContentSize") { state, call, source ->
-            state.width.sizing = parseWrappingWidth(call, source.locals)
-            state.height.sizing = IrValue.Known(SizingRule.HUG)
+            state.width.setOpen(parseWrappingWidth(call, source.locals))
+            state.height.setOpen(IrValue.Known(SizingRule.HUG))
         }
         // Only the first weight call counts, as in Compose.
         put("weight") { state, call, source ->
@@ -289,6 +347,11 @@ object ComposeModifierParser {
             val value = PsiExpressionUtils.findArgumentExpression(call, "elevation", 0)
             state.elevation = ComposeValueParser.extractDp(value, source.locals)
         }
+        // `Modifier.paint(painterResource(R.drawable.hero))` draws a picture behind the content.
+        put("paint") { state, _, _ ->
+            state.background = IrValue.Unknown("Background is a painted picture")
+            state.paintsPicture = true
+        }
     }
 
     /**
@@ -300,7 +363,15 @@ object ComposeModifierParser {
         for (name in listOf("offset", "absoluteOffset")) put(name) { state, call, source ->
             state.offset = mergeOffset(state.offset, parseOffset(call, source.locals))
         }
-        put("align") { state, _, _ -> state.hasSelfAlignment = true }
+        // The distance is measured from the text baseline, so the space above and below the text is not known.
+        put("paddingFromBaseline") { state, _, _ ->
+            state.height.setFirst(IrValue.Unknown("Height depends on the text baseline"))
+            addPadding(state, listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM).fold(PaddingValues()) { padding, edge ->
+                padding.withContribution(edge, IrValue.Unknown("Padding is measured from the text baseline"))
+            })
+        }
+        for (name in listOf("align", "alignByBaseline")) put(name) { state, _, _ -> state.hasSelfAlignment = true }
+        put("basicMarquee") { state, _, _ -> state.hasMarquee = true }
         put("horizontalScroll") { state, _, _ -> state.hasHorizontalScroll = true }
     }
 
@@ -310,15 +381,21 @@ object ComposeModifierParser {
     /** Names of the modifiers this parser reads. [ModifierExpressionFinder] uses them to recognise a chain. */
     internal val READ_MODIFIERS: Set<String> = MODIFIER_READERS.keys
 
-    /** Fills [axes] with the same share of the parent's size, e.g. both for `fillMaxSize(0.5f)`. */
-    private fun fill(fraction: IrValue<Float>, vararg axes: AxisSize) {
-        for (axis in axes) axis.sizing = IrValue.Known(SizingRule.FILL(fraction = fraction))
+    /** Fills [axis] with a share of the parent's size, e.g. the height for `fillMaxHeight(0.5f)`. */
+    private fun fill(fraction: IrValue<Float>, axis: AxisSize) =
+        axis.setFirst(IrValue.Known(SizingRule.FILL(fraction = fraction)))
+
+    /** Fills the width, unless `basicMarquee()` before it lets the content be as wide as it needs. */
+    private fun fillWidth(state: ModifierAccumulator, fraction: IrValue<Float>) {
+        if (state.hasMarquee) state.width.setFirst(IrValue.Unknown("Marquee content has no fixed width to fill"))
+        else fill(fraction, state.width)
     }
 
-    /** Reads `Modifier.padding(...)` and remembers the line for each edge the call sets. */
-    private fun applyPadding(state: ModifierAccumulator, call: KtCallExpression, source: ModifierSource) {
-        state.hasPaddingCall = true
-        val padding = parsePadding(call, source.locals, source.themeTokens.dimensions)
+    private fun applyPadding(state: ModifierAccumulator, call: KtCallExpression, source: ModifierSource) =
+        addPadding(state, parsePadding(call, source.locals, source.themeTokens.dimensions))
+
+    /** Adds the padding of the call being read to [state] and remembers its line for each edge it sets. */
+    private fun addPadding(state: ModifierAccumulator, padding: PaddingValues) {
         if (state.hasPaint) state.padding += padding else state.leadingPadding += padding
         // Point each edge the call sets at its line, e.g. `.padding(horizontal = 16.dp)` gives start and end.
         val location = state.currentLocation ?: return
@@ -365,12 +442,12 @@ object ComposeModifierParser {
 
         fun deriveHeight() {
             if (hFixedDp != null && state.height.sizing == IrValue.Absent) {
-                state.height.sizing = IrValue.Known(SizingRule.FIXED(hFixedDp / knownRatio))
+                state.height.setFirst(IrValue.Known(SizingRule.FIXED(hFixedDp / knownRatio)))
             }
         }
         fun deriveWidth() {
             if (vFixedDp != null && state.width.sizing == IrValue.Absent) {
-                state.width.sizing = IrValue.Known(SizingRule.FIXED(vFixedDp * knownRatio))
+                state.width.setFirst(IrValue.Known(SizingRule.FIXED(vFixedDp * knownRatio)))
             }
         }
 
@@ -538,7 +615,7 @@ object ComposeModifierParser {
         val min = PsiExpressionUtils.findArgumentExpression(call, arguments.minName, arguments.minIndex)
         val max = arguments.maxName?.let { PsiExpressionUtils.findArgumentExpression(call, it, arguments.maxIndex) }
         if (min == null && max == null) return
-        axis.sizing = IrValue.Known(SizingRule.HUG)
+        axis.setOpen(IrValue.Known(SizingRule.HUG))
         if (min != null) axis.min = parseSizeBound(min, source.locals)
         if (max != null) axis.max = parseSizeBound(max, source.locals)
     }

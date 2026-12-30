@@ -839,6 +839,100 @@ class SizingConstraintRuleTest {
     }
 
     /**
+     * `Modifier.fillMaxWidth().aspectRatio(ratio)` gives the height from the ratio, so the ratio is compared with the
+     * measured design layer and the height is not reported as `HUG`.
+     */
+    @ParameterizedTest(name = "design {0} x {1}dp vs ratio {2} -> {3}")
+    @CsvSource(
+        "252, 168, 1.5, ",
+        "358, 90, 4.0, ",
+        "252, 168, 1.0, ASPECT_RATIO_MISMATCH",
+        "168, 252, 1.5, ASPECT_RATIO_MISMATCH"
+    )
+    fun `compares a height given by the aspect ratio with the measured design`(
+        widthDp: Float,
+        heightDp: Float,
+        ratio: Float,
+        finding: String?
+    ) {
+        val figma = figmaLeaf(
+            SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                vertical = IrValue.Known(SizingRule.FIXED(heightDp))
+            ),
+            id = "map"
+        )
+        val compose = composeLeaf(
+            SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), aspectRatio = IrValue.Known(ratio))
+        )
+
+        val diagnostics = rule.evaluate(figma, compose, measuredContext(widthDp, heightDp))
+
+        assertEquals(listOfNotNull(finding), diagnostics.map { it.ruleId })
+    }
+
+    /** A weight sets the width in a `Row`, so the ratio only decides the height. */
+    @Test
+    fun `compares the width given by a weight and the height given by the aspect ratio`() {
+        val figma = figmaLeaf(
+            SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(80f)), vertical = IrValue.Known(SizingRule.FIXED(80f))),
+            id = "map"
+        )
+        val weight = LayoutWeight(IrValue.Known(1f), IrValue.Known(true))
+        val compose = composeLeaf(SizingConstraints(weight = IrValue.Known(weight), aspectRatio = IrValue.Known(1f)))
+        val row = ParentScope(direction = IrValue.Known(LayoutDirection.HORIZONTAL), siblingCount = 2)
+
+        val diagnostics = rule.evaluate(figma, compose, defaultContext.copy(parent = row))
+
+        assertEquals(listOf("SIZING_HORIZONTAL_MISMATCH"), diagnostics.map { it.ruleId })
+    }
+
+    /** `Modifier.aspectRatio(1f)` alone takes the space from its parent, like a design layer that fills its grid cell. */
+    @Test
+    fun `accepts an aspect ratio without a size for a filling design layer`() {
+        val figma = figmaLeaf(
+            SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), vertical = IrValue.Known(SizingRule.FIXED(186f))),
+            id = "map"
+        )
+        val context = measuredContext(186f, 186f)
+
+        val diagnostics = rule.evaluate(figma, composeLeaf(SizingConstraints(aspectRatio = IrValue.Known(1f))), context)
+
+        assertEquals(0 to 0, diagnostics.size to context.run.notCompared.values().size)
+    }
+
+    /** With only a ratio in the code, a fixed design size cannot be checked and is recorded instead of reported. */
+    @Test
+    fun `records the sizes when the code only sets an aspect ratio`() {
+        val fixed = IrValue.Known(SizingRule.FIXED(50f))
+        val figma = figmaLeaf(SizingConstraints(horizontal = fixed, vertical = fixed))
+        val context = ValidationContext()
+
+        val diagnostics = rule.evaluate(figma, composeLeaf(SizingConstraints(aspectRatio = IrValue.Known(1f))), context)
+
+        assertEquals(0 to 2, diagnostics.size to context.run.notCompared.values().size)
+    }
+
+    /** An unreadable ratio still decides the height, so neither the height nor the ratio is reported. */
+    @Test
+    fun `does not report a height given by an unreadable aspect ratio`() {
+        val figma = figmaLeaf(
+            SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), vertical = IrValue.Known(SizingRule.FIXED(168f))),
+            id = "map"
+        )
+        val compose = composeLeaf(
+            SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), aspectRatio = IrValue.Unknown("Unreadable ratio"))
+        )
+
+        assertTrue(rule.evaluate(figma, compose, measuredContext(252f, 168f)).isEmpty())
+    }
+
+    /** Builds a context where the design layer `map` measures [widthDp] x [heightDp]. */
+    private fun measuredContext(widthDp: Float, heightDp: Float) = ValidationContext(
+        run = RunScope(matchHints = LayoutMatchHints(designBounds = mapOf("map" to DesignBounds(0f, 0f, widthDp, heightDp))))
+    )
+
+    /**
      * Verifies that aspectRatio comparison skips silently when either side is Unknown or Absent.
      */
     @Test

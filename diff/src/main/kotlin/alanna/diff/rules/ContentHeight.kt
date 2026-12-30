@@ -36,7 +36,8 @@ internal object ContentHeight {
      */
     fun drawnHeightDp(node: LayoutNode): Float? {
         when (val rule = node.constraints.vertical) {
-            IrValue.Absent -> Unit
+            // `Modifier.fillMaxWidth().aspectRatio(1.5f)`: the height follows the width and not the content.
+            IrValue.Absent -> if (node.constraints.aspectRatio != IrValue.Absent) return null
             is IrValue.Unknown -> return null
             is IrValue.Known -> when (val value = rule.value) {
                 is SizingRule.FIXED -> return value.fixedDpOrNull()

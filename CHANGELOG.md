@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- 22 more Compose modifiers no longer make the width, height and padding of the whole modifier chain unknown, because they do not change them: `hoverable`, `indication`, `draggable`, `anchoredDraggable`, `transformable`, `nestedScroll`, `pullToRefresh`, `onKeyEvent`, `onPreviewKeyEvent`, `focusProperties`, `bringIntoViewRequester`, `progressSemantics`, `onSizeChanged`, `onGloballyPositioned`, `onPlaced`, `layoutId`, `keepScreenOn`, `dropShadow`, `innerShadow`, `animateItem`, `animateEnterExit` and `sharedElement`. Differences that were hidden before, e.g. in `Modifier.onSizeChanged { }.size(60.dp)`, are now reported. The shadows and animations themselves are not compared.
+- An `if` or `when` in a modifier chain no longer makes the whole chain unknown. Both branches are read, and only values that differ between them are unknown. In `Modifier.size(50.dp).then(if (active) Modifier.background(Color.Red) else Modifier)` the size is compared and the background is not. When the code gives the condition a fixed value, only the branch that runs is read. A chain stays unknown when a branch cannot be read, or when its conditions give more than 32 combinations.
+- The project's own modifier functions, e.g. `fun Modifier.card(padded: Boolean = false): Modifier`, are now read in place of the call with its arguments, including `composed { ... }`. Findings point at the call. Functions with several `return`s, overloads and functions that call themselves stay unknown.
+- `fillMaxRowHeight`, `exposedDropdownSize`, `paddingFromBaseline`, `alignByBaseline`, `basicMarquee`, `paint`, `sharedBounds` and `animateItemPlacement` no longer make the whole chain unknown. Only the values they decide at runtime are unknown, e.g. the height for `fillMaxRowHeight`.
+- When a modifier chain sets the same size twice, the first one now counts, as in Compose. `Modifier.size(100.dp).size(60.dp)` is read as 100dp instead of 60dp. This also applies to `fillMaxWidth`, `fillMaxHeight` and `fillMaxSize`. `requiredSize`, `requiredWidth` and `requiredHeight` still replace an earlier size, and so does a size after `wrapContentSize`.
+- A width or height given by `Modifier.aspectRatio(...)` is no longer reported as `HUG`. The ratio is compared with the measured size of the design layer instead, so `Modifier.fillMaxWidth().aspectRatio(1f)` against a 252 x 168dp layer gives `ASPECT_RATIO_MISMATCH`. With only a ratio in the code, the sizes match a design layer that fills its parent and are otherwise recorded as not compared.
+
 ## [0.10.0] - 2026-12-30
 
 ### Added

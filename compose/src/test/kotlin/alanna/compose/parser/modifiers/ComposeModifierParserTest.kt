@@ -941,36 +941,86 @@ class ComposeModifierParserTest {
         assertFalse(token.isSuggested)
     }
 
-    /**
-     * Checks that the modifier parser applies last-one-wins for dimensions in chain.
-     */
+    /** The first size fixes the space the rest of the chain is measured in, e.g. `size(100.dp).size(60.dp)`. */
+    @ParameterizedTest(name = "{0} -> {1}dp x {2}dp")
+    @CsvSource(
+        delimiter = ';',
+        value = [
+            "width(100.dp).height(50.dp).size(60.dp); 100; 50",
+            "size(100.dp).size(60.dp); 100; 100",
+            "size(100.dp).fillMaxSize(); 100; 100",
+            "size(100.dp).width(60.dp); 100; 100",
+            "size(100.dp).fillMaxRowHeight(); 100; 100",
+            "requiredSize(100.dp).size(60.dp); 100; 100"
+        ]
+    )
+    fun `keeps the first size in a chain`(chain: String, widthDp: Float, heightDp: Float, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val values = parseChain(psi, tempDir, chain)
+
+        assertEquals(
+            listOf(SizingRule.FIXED(widthDp), SizingRule.FIXED(heightDp)),
+            listOf(values.horizontalSizing.knownValue(), values.verticalSizing.knownValue())
+        )
+    }
+
+    /** `fillMaxSize()` also fixes the size, so a smaller size after it has no effect. */
     @Test
-    fun `applies last-one-wins for dimensions in chain`(
-        psi: PsiTestEnvironment,
-        @TempDir tempDir: Path
-    ) {
-        val call = parseFirstCall(
-            psi,
-            tempDir,
-            """
+    fun `keeps a fill before a fixed size`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val values = parseChain(psi, tempDir, "fillMaxWidth().width(60.dp)")
+
+        assertEquals(SizingRule.FILL(IrValue.Known(1f)), values.horizontalSizing.knownValue())
+    }
+
+    /** A later size counts when it ignores the size before it, or when nothing before it fixed the size. */
+    @ParameterizedTest(name = "{0} -> 60dp")
+    @ValueSource(
+        strings = [
+            "size(100.dp).requiredSize(60.dp)",
+            "size(100.dp).requiredWidth(60.dp).requiredHeight(60.dp)",
+            "wrapContentSize().size(60.dp)",
+            "sizeIn(minWidth = 20.dp, minHeight = 20.dp).size(60.dp)"
+        ]
+    )
+    fun `uses a later size that can still change the element`(chain: String, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val values = parseChain(psi, tempDir, chain)
+
+        assertEquals(
+            listOf(SizingRule.FIXED(60f), SizingRule.FIXED(60f)),
+            listOf(values.horizontalSizing.knownValue(), values.verticalSizing.knownValue())
+        )
+    }
+
+    /** A `Box` decides the size of a child with `matchParentSize()`, whatever size the chain sets. */
+    @ParameterizedTest
+    @ValueSource(strings = ["size(60.dp).matchParentSize()", "matchParentSize().size(60.dp)"])
+    fun `lets matchParentSize replace any size`(chain: String, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val values = parseChain(psi, tempDir, chain)
+
+        val fill = SizingRule.FILL(IrValue.Known(1f))
+        assertEquals(listOf<SizingRule?>(fill, fill), listOf(values.horizontalSizing.knownValue(), values.verticalSizing.knownValue()))
+    }
+
+    /** The first size counts although it cannot be read, so the second one is not used instead. */
+    @Test
+    fun `does not replace a first size that cannot be read`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val values = parseChain(psi, tempDir, "width(measured()).width(60.dp)")
+
+        assertIs<IrValue.Unknown>(assertIs<SizingRule.FIXED>(values.horizontalSizing.knownValue()).measure)
+    }
+
+    /** Parses `Box(modifier = Modifier.<chain>)`. */
+    private fun parseChain(psi: PsiTestEnvironment, tempDir: Path, chain: String): ModifierValues {
+        val call = parseFirstCall(psi, tempDir, """
             package test
-            import androidx.compose.foundation.layout.Box
-            import androidx.compose.foundation.layout.width
+            import androidx.compose.foundation.layout.*
             import androidx.compose.ui.Modifier
             import androidx.compose.ui.unit.dp
 
             fun TestScreen() {
-                Box(
-                    modifier = Modifier
-                        .width(100.dp)
-                        .width(200.dp)
-                )
+                Box(modifier = Modifier.$chain)
             }
-            """
-        )
-
-        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
-        assertEquals(SizingRule.FIXED(200f), values.horizontalSizing.knownValue())
+        """)
+        return ComposeModifierParser.parse(call, TEST_MATERIAL3)
     }
 
     /**
@@ -1468,8 +1518,8 @@ class ComposeModifierParserTest {
     }
 
     /**
-     * Checks that standard window insets, scroll, and interaction modifiers do not trigger
-     * unreadable modifier chains when paired with sizing rules.
+     * Checks that standard window insets, scroll, interaction, callback, shadow and transition
+     * modifiers do not trigger unreadable modifier chains when paired with sizing rules.
      */
     @ParameterizedTest(name = "recognizes {0} as layout-neutral modifier")
     @ValueSource(strings = [
@@ -1494,9 +1544,33 @@ class ComposeModifierParserTest {
         "drawWithContent { drawContent() }",
         "blur(4.dp)",
         "onFocusChanged {}",
-        "animateContentSize()"
+        "animateContentSize()",
+        "hoverable(interactionSource)",
+        "indication(interactionSource, ripple())",
+        "draggable(dragState, Orientation.Horizontal)",
+        "anchoredDraggable(anchoredState, Orientation.Horizontal)",
+        "transformable(transformState)",
+        "nestedScroll(scrollBehavior.nestedScrollConnection)",
+        "pullToRefresh(isRefreshing = false, state = refreshState) {}",
+        "onKeyEvent { false }",
+        "onPreviewKeyEvent { false }",
+        "focusProperties { canFocus = false }",
+        "bringIntoViewRequester(requester)",
+        "progressSemantics(0.5f)",
+        "onSizeChanged {}",
+        "onGloballyPositioned {}",
+        "onPlaced {}",
+        "layoutId(\"title\")",
+        "keepScreenOn()",
+        "dropShadow(CircleShape, Shadow(4.dp))",
+        "innerShadow(CircleShape, Shadow(4.dp))",
+        "animateItem()",
+        "animateItemPlacement()",
+        "animateEnterExit()",
+        "sharedElement(contentState, visibilityScope)",
+        "sharedBounds(contentState, visibilityScope)"
     ])
-    fun `recognizes standard window insets and scroll modifiers as layout neutral`(
+    fun `recognizes standard modifiers that keep the layout as layout neutral`(
         modifierCall: String,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
@@ -1606,6 +1680,7 @@ class ComposeModifierParserTest {
         "Modifier.fillMaxWidth().then(if (isEditing) { Modifier.clickable { } } else { Modifier })",
         "Modifier.fillMaxWidth().then(if (isEditing) Modifier.testTag(\"edit\") else Modifier)",
         "Modifier.fillMaxWidth().then(if (isEditing) Modifier.semantics { } else Modifier)",
+        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.nestedScroll(connection) else Modifier)",
         "Modifier.fillMaxWidth().then(if (c1) Modifier.clickable { } else if (c2) Modifier.testTag(\"t\") else Modifier)",
         "Modifier.fillMaxWidth().then(if (isEditing) Modifier.clickable { }.testTag(\"btn\") else Modifier)"
     ])
@@ -1658,16 +1733,15 @@ class ComposeModifierParserTest {
     }
 
     /**
-     * Checks that conditional modifiers containing layout-affecting sizing or padding mark the chain as unreadable.
+     * Checks that a branch that cannot be read marks the whole chain as unreadable.
      */
     @ParameterizedTest
     @ValueSource(strings = [
-        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.padding(16.dp) else Modifier)",
-        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.width(100.dp) else Modifier)",
-        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.clickable { } else Modifier.background(Color.Red))",
-        "Modifier.fillMaxWidth().then(if (isEditing) getUnknownModifier() else Modifier)"
+        "Modifier.fillMaxWidth().then(if (isEditing) getUnknownModifier() else Modifier)",
+        "Modifier.fillMaxWidth().then(if (isEditing) Modifier.unknownModifier() else Modifier.padding(8.dp))",
+        "Modifier.fillMaxWidth().then(when { isEditing -> Modifier.unknownModifier(); else -> Modifier })"
     ])
-    fun `marks sizing as unreadable when conditional modifier branch contains layout-affecting rules`(
+    fun `marks sizing as unreadable when a conditional modifier branch cannot be read`(
         modifier: String,
         psi: PsiTestEnvironment,
         @TempDir tempDir: Path
@@ -1864,6 +1938,85 @@ class ComposeModifierParserTest {
             SizingRule.FILL(fraction = IrValue.Known(1f)) to true,
             values.horizontalSizing.knownValue() to (values.verticalSizing is IrValue.Unknown)
         )
+    }
+
+    /** Some modifiers decide one size at runtime, so only that size is unknown, also when a size follows. */
+    @ParameterizedTest(name = "{0}: width known={1}, height known={2}")
+    @CsvSource(
+        "fillMaxRowHeight(), true, false",
+        "exposedDropdownSize(), false, true",
+        "paddingFromBaseline(top = 24.dp), true, false"
+    )
+    fun `makes only the size a modifier decides at runtime unknown`(
+        modifier: String,
+        widthKnown: Boolean,
+        heightKnown: Boolean,
+        psi: PsiTestEnvironment
+    ) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier.size(40.dp))"), TEST_MATERIAL3)
+
+        assertEquals(
+            widthKnown to heightKnown,
+            (values.horizontalSizing is IrValue.Known) to (values.verticalSizing is IrValue.Known)
+        )
+    }
+
+    /** `paddingFromBaseline` is measured from the text, so the top and bottom padding are unknown and the sides are not. */
+    @Test
+    fun `makes only the vertical padding unknown for paddingFromBaseline`(psi: PsiTestEnvironment) {
+        val padding = ComposeModifierParser.parse(
+            psi.parseCall("Text(\"A\", modifier = Modifier.padding(horizontal = 8.dp).paddingFromBaseline(top = 24.dp))"), TEST_MATERIAL3
+        ).padding
+
+        assertEquals(
+            listOf(PaddingEdge.TOP, PaddingEdge.BOTTOM),
+            PaddingEdge.entries.filter { padding.effectiveDp(it) is IrValue.Unknown }
+        )
+    }
+
+    /** `alignByBaseline` places the element itself, like `align`. */
+    @Test
+    fun `reads alignByBaseline as the element's own alignment`(psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Text(\"A\", modifier = Modifier.alignByBaseline())"), TEST_MATERIAL3)
+
+        assertTrue(values.hasSelfAlignment)
+    }
+
+    /** Content inside a marquee can be wider than the element, so only a `fillMaxWidth()` after it is unknown. */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(
+        "fillMaxWidth().basicMarquee(), true",
+        "basicMarquee().fillMaxWidth(), false",
+        "basicMarquee().fillMaxSize(), false"
+    )
+    fun `reads a filled width only when it is written before basicMarquee`(modifier: String, known: Boolean, psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Text(\"A\", modifier = Modifier.$modifier)"), TEST_MATERIAL3)
+
+        assertEquals(known, values.horizontalSizing is IrValue.Known)
+    }
+
+    /** A painted picture can give the element its own size, so only a size written in the code is known. */
+    @ParameterizedTest(name = "{0}: width known={1}, height known={2}")
+    @CsvSource(
+        "paint(painter), false, false",
+        "fillMaxWidth().paint(painter), true, false",
+        "paint(painter).size(40.dp), true, true"
+    )
+    fun `keeps the sizes written next to paint`(modifier: String, widthKnown: Boolean, heightKnown: Boolean, psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.$modifier)"), TEST_MATERIAL3)
+
+        assertEquals(
+            widthKnown to heightKnown,
+            (values.horizontalSizing is IrValue.Known) to (values.verticalSizing is IrValue.Known)
+        )
+    }
+
+    /** `paint` draws a picture that is not read, so the background is unknown and the container is marked. */
+    @Test
+    fun `marks a painted container as possibly drawing a picture`(psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Box(modifier = Modifier.paint(painter))"), TEST_MATERIAL3)
+
+        assertEquals(true to true, (values.background is IrValue.Unknown) to values.mayDrawPicture)
     }
 
     /**

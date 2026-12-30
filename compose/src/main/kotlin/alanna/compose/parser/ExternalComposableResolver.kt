@@ -38,6 +38,11 @@ data class ExternalComposableResolution(
 )
 
 /**
+ * The project's own modifier function, e.g. `fun Modifier.card(): Modifier`, with the file that declares it.
+ */
+internal data class ModifierExtension(val function: KtNamedFunction, val parsedFile: ParsedKotlinFile)
+
+/**
  * Syntactically resolves project-internal `@Composable` declarations across Kotlin files
  * without compiler symbol resolution (FR-12).
  *
@@ -116,7 +121,7 @@ class ExternalComposableLookupSession(
     private val parsedFileCache: MutableMap<Path, ParsedSource> = HashMap()
     private val kotlinDirFilesCache: MutableMap<Path, List<KotlinFileEntry>> = HashMap()
     private val resolutionCache: MutableMap<ResolutionCacheKey, ExternalComposableResolution?> = HashMap()
-    private val modifierExtensions: MutableMap<Pair<Path, String>, KtNamedFunction?> = HashMap()
+    private val modifierExtensions: MutableMap<Pair<Path, String>, ModifierExtension?> = HashMap()
     private val importedValues = HashMap<Path, Map<String, KtExpression>>()
     private val importedEnums = HashMap<Pair<Path, String>, KtClass?>()
 
@@ -236,7 +241,7 @@ class ExternalComposableLookupSession(
     }
 
     /** Resolves a unique top-level Modifier extension in the caller's package or via explicit import. */
-    internal fun resolveModifierExtension(name: String, callingFile: ParsedKotlinFile): KtNamedFunction? {
+    internal fun resolveModifierExtension(name: String, callingFile: ParsedKotlinFile): ModifierExtension? {
         val caller = callingFile.filePath.toAbsolutePath().normalize()
         val key = caller to name
         if (modifierExtensions.containsKey(key)) return modifierExtensions[key]
@@ -253,7 +258,7 @@ class ExternalComposableLookupSession(
         name: String,
         callingFile: ParsedKotlinFile,
         caller: Path
-    ): KtNamedFunction? {
+    ): ModifierExtension? {
         val file = callingFile.ktFile
         val explicitImport = findExplicitImport(file, name)
         if (explicitImport != null) {
@@ -262,13 +267,13 @@ class ExternalComposableLookupSession(
         val directory = caller.parent ?: return null
         val candidates = readKotlinDirectoryFiles(directory).asSequence()
             .filter { it.path != caller && it.lines.any { line -> line.contains(name) } }
-            .mapNotNull { parseDeclaringFile(it.path, "fun", name)?.ktFile }
-            .filter { it.packageFqName == file.packageFqName }
-        return (sequenceOf(file) + candidates).flatMap { candidate ->
-            candidate.declarations.asSequence().filterIsInstance<KtNamedFunction>().filter { function ->
+            .mapNotNull { parseDeclaringFile(it.path, "fun", name) }
+            .filter { it.ktFile.packageFqName == file.packageFqName }
+        return (sequenceOf(callingFile) + candidates).flatMap { candidate ->
+            candidate.ktFile.declarations.asSequence().filterIsInstance<KtNamedFunction>().filter { function ->
                 function.name == name && function.receiverTypeReference != null &&
-                    (candidate === file || !isPrivateDeclaration(function))
-            }
+                    (candidate === callingFile || !isPrivateDeclaration(function))
+            }.map { ModifierExtension(it, candidate) }
         }.take(2).toList().singleOrNull()
     }
 
@@ -279,7 +284,7 @@ class ExternalComposableLookupSession(
     private fun findImportedModifierExtension(
         explicitImport: KtImportDirective,
         callingFile: ParsedKotlinFile
-    ): KtNamedFunction? {
+    ): ModifierExtension? {
         val importPath = explicitImport.importPath ?: return null
         val fqName = importPath.fqName.asString()
         if (ExternalComposableResolver.isIgnoredImportPrefix(fqName)) return null
@@ -289,13 +294,13 @@ class ExternalComposableLookupSession(
         return packageDirs.asSequence()
             .flatMap { dir -> readKotlinDirectoryFiles(dir).asSequence() }
             .filter { entry -> entry.lines.any { line -> line.contains(symbolName) } }
-            .mapNotNull { parseDeclaringFile(it.path, "fun", symbolName)?.ktFile }
-            .filter { it.packageFqName.asString() == packageName }
+            .mapNotNull { parseDeclaringFile(it.path, "fun", symbolName) }
+            .filter { it.ktFile.packageFqName.asString() == packageName }
             .flatMap { candidate ->
-                candidate.declarations.asSequence().filterIsInstance<KtNamedFunction>().filter { function ->
+                candidate.ktFile.declarations.asSequence().filterIsInstance<KtNamedFunction>().filter { function ->
                     function.name == symbolName && function.receiverTypeReference != null &&
                         !isPrivateDeclaration(function)
-                }
+                }.map { ModifierExtension(it, candidate) }
             }
             .take(2).toList().singleOrNull()
     }
