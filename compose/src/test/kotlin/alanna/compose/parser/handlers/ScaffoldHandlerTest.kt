@@ -303,4 +303,20 @@ class ScaffoldHandlerTest {
         val sheet = assertIs<ContainerNode>(scaffold.children[3])
         assertEquals(true, sheet.isOverlay)
     }
+
+    /** A layout around the snackbar host is only drawn with a message too, so it is optional as well. */
+    @Test
+    fun `reads the snackbarHost slot as an optional overlay after the content`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(tempDir, "SnackbarScreen.kt", """
+            @Composable
+            fun SnackbarScreen() {
+                Scaffold(snackbarHost = { Box { SnackbarHost(state) { Text("Saved") } } }) { Text("Body") }
+            }
+        """)
+
+        val (body, snackbar) = assertIs<ContainerNode>(root).children
+
+        assertEquals(false to false, body.isOptional to body.isOverlay)
+        assertEquals(true to true, snackbar.isOptional to snackbar.isOverlay)
+    }
 }

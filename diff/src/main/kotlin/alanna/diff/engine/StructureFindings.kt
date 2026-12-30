@@ -43,17 +43,17 @@ internal fun buildRepeatFindings(
         )
     }
     val divider = repeat.nodes.lastOrNull()
-    if (divider != null && isUnusedOptionalDivider(divider, repeat, matchedGroups)) {
+    if (divider != null && isUnusedDivider(divider, repeat, matchedGroups)) {
         add(buildExtraNode(parentFigma, (divider as? ContainerNode)?.children?.singleOrNull() ?: divider))
     }
 }
 
-/** Returns `true` when a loop ends with an optional [divider] that none of its two or more design items has. */
-private fun isUnusedOptionalDivider(
+/** Returns `true` when a loop ends with a [divider] that none of its two or more design items has. */
+private fun isUnusedDivider(
     divider: LayoutNode,
     repeat: RepeatNode,
     matchedGroups: List<List<LayoutNode>>
-): Boolean = repeat.nodes.size >= 2 && divider.isOptional && isDividerNode(divider) &&
+): Boolean = repeat.nodes.size >= 2 && isDividerNode(divider) &&
     matchedGroups.size >= 2 && matchedGroups.all { it.size < repeat.nodes.size }
 
 /**

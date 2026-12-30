@@ -35,6 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A bar at the bottom of the screen is now compared with the design's freely placed bar instead of the invisible `Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter)` or bottom-arranged `Column` around it. The padding of the invisible layer is subtracted from the bar's width. The distance to the bottom of the screen is not compared.
 - A `Row` inside a `Row` is now opened when it holds a text field that the design has directly in the outer row. The text fields are compared, and other children of the inner row are reported as extra.
 - A design frame with only one card is no longer folded into the card when the code draws the cards in a loop, e.g. a day with one meal in `Column { meals.forEach { MealCard(it) } }`.
+- `list.map { ... }` and `mapIndexed` are now read as loops like `forEach` when their lambda draws content. A `map` that only converts data still gives nothing.
+- `stickyHeader { ... }` in a lazy list is now read like `item { ... }`.
+- A loop inside a loop can now match several design layers, e.g. a header and all its rows in `groups.forEach { Header(it); it.rows.forEach { Row(...) } }`. This also covers design rows with several grid cells.
+- A loop that draws a divider after each item now matches a design without dividers. The divider is reported once as extra instead of leaving the items unmatched.
+- `Surface { Text(Modifier.padding(...)) }` is now compared as one container with padding.
+- `BasicText` is now read like `Text`. A text style kept in a local `val` is resolved for both, including its `.copy(...)` calls.
+- `SnackbarHost` and the `snackbarHost` slot in `Scaffold` are now read as optional content, so a design without a snackbar gives no findings.
+- `BottomAppBar` now reads both `actions` and `floatingActionButton`, and gets the Material 3 height of 80dp, `surfaceContainer` background, padding and start arrangement.
+- The text column in a `ListItem` no longer has a made-up name, so it is paired with the design's text layer also when the design has a leading icon that the code does not.
+- A loop is now paired with its design layers also when the design lacks the elements after the loop. The missing elements used to reserve the last layers, so the items were reported as missing.
 
 ## [0.10.0] - 2026-12-30
 

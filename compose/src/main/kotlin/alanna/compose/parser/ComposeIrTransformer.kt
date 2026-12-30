@@ -68,8 +68,9 @@ class ComposeIrTransformer(
 ) {
 
     companion object {
-        private val LOOP_CALLEE_NAMES: Set<String> = setOf("forEach", "forEachIndexed", "repeat")
-        private val LAZY_ITEM_CALLEE_NAMES: Set<String> = setOf("item", "items", "itemsIndexed")
+        private val LOOP_CALLEE_NAMES: Set<String> = ControlFlowParser.COLLECTION_LOOP_CALLEE_NAMES + "repeat"
+        private val LAZY_ITEM_CALLEE_NAMES: Set<String> =
+            ControlFlowParser.SINGLE_LAZY_ITEM_CALLEE_NAMES + setOf("items", "itemsIndexed")
         private val TRANSPARENT_RUNTIME_WRAPPERS: Set<String> = setOf("key")
         private val TRANSPARENT_ANIMATION_WRAPPERS: Set<String> = setOf("AnimatedContent", "Crossfade", "AnimatedVisibility")
     }
@@ -214,7 +215,7 @@ class ComposeIrTransformer(
             return boundSlot.evaluate()
         }
 
-        // Single Template Extraction for LazyListScope DSL declarations (item, items, itemsIndexed)
+        // Single Template Extraction for LazyListScope DSL declarations (item, stickyHeader, items, itemsIndexed)
         if (context.inLazyListScope && calleeName in LAZY_ITEM_CALLEE_NAMES) {
             return parseLazyItemCall(calleeName, call, context)
         }

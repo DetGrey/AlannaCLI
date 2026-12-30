@@ -155,7 +155,7 @@ internal class SequentialChildAligner(
                         repeat = head,
                         remainingFigma = figma.subList(figmaIndex, figma.size),
                         requiredTrailingSlots = compose.reservedFigmaSlots,
-                        nextRequiredSibling = compose.firstRequiredOrNull(),
+                        requiredSiblings = compose.requiredNodes(),
                         matchHints = context.matchHints,
                         nextOptionalSibling = compose.firstOrNull()?.takeIf { it.isOptional }
                     )
@@ -582,8 +582,8 @@ internal class SequentialChildAligner(
         /** Returns the second unconsumed Compose sibling for 1-element lookahead, or `null` if unavailable. */
         fun nextOrNull(): LayoutNode? = pending.getOrNull(1)
 
-        /** Returns the earliest required (non-optional) sibling remaining in the queue, or `null` if none. */
-        fun firstRequiredOrNull(): LayoutNode? = required.firstOrNull()?.node
+        /** Returns the required (non-optional) siblings remaining in the queue, in order. */
+        fun requiredNodes(): List<LayoutNode> = required.map { it.node }
 
         /** Returns up to [count] leading unconsumed siblings for choice branch lookahead. */
         fun leadingNodes(count: Int): List<LayoutNode> = pending.take(count)

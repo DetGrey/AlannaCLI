@@ -10,13 +10,14 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.markOptionalOverlay
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtPsiFactory
 
 /**
  * Call handler for `Scaffold` and `BottomSheetScaffold` layout containers in Jetpack Compose.
  *
- * Unpacks named slots (`topBar`, `bottomBar`, `floatingActionButton`, `sheetContent`) and primary
+ * Unpacks named slots (`topBar`, `bottomBar`, `snackbarHost`, `floatingActionButton`, `sheetContent`) and primary
  * content sequentially into a canonical [ContainerNode] with [LayoutDirection.VERTICAL], matching
  * the structural layout of top-level master screen frames in Figma.
  */
@@ -26,7 +27,7 @@ class ScaffoldHandler : ComposableCallHandler {
 
     /**
      * Maps `Scaffold` or `BottomSheetScaffold` to a vertical container that fills the screen, with
-     * its top bar, content, bottom bar, floating action button, and optional overlay sheet content.
+     * its top bar, content, bottom bar, optional snackbar, floating action button, and optional overlay sheet content.
      */
     override fun handle(
         call: KtCallExpression,
@@ -55,7 +56,10 @@ class ScaffoldHandler : ComposableCallHandler {
             context.matchHints?.let { hints -> bottomBar.forEach(hints::markBottomBar) }
             children.addAll(bottomBar)
 
-            // 4. Floating action button slot: floatingActionButton = { ... }
+            // 4. Snackbar slot: snackbarHost = { ... }. It lies over the content and is only drawn with a message.
+            children.addAll(HandlerExtractionUtils.extractSlot(call, "snackbarHost", context).map { it.markOptionalOverlay() })
+
+            // 5. Floating action button slot: floatingActionButton = { ... }
             children.addAll(HandlerExtractionUtils.extractSlot(call, "floatingActionButton", context))
             children.addAll(nestedOverlays)
         }

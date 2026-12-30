@@ -2867,4 +2867,55 @@ class ConformanceDiffEngineTest {
 
         assertEquals(mismatches, diagnostics.count { it.ruleId == RuleIds.SIZING_HORIZONTAL_MISMATCH })
     }
+
+    /**
+     * Rows of a loop inside a loop are compared with the inner loop's template, so an equal design has no findings
+     * and a deviation in a later row of a group is found.
+     */
+    @ParameterizedTest(name = "last row {0}sp -> {1} findings")
+    @CsvSource("14, 0", "20, 1")
+    fun `compares every row of a loop inside a loop`(lastRowSizeSp: Float, expectedFindings: Int) {
+        fun column(vararg nodes: LayoutNode) =
+            ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = nodes.toList())
+        fun row(label: String, sizeSp: Float = 14f) =
+            ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text(label, sizeSp)))
+        val figma = column(text("One", 18f), row("a"), row("b"), text("Two", 18f), row("c"), row("d", lastRowSizeSp))
+        val compose = column(
+            RepeatNode(listOf(text("title", 18f), RepeatNode(listOf(row("label")), count = IrValue.Unknown())), count = IrValue.Unknown())
+        )
+
+        val findings = ConformanceDiffEngine(CompositeRuleEngine(TopologyRule(), StyleTokenRule())).diff(figma, compose)
+
+        assertEquals(expectedFindings, findings.size, findings.toString())
+    }
+
+    /**
+     * An unnamed column of texts pairs with the design's named text layer. An icon that only the design has is
+     * skipped and reported once, and an icon on both sides gives no findings.
+     */
+    @ParameterizedTest(name = "icon in code: {0}")
+    @CsvSource("false, true", "true, false")
+    fun `pairs unnamed text column past an icon only the design has`(hasIcon: Boolean, expectsMissingIcon: Boolean) {
+        fun row(vararg nodes: LayoutNode) =
+            ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = nodes.toList())
+        val icon = LeafNode(kind = LeafKind.ICON)
+        val designTexts = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            name = "Content",
+            children = listOf(text("Title"), text("Details"))
+        )
+        val figma = row(icon, designTexts, text("Now"))
+        // The code reads its texts from data, so only the structure can pair the two columns.
+        val codeTexts = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf("item.title", "item.details").map { text(it).copy(textSourceKind = TextSourceKind.EXPRESSION) }
+        )
+        val time = text("item.time").copy(textSourceKind = TextSourceKind.EXPRESSION)
+        val compose = if (hasIcon) row(icon, codeTexts, time) else row(codeTexts, time)
+
+        val structure = ConformanceDiffEngine(CompositeRuleEngine(StyleTokenRule())).diff(figma, compose)
+            .filter { it.ruleId == RuleIds.MISSING_NODE_ERROR || it.ruleId == RuleIds.EXTRA_NODE_WARNING }
+
+        assertEquals(if (expectsMissingIcon) listOf(RuleIds.MISSING_NODE_ERROR) else emptyList(), structure.map { it.ruleId })
+    }
 }

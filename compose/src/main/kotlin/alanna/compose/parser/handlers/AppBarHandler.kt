@@ -21,6 +21,7 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
+import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -62,7 +63,8 @@ class AppBarHandler : ComposableCallHandler {
                 listOf(parseAppBarOverflowGroup(calleeName, call, location, context))
             calleeName in TWO_ROW_TOP_APP_BARS -> handleTwoRowTopAppBar(calleeName, call, location, context)
             isTopAppBar(calleeName) -> handleTopAppBar(calleeName, call, location, context)
-            else -> handleBottomBar(calleeName, call, location, context)
+            calleeName == "BottomAppBar" -> listOf(parseBottomAppBar(call, location, context))
+            else -> listOf(parseNavigationBar(call, location, context))
         }
     }
 
@@ -267,67 +269,94 @@ class AppBarHandler : ComposableCallHandler {
     }
 
     /**
-     * Reads the visible content of a bottom bar from an inline or forwarded `content` slot and
-     * lays it out horizontally.
-     *
-     * @param calleeName Name of the bottom bar composable (`BottomAppBar` or `NavigationBar`).
-     * @param call Bottom bar call expression.
-     * @param location 1-based source location of [call].
-     * @param context Active transformation context.
-     * @return Single-element list containing the mapped bottom bar [ContainerNode].
+     * Reads a `NavigationBar` into a row with its items, at least as tall as the Material 3 default.
      */
-    private fun handleBottomBar(
-        calleeName: String,
-        call: KtCallExpression,
-        location: SourceLocation,
-        context: TransformContext
-    ): List<LayoutNode> {
-        val inlineBlock = PsiExpressionUtils.findLambda(call, "content")?.bodyExpression
-        val (block, blockContext) = if (inlineBlock != null) {
-            inlineBlock to context
-        } else {
-            val slot = HandlerExtractionUtils.resolveForwardedSlot(call, "content", context)
-            slot?.markConsumed()
-            slot?.body to (slot?.callerContext ?: context)
-        }
-        val children = mutableListOf<LayoutNode>()
-
-        if (block != null) {
-            for (statement in block.statements) {
-                children.addAll(blockContext.parseExpression(statement, blockContext))
-            }
-        }
-
-        val constraints = if (calleeName == "NavigationBar") {
-            SizingConstraints(
+    private fun parseNavigationBar(call: KtCallExpression, location: SourceLocation, context: TransformContext): ContainerNode {
+        val defaults = context.material3.navigation
+        return ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN), counter = IrValue.Known(CounterAlignment.CENTER)),
+            children = extractBarContent(call, context),
+            sourceLocation = location,
+            name = "NavigationBar",
+            constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
                 vertical = IrValue.Known(SizingRule.HUG),
-                minHeight = IrValue.Known(DimensionValue.Literal(context.material3.navigation.barMinHeightDp))
-            )
-        } else {
-            FULL_WIDTH_DEFAULT_CONSTRAINTS
-        }
-        val style = if (calleeName == "NavigationBar") {
-            val background = PsiExpressionUtils.findArgumentExpression(call, "containerColor")
-                ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
-                ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(context.material3.navigation.barContainerColor)))
-            StyleProperties(background = background)
-        } else {
-            StyleProperties()
-        }
-
-        return listOf(
-            ContainerNode(
-                direction = IrValue.Known(LayoutDirection.HORIZONTAL),
-                alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.SPACE_BETWEEN), counter = IrValue.Known(CounterAlignment.CENTER)),
-                children = children,
-                sourceLocation = location,
-                name = calleeName,
-                constraints = constraints,
-                style = style
-            )
+                minHeight = IrValue.Known(DimensionValue.Literal(defaults.barMinHeightDp))
+            ),
+            style = StyleProperties(background = extractBarBackground(call, defaults.barContainerColor, context))
         )
     }
+
+    /**
+     * Reads a `BottomAppBar` into a row with a fixed height and its content at the start. There are two forms:
+     * - `BottomAppBar { ... }` gives the content of the lambda.
+     * - `BottomAppBar(actions = { ... }, floatingActionButton = { ... })` gives the actions in a row that fills the
+     *   free width, and then the button. Without a button, the actions are placed directly in the bar.
+     */
+    private fun parseBottomAppBar(call: KtCallExpression, location: SourceLocation, context: TransformContext): ContainerNode {
+        val defaults = context.material3.bottomAppBar
+        val fab = HandlerExtractionUtils.extractSlot(call, "floatingActionButton", context)
+        val content = if (fab.isEmpty() && PsiExpressionUtils.findArgument(call, "actions") == null) {
+            extractBarContent(call, context)
+        } else {
+            HandlerExtractionUtils.extractSlot(call, "actions", context, positionalIndex = 0)
+        }
+        val children = if (fab.isEmpty()) content else listOf(actionRow(content, location)) + fab
+
+        val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context).takeUnless { it == IrValue.Absent }
+            ?: IrValue.Known(
+                PaddingValues(startDp = defaults.contentPaddingDp, topDp = defaults.contentPaddingDp, endDp = defaults.contentPaddingDp)
+            )
+        // Material adds the space after the button inside the bar, so it is drawn as part of the bar's end padding.
+        val fabInset = DimensionValue.Literal(if (fab.isEmpty()) 0f else defaults.fabEndPaddingDp)
+        val padding = contentPadding.knownValue()
+            ?.let { IrValue.Known(it.withContribution(PaddingEdge.END, IrValue.Known(fabInset))) }
+            ?: contentPadding
+        return ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = padding,
+            alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.START), counter = IrValue.Known(CounterAlignment.CENTER)),
+            children = children,
+            sourceLocation = location,
+            name = "BottomAppBar",
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FILL()),
+                vertical = IrValue.Known(SizingRule.FIXED(defaults.heightDp))
+            ),
+            style = StyleProperties(background = extractBarBackground(call, defaults.containerColor, context))
+        )
+    }
+
+    /** The row that holds the [actions] of a `BottomAppBar` and pushes the floating action button to the end. */
+    private fun actionRow(actions: List<LayoutNode>, location: SourceLocation): ContainerNode = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.START), counter = IrValue.Known(CounterAlignment.CENTER)),
+        children = actions,
+        sourceLocation = location,
+        name = "BottomAppBarActionRow",
+        role = ContainerRole.LAYOUT,
+        constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true))))
+    )
+
+    /**
+     * Reads the content of a bottom bar from its lambda, e.g. `NavigationBar { ... }`, or from a lambda the
+     * surrounding composable was given, e.g. `NavigationBar(content = items)`.
+     */
+    private fun extractBarContent(call: KtCallExpression, context: TransformContext): List<LayoutNode> {
+        val inlineBlock = PsiExpressionUtils.findLambda(call, "content")?.bodyExpression
+        val slot = if (inlineBlock == null) HandlerExtractionUtils.resolveForwardedSlot(call, "content", context) else null
+        slot?.markConsumed()
+        val block = inlineBlock ?: slot?.body ?: return emptyList()
+        val blockContext = slot?.callerContext ?: context
+        return block.statements.flatMap { blockContext.parseExpression(it, blockContext) }
+    }
+
+    /** Reads the `containerColor` of a bottom bar, or uses the Material 3 colour role [defaultRole]. */
+    private fun extractBarBackground(call: KtCallExpression, defaultRole: String, context: TransformContext): IrValue<BackgroundStyle> =
+        PsiExpressionUtils.findArgumentExpression(call, "containerColor")
+            ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
+            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(defaultRole)))
 
     private companion object {
         val TWO_ROW_TOP_APP_BARS: Set<String> = setOf("MediumTopAppBar", "LargeTopAppBar")

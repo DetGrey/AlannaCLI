@@ -178,11 +178,12 @@ class ListRowHandler : ComposableCallHandler {
         val body = if (onlyText is TextNode || onlyText is ContainerNode || onlyText is LeafNode) {
             onlyText
         } else {
+            // The column has no name, because it is not in the code. A made-up name would count as a different
+            // label than the design layer's name and keep the two from being paired.
             ContainerNode(
                 direction = IrValue.Known(LayoutDirection.VERTICAL),
                 children = texts,
                 sourceLocation = item.sourceLocation,
-                name = "ListItem texts",
                 role = ContainerRole.LAYOUT
             )
         }

@@ -41,20 +41,20 @@ class ListRowHandlerTest {
             """)
         )
 
-    /** Describes a node by its text or its name, e.g. `Home` or `ListItem texts`. */
-    private fun label(node: LayoutNode): String = (node as? TextNode)?.text ?: node.name.orEmpty()
+    /** Describes a node by its text or its name, e.g. `Home` or `Icon`. A container without a name is `unnamed`. */
+    private fun label(node: LayoutNode): String = (node as? TextNode)?.text ?: node.name ?: "unnamed"
 
     /**
      * `ListItem` places the leading slot, the texts and the trailing slot in a row. One headline text
-     * sits directly in the row, while several headline elements or a supporting text give a column.
+     * sits directly in the row, while several headline elements or a supporting text give a column without a name.
      */
     @ParameterizedTest(name = "{0} -> {1}")
     @CsvSource(
         delimiter = '|',
         value = [
             "headlineContent = { Text(\"Title\") } | Title",
-            "headlineContent = { Text(\"Title\") }, supportingContent = { Text(\"S\") } | ListItem texts",
-            "headlineContent = { Text(\"Title\"); Text(\"More\") } | ListItem texts"
+            "headlineContent = { Text(\"Title\") }, supportingContent = { Text(\"S\") } | unnamed",
+            "headlineContent = { Text(\"Title\"); Text(\"More\") } | unnamed"
         ]
     )
     fun `reads ListItem slots into a row`(arguments: String, texts: String, psi: PsiTestEnvironment, @TempDir tempDir: Path) {

@@ -19,7 +19,7 @@ import kotlin.test.assertIs
 
 /**
  * Unit tests for [SnackbarHandler], verifying the padding, style and unknown gap that a
- * `Snackbar` with a content lambda gets from Material 3 1.4.0.
+ * `Snackbar` with a content lambda gets from Material 3 1.4.0, and the optional content of a `SnackbarHost`.
  */
 @ExtendWith(PsiTestExtension::class)
 class SnackbarHandlerTest {
@@ -67,5 +67,23 @@ class SnackbarHandlerTest {
         val snackbar = transform(psi, tempDir, "Snackbar(action = { Text(\"Undo\") }) { Text(\"Saved\") }")
 
         assertIs<IrValue.Unknown>(snackbar.spacing)
+    }
+
+    /** A host shows its snackbar only while there is a message, so the snackbar is an optional overlay. */
+    @Test
+    fun `reads the content of a SnackbarHost as an optional overlay`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val screen = transform(psi, tempDir, "Box { SnackbarHost(state) { Snackbar { Text(\"Saved\") } } }")
+
+        val snackbar = assertIs<ContainerNode>(screen.children.single())
+
+        assertEquals(Triple("Snackbar", true, true), Triple(snackbar.name, snackbar.isOptional, snackbar.isOverlay))
+    }
+
+    /** A host without a lambda shows Material's own snackbar, whose text is not in the code. */
+    @Test
+    fun `gives nothing for a SnackbarHost without a lambda`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val screen = transform(psi, tempDir, "Box { SnackbarHost(state) }")
+
+        assertEquals(emptyList(), screen.children)
     }
 }

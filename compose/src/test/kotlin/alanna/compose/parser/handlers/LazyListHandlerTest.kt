@@ -820,4 +820,23 @@ class LazyListHandlerTest {
         }
         assertEquals(Spacing.Uniform(12f), grid.crossAxisSpacing.knownValue())
     }
+
+    /** A sticky header is drawn once, like `item { ... }`, while `items(...)` gives a repeat. */
+    @Test
+    fun `reads stickyHeader as a single item before the repeated rows`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(tempDir, "HeaderScreen.kt", """
+            @Composable
+            fun HeaderScreen(rows: List<String>) {
+                LazyColumn {
+                    stickyHeader { Text("Section") }
+                    items(rows) { row -> Text(row) }
+                }
+            }
+        """)
+
+        val (header, rows) = assertIs<ContainerNode>(root).children
+
+        assertEquals("Section", assertIs<TextNode>(header).text)
+        assertIs<RepeatNode>(rows)
+    }
 }

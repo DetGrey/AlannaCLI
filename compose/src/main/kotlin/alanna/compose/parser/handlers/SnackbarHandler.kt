@@ -17,6 +17,7 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
+import alanna.core.ir.markOptionalOverlay
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -30,19 +31,26 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * layout, so it is recorded as not compared. The text styles are not applied, because Alanna does
  * not pass a provided text style on to `Text`. `Snackbar(snackbarData)` has no slots in the code,
  * so its content is not read.
+ *
+ * `SnackbarHost(state) { data -> Snackbar(data) }` gives the content of its lambda as an optional overlay, because
+ * the host draws nothing until there is a message. A host without a lambda gives nothing.
  */
 class SnackbarHandler : ComposableCallHandler {
 
-    override val supportedCallees: Set<String> = setOf("Snackbar")
+    override val supportedCallees: Set<String> = setOf("Snackbar", "SnackbarHost")
 
     /**
-     * Reads a snackbar into a horizontal container with its content, action and dismiss button.
+     * Reads a snackbar into a horizontal container with its content, action and dismiss button, or a snackbar host
+     * into its optional content.
      */
     override fun handle(
         call: KtCallExpression,
         location: SourceLocation,
         context: TransformContext
     ): List<LayoutNode> {
+        if (PsiExpressionUtils.extractIdentifierName(call) == "SnackbarHost") {
+            return HandlerExtractionUtils.extractChildren(call, context).map { it.markOptionalOverlay() }
+        }
         val snackbarDefaults = context.material3.snackbar
         val content = HandlerExtractionUtils.extractChildren(call, context).map(HandlerExtractionUtils::fillFreeWidth)
         val action = HandlerExtractionUtils.extractSlot(call, "action", context)
