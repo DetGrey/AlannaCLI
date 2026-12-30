@@ -333,12 +333,13 @@ class TopologyRule : LayoutValidationRule {
      * On the primary axis of a row or column the children sit side by side, so this only holds for
      * a single child. On the counter axis, and in a stack, every child must fill the space, e.g. two
      * 40dp buttons in a 40dp tall row.
-     * The check uses the measured design bounds and the container's padding on that axis.
+     * The check uses the measured design bounds and the container's padding on that axis. A child that is longer than
+     * the space also counts when it begins at the start of the space, e.g. 336dp wide items in a 276dp wide drawer.
      *
      * @param figma Design container.
      * @param axis Physical axis to check, or `null` when unknown.
      * @param context Validation context with the design bounds and the dp tolerance.
-     * @return `true` when the free space on that axis is within tolerance of zero.
+     * @return `true` when the free space on that axis is within tolerance of zero, or negative.
      */
     private fun hasNoFreeSpace(
         figma: ContainerNode,
@@ -354,11 +355,13 @@ class TopologyRule : LayoutValidationRule {
         if (children.isEmpty()) return false
         val parentBounds = context.run.matchHints.findDesignBounds(figma) ?: return false
         val padding = figma.padding.knownOrZero()?.takeIf { it.contributions.isEmpty() } ?: return false
-        val space = axis.lengthOf(parentBounds) -
-            padding.baseLiteralDp(axis.startEdge) - padding.baseLiteralDp(axis.endEdge)
+        val start = axis.startOf(parentBounds) + padding.baseLiteralDp(axis.startEdge)
+        val space = axis.endOf(parentBounds) - padding.baseLiteralDp(axis.endEdge) - start
         return children.all { child ->
             val childBounds = context.run.matchHints.findDesignBounds(child) ?: return false
-            isWithinDesignRounding(space, axis.lengthOf(childBounds))
+            val length = axis.lengthOf(childBounds)
+            isWithinDesignRounding(space, length) ||
+                (length > space && isWithinDesignRounding(start, axis.startOf(childBounds)))
         }
     }
 

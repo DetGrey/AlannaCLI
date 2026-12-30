@@ -505,18 +505,25 @@ object FigmaIrTransformer {
      *
      * @param node Figma frame or instance node inspected for decoration or clipping behavior.
      * @param ignoreFills Skips the fill check, for a fill that is already known to draw nothing visible.
+     * @param ignoreCornerRadius Skips the radius check, since a radius draws nothing on a frame without paint or clipping.
      * @return `true` when [node] carries no fill, stroke, corner radius, effect, or effective clipping.
      */
-    internal fun isUnstyledFrame(node: FigmaAutoLayoutNode, ignoreFills: Boolean = false): Boolean {
+    internal fun isUnstyledFrame(
+        node: FigmaAutoLayoutNode,
+        ignoreFills: Boolean = false,
+        ignoreCornerRadius: Boolean = false
+    ): Boolean {
         val (clipsContent, effects) = when (node) {
             is FigmaFrameNode -> node.clipsContent to node.effects
             is FigmaInstanceNode -> node.clipsContent to node.effects
         }
         return !hasEffectiveClipping(node, clipsContent) && effects.isEmpty() &&
             (ignoreFills || node.fills?.none { it.visible } == true) && node.strokes?.none { it.visible } == true &&
-            (node.cornerRadius == null || node.cornerRadius == 0f) &&
-            node.rectangleCornerRadii.all { it == 0f }
+            (ignoreCornerRadius || hasNoCornerRadius(node))
     }
+
+    private fun hasNoCornerRadius(node: FigmaAutoLayoutNode): Boolean =
+        (node.cornerRadius == null || node.cornerRadius == 0f) && node.rectangleCornerRadii.all { it == 0f }
 
     /**
      * Returns true when [node] uses [FigmaLayoutPositioning.ABSOLUTE] inside an Auto Layout parent,

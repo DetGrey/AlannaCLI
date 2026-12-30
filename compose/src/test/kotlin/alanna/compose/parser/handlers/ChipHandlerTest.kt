@@ -19,6 +19,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -143,6 +144,30 @@ class ChipHandlerTest {
         assertEquals("Icon", leading.name)
         assertEquals("Active Filter", label.text)
         assertEquals("Icon", trailing.name)
+    }
+
+    /**
+     * Material 3 places the label 8dp from an icon beside it. A chip with only a label has no gap.
+     */
+    @Test
+    fun `applies the default gap between label and icon`(psi: PsiTestEnvironment) {
+        val withIcon = handleChip(psi, """AssistChip(onClick = {}, label = { Text("Dates") }, leadingIcon = { Icon() })""")
+        val labelOnly = handleChip(psi, """AssistChip(onClick = {}, label = { Text("Dates") })""")
+
+        assertEquals(IrValue.Known(Spacing.Uniform(8f)) to IrValue.Absent, withIcon.spacing to labelOnly.spacing)
+    }
+
+    /**
+     * The gap inside a slot differs from the gap between slots, so the spacing is not compared.
+     */
+    @Test
+    fun `marks the gap unknown when a slot holds several elements`(psi: PsiTestEnvironment) {
+        val chip = handleChip(
+            psi,
+            """AssistChip(onClick = {}, label = { Text("Dates"); Icon() }, leadingIcon = { Icon() })"""
+        )
+
+        assertIs<IrValue.Unknown>(chip.spacing)
     }
 
     /**

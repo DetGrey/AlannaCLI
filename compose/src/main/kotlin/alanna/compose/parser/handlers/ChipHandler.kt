@@ -18,6 +18,7 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import org.jetbrains.kotlin.psi.KtCallExpression
 
@@ -26,7 +27,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * `AssistChip`, `FilterChip`, `InputChip`, and `SuggestionChip`.
  *
  * Maps chips into canonical [ContainerNode] instances with [LayoutDirection.HORIZONTAL] and centered alignment,
- * extracting leading/trailing icons, label typography, default 32dp minimum height, default 8dp corner radius,
+ * extracting leading/trailing icons, label typography, the 8dp gap between label and icons, default 32dp minimum height, default 8dp corner radius,
  * and the default border of the project's Material 3 version (1dp `outlineVariant`, or `outline` in 1.3, none while selected).
  */
 class ChipHandler : ComposableCallHandler {
@@ -52,7 +53,7 @@ class ChipHandler : ComposableCallHandler {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
-        val children = extractChipChildren(call, context)
+        val slots = extractChipSlots(call, context)
         val hasLeadingIcon = PsiExpressionUtils.findArgumentExpression(call, "leadingIcon") != null
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context)
         val chipPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForChip(hasLeadingIcon, context.material3)) else contentPadding
@@ -64,8 +65,9 @@ class ChipHandler : ComposableCallHandler {
                     primary = IrValue.Known(PrimaryAlignment.CENTER),
                     counter = IrValue.Known(CounterAlignment.CENTER)
                 ),
+                spacing = slotSpacing(slots, context.material3),
                 padding = chipPadding,
-                children = children,
+                children = slots.flatten(),
                 constraints = SizingConstraints(
                     minHeight = IrValue.Known(DimensionValue.Literal(context.material3.chip.minHeightDp))
                 ),
@@ -100,24 +102,29 @@ class ChipHandler : ComposableCallHandler {
     }
 
     /**
-     * Collects the chip's leading icon, label, and trailing icon in their visual order.
+     * Collects the content of the chip's leading icon, label, and trailing icon in their visual order.
+     * Slots without content are left out.
      */
-    private fun extractChipChildren(
+    private fun extractChipSlots(
         call: KtCallExpression,
         context: TransformContext
-    ): List<LayoutNode> {
-        val nodes = mutableListOf<LayoutNode>()
-
+    ): List<List<LayoutNode>> = listOf(
         // 1. Leading icon slot (e.g. leadingIcon = { Icon(...) })
-        nodes.addAll(HandlerExtractionUtils.extractSlot(call, "leadingIcon", context))
-
+        HandlerExtractionUtils.extractSlot(call, "leadingIcon", context),
         // 2. Label slot (e.g. label = { Text("Trending") })
-        nodes.addAll(HandlerExtractionUtils.extractSlot(call, "label", context))
-
+        HandlerExtractionUtils.extractSlot(call, "label", context),
         // 3. Trailing icon slot (e.g. trailingIcon = { Icon(...) })
-        nodes.addAll(HandlerExtractionUtils.extractSlot(call, "trailingIcon", context))
+        HandlerExtractionUtils.extractSlot(call, "trailingIcon", context)
+    ).filter { it.isNotEmpty() }
 
-        return nodes
+    /**
+     * Returns the gap between the chip's slots. Material 3 has no gap inside a slot, so the spacing is unknown
+     * when a slot holds several elements, e.g. `label = { Text("New"); Badge() }` beside an icon.
+     */
+    private fun slotSpacing(slots: List<List<LayoutNode>>, defaults: Material3Defaults): IrValue<Spacing> = when {
+        slots.size < 2 -> IrValue.Absent
+        slots.all { it.size == 1 } -> IrValue.Known(Spacing.Uniform(defaults.chip.iconSpacingDp))
+        else -> IrValue.Unknown("A chip slot holds several elements")
     }
 
     /**

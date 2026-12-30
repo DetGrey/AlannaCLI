@@ -59,6 +59,9 @@ data class DesignBounds(val left: Float, val top: Float, val right: Float, val b
  * @property shadowLayerIds Child layers confirmed to cast a shadow for this section's surface.
  * @property widthDp Original bounding-box width in dp when finite and non-negative.
  * @property heightDp Original bounding-box height in dp when finite and non-negative.
+ * @property isVectorDrawing True for a visible vector layer without effects.
+ * @property drawsNothing True when the frame draws nothing itself. Unlike [isUndecoratedFrame] it may have a corner
+ * radius, e.g. a state layer that repeats the radius of the button around it.
  */
 data class DesignSectionHints(
     val verticalBounds: DesignVerticalBounds?,
@@ -66,7 +69,8 @@ data class DesignSectionHints(
     val shadowLayerIds: Set<String> = emptySet(),
     val widthDp: Float? = null,
     val heightDp: Float? = null,
-    val isVectorDrawing: Boolean = false
+    val isVectorDrawing: Boolean = false,
+    val drawsNothing: Boolean = false
 )
 
 /**

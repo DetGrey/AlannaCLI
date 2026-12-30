@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fillMaxRowHeight`, `exposedDropdownSize`, `paddingFromBaseline`, `alignByBaseline`, `basicMarquee`, `paint`, `sharedBounds` and `animateItemPlacement` no longer make the whole chain unknown. Only the values they decide at runtime are unknown, e.g. the height for `fillMaxRowHeight`.
 - When a modifier chain sets the same size twice, the first one now counts, as in Compose. `Modifier.size(100.dp).size(60.dp)` is read as 100dp instead of 60dp. This also applies to `fillMaxWidth`, `fillMaxHeight` and `fillMaxSize`. `requiredSize`, `requiredWidth` and `requiredHeight` still replace an earlier size, and so does a size after `wrapContentSize`.
 - A width or height given by `Modifier.aspectRatio(...)` is no longer reported as `HUG`. The ratio is compared with the measured size of the design layer instead, so `Modifier.fillMaxWidth().aspectRatio(1f)` against a 252 x 168dp layer gives `ASPECT_RATIO_MISMATCH`. With only a ratio in the code, the sizes match a design layer that fills its parent and are otherwise recorded as not compared.
+- Figma layers of type `SLOT`, the frame a designer fills in a component instance, are now read as frames. Their direction, alignment, padding and size are compared, e.g. for the items in a drawer or the tabs in a tab row.
+- A tab group and the divider below it are now folded into the tab row when Figma's metadata says that the group draws nothing, also when its elevation is unknown.
+- `FigmaFolding` now folds a state layer with a corner radius but no fill, stroke, effect or effective clipping into the component around it, e.g. in an extended FAB or a chip. The padding of two such layers on the same edges is added together, so 8dp + 8dp in the design matches 16dp in Compose.
+- A design frame that only adds space beside a text, e.g. the label frame in a Design Kit chip, is now opened when the code has the text directly in the container. Its space is added to the container's padding and gaps.
+- Chips with a leading or trailing icon now get the Material 3 gap of 8dp between label and icon instead of 0dp. A chip with only a label has no gap to compare.
+- Counter alignment is no longer reported when the design children are wider than their container and begin at its start, e.g. 336dp wide items in a 300dp wide drawer.
 
 ## [0.10.0] - 2026-12-30
 

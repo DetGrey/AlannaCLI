@@ -6,6 +6,8 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.CornerRadius
+import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
@@ -13,6 +15,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
+import alanna.core.ir.ScrollBehavior
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
@@ -22,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -90,13 +94,47 @@ class FoldRulesTest {
     }
 
     /**
-     * Two state layers that pad the same edges are both visible, so the design keeps its layers.
+     * Two state layers that draw nothing are only visible as space, so their padding on the same edges is added
+     * together, e.g. 16dp + 8dp at the sides is 24dp.
      */
     @Test
-    fun `keeps two state layers with padding on the same edges`() {
+    fun `adds the padding of two state layers on the same edges`() {
         val button = buttonWithStateLayers(PaddingValues.symmetric(horizontalDp = 8f))
 
+        val folded = assertIs<ContainerNode>(foldSingleChildFigmaContainer(button, column(TITLE)))
+
+        assertEquals(IrValue.Known(PaddingValues.symmetric(horizontalDp = 24f)), folded.padding)
+    }
+
+    /**
+     * A second layer that paints is visible, so its padding is not added to the state layer around it.
+     */
+    @Test
+    fun `keeps a painted layer inside a state layer`() {
+        val button = buttonWithStateLayers(PaddingValues.symmetric(horizontalDp = 8f), innerStyle = PAINT)
+
         assertSame<LayoutNode>(button, foldSingleChildFigmaContainer(button, column(TITLE)))
+    }
+
+    /**
+     * A state layer that repeats the button's corner radius is folded when the design says it draws nothing, and
+     * kept when it is visible.
+     */
+    @ParameterizedTest(name = "drawsNothing={0}")
+    @ValueSource(booleans = [true, false])
+    fun `folds a rounded state layer only when it draws nothing`(drawsNothing: Boolean) {
+        val rounded = StyleProperties(cornerRadius = IrValue.Known(CornerRadius.all(16f)))
+        val stateLayer = frame(rounded, PaddingValues.all(16f), TITLE, SUBTITLE).copy(id = "layer")
+        val button = frame(PAINT, PaddingValues(), stateLayer)
+        val hints = LayoutMatchHints(
+            designSections = mapOf(
+                "layer" to DesignSectionHints(null, isUndecoratedFrame = false, drawsNothing = drawsNothing)
+            )
+        )
+
+        val folded = assertIs<ContainerNode>(foldSingleChildFigmaContainer(button, column(TITLE, SUBTITLE), hints))
+
+        assertEquals(if (drawsNothing) listOf(TITLE, SUBTITLE) else listOf(stateLayer), folded.children)
     }
 
     /**
@@ -135,14 +173,17 @@ class FoldRulesTest {
 
         private fun column(vararg children: LayoutNode) = frame(StyleProperties(), PaddingValues(), *children)
 
-        /** Builds `Button(painted) > State-layer(16dp sides) > Content([innerPadding]) > Text`. */
-        private fun buttonWithStateLayers(innerPadding: PaddingValues) = frame(
+        /** Builds `Button(painted) > State-layer(16dp sides) > Content([innerPadding], [innerStyle]) > Text`. */
+        private fun buttonWithStateLayers(
+            innerPadding: PaddingValues,
+            innerStyle: StyleProperties = StyleProperties()
+        ) = frame(
             PAINT,
             PaddingValues(),
             frame(
                 StyleProperties(),
                 PaddingValues.symmetric(horizontalDp = 16f),
-                frame(StyleProperties(), innerPadding, TITLE)
+                frame(innerStyle, innerPadding, TITLE)
             )
         )
 
@@ -218,11 +259,11 @@ class FoldRulesTest {
     ) {
         val label = TextNode(text = "Save", fontSizeSp = IrValue.Known(14f))
         val spinner = LeafNode(kind = LeafKind.CONTROL)
-        val conditional = alanna.core.ir.ChoiceNode(
+        val conditional = ChoiceNode(
             branches = if (hasEmptyAlternative) {
-                listOf(alanna.core.ir.ChoiceBranch(listOf(spinner)), alanna.core.ir.ChoiceBranch(emptyList()))
+                listOf(ChoiceBranch(listOf(spinner)), ChoiceBranch(emptyList()))
             } else {
-                listOf(alanna.core.ir.ChoiceBranch(listOf(spinner)))
+                listOf(ChoiceBranch(listOf(spinner)))
             }
         )
         val box = ContainerNode(
@@ -257,7 +298,7 @@ class FoldRulesTest {
             role = ContainerRole.SURFACE,
             style = PAINT,
             isOverlay = true,
-            scroll = if (scrollable) alanna.core.ir.ScrollBehavior() else null,
+            scroll = if (scrollable) ScrollBehavior() else null,
             children = listOf(body)
         )
 

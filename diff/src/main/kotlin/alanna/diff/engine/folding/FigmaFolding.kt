@@ -52,7 +52,7 @@ internal fun unwrapOrFoldFigmaWrapper(
 ): LayoutNode = when (compose) {
     is TextNode, is LeafNode -> unwrapUnstyledFigmaLeafWrapper(figma, compose, matchHints)
     is ContainerNode -> projectNavigationRow(figma, compose, matchHints)
-        ?: foldTabRowGroupAndDivider(figma, compose)
+        ?: foldTabRowGroupAndDivider(figma, compose, matchHints)
         ?: foldSingleChildFigmaContainer(figma, compose, matchHints)
     else -> figma
 }
@@ -114,7 +114,8 @@ private fun projectedRowPadding(shell: ContainerNode, row: ContainerNode): IrVal
  */
 private fun foldTabRowGroupAndDivider(
     figma: LayoutNode,
-    compose: ContainerNode
+    compose: ContainerNode,
+    hints: LayoutMatchHints
 ): ContainerNode? {
     if (compose.role != ContainerRole.TAB_ROW) return null
     val shell = figma as? ContainerNode ?: return null
@@ -122,7 +123,7 @@ private fun foldTabRowGroupAndDivider(
     if (shell.children.size != 2) return null
     val group = shell.children[0] as? ContainerNode ?: return null
     if (!isDividerNode(shell.children[1])) return null
-    if (group.children.isEmpty() || !group.style.isUnset || !group.padding.isAbsentOrZero()) return null
+    if (group.children.isEmpty() || !isUnstyledContainer(group, hints) || !group.padding.isAbsentOrZero()) return null
     val groupDirection = group.direction.knownValue()
     if (groupDirection != null && groupDirection != LayoutDirection.HORIZONTAL) return null
     val effectiveAlignment = if (groupDirection == LayoutDirection.HORIZONTAL) {
@@ -360,16 +361,16 @@ private object NeutralInnerFrame : FigmaFoldRule {
 }
 
 /**
- * An unstyled inner frame that holds the component's padding, e.g. the `State-layer` frame in a Design Kit
- * button. It applies when the outer frame has no padding of its own, or when the padding of an earlier state
- * layer is on other edges, e.g. 16dp at the sides on one frame and 8dp above and below on the next.
+ * An inner frame that draws nothing but holds the component's padding, e.g. the `State-layer` frame in a Design Kit
+ * button. It applies when the outer frame has no padding of its own, or when its padding comes from an earlier state
+ * layer. The padding of two such layers is added together, e.g. 8dp + 8dp at the sides of a chip is 16dp.
  */
 private object PaddedStateLayer : FigmaFoldRule {
     override fun fold(outer: FigmaFold, inner: ContainerNode, context: FigmaFoldContext): FigmaFold? {
-        if (!isUnstyledStaticContainer(inner, context.matchHints)) return null
+        if (!isInvisibleStaticContainer(inner, context.matchHints)) return null
         val padding = outer.container.padding
         val hasNoOwnPadding = padding.isAbsentOrZero() || outer.outerHadNoOwnPadding
-        if (!hasNoOwnPadding && !(outer.foldedPaddedInner && hasOrthogonalPadding(padding, inner.padding))) return null
+        if (!hasNoOwnPadding && !outer.foldedPaddedInner) return null
         return outer.copy(
             container = foldFrameInto(outer.container, inner, context.matchHints),
             foldedPaddedInner = true,
@@ -462,22 +463,6 @@ private fun foldFrameInto(outer: ContainerNode, inner: ContainerNode, matchHints
         flow = inner.flow,
         grid = inner.grid
     )
-
-/**
- * Returns true when two known [PaddingValues] occupy disjoint edges (for example horizontal-only
- * padding on a state-layer and vertical-only padding on its inner contents frame), so combining
- * them does not double-count any edge.
- */
-private fun hasOrthogonalPadding(
-    first: IrValue<PaddingValues>,
-    second: IrValue<PaddingValues>
-): Boolean {
-    val a = first.knownValue() ?: return false
-    val b = second.knownValue() ?: return false
-    val aEdges = listOf(a.startDp, a.endDp, a.topDp, a.bottomDp)
-    val bEdges = listOf(b.startDp, b.endDp, b.topDp, b.bottomDp)
-    return aEdges.zip(bEdges).none { (x, y) -> x > 0f && y > 0f }
-}
 
 /**
  * Returns `true` when [outer] is an undecorated padded wrapper frame (such as a `SearchBarWrapper`

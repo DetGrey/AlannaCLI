@@ -140,6 +140,26 @@ class FigmaDesignHintsCollectorTest {
     }
 
     /**
+     * A radius on a frame without paint is not visible, so the frame draws nothing. A fill makes it visible.
+     */
+    @ParameterizedTest(name = "painted={0}")
+    @CsvSource("false, true", "true, false")
+    fun `records that an unpainted frame with a corner radius draws nothing`(painted: Boolean, expected: Boolean) {
+        val fill = FigmaPaint(type = FigmaPaintType.SOLID, visible = true, color = FigmaColor(1f, 0f, 0f, 1f))
+        val stateLayer = FigmaFrameNode(
+            id = "layer",
+            cornerRadius = 16f,
+            fills = if (painted) listOf(fill) else emptyList(),
+            strokes = emptyList(),
+            absoluteBoundingBox = FigmaBoundingBox(width = 100f, height = 40f)
+        )
+
+        val hints = FigmaDesignHintsCollector.collectDesignSectionHints(stateLayer).getValue("layer")
+
+        assertEquals(expected, hints.drawsNothing)
+    }
+
+    /**
      * Verifies that [FigmaDesignHintsCollector.collectDesignSectionHints] extracts valid `widthDp` and `heightDp`
      * from `absoluteBoundingBox` while ignoring missing, negative, or non-finite values.
      */
