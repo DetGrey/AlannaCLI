@@ -5,7 +5,7 @@
 #   sh distribution/vendor.sh <path-to-repo>
 #
 # Result in <path-to-repo>:
-#   alanna, alanna.bat   launchers that find Java (distribution/alanna, distribution/alanna.bat)
+#   alanna, alanna.bat, alanna.ps1  launchers that find Java (distribution/alanna*)
 #   tools/alanna/        the installDist output (bin/, lib/), replaced in full on every run
 #   AGENTS.md            instructions for AI coding agents (not overwritten if it already exists)
 #   ALANNA_QUICKSTART.md one-page usage guide for developers (distribution/QUICKSTART.md)
@@ -36,7 +36,7 @@ mkdir -p "$TARGET/tools"
 cp -R "$INSTALL_DIR" "$TARGET/tools/alanna"
 
 # 2. Launchers at the repository root.
-cp "$SCRIPT_DIR/alanna" "$SCRIPT_DIR/alanna.bat" "$TARGET/"
+cp "$SCRIPT_DIR/alanna" "$SCRIPT_DIR/alanna.bat" "$SCRIPT_DIR/alanna.ps1" "$TARGET/"
 chmod +x "$TARGET/alanna" "$TARGET/tools/alanna/bin/alanna"
 
 # 3. Agent instructions, kept if the repository already has its own.

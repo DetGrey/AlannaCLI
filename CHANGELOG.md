@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Added a Windows PowerShell launcher (`bin/alanna.ps1`, plus `distribution/alanna.ps1` for vendored repositories) that invokes `java.exe` directly without `cmd.exe`, preventing `&` query parameters in Penpot and Figma URLs from being split by the shell in PowerShell.
 - `ComposeFolding` now also unwraps synthetic padding wrappers around `Box`-positioned texts (`Text(Modifier.align(...).padding(...))`) when paired against a design text node.
 - `ComposeFolding` now folds an undecorated `LAYOUT` container wrapping a single same-direction lazy list or grid (including nested `ChoiceNode` branches and optional/spacer-only siblings that are absent in Figma) into one container combining outer and inner padding while preserving the lazy container's spacing, scroll insets, and role, and folds an unstyled, unpadded `Box` without fixed dimensions or non-default alignment wrapping a single container (including a `ChoiceNode` such as `TextField`) when its direction matches the design.
 - `NodeSimilarityScorer` now samples lazy list and grid children by best template match per design item rather than positionally, and looks through a single-child `STACK` wrapper around an unstyled linear container when scoring containers.

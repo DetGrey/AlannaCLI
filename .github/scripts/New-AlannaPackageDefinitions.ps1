@@ -25,7 +25,7 @@ if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $checksum) {
 $checksum = $checksum.ToLowerInvariant()
 $homepage = "https://github.com/$Repository"
 $url = "$homepage/releases/download/$Tag/$asset"
-$description = 'Compare Jetpack Compose screens with Figma designs'
+$description = 'Compare Jetpack Compose screens with Figma and Penpot designs'
 
 $formula = @"
 # Generated from an Alanna release by the package-update workflow.
@@ -62,7 +62,7 @@ $manifest = [ordered]@{
     hash = $checksum
     extract_dir = $distribution
     pre_install = 'Set-Content -LiteralPath (Join-Path $dir "lib\alanna-install-channel.txt") -Value "scoop" -Encoding ASCII -ErrorAction Stop'
-    bin = 'bin\alanna.bat'
+    bin = 'bin\alanna.ps1'
 }
 
 $formulaDirectory = Join-Path $OutputDirectory 'Formula'
