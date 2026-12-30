@@ -2,10 +2,14 @@ package alanna.cli.orchestrator
 
 import alanna.cli.profiler.PipelinePhase
 import alanna.cli.profiler.PipelineProfiler
+import alanna.core.ir.DesignBounds
+import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.LayoutMatchHints
+import alanna.core.ir.LayoutNode
 import alanna.core.ir.transform.flattenRedundantBoxes
 import alanna.core.ir.transform.pruneSystemUiNodes
 import alanna.design.DesignExtractionResult
+import alanna.design.DesignIngestionMetrics
 import alanna.design.DesignProviderId
 import alanna.design.DesignTarget
 import alanna.figma.api.FigmaApiException
@@ -17,6 +21,11 @@ import alanna.figma.transform.FigmaDesignHintsCollector
 import alanna.figma.transform.FigmaIrTransformer
 import alanna.figma.transform.InvalidRootNodeException
 import alanna.figma.transform.MissingAutoLayoutException
+import alanna.penpot.api.PenpotIngestionResult
+import alanna.penpot.api.PenpotIngestionService
+import alanna.penpot.target.PenpotTarget
+import alanna.penpot.transform.PenpotDesignHintsCollector
+import alanna.penpot.transform.PenpotIrTransformer
 import kotlinx.coroutines.runBlocking
 import java.io.Closeable
 import java.io.IOException
@@ -123,18 +132,14 @@ class FigmaDesignAdapter(
         profiler: PipelineProfiler?,
         comparison: Boolean
     ): DesignExtractionOutcome = try {
-        val extraction = measureIrPhase(profiler) {
-            val rawIr = transformer.transform(ingestion.document)
-            val designHints = FigmaDesignHintsCollector.collectDesignSectionHints(ingestion.document)
-            val designBounds = FigmaDesignHintsCollector.collectDesignBounds(ingestion.document)
-            val ir = if (comparison) rawIr.pruneSystemUiNodes(matchHints = LayoutMatchHints(designHints)) else rawIr
-            DesignExtractionResult(
-                ir = ir.flattenRedundantBoxes().node,
-                designHints = designHints,
-                designBounds = designBounds,
-                metrics = ingestion.metrics
-            )
-        }
+        val extraction = finalizeDesignExtraction(
+            profiler = profiler,
+            metrics = ingestion.metrics,
+            comparison = comparison,
+            transformIr = { transformer.transform(ingestion.document) },
+            collectHints = { FigmaDesignHintsCollector.collectDesignSectionHints(ingestion.document) },
+            collectBounds = { FigmaDesignHintsCollector.collectDesignBounds(ingestion.document) }
+        )
         DesignExtractionOutcome.Success(extraction)
     } catch (e: Exception) {
         DesignExtractionOutcome.Failure(mapTransformError(e))
@@ -155,9 +160,6 @@ class FigmaDesignAdapter(
         else -> PipelineFailure.InternalError(READING_FIGMA_DESIGN, error)
     }
 
-    private inline fun <T> measureIrPhase(profiler: PipelineProfiler?, block: () -> T): T =
-        if (profiler == null) block() else profiler.measure(PipelinePhase.DESIGN_IR, block = block)
-
     override fun close() {
         ingestionService.close()
     }
@@ -165,4 +167,118 @@ class FigmaDesignAdapter(
     private companion object {
         const val READING_FIGMA_DESIGN: String = "reading the Figma design"
     }
+}
+
+/**
+ * [DesignSourceAdapter] backed by `:penpot` local JSON ingestion, IR transformation, and design hints collection.
+ *
+ * @property ingestionService Penpot local JSON ingestion service.
+ * @property transformer Penpot AST-to-IR transformer.
+ */
+class PenpotDesignAdapter(
+    private val ingestionService: PenpotIngestionService = PenpotIngestionService(),
+    private val transformer: PenpotIrTransformer = PenpotIrTransformer
+) : DesignSourceAdapter {
+
+    override val provider: DesignProviderId = DesignProviderId.PENPOT
+
+    override fun extract(
+        target: DesignTarget,
+        options: IngestionOptions,
+        profiler: PipelineProfiler?,
+        comparison: Boolean
+    ): DesignExtractionOutcome {
+        val penpotTarget = target as? PenpotTarget ?: return DesignExtractionOutcome.Failure(
+            PipelineFailure.ConfigurationError(
+                "Expected a Penpot target for Penpot adapter, received '${target.provider.cliName}'."
+            )
+        )
+        val ingestion = when (val outcome = ingestDocument(penpotTarget)) {
+            is PenpotIngestionOutcome.Failure -> return DesignExtractionOutcome.Failure(outcome.error)
+            is PenpotIngestionOutcome.Success -> outcome.result
+        }
+        profiler?.recordDesignIngestion(ingestion.metrics)
+        return transformDocument(ingestion, profiler, comparison)
+    }
+
+    private fun ingestDocument(target: PenpotTarget): PenpotIngestionOutcome = try {
+        PenpotIngestionOutcome.Success(ingestionService.fetchParsedDocument(target))
+    } catch (e: IllegalArgumentException) {
+        PenpotIngestionOutcome.Failure(
+            PipelineFailure.DesignError(DesignProviderId.PENPOT, "Penpot ingestion error: ${e.message}")
+        )
+    } catch (e: IOException) {
+        PenpotIngestionOutcome.Failure(
+            PipelineFailure.DesignError(DesignProviderId.PENPOT, "Failed to read Penpot design '$target': ${e.message}")
+        )
+    } catch (e: Exception) {
+        PenpotIngestionOutcome.Failure(PipelineFailure.InternalError(READING_PENPOT_DESIGN, e))
+    }
+
+    private fun transformDocument(
+        ingestion: PenpotIngestionResult,
+        profiler: PipelineProfiler?,
+        comparison: Boolean
+    ): DesignExtractionOutcome = try {
+        val extraction = finalizeDesignExtraction(
+            profiler = profiler,
+            metrics = ingestion.metrics,
+            comparison = comparison,
+            transformIr = { transformer.transform(ingestion.document) },
+            collectHints = { PenpotDesignHintsCollector.collectDesignSectionHints(ingestion.document) },
+            collectBounds = { PenpotDesignHintsCollector.collectDesignBounds(ingestion.document) }
+        )
+        DesignExtractionOutcome.Success(extraction)
+    } catch (e: IllegalArgumentException) {
+        DesignExtractionOutcome.Failure(
+            PipelineFailure.DesignError(DesignProviderId.PENPOT, "Failed to transform Penpot AST to canonical IR: ${e.message}")
+        )
+    } catch (e: Exception) {
+        DesignExtractionOutcome.Failure(PipelineFailure.InternalError(READING_PENPOT_DESIGN, e))
+    }
+
+    override fun close() {
+        ingestionService.close()
+    }
+
+    /** Internal outcome of the raw Penpot document ingestion sub-step. */
+    private sealed interface PenpotIngestionOutcome {
+        /** Raw Penpot document ingestion succeeded with [result]. */
+        data class Success(val result: PenpotIngestionResult) : PenpotIngestionOutcome
+
+        /** Raw Penpot document ingestion stopped with [error]. */
+        data class Failure(val error: PipelineFailure) : PenpotIngestionOutcome
+    }
+
+    private companion object {
+        const val READING_PENPOT_DESIGN: String = "reading the Penpot design"
+    }
+}
+
+/**
+ * Shared IR-mapping and normalization step executed by every [DesignSourceAdapter]:
+ * transforms the provider AST to IR, collects hints/bounds, optionally prunes system UI chrome,
+ * and flattens redundant boxes while recording [PipelinePhase.DESIGN_IR] timing.
+ */
+private fun finalizeDesignExtraction(
+    profiler: PipelineProfiler?,
+    metrics: DesignIngestionMetrics,
+    comparison: Boolean,
+    transformIr: () -> LayoutNode,
+    collectHints: () -> Map<String, DesignSectionHints>,
+    collectBounds: () -> Map<String, DesignBounds>
+): DesignExtractionResult {
+    val run: () -> DesignExtractionResult = {
+        val rawIr = transformIr()
+        val designHints = collectHints()
+        val designBounds = collectBounds()
+        val ir = if (comparison) rawIr.pruneSystemUiNodes(matchHints = LayoutMatchHints(designHints)) else rawIr
+        DesignExtractionResult(
+            ir = ir.flattenRedundantBoxes().node,
+            designHints = designHints,
+            designBounds = designBounds,
+            metrics = metrics
+        )
+    }
+    return if (profiler == null) run() else profiler.measure(PipelinePhase.DESIGN_IR, block = run)
 }

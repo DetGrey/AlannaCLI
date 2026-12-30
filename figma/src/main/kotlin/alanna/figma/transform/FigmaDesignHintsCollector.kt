@@ -3,6 +3,7 @@ package alanna.figma.transform
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DesignVerticalBounds
+import alanna.design.DesignValues
 import alanna.figma.model.FigmaAutoLayoutNode
 import alanna.figma.model.FigmaBoundingBox
 import alanna.figma.model.FigmaFrameNode
@@ -40,8 +41,8 @@ object FigmaDesignHintsCollector {
         while (pending.isNotEmpty()) {
             val source = pending.removeLast()
             if (source is FigmaVectorNode && source.visible && source.type == "VECTOR" && source.effects.isEmpty()) {
-                val width = nonNegativeOrNull(source.absoluteRenderBounds?.width)
-                val height = nonNegativeOrNull(source.absoluteRenderBounds?.height)
+                val width = DesignValues.nonNegativeOrNull(source.absoluteRenderBounds?.width)
+                val height = DesignValues.nonNegativeOrNull(source.absoluteRenderBounds?.height)
                 if (width != null && height != null) {
                     put(source.id, DesignSectionHints(null, false, widthDp = width, heightDp = height, isVectorDrawing = true))
                 }
@@ -51,8 +52,8 @@ object FigmaDesignHintsCollector {
             val bounds = mapVerticalBounds(node)
             val isUndecorated = isUnstyledFrame(node)
             val shadowIds = collectShadowLayerIds(node)
-            val widthDp = nonNegativeOrNull(node.absoluteBoundingBox?.width)
-            val heightDp = nonNegativeOrNull(node.absoluteBoundingBox?.height)
+            val widthDp = DesignValues.nonNegativeOrNull(node.absoluteBoundingBox?.width)
+            val heightDp = DesignValues.nonNegativeOrNull(node.absoluteBoundingBox?.height)
             if (node.id.isNotBlank() &&
                 (bounds != null || isUndecorated || shadowIds.isNotEmpty() || widthDp != null || heightDp != null)
             ) {

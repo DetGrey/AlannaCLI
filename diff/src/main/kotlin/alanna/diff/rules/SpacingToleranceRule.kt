@@ -6,7 +6,6 @@ import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
-import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.isOverlayOrScrollable
@@ -305,7 +304,7 @@ class SpacingToleranceRule : LayoutValidationRule {
         figma: ContainerNode,
         compose: ContainerNode,
         figmaSpacing: Spacing
-    ): Boolean = figma.alignment.primary.knownValue() != PrimaryAlignment.SPACE_BETWEEN &&
+    ): Boolean = figma.alignment.primary.knownValue()?.isDistributed != true &&
         isSimulatedSpaceBetween(figmaSpacing, compose)
 
     /**

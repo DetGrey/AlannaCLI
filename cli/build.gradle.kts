@@ -51,6 +51,7 @@ dependencies {
     implementation(project(":design-common"))
     implementation(project(":compose"))
     implementation(project(":figma"))
+    implementation(project(":penpot"))
     implementation(project(":diff"))
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.clikt)

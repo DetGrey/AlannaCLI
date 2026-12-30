@@ -449,7 +449,14 @@ enum class PrimaryAlignment {
     END,
     SPACE_BETWEEN,
     SPACE_AROUND,
-    SPACE_EVENLY
+    SPACE_EVENLY;
+
+    /**
+     * `true` when children are distributed across the main axis without a fixed gap
+     * ([SPACE_BETWEEN], [SPACE_AROUND], or [SPACE_EVENLY]).
+     */
+    val isDistributed: Boolean
+        get() = this == SPACE_BETWEEN || this == SPACE_AROUND || this == SPACE_EVENLY
 }
 
 /**

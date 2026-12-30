@@ -109,6 +109,7 @@ sealed interface PipelineFailure : ValidationResult, DumpIrResult {
     fun formatForTerminal(baseDir: Path, verbose: Boolean = false): String = when (this) {
         is SourceError -> "${location?.toCompilerPrefix(baseDir).orEmpty()}error: $message"
         is FigmaError -> "error: [Figma Ingestion] $message"
+        is DesignError -> "error: [${provider.displayName} Ingestion] $message"
         is ConfigurationError -> "error: [Configuration] $message"
         is InternalError -> "error: $message\n" + (stackTrace(verbose) ?: "Run again with --verbose to see where it happened.")
     }
@@ -150,6 +151,17 @@ sealed interface PipelineFailure : ValidationResult, DumpIrResult {
                 FigmaError("Figma ingestion error: ${error.message}")
         }
     }
+
+    /**
+     * Error during design ingestion, caching, or IR transformation for a non-Figma provider (such as Penpot).
+     *
+     * @property provider Provider that produced the error.
+     * @property message Actionable description of the design error.
+     */
+    data class DesignError(
+        val provider: DesignProviderId,
+        override val message: String
+    ) : PipelineFailure
 
     /**
      * Error in Alanna itself, not in the user's code or design, e.g.

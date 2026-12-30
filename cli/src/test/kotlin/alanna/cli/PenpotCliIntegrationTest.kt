@@ -1,0 +1,210 @@
+package alanna.cli
+
+import com.github.ajalt.clikt.testing.test
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/**
+ * End-to-end CLI integration tests verifying local Penpot JSON auto-detection,
+ * `--dump-ir=design`, and full conformance validation against Jetpack Compose.
+ */
+class PenpotCliIntegrationTest {
+
+    /**
+     * Verifies that a conforming Compose screen paired with a local Penpot JSON file exits with 0
+     * and emits provider "penpot" in JSON output.
+     */
+    @Test
+    fun `alanna check validates conforming Compose screen against local Penpot JSON`(@TempDir tempDir: Path) {
+        val screenFile = tempDir.resolve("LoginButtonScreen.kt")
+        val penpotFile = tempDir.resolve("login_button.json")
+        Files.writeString(
+            screenFile,
+            """
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.unit.dp
+            import androidx.compose.ui.unit.sp
+
+            @Composable
+            fun LoginButtonScreen() {
+                Column(
+                    modifier = Modifier.background(Color(0xFF7E1E80)).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(text = "Welcome", fontSize = 20.sp, color = Color(0xFFFFFFFF))
+                    Text(text = "Sign in", fontSize = 14.sp, color = Color(0xFFE2DCE6))
+                }
+            }
+            """.trimIndent()
+        )
+        Files.writeString(penpotFile, samplePenpotColumnJson(gapDp = 8))
+
+        val result = CheckCommand(baseDir = tempDir, ansiEnabled = false)
+            .test(listOf(screenFile.toString(), penpotFile.toString(), "--json"))
+
+        assertEquals(AlannaCommand.EXIT_CODE_OK, result.statusCode, result.stderr + result.stdout)
+        val report = Json.parseToJsonElement(result.stdout.trim()).jsonObject
+        assertEquals("ok", report.getValue("status").jsonPrimitive.content)
+        assertEquals("penpot", report.getValue("provider").jsonPrimitive.content)
+        assertEquals(0, report.getValue("diagnostics").jsonArray.size)
+    }
+
+    /**
+     * Verifies that a spacing discrepancy against a local Penpot JSON file fails with exit code 1
+     * and reports designId, designName, and provider "penpot".
+     */
+    @Test
+    fun `alanna check reports spacing mismatch against local Penpot JSON with designId`(@TempDir tempDir: Path) {
+        val screenFile = tempDir.resolve("LoginButtonScreen.kt")
+        val penpotFile = tempDir.resolve("login_button.json")
+        Files.writeString(
+            screenFile,
+            """
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.unit.dp
+            import androidx.compose.ui.unit.sp
+
+            @Composable
+            fun LoginButtonScreen() {
+                Column(
+                    modifier = Modifier.background(Color(0xFF7E1E80)).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
+                    Text(text = "Welcome", fontSize = 20.sp, color = Color(0xFFFFFFFF))
+                    Text(text = "Sign in", fontSize = 14.sp, color = Color(0xFFE2DCE6))
+                }
+            }
+            """.trimIndent()
+        )
+        Files.writeString(penpotFile, samplePenpotColumnJson(gapDp = 8))
+
+        val result = CheckCommand(baseDir = tempDir, ansiEnabled = false)
+            .test(listOf(screenFile.toString(), penpotFile.toString(), "--json"))
+
+        assertEquals(AlannaCommand.EXIT_CODE_VALIDATION_ERROR, result.statusCode, result.stderr + result.stdout)
+        val report = Json.parseToJsonElement(result.stdout.trim()).jsonObject
+        assertEquals("fail", report.getValue("status").jsonPrimitive.content)
+        assertEquals("penpot", report.getValue("provider").jsonPrimitive.content)
+        val spacingError = report.getValue("diagnostics").jsonArray
+            .map { it.jsonObject }
+            .firstOrNull { it.getValue("rule").jsonPrimitive.content == "SPACING_MISMATCH" }
+        assertNotNull(spacingError, result.stdout)
+        assertEquals("board-root", spacingError.getValue("designId").jsonPrimitive.content)
+        assertEquals("LoginCard", spacingError.getValue("designName").jsonPrimitive.content)
+    }
+
+    /**
+     * Verifies that `--dump-ir=design --json` extracts the Penpot IR under the "design" key.
+     */
+    @Test
+    fun `alanna check dump-ir design extracts local Penpot JSON`(@TempDir tempDir: Path) {
+        val penpotFile = tempDir.resolve("login_button.json")
+        Files.writeString(penpotFile, samplePenpotColumnJson(gapDp = 8))
+
+        val result = CheckCommand(baseDir = tempDir, ansiEnabled = false)
+            .test(listOf("-f", penpotFile.toString(), "--dump-ir=design", "--json"))
+
+        assertEquals(AlannaCommand.EXIT_CODE_OK, result.statusCode, result.stderr + result.stdout)
+        val root = Json.parseToJsonElement(result.stdout.trim()).jsonObject
+        assertNotNull(root["design"])
+        assertTrue(result.stdout.contains("LoginCard"))
+    }
+
+    private fun samplePenpotColumnJson(gapDp: Int): String = """
+        {
+          "id": "page-1",
+          "name": "Auth",
+          "objects": {
+            "board-root": {
+              "id": "board-root",
+              "name": "LoginCard",
+              "type": "frame",
+              "parentId": "00000000-0000-0000-0000-000000000000",
+              "selrect": { "x": 0, "y": 0, "width": 320, "height": 120 },
+              "layout": "flex",
+              "layoutFlexDir": "column",
+              "layoutPadding": { "p1": 16, "p2": 16, "p3": 16, "p4": 16 },
+              "layoutGap": { "rowGap": $gapDp, "columnGap": 0 },
+              "layoutItemHSizing": "auto",
+              "layoutItemVSizing": "auto",
+              "fills": [{ "fillColor": "#7e1e80", "fillOpacity": 1 }],
+              "strokes": [],
+              "shapes": ["subtitle", "title"]
+            },
+            "title": {
+              "id": "title",
+              "name": "Welcome",
+              "type": "text",
+              "parentId": "board-root",
+              "selrect": { "x": 16, "y": 16, "width": 120, "height": 24 },
+              "layoutItemHSizing": "auto",
+              "layoutItemVSizing": "auto",
+              "content": {
+                "type": "root",
+                "children": [{
+                  "type": "paragraph-set",
+                  "children": [{
+                    "type": "paragraph",
+                    "textAlign": "left",
+                    "children": [{
+                      "text": "Welcome",
+                      "fontSize": "20",
+                      "fontWeight": "400",
+                      "fills": [{ "fillColor": "#ffffff", "fillOpacity": 1 }]
+                    }]
+                  }]
+                }]
+              }
+            },
+            "subtitle": {
+              "id": "subtitle",
+              "name": "Sign in",
+              "type": "text",
+              "parentId": "board-root",
+              "selrect": { "x": 16, "y": 48, "width": 120, "height": 18 },
+              "layoutItemHSizing": "auto",
+              "layoutItemVSizing": "auto",
+              "content": {
+                "type": "root",
+                "children": [{
+                  "type": "paragraph-set",
+                  "children": [{
+                    "type": "paragraph",
+                    "textAlign": "left",
+                    "children": [{
+                      "text": "Sign in",
+                      "fontSize": "14",
+                      "fontWeight": "400",
+                      "fills": [{ "fillColor": "#e2dce6", "fillOpacity": 1 }]
+                    }]
+                  }]
+                }]
+              }
+            }
+          }
+        }
+    """.trimIndent()
+}

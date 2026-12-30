@@ -3,6 +3,7 @@ package alanna.cli
 import alanna.design.DesignProviderId
 import alanna.design.DesignTarget
 import alanna.figma.target.FigmaTargetParser
+import alanna.penpot.target.PenpotTargetParser
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import java.io.IOException
@@ -31,9 +32,7 @@ object DesignTargetResolver {
         val provider = explicitProvider ?: detectProviderFromUrl(url) ?: DesignProviderId.FIGMA
         return when (provider) {
             DesignProviderId.FIGMA -> FigmaTargetParser.parseUrl(url)
-            DesignProviderId.PENPOT -> throw IllegalArgumentException(
-                "Penpot URL detected, but Penpot design extraction is not enabled yet."
-            )
+            DesignProviderId.PENPOT -> PenpotTargetParser.parseUrl(url)
         }
     }
 
@@ -56,9 +55,7 @@ object DesignTargetResolver {
         val provider = explicitProvider ?: detectProvider(trimmed) ?: DesignProviderId.FIGMA
         return when (provider) {
             DesignProviderId.FIGMA -> FigmaTargetParser.parse(trimmed, nodeId)
-            DesignProviderId.PENPOT -> throw IllegalArgumentException(
-                "Penpot design detected for '$trimmed', but Penpot design extraction is not enabled yet."
-            )
+            DesignProviderId.PENPOT -> PenpotTargetParser.parse(trimmed, boardId = nodeId)
         }
     }
 

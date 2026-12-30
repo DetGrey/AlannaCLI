@@ -2,6 +2,7 @@ package alanna.figma.transform
 
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
+import alanna.design.DesignValues
 import alanna.figma.model.FigmaBoundingBox
 import alanna.figma.model.FigmaPaint
 import alanna.figma.model.FigmaPaintType
@@ -13,32 +14,16 @@ import alanna.figma.model.FigmaPaintType
  * @param label What the number is, used in the reason, e.g. `padding` in "Figma padding is missing".
  * @return The number as [IrValue.Known], or [IrValue.Unknown] with the reason it cannot be used.
  */
-internal fun mapNonNegative(value: Float?, label: String): IrValue<Float> = when {
-    value == null -> IrValue.Unknown("Figma $label is missing")
-    !value.isFinite() -> IrValue.Unknown("Figma $label is non-finite ($value)")
-    value < 0f -> IrValue.Unknown("Figma $label is negative ($value)")
-    else -> IrValue.Known(value)
-}
-
-/**
- * Returns [value] when it is a finite number that is not negative, or `null` otherwise. Use
- * [mapNonNegative] when the reason matters.
- */
-internal fun nonNegativeOrNull(value: Float?): Float? =
-    if (value != null && value.isFinite() && value >= 0f) value else null
+internal fun mapNonNegative(value: Float?, label: String): IrValue<Float> =
+    DesignValues.mapNonNegative(value, label, "Figma")
 
 /**
  * Returns the edges of a layer's box when all its numbers can be used.
  *
  * @return The edges, or `null` when a coordinate is missing or not finite, or a size is negative.
  */
-internal fun FigmaBoundingBox.validBounds(): DesignBounds? {
-    val top = y ?: return null
-    val validWidth = nonNegativeOrNull(width) ?: return null
-    val validHeight = nonNegativeOrNull(height) ?: return null
-    if (!x.isFinite() || !top.isFinite()) return null
-    return DesignBounds(left = x, top = top, right = x + validWidth, bottom = top + validHeight)
-}
+internal fun FigmaBoundingBox.validBounds(): DesignBounds? =
+    DesignValues.validBounds(x = x, y = y, width = width, height = height)
 
 /** Returns `true` when [inner] stays inside these bounds, or crosses an edge by at most [tolerancePx]. */
 internal fun DesignBounds.holdsWithin(inner: DesignBounds, tolerancePx: Float): Boolean =

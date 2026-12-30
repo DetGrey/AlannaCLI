@@ -10,6 +10,7 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.map
+import alanna.design.DesignValues
 import alanna.figma.model.FigmaCounterAxisAlign
 import alanna.figma.model.FigmaLayoutAlign
 import alanna.figma.model.FigmaLayoutMode
@@ -144,7 +145,7 @@ object FigmaConstraintNormalizer {
             return IrValue.Absent
         }
 
-        val growth = nonNegativeOrNull(layoutGrow)
+        val growth = DesignValues.nonNegativeOrNull(layoutGrow)
         val isHorizontalParent = parentLayoutMode == FigmaLayoutMode.HORIZONTAL
         val isVerticalParent = parentLayoutMode == FigmaLayoutMode.VERTICAL
 
@@ -191,7 +192,7 @@ object FigmaConstraintNormalizer {
         val isPrimaryAxis = parentLayoutMode == axisLayoutMode
         val isCounterAxis = parentLayoutMode == oppositeLayoutMode
 
-        val growth = nonNegativeOrNull(layoutGrow)
+        val growth = DesignValues.nonNegativeOrNull(layoutGrow)
         // Bounds provide a measurement only after the rule has established fixed sizing.
         val fixedMeasure = mapNonNegative(dimensionDp, "fixed dimension").map { DimensionValue.Literal(it) }
         val rule = when (explicitSizing) {

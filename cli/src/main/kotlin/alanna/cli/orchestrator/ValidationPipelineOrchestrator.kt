@@ -79,7 +79,8 @@ open class ValidationPipelineOrchestrator(
     private val diffEngine: ConformanceDiffEngine = createDefaultDiffEngine(),
     private val nanoTimeProvider: () -> Long = System::nanoTime,
     private val designAdapters: Map<DesignProviderId, DesignSourceAdapter> = mapOf(
-        DesignProviderId.FIGMA to FigmaDesignAdapter(figmaIngestionService, figmaTransformer)
+        DesignProviderId.FIGMA to FigmaDesignAdapter(figmaIngestionService, figmaTransformer),
+        DesignProviderId.PENPOT to PenpotDesignAdapter()
     )
 ) : PipelineOrchestrator {
 

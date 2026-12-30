@@ -2,6 +2,7 @@ package alanna.cli
 
 import alanna.design.DesignProviderId
 import alanna.figma.target.FigmaTarget
+import alanna.penpot.target.PenpotTarget
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
@@ -74,17 +75,18 @@ class DesignTargetResolverTest {
     }
 
     /**
-     * Verifies that a local Penpot JSON file is detected and reports a clear Phase 0 message.
+     * Verifies that a local Penpot JSON file resolves to PenpotTarget.LocalFile automatically.
      */
     @Test
-    fun `parse detects local Penpot JSON file and reports not yet enabled`(@TempDir tempDir: Path) {
+    fun `parse resolves local Penpot JSON file automatically`(@TempDir tempDir: Path) {
         val file = tempDir.resolve("login.json")
         Files.writeString(file, """{"id":"page-1","name":"Login","objects":{}}""")
 
-        val ex = assertFailsWith<IllegalArgumentException> {
-            DesignTargetResolver.parse(file.toString())
-        }
-        assertTrue(ex.message.orEmpty().contains("Penpot"))
+        val target = DesignTargetResolver.parse(file.toString())
+
+        val local = assertIs<PenpotTarget.LocalFile>(target)
+        assertEquals(DesignProviderId.PENPOT, local.provider)
+        assertEquals(file, local.localPath)
     }
 
     /**

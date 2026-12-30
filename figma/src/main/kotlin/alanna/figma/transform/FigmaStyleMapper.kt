@@ -14,6 +14,7 @@ import alanna.core.ir.TextAlign
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.map
+import alanna.design.DesignValues
 import alanna.figma.model.FigmaAutoLayoutNode
 import alanna.figma.model.FigmaFrameNode
 import alanna.figma.model.FigmaInstanceNode
@@ -52,20 +53,8 @@ internal object FigmaStyleMapper {
     internal fun extractLeafTintAndStyle(
         kind: LeafKind,
         style: StyleProperties
-    ): Pair<IrValue<ColorValue>, StyleProperties> {
-        if (kind != LeafKind.ICON) {
-            return IrValue.Absent to style
-        }
-        val tint: IrValue<ColorValue> = when (val bg = style.background) {
-            is IrValue.Known -> when (val paint = bg.value) {
-                is BackgroundStyle.Solid -> IrValue.Known(paint.color)
-                is BackgroundStyle.Gradient -> IrValue.Unknown("Figma icon fill is not a readable solid color")
-            }
-            is IrValue.Unknown -> bg
-            IrValue.Absent -> IrValue.Absent
-        }
-        return tint to style.copy(background = IrValue.Absent)
-    }
+    ): Pair<IrValue<ColorValue>, StyleProperties> =
+        DesignValues.extractLeafTintAndStyle(kind, style, "Figma")
 
     /**
      * Extracts visual styling for a collapsed vector subtree, prioritizing direct styles on [node]

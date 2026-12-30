@@ -325,7 +325,7 @@ private class GroupingFolder(
     private fun baseGapsOf(container: ContainerNode): List<Float?>? {
         val gapCount = (container.children.size - 1).coerceAtLeast(0)
         if (gapCount == 0) return emptyList()
-        if (container.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN) {
+        if (container.alignment.primary.knownValue()?.isDistributed == true) {
             return List(gapCount) { null }
         }
         return container.spacing.knownValue()?.fixedGaps(gapCount)
@@ -501,7 +501,7 @@ private fun isPlainTrailingGroup(
 private fun splitTrailingGaps(parent: ContainerNode, group: ContainerNode): IrValue<Spacing>? {
     val innerGap = group.spacing.knownValue()?.gapDp(0)?.knownValue() ?: return null
     val existing = parent.spacing.knownValue()
-    val flexible = parent.alignment.primary.knownValue() == PrimaryAlignment.SPACE_BETWEEN
+    val flexible = parent.alignment.primary.knownValue()?.isDistributed == true
     if (existing == null && !flexible) return null
     val gaps = List(parent.children.size - 1) { existing?.gapDp(it)?.knownValue() }
     return IrValue.Known(Spacing.Variable(gaps + innerGap))
