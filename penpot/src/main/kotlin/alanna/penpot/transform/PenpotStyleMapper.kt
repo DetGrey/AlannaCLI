@@ -32,6 +32,8 @@ object PenpotStyleMapper {
 
     private const val GRADIENT_AXIS_TOLERANCE: Float = 0.05f
     private const val DEFAULT_FONT_WEIGHT: Int = 400
+    private const val TOKEN_KEY_FILL: String = "fill"
+    private const val TOKEN_KEY_STROKE_COLOR: String = "strokeColor"
 
     private val TEXT_JSON = Json {
         ignoreUnknownKeys = true
@@ -55,9 +57,9 @@ object PenpotStyleMapper {
      * Extracts visual [StyleProperties] (background, corner radius, border, elevation, clipping) for [shape].
      */
     fun extractStyle(shape: PenpotShape): StyleProperties = StyleProperties(
-        background = mapBackground(shape.fills, shape.opacity),
+        background = mapBackground(shape.fills, shape.opacity, fillTokenName = shape.appliedTokens[TOKEN_KEY_FILL]),
         cornerRadius = mapCornerRadius(shape),
-        border = mapBorder(shape.strokes),
+        border = mapBorder(shape.strokes, strokeColorTokenName = shape.appliedTokens[TOKEN_KEY_STROKE_COLOR]),
         elevationDp = mapElevation(shape),
         clipsContent = shape.showContent == false
     )
@@ -97,15 +99,21 @@ object PenpotStyleMapper {
             fontWeight = mapFontWeight(rawWeight),
             fontFamily = mapFontFamily(rawFamily),
             lineHeightSp = mapLineHeight(parsedFontSize, rawLineHeight),
-            color = mapFillColor(fills, shape.opacity),
+            color = mapFillColor(fills, shape.opacity, fillTokenName = shape.appliedTokens[TOKEN_KEY_FILL]),
             textAlign = mapTextAlign(rawAlign)
         )
     }
 
     /**
      * Maps Penpot fills to a canonical [BackgroundStyle], ignoring image fills (handled as `LeafKind.IMAGE`).
+     *
+     * When [fillTokenName] is non-blank, solid fills emit [ColorValue.TokenRef] carrying the resolved hex.
      */
-    fun mapBackground(fills: List<PenpotFill>, layerOpacity: Float = 1f): IrValue<BackgroundStyle> {
+    fun mapBackground(
+        fills: List<PenpotFill>,
+        layerOpacity: Float = 1f,
+        fillTokenName: String? = null
+    ): IrValue<BackgroundStyle> {
         val visible = fills.filter { fill ->
             val op = fill.fillOpacity ?: 1f
             op > 0f && fill.fillImage == null && (fill.fillColor != null || fill.fillColorGradient != null)
@@ -117,18 +125,33 @@ object PenpotStyleMapper {
         }
         val hex = formatColorHex(topFill.fillColor, (topFill.fillOpacity ?: 1f) * layerOpacity)
             ?: return IrValue.Unknown("Penpot fill color is invalid")
-        return IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal(hex)))
+        return IrValue.Known(BackgroundStyle.Solid(buildColorValue(hex, fillTokenName)))
     }
 
     /**
      * Maps the first visible solid fill color into a [ColorValue], applying fill and layer opacity.
+     *
+     * When [fillTokenName] is non-blank, emits [ColorValue.TokenRef] carrying the resolved hex.
      */
-    fun mapFillColor(fills: List<PenpotFill>, layerOpacity: Float = 1f): IrValue<ColorValue> {
+    fun mapFillColor(
+        fills: List<PenpotFill>,
+        layerOpacity: Float = 1f,
+        fillTokenName: String? = null
+    ): IrValue<ColorValue> {
         val fill = fills.lastOrNull { it.fillColor != null && (it.fillOpacity ?: 1f) > 0f }
             ?: return IrValue.Absent
         val hex = formatColorHex(fill.fillColor, (fill.fillOpacity ?: 1f) * layerOpacity)
             ?: return IrValue.Unknown("Penpot fill color is invalid")
-        return IrValue.Known(ColorValue.Literal(hex))
+        return IrValue.Known(buildColorValue(hex, fillTokenName))
+    }
+
+    private fun buildColorValue(hex: String, tokenName: String?): ColorValue {
+        val trimmed = tokenName?.trim()
+        return if (!trimmed.isNullOrEmpty()) {
+            ColorValue.TokenRef(name = trimmed, resolvedHex = IrValue.Known(hex))
+        } else {
+            ColorValue.Literal(hex)
+        }
     }
 
     /**
@@ -195,10 +218,11 @@ object PenpotStyleMapper {
         )
     }
 
-    private fun mapBorder(strokes: List<PenpotStroke>): IrValue<BorderStroke> {
+    private fun mapBorder(strokes: List<PenpotStroke>, strokeColorTokenName: String? = null): IrValue<BorderStroke> {
         val stroke = strokes.firstOrNull { it.isVisibleStroke() } ?: return IrValue.Absent
         val colorHex = formatColorHex(stroke.strokeColor, stroke.strokeOpacity ?: 1f)
             ?: return IrValue.Unknown("Penpot stroke color is invalid")
+        val colorValue = buildColorValue(colorHex, strokeColorTokenName)
         val sideWidths = mapOf(
             PaddingEdge.TOP to nonNegativeOrNull(stroke.strokeWidthTop),
             PaddingEdge.END to nonNegativeOrNull(stroke.strokeWidthRight),
@@ -211,7 +235,7 @@ object PenpotStyleMapper {
             return IrValue.Known(
                 BorderStroke(
                     widthDp = IrValue.Known(width),
-                    color = IrValue.Known(ColorValue.Literal(colorHex)),
+                    color = IrValue.Known(colorValue),
                     edges = activeEdges.keys
                 )
             )
@@ -219,7 +243,7 @@ object PenpotStyleMapper {
         val uniformWidth = nonNegativeOrNull(stroke.strokeWidth)
             ?: activeEdges.values.filterNotNull().firstOrNull()
             ?: return IrValue.Unknown("Penpot stroke width is missing")
-        return IrValue.Known(BorderStroke(uniformWidth, ColorValue.Literal(colorHex)))
+        return IrValue.Known(BorderStroke(uniformWidth, colorValue))
     }
 
     private fun mapElevation(shape: PenpotShape): IrValue<Float> {

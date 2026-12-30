@@ -22,6 +22,9 @@ import alanna.penpot.model.PenpotShape
  */
 object PenpotConstraintNormalizer {
 
+    private const val TOKEN_KEY_WIDTH: String = "width"
+    private const val TOKEN_KEY_HEIGHT: String = "height"
+
     /**
      * Resolves canonical [SizingConstraints] for [shape] inside a parent with [parentFlexDir].
      *
@@ -34,8 +37,8 @@ object PenpotConstraintNormalizer {
         parentFlexDir: PenpotFlexDir? = null
     ): SizingConstraints {
         val bounds = shape.validBounds()
-        val horizontal = resolveAxisRule(shape.itemHSizing, bounds?.width)
-        val vertical = resolveAxisRule(shape.itemVSizing, bounds?.height)
+        val horizontal = resolveAxisRule(shape.itemHSizing, bounds?.width, shape.appliedTokens[TOKEN_KEY_WIDTH])
+        val vertical = resolveAxisRule(shape.itemVSizing, bounds?.height, shape.appliedTokens[TOKEN_KEY_HEIGHT])
         val weight = resolveLayoutWeight(shape.itemHSizing, shape.itemVSizing, parentFlexDir)
         return SizingConstraints(
             horizontal = horizontal,
@@ -88,8 +91,14 @@ object PenpotConstraintNormalizer {
         )
     }
 
-    private fun resolveAxisRule(sizing: PenpotItemSizing?, dimensionDp: Float?): IrValue<SizingRule> {
-        val fixedMeasure = mapNonNegative(dimensionDp, "fixed dimension").map { DimensionValue.Literal(it) }
+    private fun resolveAxisRule(
+        sizing: PenpotItemSizing?,
+        dimensionDp: Float?,
+        dimensionTokenName: String? = null
+    ): IrValue<SizingRule> {
+        val fixedMeasure = mapNonNegative(dimensionDp, "fixed dimension").map { dp ->
+            buildDimensionValue(dp, dimensionTokenName)
+        }
         val rule = when (sizing) {
             PenpotItemSizing.FILL -> SizingRule.FILL()
             PenpotItemSizing.AUTO -> SizingRule.HUG
@@ -99,6 +108,15 @@ object PenpotConstraintNormalizer {
             PenpotItemSizing.UNKNOWN -> null
         }
         return rule.knownOrUnknown("Penpot sizing rule could not be established")
+    }
+
+    private fun buildDimensionValue(dp: Float, tokenName: String?): DimensionValue {
+        val trimmed = tokenName?.trim()
+        return if (!trimmed.isNullOrEmpty()) {
+            DimensionValue.TokenRef(name = trimmed, resolvedDp = IrValue.Known(dp))
+        } else {
+            DimensionValue.Literal(dp)
+        }
     }
 
     private fun resolveLayoutWeight(

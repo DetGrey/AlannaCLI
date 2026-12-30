@@ -4,8 +4,10 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingRule
@@ -295,5 +297,194 @@ class PenpotIrTransformerTest {
         val rect = assertNotNull(bounds["root"])
         assertEquals(10f, rect.left)
         assertEquals(100f, rect.bottom)
+    }
+
+    /**
+     * Verifies that Penpot appliedTokens for fill and strokeColor map to ColorValue.TokenRef
+     * across container backgrounds, borders, text nodes, and icon leaf tints.
+     */
+    @Test
+    fun `maps appliedTokens fill and strokeColor into ColorValue TokenRef`() {
+        val json = """
+            {
+              "objects": {
+                "root": {
+                  "id": "root",
+                  "name": "TokenCard",
+                  "type": "frame",
+                  "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
+                  "layout": "flex",
+                  "layoutFlexDir": "row",
+                  "fills": [{ "fillColor": "#5c8d89", "fillOpacity": 1 }],
+                  "strokes": [{ "strokeColor": "#1f2937", "strokeOpacity": 1, "strokeStyle": "solid", "strokeWidth": 1 }],
+                  "appliedTokens": { "fill": "color.primary", "strokeColor": "color.outline" },
+                  "shapes": ["icon", "label"]
+                },
+                "label": {
+                  "id": "label",
+                  "name": "Title",
+                  "type": "text",
+                  "parentId": "root",
+                  "appliedTokens": { "fill": "color.onPrimary" },
+                  "content": {
+                    "type": "root",
+                    "children": [{
+                      "type": "paragraph-set",
+                      "children": [{
+                        "type": "paragraph",
+                        "textAlign": "left",
+                        "children": [{
+                          "text": "Save",
+                          "fontSize": "14",
+                          "fills": [{ "fillColor": "#ffffff", "fillOpacity": 1 }]
+                        }]
+                      }]
+                    }]
+                  }
+                },
+                "icon": {
+                  "id": "icon",
+                  "name": "Check",
+                  "type": "path",
+                  "parentId": "root",
+                  "selrect": { "x": 0, "y": 0, "width": 24, "height": 24 },
+                  "fills": [{ "fillColor": "#ffffff", "fillOpacity": 1 }],
+                  "appliedTokens": { "fill": "color.onPrimary" }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val root = assertIs<ContainerNode>(PenpotIrTransformer.transform(PenpotJsonParser.extractDocument(json)))
+
+        val bg = assertIs<BackgroundStyle.Solid>(root.style.background.knownValue())
+        assertEquals(ColorValue.TokenRef("color.primary", IrValue.Known("#FF5C8D89")), bg.color)
+        val border = assertNotNull(root.style.border.knownValue())
+        assertEquals(ColorValue.TokenRef("color.outline", IrValue.Known("#FF1F2937")), border.color.knownValue())
+        val text = assertIs<TextNode>(root.children[0])
+        assertEquals(ColorValue.TokenRef("color.onPrimary", IrValue.Known("#FFFFFFFF")), text.color.knownValue())
+        val icon = assertIs<LeafNode>(root.children[1])
+        assertEquals(ColorValue.TokenRef("color.onPrimary", IrValue.Known("#FFFFFFFF")), icon.tint.knownValue())
+    }
+
+    /**
+     * Verifies that Penpot appliedTokens for rowGap, width, and height map to Spacing.Token
+     * and DimensionValue.TokenRef carrying their resolved dp values.
+     */
+    @Test
+    fun `maps appliedTokens rowGap width and height into DimensionValue TokenRef`() {
+        val json = """
+            {
+              "objects": {
+                "root": {
+                  "id": "root",
+                  "name": "Box",
+                  "type": "frame",
+                  "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
+                  "selrect": { "x": 0, "y": 0, "width": 120, "height": 48 },
+                  "layout": "flex",
+                  "layoutFlexDir": "column",
+                  "layoutGap": { "rowGap": 12, "columnGap": 0 },
+                  "layoutItemHSizing": "fix",
+                  "layoutItemVSizing": "fix",
+                  "appliedTokens": {
+                    "rowGap": "spacing.medium",
+                    "width": "size.buttonWidth",
+                    "height": "size.buttonHeight"
+                  },
+                  "shapes": []
+                }
+              }
+            }
+        """.trimIndent()
+
+        val root = assertIs<ContainerNode>(PenpotIrTransformer.transform(PenpotJsonParser.extractDocument(json)))
+
+        assertEquals(
+            Spacing.Token(DimensionValue.TokenRef("spacing.medium", IrValue.Known(12f))),
+            root.spacing.knownValue()
+        )
+        val hFixed = assertIs<SizingRule.FIXED>(root.constraints.horizontal.knownValue())
+        assertEquals(DimensionValue.TokenRef("size.buttonWidth", IrValue.Known(120f)), hFixed.measure.knownValue())
+        val vFixed = assertIs<SizingRule.FIXED>(root.constraints.vertical.knownValue())
+        assertEquals(DimensionValue.TokenRef("size.buttonHeight", IrValue.Known(48f)), vFixed.measure.knownValue())
+    }
+
+    /**
+     * Verifies that Flex child layoutItemMargin still folds when the container gap is a Spacing.Token.
+     */
+    @Test
+    fun `folds child layoutItemMargin when container gap uses a Spacing Token`() {
+        val json = """
+            {
+              "objects": {
+                "root": {
+                  "id": "root",
+                  "name": "Column",
+                  "type": "frame",
+                  "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
+                  "layout": "flex",
+                  "layoutFlexDir": "column",
+                  "layoutGap": { "rowGap": 8, "columnGap": 0 },
+                  "appliedTokens": { "rowGap": "spacing.small" },
+                  "shapes": ["c2", "c1"]
+                },
+                "c1": {
+                  "id": "c1",
+                  "name": "First",
+                  "type": "rect",
+                  "parentId": "root",
+                  "selrect": { "x": 0, "y": 0, "width": 50, "height": 20 },
+                  "layoutItemMargin": { "m1": 0, "m2": 0, "m3": 4, "m4": 0 }
+                },
+                "c2": {
+                  "id": "c2",
+                  "name": "Second",
+                  "type": "rect",
+                  "parentId": "root",
+                  "selrect": { "x": 0, "y": 32, "width": 50, "height": 20 }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val root = assertIs<ContainerNode>(PenpotIrTransformer.transform(PenpotJsonParser.extractDocument(json)))
+
+        assertEquals(Spacing.Uniform(12f), root.spacing.knownValue())
+    }
+
+    /**
+     * Verifies that blank appliedTokens entries are ignored and fall back to Literal values.
+     */
+    @Test
+    fun `falls back to Literal values when appliedTokens entries are blank`() {
+        val json = """
+            {
+              "objects": {
+                "root": {
+                  "id": "root",
+                  "name": "Plain",
+                  "type": "frame",
+                  "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
+                  "selrect": { "x": 0, "y": 0, "width": 100, "height": 40 },
+                  "layout": "flex",
+                  "layoutFlexDir": "column",
+                  "layoutGap": { "rowGap": 8, "columnGap": 0 },
+                  "layoutItemHSizing": "fix",
+                  "fills": [{ "fillColor": "#112233", "fillOpacity": 1 }],
+                  "appliedTokens": { "fill": "   ", "rowGap": "", "width": " " },
+                  "shapes": []
+                }
+              }
+            }
+        """.trimIndent()
+
+        val root = assertIs<ContainerNode>(PenpotIrTransformer.transform(PenpotJsonParser.extractDocument(json)))
+
+        val bg = assertIs<BackgroundStyle.Solid>(root.style.background.knownValue())
+        assertEquals(ColorValue.Literal("#FF112233"), bg.color)
+        assertEquals(Spacing.Uniform(8f), root.spacing.knownValue())
+        val hFixed = assertIs<SizingRule.FIXED>(root.constraints.horizontal.knownValue())
+        assertEquals(DimensionValue.Literal(100f), hFixed.measure.knownValue())
     }
 }

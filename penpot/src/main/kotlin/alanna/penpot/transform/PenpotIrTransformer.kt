@@ -35,6 +35,8 @@ object PenpotIrTransformer {
 
     private const val MAX_DIVIDER_THICKNESS_DP: Float = 2f
     private const val MIN_DIVIDER_LENGTH_RATIO: Float = 8f
+    private const val TOKEN_KEY_ROW_GAP: String = "rowGap"
+    private const val TOKEN_KEY_COLUMN_GAP: String = "columnGap"
 
     /**
      * Transforms [root] into canonical IR and applies [roundSubpixels] with [granularity].
@@ -172,9 +174,17 @@ object PenpotIrTransformer {
             return IrValue.Absent
         }
         val gap = shape.layoutGap ?: return IrValue.Known(Spacing.Uniform(0f))
-        val rawGap = if (shape.flexDir?.isVertical == true) gap.rowGap else gap.columnGap
+        val isVertical = shape.flexDir?.isVertical == true
+        val rawGap = if (isVertical) gap.rowGap else gap.columnGap
         val resolved = nonNegativeOrNull(rawGap) ?: 0f
-        return IrValue.Known(Spacing.Uniform(resolved))
+        val gapTokenKey = if (isVertical) TOKEN_KEY_ROW_GAP else TOKEN_KEY_COLUMN_GAP
+        val gapToken = shape.appliedTokens[gapTokenKey]?.trim()
+        val spacing = if (!gapToken.isNullOrEmpty()) {
+            Spacing.Token(DimensionValue.TokenRef(name = gapToken, resolvedDp = IrValue.Known(resolved)))
+        } else {
+            Spacing.Uniform(resolved)
+        }
+        return IrValue.Known(spacing)
     }
 
     /**
@@ -229,7 +239,11 @@ object PenpotIrTransformer {
     ): IrValue<Spacing> {
         val gapCount = leadMargins.size - 1
         if (gapCount <= 0) return baseSpacing
-        val baseUniform = (baseSpacing.knownValue() as? Spacing.Uniform)?.valueDp ?: return baseSpacing
+        val baseUniform = when (val current = baseSpacing.knownValue()) {
+            is Spacing.Uniform -> current.valueDp
+            is Spacing.Token -> current.token.resolvedDp.knownValue() ?: return baseSpacing
+            else -> return baseSpacing
+        }
         val gaps = List(gapCount) { index -> baseUniform + trailMargins[index] + leadMargins[index + 1] }
         val first = gaps.first()
         val combined = if (gaps.all { it == first }) Spacing.Uniform(first) else Spacing.Variable(gaps)

@@ -187,6 +187,59 @@ class PenpotCliIntegrationTest {
         assertTrue(result.stdout.contains("Deleted 1 cached Penpot response"))
     }
 
+    /**
+     * Verifies that Penpot appliedTokens surface the token name alongside the resolved hex
+     * in color mismatch diagnostics while still matching resolved values cleanly.
+     */
+    @Test
+    fun `alanna check includes Penpot color token name in mismatch diagnostic`(@TempDir tempDir: Path) {
+        val screenFile = tempDir.resolve("TokenScreen.kt")
+        val penpotFile = tempDir.resolve("token_card.json")
+        Files.writeString(
+            screenFile,
+            """
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.layout.padding
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.unit.dp
+            import androidx.compose.ui.unit.sp
+
+            @Composable
+            fun TokenScreen() {
+                Column(
+                    modifier = Modifier.background(Color(0xFF000000)).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(text = "Welcome", fontSize = 20.sp, color = Color(0xFFFFFFFF))
+                    Text(text = "Sign in", fontSize = 14.sp, color = Color(0xFFE2DCE6))
+                }
+            }
+            """.trimIndent()
+        )
+        val jsonWithTokens = samplePenpotColumnJson(gapDp = 8).replace(
+            """"fills": [{ "fillColor": "#7e1e80", "fillOpacity": 1 }],""",
+            """"fills": [{ "fillColor": "#7e1e80", "fillOpacity": 1 }], "appliedTokens": { "fill": "color.primary" },"""
+        )
+        Files.writeString(penpotFile, jsonWithTokens)
+
+        val result = CheckCommand(baseDir = tempDir, ansiEnabled = false)
+            .test(listOf(screenFile.toString(), penpotFile.toString(), "--json"))
+
+        assertEquals(AlannaCommand.EXIT_CODE_VALIDATION_ERROR, result.statusCode, result.stderr + result.stdout)
+        val report = Json.parseToJsonElement(result.stdout.trim()).jsonObject
+        val bgError = report.getValue("diagnostics").jsonArray
+            .map { it.jsonObject }
+            .firstOrNull { it.getValue("rule").jsonPrimitive.content == "BACKGROUND_COLOR_MISMATCH" }
+        assertNotNull(bgError, result.stdout)
+        assertEquals("color.primary (#FF7E1E80)", bgError.getValue("expected").jsonPrimitive.content)
+        assertEquals("#FF000000", bgError.getValue("actual").jsonPrimitive.content)
+    }
+
     private fun samplePenpotColumnJson(gapDp: Int): String = """
         {
           "id": "page-1",
