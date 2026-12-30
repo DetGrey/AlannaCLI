@@ -172,8 +172,8 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
                 PipelinePhase.COMPOSE_THEME,
                 PipelinePhase.COMPOSE_IR,
                 PipelinePhase.COMPOSE_PASSES,
-                PipelinePhase.FIGMA_INGESTION,
-                PipelinePhase.FIGMA_IR,
+                PipelinePhase.DESIGN_INGESTION,
+                PipelinePhase.DESIGN_IR,
                 PipelinePhase.DIFFING
             ),
             profile.phases.map { it.phase }
@@ -671,7 +671,7 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
         val figmaTarget = FigmaTarget.LocalFile(figmaJsonFile, nodeId = "1:2")
         val request = DumpIrRequest(
             dumpTarget = dumpTarget,
-            sourcePath = if (dumpTarget == DumpTarget.FIGMA) null else composeFile,
+            sourcePath = if (dumpTarget == DumpTarget.DESIGN) null else composeFile,
             target = if (dumpTarget == DumpTarget.COMPOSE) null else figmaTarget
         )
 
@@ -687,7 +687,7 @@ class ValidationPipelineOrchestratorTest(private val psi: PsiTestEnvironment) {
                 assertNotNull(success.composeIr)
                 assertNull(success.figmaIr)
             }
-            DumpTarget.FIGMA -> {
+            DumpTarget.DESIGN -> {
                 assertNull(success.composeIr)
                 assertNotNull(success.figmaIr)
             }

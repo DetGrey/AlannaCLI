@@ -48,6 +48,7 @@ sourceSets {
 
 dependencies {
     implementation(project(":core-ir"))
+    implementation(project(":design-common"))
     implementation(project(":compose"))
     implementation(project(":figma"))
     implementation(project(":diff"))

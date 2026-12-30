@@ -21,7 +21,7 @@ object ProfileTableFormatter {
     private const val COL_SHARE: String = "Share"
 
     private const val LABEL_TOTAL_LOCAL: String = "Total (local)"
-    private const val LABEL_EXTERNAL_NETWORK: String = "External Figma API network"
+    private const val LABEL_EXTERNAL_NETWORK: String = "External design API network"
     private const val LABEL_TOTAL_WALL_CLOCK: String = "Total (wall-clock)"
 
     /**

@@ -162,15 +162,15 @@ class JsonAgentReporterTest {
         assertNull(entry["col"])
         assertNull(entry["expected"])
         assertNull(entry["message"])
-        assertNull(entry["figmaId"])
-        assertNull(entry["figmaName"])
+        assertNull(entry["designId"])
+        assertNull(entry["designName"])
     }
 
     /**
-     * Verifies that file paths are relativized against baseDir with forward slashes and Figma metadata is trimmed.
+     * Verifies that file paths are relativized against baseDir with forward slashes and design metadata is trimmed.
      */
     @Test
-    fun `normalizes source paths relative to baseDir and preserves Figma metadata`() {
+    fun `normalizes source paths relative to baseDir and preserves design metadata`() {
         val windowsStyleRelative = "app\\src\\ui\\HomeScreen.kt"
         val diagnostic = LayoutDiagnostic(
             ruleId = "TOPOLOGY_DIRECTION_MISMATCH",
@@ -191,8 +191,8 @@ class JsonAgentReporterTest {
         assertEquals("app/src/ui/HomeScreen.kt", entry.getValue("file").jsonPrimitive.content)
         assertEquals("42", entry.getValue("line").jsonPrimitive.content)
         assertEquals("13", entry.getValue("col").jsonPrimitive.content)
-        assertEquals("2:10", entry.getValue("figmaId").jsonPrimitive.content)
-        assertEquals("ActionRow", entry.getValue("figmaName").jsonPrimitive.content)
+        assertEquals("2:10", entry.getValue("designId").jsonPrimitive.content)
+        assertEquals("ActionRow", entry.getValue("designName").jsonPrimitive.content)
     }
 
     /**
@@ -274,11 +274,22 @@ class JsonAgentReporterTest {
                 "file" to "Screen.kt",
                 "line" to "4",
                 "col" to "2",
-                "figmaId" to "1:23",
-                "figmaName" to "Title"
+                "designId" to "1:23",
+                "designName" to "Title"
             ),
             entry.mapValues { it.value.jsonPrimitive.content }
         )
+    }
+
+    /**
+     * Verifies that the optional top-level provider field is emitted when set on DiffReport.
+     */
+    @Test
+    fun `includes optional top-level provider field when supplied`() {
+        val output = reporter.format(DiffReport(emptyList(), provider = "penpot"))
+
+        val root = Json.parseToJsonElement(output).jsonObject
+        assertEquals("penpot", root.getValue("provider").jsonPrimitive.content)
     }
 
     /**

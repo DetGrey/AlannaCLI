@@ -6,6 +6,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.dump.toCompilerPrefix
 import alanna.core.ir.transform.PreDiffWarning
+import alanna.design.DesignProviderId
 import alanna.diff.shared.LayoutDiagnostic
 import alanna.diff.shared.Material3Info
 import alanna.diff.shared.NotComparedValue
@@ -39,7 +40,8 @@ sealed interface ValidationResult {
         val profile: PipelineProfile? = null,
         val watchedSourceFiles: Set<Path> = emptySet(),
         val notCompared: List<NotComparedValue> = emptyList(),
-        val material3: Material3Selection? = null
+        val material3: Material3Selection? = null,
+        val provider: DesignProviderId = DesignProviderId.FIGMA
     ) : ValidationResult
 }
 
@@ -73,7 +75,8 @@ sealed interface DumpIrResult {
         val composeIr: LayoutNode? = null,
         val figmaIr: LayoutNode? = null,
         val warnings: List<PreDiffWarning> = emptyList(),
-        val profile: PipelineProfile? = null
+        val profile: PipelineProfile? = null,
+        val provider: DesignProviderId? = null
     ) : DumpIrResult
 }
 

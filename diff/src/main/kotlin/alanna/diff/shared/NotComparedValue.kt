@@ -73,11 +73,13 @@ class NotComparedCollector {
  * @property diagnostics Ordered findings, in the order they were found.
  * @property notCompared Values of matched pairs that were not compared.
  * @property material3 The Material 3 version of the run, or `null` when it is not reported.
+ * @property provider Optional lowercase design provider identifier (for example `"figma"` or `"penpot"`).
  */
 data class DiffReport(
     val diagnostics: List<LayoutDiagnostic>,
     val notCompared: List<NotComparedValue> = emptyList(),
-    val material3: Material3Info? = null
+    val material3: Material3Info? = null,
+    val provider: String? = null
 )
 
 /**

@@ -1,5 +1,7 @@
 package alanna.figma.api
 
+import alanna.design.DesignIngestionMetrics
+import alanna.design.DesignIngestionSource
 import alanna.figma.cache.DiskFigmaCache
 import alanna.figma.cache.FigmaCache
 import alanna.figma.cache.InMemoryFigmaCache
@@ -14,34 +16,14 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 
 /**
- * Origin of a Figma design document retrieved by [FigmaIngestionService] (FR-18, NFR-01, NFR-02).
- *
- * @property displayLabel Human-readable label shown in pipeline profiling tables.
+ * Backward-compatible alias for [DesignIngestionSource] used by Figma ingestion callers.
  */
-enum class FigmaIngestionSource(val displayLabel: String) {
-    /** Returned from local disk or ephemeral in-memory cache without network I/O. */
-    CACHE_HIT("cache hit"),
-
-    /** Loaded directly from a local JSON file target. */
-    LOCAL_FILE("local file"),
-
-    /** Fetched live over HTTPS from the Figma REST API, parsed, and cached locally. */
-    REMOTE_API("remote API, local")
-}
+typealias FigmaIngestionSource = DesignIngestionSource
 
 /**
- * Split timing metrics for a Figma ingestion operation separating local CPU/disk work
- * from external network transport time (FR-18, NFR-01, NFR-02).
- *
- * @property source Origin of the ingested payload.
- * @property localDurationNanos Local CPU/I/O duration in nanoseconds (cache lookup/store, local file read, JSON parse).
- * @property networkDurationNanos External HTTPS request duration in nanoseconds (`0` for cache hits and local files).
+ * Backward-compatible alias for [DesignIngestionMetrics] used by Figma ingestion callers.
  */
-data class FigmaIngestionMetrics(
-    val source: FigmaIngestionSource,
-    val localDurationNanos: Long,
-    val networkDurationNanos: Long = 0L
-)
+typealias FigmaIngestionMetrics = DesignIngestionMetrics
 
 /**
  * Combined result pairing a parsed [FigmaNode] AST root with its [FigmaIngestionMetrics].

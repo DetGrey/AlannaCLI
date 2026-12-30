@@ -1,7 +1,7 @@
 package alanna.cli.profiler
 
-import alanna.figma.api.FigmaIngestionMetrics
-import alanna.figma.api.FigmaIngestionSource
+import alanna.design.DesignIngestionMetrics
+import alanna.design.DesignIngestionSource
 
 /**
  * Distinct execution phases tracked by [PipelineProfiler] when `--profile` is enabled (FR-18).
@@ -21,11 +21,11 @@ enum class PipelinePhase(val label: String) {
     /** Compose IR normalization passes and pre-diff warning collection. */
     COMPOSE_PASSES("Compose IR normalization passes"),
 
-    /** Figma cache lookup, local file read, or REST payload parsing & caching. */
-    FIGMA_INGESTION("Figma ingestion"),
+    /** Design cache lookup, local file read, or remote API payload parsing & caching. */
+    DESIGN_INGESTION("Design ingestion"),
 
-    /** Figma AST-to-IR transformation and normalization passes. */
-    FIGMA_IR("Figma IR mapping & passes"),
+    /** Design AST-to-IR transformation and normalization passes. */
+    DESIGN_IR("Design IR mapping & passes"),
 
     /** Synchronous conformance traversal and rule evaluation (`:diff`). */
     DIFFING("Conformance diffing"),
@@ -77,7 +77,7 @@ data class PhaseTiming(
  */
 data class PipelineProfile(
     val phases: List<PhaseTiming>,
-    val ingestionSource: FigmaIngestionSource? = null,
+    val ingestionSource: DesignIngestionSource? = null,
     val externalNetworkNanos: Long = 0L
 ) {
     init {
@@ -129,7 +129,7 @@ class PipelineProfiler(
 ) {
 
     private val phases: MutableList<PhaseTiming> = mutableListOf()
-    private var ingestionSource: FigmaIngestionSource? = null
+    private var ingestionSource: DesignIngestionSource? = null
     private var externalNetworkNanos: Long = 0L
 
     /**
@@ -180,17 +180,17 @@ class PipelineProfiler(
     }
 
     /**
-     * Records split Figma ingestion metrics from `FigmaIngestionService`, placing local
-     * cache/parsing time into [PipelinePhase.FIGMA_INGESTION] and keeping external HTTPS
-     * latency isolated in [PipelineProfile.externalNetworkNanos].
+     * Records split design ingestion metrics, placing local cache/parsing time into
+     * [PipelinePhase.DESIGN_INGESTION] and keeping external HTTPS latency isolated in
+     * [PipelineProfile.externalNetworkNanos].
      *
-     * @param metrics Ingestion metrics returned by `fetchParsedDocument`.
+     * @param metrics Ingestion metrics returned by a design provider adapter.
      */
-    fun recordFigmaIngestion(metrics: FigmaIngestionMetrics) {
+    fun recordDesignIngestion(metrics: DesignIngestionMetrics) {
         ingestionSource = metrics.source
         externalNetworkNanos = metrics.networkDurationNanos.coerceAtLeast(0L)
         record(
-            phase = PipelinePhase.FIGMA_INGESTION,
+            phase = PipelinePhase.DESIGN_INGESTION,
             durationNanos = metrics.localDurationNanos,
             detail = metrics.source.displayLabel
         )

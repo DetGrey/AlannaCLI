@@ -6,6 +6,7 @@ plugins {
 
 dependencies {
     implementation(project(":core-ir"))
+    implementation(project(":design-common"))
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.java)
     implementation(libs.kotlinx.serialization.json)

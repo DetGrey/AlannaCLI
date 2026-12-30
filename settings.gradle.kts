@@ -17,6 +17,7 @@ dependencyResolutionManagement {
 rootProject.name = "alanna"
 
 include(":core-ir")
+include(":design-common")
 include(":compose")
 include(":figma")
 include(":diff")

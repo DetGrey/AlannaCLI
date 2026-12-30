@@ -5,6 +5,7 @@
     "exitCode": 0,
     "report": {
       "status": "ok",
+      "provider": "figma",
       "errors": 0,
       "warnings": 0,
       "notCompared": 63,
@@ -26,6 +27,7 @@
     "exitCode": 0,
     "report": {
       "status": "ok",
+      "provider": "figma",
       "errors": 0,
       "warnings": 0,
       "notCompared": 63,
@@ -47,6 +49,7 @@
     "exitCode": 1,
     "report": {
       "status": "fail",
+      "provider": "figma",
       "errors": 3,
       "warnings": 0,
       "notCompared": 63,
@@ -59,8 +62,8 @@
           "col": 18,
           "expected": "16dp",
           "actual": "20dp",
-          "figmaId": "1:340",
-          "figmaName": "Section - Expected Total Price Header"
+          "designId": "1:340",
+          "designName": "Section - Expected Total Price Header"
         },
         {
           "rule": "PADDING_BOTTOM_MISMATCH",
@@ -70,8 +73,8 @@
           "col": 18,
           "expected": "16dp",
           "actual": "20dp",
-          "figmaId": "1:340",
-          "figmaName": "Section - Expected Total Price Header"
+          "designId": "1:340",
+          "designName": "Section - Expected Total Price Header"
         },
         {
           "rule": "SIZING_VERTICAL_MISMATCH",
@@ -81,8 +84,8 @@
           "col": 18,
           "expected": "HUG(84dp)",
           "actual": "HUG(88dp)",
-          "figmaId": "1:340",
-          "figmaName": "Section - Expected Total Price Header"
+          "designId": "1:340",
+          "designName": "Section - Expected Total Price Header"
         }
       ],
       "material3": {
@@ -106,6 +109,7 @@
     "exitCode": 1,
     "report": {
       "status": "fail",
+      "provider": "figma",
       "errors": 1,
       "warnings": 0,
       "notCompared": 63,
@@ -118,8 +122,8 @@
           "col": 14,
           "expected": "FILL",
           "actual": "FIXED(120dp)",
-          "figmaId": "1:244",
-          "figmaName": "Item 1: Apples"
+          "designId": "1:244",
+          "designName": "Item 1: Apples"
         }
       ],
       "material3": {
@@ -143,6 +147,7 @@
     "exitCode": 0,
     "report": {
       "status": "warning",
+      "provider": "figma",
       "errors": 0,
       "warnings": 1,
       "notCompared": 63,
@@ -154,8 +159,8 @@
           "line": 117,
           "col": 5,
           "actual": "x=12dp, y=4dp",
-          "figmaId": "1:340",
-          "figmaName": "Section - Expected Total Price Header"
+          "designId": "1:340",
+          "designName": "Section - Expected Total Price Header"
         }
       ],
       "material3": {
@@ -175,6 +180,7 @@
     "exitCode": 1,
     "report": {
       "status": "fail",
+      "provider": "figma",
       "errors": 1,
       "warnings": 0,
       "notCompared": 63,
@@ -187,8 +193,8 @@
           "col": 21,
           "expected": "#FF4DB6AC",
           "actual": "primary (#FF7E1E80)",
-          "figmaId": "1:350",
-          "figmaName": "Text"
+          "designId": "1:350",
+          "designName": "Text"
         }
       ],
       "material3": {
@@ -208,6 +214,7 @@
     "exitCode": 0,
     "report": {
       "status": "warning",
+      "provider": "figma",
       "errors": 0,
       "warnings": 1,
       "notCompared": 64,
@@ -220,8 +227,8 @@
           "col": 17,
           "expected": "16sp",
           "actual": "16dp",
-          "figmaId": "1:642",
-          "figmaName": "Start shopping"
+          "designId": "1:642",
+          "designName": "Start shopping"
         }
       ],
       "material3": {
@@ -245,6 +252,7 @@
     "exitCode": 0,
     "report": {
       "status": "warning",
+      "provider": "figma",
       "errors": 0,
       "warnings": 1,
       "notCompared": 63,
@@ -275,6 +283,7 @@
     "exitCode": 0,
     "report": {
       "status": "ok",
+      "provider": "figma",
       "errors": 0,
       "warnings": 0,
       "notCompared": 63,
@@ -296,6 +305,7 @@
     "exitCode": 1,
     "report": {
       "status": "fail",
+      "provider": "figma",
       "errors": 1,
       "warnings": 0,
       "notCompared": 63,
@@ -308,8 +318,8 @@
           "col": 37,
           "expected": "8dp",
           "actual": "12dp",
-          "figmaId": "1:244",
-          "figmaName": "Item 1: Apples"
+          "designId": "1:244",
+          "designName": "Item 1: Apples"
         }
       ],
       "material3": {
@@ -329,6 +339,7 @@
     "exitCode": 1,
     "report": {
       "status": "fail",
+      "provider": "figma",
       "errors": 1,
       "warnings": 0,
       "notCompared": 62,
@@ -340,8 +351,8 @@
           "line": 266,
           "col": 13,
           "expected": "'Review' (text)",
-          "figmaId": "1:364",
-          "figmaName": "Review"
+          "designId": "1:364",
+          "designName": "Review"
         }
       ],
       "material3": {
@@ -365,6 +376,7 @@
     "exitCode": 0,
     "report": {
       "status": "warning",
+      "provider": "figma",
       "errors": 0,
       "warnings": 2,
       "notCompared": 64,
@@ -385,8 +397,8 @@
           "col": 21,
           "expected": "16sp",
           "actual": "16dp",
-          "figmaId": "1:642",
-          "figmaName": "Start shopping"
+          "designId": "1:642",
+          "designName": "Start shopping"
         }
       ],
       "material3": {

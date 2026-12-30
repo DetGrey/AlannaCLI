@@ -1,7 +1,7 @@
 package alanna.cli.update
 
 import alanna.cli.AlannaVersion
-import alanna.figma.cache.FigmaCachePathResolver
+import alanna.design.cache.DesignCachePathResolver
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.time.Clock
@@ -21,7 +21,7 @@ internal class UpdateNotifier(
     private val detectChannel: () -> InstallChannel? = { InstallChannel.detect() },
     private val currentVersion: String = AlannaVersion.CURRENT,
     private val clock: Clock = Clock.systemUTC(),
-    private val cacheDirectory: () -> Path = { FigmaCachePathResolver.resolveCacheDirectory().resolve("updates") },
+    private val cacheDirectory: () -> Path = { DesignCachePathResolver.resolveCacheDirectory().resolve("updates") },
     private val fetchVersion: (Duration) -> String? = { PackageManifest.fetchVersion(it) }
 ) {
     /**

@@ -1,4 +1,4 @@
-package alanna.figma.api
+package alanna.design.net
 
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest

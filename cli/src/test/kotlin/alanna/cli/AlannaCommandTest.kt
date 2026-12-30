@@ -60,7 +60,7 @@ class AlannaCommandTest {
         val result = rootCommand().test(arguments.split(" "))
 
         assertTrue(result.stderr.contains("Unknown command"), result.stderr)
-        assertTrue(result.stderr.contains("alanna check <source> <figma>"), result.stderr)
+        assertTrue(result.stderr.contains("alanna check <source> <design>"), result.stderr)
     }
 
     /**

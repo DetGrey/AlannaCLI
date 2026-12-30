@@ -1,9 +1,11 @@
-package alanna.figma.api
+package alanna.design.net
 
+import alanna.design.net.SystemTrustManager.Companion.create
 import java.net.Socket
 import java.security.KeyStore
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.util.Locale
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.TrustManagerFactory
@@ -13,17 +15,17 @@ import javax.net.ssl.X509ExtendedTrustManager
  * Trust manager that accepts a certificate chain when at least one of its delegates trusts it.
  *
  * Alanna combines Java's own certificate store (`cacerts`) with the operating system's store.
- * Antivirus and proxy software that scans HTTPS replaces Figma's certificate with one signed by its
- * own root certificate. The operating system trusts that root, but `cacerts` does not, so Java alone
- * rejects the connection with "PKIX path building failed". With both stores, Alanna trusts the same
- * certificates as the browser and `curl` on that machine, and no more.
+ * Antivirus and proxy software that scans HTTPS replaces a remote API's certificate with one
+ * signed by its own root certificate. The operating system trusts that root, but `cacerts` does
+ * not, so Java alone rejects the connection with "PKIX path building failed". With both stores,
+ * Alanna trusts the same certificates as the browser and `curl` on that machine, and no more.
  *
  * Delegates are tried in order. The first one that accepts the chain wins. If none does, the
  * first delegate's error is thrown, with the others added as suppressed exceptions.
  *
  * @property delegates The trust managers to try, normally Java's default first and the system store second.
  */
-internal class SystemTrustManager(
+class SystemTrustManager(
     private val delegates: List<X509ExtendedTrustManager>
 ) : X509ExtendedTrustManager() {
 
@@ -83,7 +85,7 @@ internal class SystemTrustManager(
          * @param osName The value of the `os.name` system property, e.g. "Windows 11" or "Mac OS X".
          */
         fun systemStoreType(osName: String): String? {
-            val name = osName.lowercase()
+            val name = osName.lowercase(Locale.ROOT)
             return when {
                 name.startsWith("windows") -> "Windows-ROOT"
                 name.startsWith("mac") -> "KeychainStore"

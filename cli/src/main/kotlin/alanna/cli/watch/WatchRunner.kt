@@ -13,7 +13,6 @@ import alanna.diff.report.ReportFormat
 import alanna.diff.report.ReporterConfig
 import alanna.diff.report.ReporterFactory
 import alanna.diff.shared.DiffReport
-import alanna.figma.target.FigmaTarget
 import kotlinx.serialization.json.Json
 import java.io.Closeable
 import java.nio.file.Files
@@ -353,7 +352,7 @@ class WatchRunner(
         }
 
         private fun createDefaultWatcher(request: ValidateRequest): FileSystemWatcher {
-            val localFigmaFile = (request.target as? FigmaTarget.LocalFile)?.jsonPath
+            val localFigmaFile = request.target.localPath
             return FileSystemWatcher(
                 primarySourceFile = request.sourcePath,
                 watchedLocalFigmaFile = localFigmaFile

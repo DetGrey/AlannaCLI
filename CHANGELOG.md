@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Shared `:design-common` module providing provider-neutral design target contracts (`DesignProviderId`, `DesignTarget`, `DesignExtractionResult`, `DesignIngestionMetrics`), atomic disk caching (`DiskDesignCache`, `DesignCachePathResolver`), and OS certificate trust (`SystemTrustManager`) for multi-provider support.
+- `--provider [figma|penpot]` option on `alanna check` with automatic provider detection from browser URLs and local JSON files, plus `--dump-ir=design` (retaining `figma` and `penpot` as aliases).
+- Breaking JSON report change (pre-1.0): `JsonAgentReporter` now emits `designId` and `designName` instead of `figmaId` and `figmaName` on diagnostics and `notComparedValues`, includes an optional top-level `provider` field (`"figma"` or `"penpot"`), and `--dump-ir --json` now uses `"design"` instead of `"figma"`.
+
 - `LazyVerticalGrid`, `LazyHorizontalGrid`, `LazyVerticalStaggeredGrid`, and `LazyHorizontalStaggeredGrid` now extract `columns`/`rows` (`GridCells.Fixed(...)` / `StaggeredGridCells.Fixed(...)`, with `Adaptive`/`FixedSize` recorded as unknown) and cross-axis spacing into `ContainerNode.grid`. In `:diff`, perpendicular undecorated Figma grid row/column frames are flattened into a cell list before pairing, column/row mismatches are reported as `GRID_SPAN_COUNT_MISMATCH`, and cross-axis spacing mismatches are reported as `SPACING_MISMATCH`.
 - `ComposableInliner` and `ExternalComposableResolver` now resolve and inline project `LazyListScope`, `LazyGridScope`, and `LazyStaggeredGridScope` extension functions (in the same file, same package, or via explicit import) when called inside lazy list or grid containers.
 

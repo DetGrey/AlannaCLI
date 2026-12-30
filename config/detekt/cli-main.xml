@@ -4,7 +4,6 @@
   <CurrentIssues>
     <ID>LongMethod:ProfileTableFormatter.kt:ProfileTableFormatter$fun format: String</ID>
     <ID>LongMethod:ValidationPipelineOrchestrator.kt:ValidationPipelineOrchestrator$override fun validate: ValidationResult</ID>
-    <ID>LongMethod:ValidationPipelineOrchestrator.kt:ValidationPipelineOrchestrator$private fun extractFigmaIr: IrResult</ID>
     <ID>LongParameterList:UpdateNotifier.kt:UpdateNotifier</ID>
     <ID>LongParameterList:ValidationPipelineOrchestrator.kt:ValidationPipelineOrchestrator</ID>
     <ID>LongParameterList:WatchRunner.kt:WatchRunner</ID>

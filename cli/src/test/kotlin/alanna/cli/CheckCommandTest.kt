@@ -211,16 +211,16 @@ class CheckCommandTest {
     }
 
     /**
-     * Checks that UsageError is thrown when Figma design target is missing.
+     * Checks that UsageError is thrown when design target is missing.
      */
     @Test
-    fun `throws UsageError when Figma target is missing`() {
+    fun `throws UsageError when design target is missing`() {
         val command = CheckCommand(baseDir = baseDir, ansiEnabled = false)
 
         val exception = assertFailsWith<UsageError> {
             command.parse(listOf("Screen.kt"))
         }
-        assertTrue(exception.message?.contains("Missing Figma design target") == true)
+        assertTrue(exception.message?.contains("Missing design target") == true)
     }
 
     /**
@@ -641,7 +641,7 @@ class CheckCommandTest {
         assertEquals(AlannaCommand.EXIT_CODE_OK, result.statusCode)
         val json = Json.parseToJsonElement(result.stdout).jsonObject
         assertNotNull(json["compose"])
-        assertNotNull(json["figma"])
+        assertNotNull(json["design"])
     }
 
     /**
@@ -661,8 +661,8 @@ class CheckCommandTest {
             phases = listOf(
                 PhaseTiming(PipelinePhase.PSI_PARSE, 12_000_000L),
                 PhaseTiming(PipelinePhase.COMPOSE_IR, 18_000_000L),
-                PhaseTiming(PipelinePhase.FIGMA_INGESTION, 4_000_000L, detail = "cache hit"),
-                PhaseTiming(PipelinePhase.FIGMA_IR, 3_000_000L),
+                PhaseTiming(PipelinePhase.DESIGN_INGESTION, 4_000_000L, detail = "cache hit"),
+                PhaseTiming(PipelinePhase.DESIGN_IR, 3_000_000L),
                 PhaseTiming(PipelinePhase.DIFFING, 5_000_000L)
             )
         )
@@ -710,7 +710,8 @@ class CheckCommandTest {
     @ParameterizedTest
     @CsvSource(
         "--dump-ir=compose, Missing Kotlin source file",
-        "--dump-ir=figma, Missing Figma design target"
+        "--dump-ir=figma, Missing design target",
+        "--dump-ir=design, Missing design target"
     )
     fun `throws UsageError when required argument for dump-ir target is missing`(
         flag: String,
@@ -929,7 +930,19 @@ class CheckCommandTest {
             ),
             Arguments.of(
                 listOf("-u", "https://www.figma.com/design/testKey/Doc?node-id=1-65", "--dump-ir=figma"),
-                DumpTarget.FIGMA,
+                DumpTarget.DESIGN,
+                false,
+                true
+            ),
+            Arguments.of(
+                listOf("-u", "https://www.figma.com/design/testKey/Doc?node-id=1-65", "--dump-ir=design"),
+                DumpTarget.DESIGN,
+                false,
+                true
+            ),
+            Arguments.of(
+                listOf("-u", "https://www.figma.com/design/testKey/Doc?node-id=1-65", "--dump-ir=penpot"),
+                DumpTarget.DESIGN,
                 false,
                 true
             )

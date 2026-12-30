@@ -1,5 +1,6 @@
 package alanna.figma.api
 
+import alanna.design.net.SystemTrustManager
 import alanna.figma.target.FigmaTargetParser
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java

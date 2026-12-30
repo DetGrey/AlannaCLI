@@ -55,6 +55,7 @@ class JsonAgentReporter(
         val status = resolveStatus(errorCount, warningCount)
         val payload = JsonAgentReport(
             status = status,
+            provider = report.provider,
             errors = errorCount,
             warnings = warningCount,
             notCompared = report.notCompared.size,
@@ -81,8 +82,8 @@ class JsonAgentReporter(
             expected = diagnostic.expected,
             actual = diagnostic.actual,
             message = if (includeMessage) diagnostic.message else null,
-            figmaId = diagnostic.figmaNodeId?.trim()?.takeIf { it.isNotEmpty() },
-            figmaName = diagnostic.figmaNodeName?.trim()?.takeIf { it.isNotEmpty() }
+            designId = diagnostic.figmaNodeId?.trim()?.takeIf { it.isNotEmpty() },
+            designName = diagnostic.figmaNodeName?.trim()?.takeIf { it.isNotEmpty() }
         )
     }
 
@@ -97,8 +98,8 @@ class JsonAgentReporter(
             file = location?.let { SourceLocationFormatter.formatDisplayPath(it.file, baseDir) },
             line = location?.line,
             col = location?.column,
-            figmaId = value.figmaNodeId?.trim()?.takeIf { it.isNotEmpty() },
-            figmaName = value.figmaNodeName?.trim()?.takeIf { it.isNotEmpty() }
+            designId = value.figmaNodeId?.trim()?.takeIf { it.isNotEmpty() },
+            designName = value.figmaNodeName?.trim()?.takeIf { it.isNotEmpty() }
         )
     }
 
@@ -114,6 +115,7 @@ class JsonAgentReporter(
     @Serializable
     private data class JsonAgentReport(
         val status: String,
+        val provider: String? = null,
         val errors: Int,
         val warnings: Int,
         val notCompared: Int,
@@ -143,8 +145,8 @@ class JsonAgentReporter(
         val file: String? = null,
         val line: Int? = null,
         val col: Int? = null,
-        val figmaId: String? = null,
-        val figmaName: String? = null
+        val designId: String? = null,
+        val designName: String? = null
     )
 
     /**
@@ -160,8 +162,8 @@ class JsonAgentReporter(
         val expected: String? = null,
         val actual: String? = null,
         val message: String? = null,
-        val figmaId: String? = null,
-        val figmaName: String? = null
+        val designId: String? = null,
+        val designName: String? = null
     )
 
     companion object {

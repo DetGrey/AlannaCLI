@@ -1,11 +1,16 @@
 package alanna.figma.target
 
+import alanna.design.DesignProviderId
+import alanna.design.DesignTarget
 import java.nio.file.Path
 
 /**
  * Strongly-typed representation of a Figma design target (FR-05).
  */
-sealed interface FigmaTarget {
+sealed interface FigmaTarget : DesignTarget {
+
+    override val provider: DesignProviderId
+        get() = DesignProviderId.FIGMA
 
     /**
      * Target pointing to a remote Figma Cloud API resource (with transparent local caching).
@@ -16,7 +21,9 @@ sealed interface FigmaTarget {
     data class Remote(
         val fileKey: String,
         val nodeId: String
-    ) : FigmaTarget
+    ) : FigmaTarget {
+        override val localPath: Path? get() = null
+    }
 
     /**
      * Target pointing to a local pre-extracted Figma JSON response file on disk.
@@ -27,5 +34,7 @@ sealed interface FigmaTarget {
     data class LocalFile(
         val jsonPath: Path,
         val nodeId: String? = null
-    ) : FigmaTarget
+    ) : FigmaTarget {
+        override val localPath: Path get() = jsonPath
+    }
 }

@@ -26,7 +26,10 @@ import alanna.core.ir.transform.PreDiffWarning
 import alanna.core.ir.transform.collectSuggestedTokenWarnings
 import alanna.core.ir.transform.desugarSpacers
 import alanna.core.ir.transform.flattenRedundantBoxes
-import alanna.core.ir.transform.pruneSystemUiNodes
+import alanna.design.DesignIngestionMetrics
+import alanna.design.DesignIngestionSource
+import alanna.design.DesignProviderId
+import alanna.design.DesignTarget
 import alanna.diff.engine.ConformanceDiffEngine
 import alanna.diff.rules.CompositeRuleEngine
 import alanna.diff.rules.SizingConstraintRule
@@ -35,17 +38,9 @@ import alanna.diff.rules.StyleTokenRule
 import alanna.diff.rules.TopologyRule
 import alanna.diff.shared.RunScope
 import alanna.diff.shared.ValidationContext
-import alanna.figma.api.FigmaApiException
-import alanna.figma.api.FigmaIngestionMetrics
 import alanna.figma.api.FigmaIngestionService
-import alanna.figma.api.FigmaIngestionSource
 import alanna.figma.api.FigmaRestClient
-import alanna.figma.target.FigmaTarget
-import alanna.figma.transform.FigmaDesignHintsCollector
 import alanna.figma.transform.FigmaIrTransformer
-import alanna.figma.transform.InvalidRootNodeException
-import alanna.figma.transform.MissingAutoLayoutException
-import kotlinx.coroutines.runBlocking
 import java.io.IOException
 import java.io.UncheckedIOException
 import java.nio.file.Files
@@ -63,7 +58,7 @@ import java.nio.file.attribute.FileTime
  * 4. Transforms Compose AST to canonical IR ([ComposeIrTransformer]) and executes [desugarSpacers]
  *    and [flattenRedundantBoxes] while collecting [PreDiffWarning]s.
  * 5. Ingests Figma design specification via [FigmaIngestionService] (only if source is valid).
- * 6. Transforms Figma AST to canonical IR ([FigmaIrTransformer]) and executes [pruneSystemUiNodes]
+ * 6. Transforms Figma AST to canonical IR ([FigmaIrTransformer]) and executes `pruneSystemUiNodes`
  *    and [flattenRedundantBoxes].
  * 7. For [validate], executes [ConformanceDiffEngine] with [ValidationContext] (`toleranceDp` and `warnings`).
  */
@@ -82,23 +77,26 @@ open class ValidationPipelineOrchestrator(
     private val figmaIngestionService: FigmaIngestionService = FigmaIngestionService(FigmaRestClient.create()),
     private val figmaTransformer: FigmaIrTransformer = FigmaIrTransformer,
     private val diffEngine: ConformanceDiffEngine = createDefaultDiffEngine(),
-    private val nanoTimeProvider: () -> Long = System::nanoTime
+    private val nanoTimeProvider: () -> Long = System::nanoTime,
+    private val designAdapters: Map<DesignProviderId, DesignSourceAdapter> = mapOf(
+        DesignProviderId.FIGMA to FigmaDesignAdapter(figmaIngestionService, figmaTransformer)
+    )
 ) : PipelineOrchestrator {
 
     /**
-     * Figma IR kept in memory between watch runs, with the local file's timestamp and size
+     * Design IR kept in memory between watch runs, with the local file's timestamp and size
      * so a changed design file is read again.
      */
-    private data class CachedFigmaIr(
-        val target: FigmaTarget,
+    private data class CachedDesignIr(
+        val target: DesignTarget,
         val comparison: Boolean,
         val result: IrResult.Success,
         val localFileModifiedTime: FileTime? = null,
         val localFileSize: Long? = null
     )
 
-    private val figmaCacheLock = Any()
-    private var cachedFigmaIr: CachedFigmaIr? = null
+    private val designCacheLock = Any()
+    private var cachedDesignIr: CachedDesignIr? = null
 
     /**
      * Executes Compose extraction, Figma ingestion, and `:diff` conformance checking for [request].
@@ -123,7 +121,7 @@ open class ValidationPipelineOrchestrator(
             }
             val watchedSourceFiles = kotlinFileParser.snapshotAccessedFiles() + composeResult.resourceFiles
 
-            val figmaResult = when (val result = extractFigmaIr(request.target, request.options, profiler, comparison = true)) {
+            val designResult = when (val result = extractDesignIr(request.target, request.options, profiler, comparison = true)) {
                 is IrResult.Failure -> return result.error
                 is IrResult.Success -> result
             }
@@ -132,12 +130,12 @@ open class ValidationPipelineOrchestrator(
                 run = RunScope(
                     toleranceDp = request.toleranceDp,
                     preDiffWarnings = composeResult.warnings,
-                    matchHints = LayoutMatchHints(figmaResult.designHints, composeResult.composeHints, figmaResult.designBounds)
+                    matchHints = LayoutMatchHints(designResult.designHints, composeResult.composeHints, designResult.designBounds)
                 )
             )
             val report = try {
                 measurePhase(profiler, PipelinePhase.DIFFING) {
-                    diffEngine.check(figmaTree = figmaResult.ir, composeTree = composeResult.ir, context = context)
+                    diffEngine.check(figmaTree = designResult.ir, composeTree = composeResult.ir, context = context)
                 }
             } catch (e: Exception) {
                 return PipelineFailure.InternalError("comparing the code with the design", e, watchedSourceFiles)
@@ -146,12 +144,13 @@ open class ValidationPipelineOrchestrator(
             return ValidationResult.Success(
                 diagnostics = report.diagnostics,
                 composeIr = composeResult.ir,
-                figmaIr = figmaResult.ir,
+                figmaIr = designResult.ir,
                 warnings = composeResult.warnings,
                 profile = profiler?.build(),
                 watchedSourceFiles = watchedSourceFiles,
                 notCompared = report.notCompared,
-                material3 = composeResult.material3
+                material3 = composeResult.material3,
+                provider = request.target.provider
             )
         } catch (e: StackOverflowError) {
             return deepNestingError(e)
@@ -222,11 +221,11 @@ open class ValidationPipelineOrchestrator(
             }
         }
 
-        if (request.dumpTarget.includesFigma) {
+        if (request.dumpTarget.includesDesign) {
             val target = request.target ?: return PipelineFailure.ConfigurationError(
-                "Missing Figma design target for Figma IR dump."
+                "Missing design target for design IR dump."
             )
-            figmaIr = when (val result = extractFigmaIr(target, request.options, profiler)) {
+            figmaIr = when (val result = extractDesignIr(target, request.options, profiler)) {
                 is IrResult.Failure -> return result.error
                 is IrResult.Success -> result.ir
             }
@@ -237,7 +236,8 @@ open class ValidationPipelineOrchestrator(
             composeIr = composeIr,
             figmaIr = figmaIr,
             warnings = warnings,
-            profile = profiler?.build()
+            profile = profiler?.build(),
+            provider = request.target?.provider
         )
     }
 
@@ -467,130 +467,102 @@ open class ValidationPipelineOrchestrator(
     }
 
     /**
-     * Ingests a Figma design node and transforms it into canonical IR.
+     * Ingests a design target through its registered [DesignSourceAdapter] and transforms it into canonical IR.
      *
      * @param comparison Whether to remove system chrome before comparing against Compose.
      */
-    private fun extractFigmaIr(
-        target: FigmaTarget,
+    private fun extractDesignIr(
+        target: DesignTarget,
         options: IngestionOptions,
         profiler: PipelineProfiler?,
         comparison: Boolean = false
     ): IrResult {
         if (enableInMemoryCache && !options.refresh) {
-            val cachedHit = lookupFreshFigmaIr(target, profiler, comparison)
+            val cachedHit = lookupFreshDesignIr(target, profiler, comparison)
             if (cachedHit != null) {
                 return cachedHit
             }
         }
 
-        val ingestion = try {
-            runBlocking {
-                figmaIngestionService.fetchParsedDocument(
-                    target = target,
-                    refresh = options.refresh,
-                    noCache = options.noCache,
-                    token = options.token
+        val adapter = designAdapters[target.provider] ?: return IrResult.Failure(
+            PipelineFailure.ConfigurationError(
+                "Design provider '${target.provider.cliName}' is not registered in this orchestrator."
+            )
+        )
+
+        return when (val outcome = adapter.extract(target, options, profiler, comparison)) {
+            is DesignExtractionOutcome.Failure -> IrResult.Failure(outcome.error)
+            is DesignExtractionOutcome.Success -> {
+                val result = IrResult.Success(
+                    ir = outcome.result.ir,
+                    designHints = outcome.result.designHints,
+                    designBounds = outcome.result.designBounds
                 )
+                if (enableInMemoryCache) {
+                    storeDesignIrInCache(target, result, comparison)
+                }
+                result
             }
-        } catch (e: FigmaApiException) {
-            return IrResult.Failure(PipelineFailure.FigmaError.fromApiError(e))
-        } catch (e: IllegalArgumentException) {
-            return IrResult.Failure(PipelineFailure.FigmaError.fromUnreadableResponse(e))
-        } catch (e: IOException) {
-            return IrResult.Failure(PipelineFailure.FigmaError("Failed to ingest Figma design '$target': ${e.message}"))
-        } catch (e: Exception) {
-            return IrResult.Failure(PipelineFailure.InternalError(READING_DESIGN, e))
-        }
-        profiler?.recordFigmaIngestion(ingestion.metrics)
-
-        return try {
-            val result = measurePhase(profiler, PipelinePhase.FIGMA_IR) {
-                val rawIr = figmaTransformer.transform(ingestion.document)
-                val designHints = FigmaDesignHintsCollector.collectDesignSectionHints(ingestion.document)
-                val designBounds = FigmaDesignHintsCollector.collectDesignBounds(ingestion.document)
-                val ir = if (comparison) rawIr.pruneSystemUiNodes(matchHints = LayoutMatchHints(designHints)) else rawIr
-                IrResult.Success(ir = ir.flattenRedundantBoxes().node, designHints = designHints, designBounds = designBounds)
-            }
-            if (enableInMemoryCache) {
-                storeFigmaIrInCache(target, result, comparison)
-            }
-            result
-        } catch (e: Exception) {
-            IrResult.Failure(designError(e))
         }
     }
 
     /**
-     * Builds the error for a design that could not be converted. A design without Auto Layout and a
-     * frame type that cannot be compared are problems in the design, and all other errors are internal.
-     */
-    private fun designError(error: Exception): PipelineFailure = when (error) {
-        is MissingAutoLayoutException, is InvalidRootNodeException ->
-            PipelineFailure.FigmaError("Failed to transform Figma AST to canonical IR: ${error.message}")
-        else -> PipelineFailure.InternalError(READING_DESIGN, error)
-    }
-
-    /**
-     * Returns the cached Figma IR when it was built for the same target and mode, and a local
+     * Returns the cached design IR when it was built for the same target and mode, and a local
      * design file has not changed since. A stale or missing file clears the cache.
      */
-    private fun lookupFreshFigmaIr(target: FigmaTarget, profiler: PipelineProfiler?, comparison: Boolean): IrResult.Success? {
+    private fun lookupFreshDesignIr(target: DesignTarget, profiler: PipelineProfiler?, comparison: Boolean): IrResult.Success? {
         val lookupStart = if (profiler != null) nanoTimeProvider() else 0L
-        val cached = synchronized(figmaCacheLock) { cachedFigmaIr } ?: return null
+        val cached = synchronized(designCacheLock) { cachedDesignIr } ?: return null
         if (cached.target != target || cached.comparison != comparison) {
             return null
         }
 
-        if (target is FigmaTarget.LocalFile) {
-            if (!Files.isRegularFile(target.jsonPath)) {
-                synchronized(figmaCacheLock) { cachedFigmaIr = null }
+        val localFile = target.localPath
+        if (localFile != null) {
+            if (!Files.isRegularFile(localFile)) {
+                synchronized(designCacheLock) { cachedDesignIr = null }
                 return null
             }
-            val attrs = Files.readAttributes(target.jsonPath, BasicFileAttributes::class.java)
+            val attrs = Files.readAttributes(localFile, BasicFileAttributes::class.java)
             if (cached.localFileModifiedTime != attrs.lastModifiedTime() || cached.localFileSize != attrs.size()) {
-                synchronized(figmaCacheLock) { cachedFigmaIr = null }
+                synchronized(designCacheLock) { cachedDesignIr = null }
                 return null
             }
         }
 
         if (profiler != null) {
             val lookupNanos = (nanoTimeProvider() - lookupStart).coerceAtLeast(0L)
-            profiler.recordFigmaIngestion(
-                FigmaIngestionMetrics(
-                    source = FigmaIngestionSource.CACHE_HIT,
+            profiler.recordDesignIngestion(
+                DesignIngestionMetrics(
+                    source = DesignIngestionSource.CACHE_HIT,
                     localDurationNanos = lookupNanos,
                     networkDurationNanos = 0L
                 )
             )
-            profiler.record(PipelinePhase.FIGMA_IR, 0L)
+            profiler.record(PipelinePhase.DESIGN_IR, 0L)
         }
         return cached.result
     }
 
     /**
-     * Caches the Figma IR, with the timestamp and size of a local design file.
+     * Caches the design IR, with the timestamp and size of a local design file when applicable.
      */
-    private fun storeFigmaIrInCache(target: FigmaTarget, result: IrResult.Success, comparison: Boolean) {
-        val entry = when (target) {
-            is FigmaTarget.LocalFile -> {
-                if (!Files.isRegularFile(target.jsonPath)) {
-                    CachedFigmaIr(target = target, comparison = comparison, result = result)
-                } else {
-                    val attrs = Files.readAttributes(target.jsonPath, BasicFileAttributes::class.java)
-                    CachedFigmaIr(
-                        target = target,
-                        comparison = comparison,
-                        result = result,
-                        localFileModifiedTime = attrs.lastModifiedTime(),
-                        localFileSize = attrs.size()
-                    )
-                }
-            }
-            is FigmaTarget.Remote -> CachedFigmaIr(target = target, comparison = comparison, result = result)
+    private fun storeDesignIrInCache(target: DesignTarget, result: IrResult.Success, comparison: Boolean) {
+        val localFile = target.localPath
+        val entry = if (localFile != null && Files.isRegularFile(localFile)) {
+            val attrs = Files.readAttributes(localFile, BasicFileAttributes::class.java)
+            CachedDesignIr(
+                target = target,
+                comparison = comparison,
+                result = result,
+                localFileModifiedTime = attrs.lastModifiedTime(),
+                localFileSize = attrs.size()
+            )
+        } else {
+            CachedDesignIr(target = target, comparison = comparison, result = result)
         }
-        synchronized(figmaCacheLock) {
-            cachedFigmaIr = entry
+        synchronized(designCacheLock) {
+            cachedDesignIr = entry
         }
     }
 
@@ -643,17 +615,16 @@ open class ValidationPipelineOrchestrator(
     }
 
     /**
-     * Closes the Figma ingestion service and the PSI environment owned by this orchestrator.
+     * Closes the registered design adapters and the PSI environment owned by this orchestrator.
      */
     override fun close() {
-        figmaIngestionService.close()
+        designAdapters.values.forEach { it.close() }
         environmentManager.close()
     }
 
     companion object {
         // What Alanna was doing, as written in the message of an internal error.
         private const val READING_COMPOSE = "reading the Compose code"
-        private const val READING_DESIGN = "reading the Figma design"
 
         /**
          * Creates the default [ConformanceDiffEngine] configured with all four canonical validation

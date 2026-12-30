@@ -1,7 +1,7 @@
 package alanna.cli.profiler
 
-import alanna.figma.api.FigmaIngestionMetrics
-import alanna.figma.api.FigmaIngestionSource
+import alanna.design.DesignIngestionMetrics
+import alanna.design.DesignIngestionSource
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -30,9 +30,9 @@ class PipelineProfilerTest {
             clock.addAndGet(10_000_000L) // 10.00 ms
             "parsed"
         }
-        profiler.recordFigmaIngestion(
-            FigmaIngestionMetrics(
-                source = FigmaIngestionSource.REMOTE_API,
+        profiler.recordDesignIngestion(
+            DesignIngestionMetrics(
+                source = DesignIngestionSource.REMOTE_API,
                 localDurationNanos = 5_000_000L,
                 networkDurationNanos = 120_000_000L
             )
@@ -43,7 +43,7 @@ class PipelineProfilerTest {
 
         assertEquals("parsed", value)
         assertEquals(3, finalProfile.phases.size)
-        assertEquals(FigmaIngestionSource.REMOTE_API, finalProfile.ingestionSource)
+        assertEquals(DesignIngestionSource.REMOTE_API, finalProfile.ingestionSource)
         assertEquals(20_000_000L, finalProfile.localTotalNanos)
         assertEquals(20.0, finalProfile.localTotalMillis)
         assertEquals(120.0, finalProfile.externalNetworkMillis)
@@ -60,11 +60,11 @@ class PipelineProfilerTest {
             phases = listOf(
                 PhaseTiming(PipelinePhase.PSI_PARSE, 25_000_000L),
                 PhaseTiming(PipelinePhase.COMPOSE_IR, 50_000_000L),
-                PhaseTiming(PipelinePhase.FIGMA_INGESTION, 5_000_000L, detail = "cache hit"),
+                PhaseTiming(PipelinePhase.DESIGN_INGESTION, 5_000_000L, detail = "cache hit"),
                 PhaseTiming(PipelinePhase.DIFFING, 15_000_000L),
                 PhaseTiming(PipelinePhase.REPORTING, 5_000_000L)
             ),
-            ingestionSource = FigmaIngestionSource.CACHE_HIT,
+            ingestionSource = DesignIngestionSource.CACHE_HIT,
             externalNetworkNanos = 0L
         )
 
@@ -78,7 +78,7 @@ class PipelineProfilerTest {
             -------------------------------------------------------------
             PSI parse & composable resolution         25.00 ms      25.0%
             Compose IR mapping & inlining             50.00 ms      50.0%
-            Figma ingestion (cache hit)                5.00 ms       5.0%
+            Design ingestion (cache hit)               5.00 ms       5.0%
             Conformance diffing                       15.00 ms      15.0%
             Diagnostic reporting                       5.00 ms       5.0%
             -------------------------------------------------------------
@@ -86,22 +86,22 @@ class PipelineProfilerTest {
             """.trimIndent(),
             formatted
         )
-        assertFalse(formatted.contains("External Figma API network"))
+        assertFalse(formatted.contains("External design API network"))
         assertFalse(formatted.contains("PASS"))
     }
 
     /**
      * Verifies that ProfileTableFormatter appends external network and wall-clock totals
-     * below Total (local) when a cold remote Figma API call occurred.
+     * below Total (local) when a cold remote design API call occurred.
      */
     @Test
     fun `ProfileTableFormatter separates external network latency from local overhead on remote API runs`() {
         val profile = PipelineProfile(
             phases = listOf(
                 PhaseTiming(PipelinePhase.PSI_PARSE, 20_000_000L),
-                PhaseTiming(PipelinePhase.FIGMA_INGESTION, 30_000_000L, detail = "remote API, local")
+                PhaseTiming(PipelinePhase.DESIGN_INGESTION, 30_000_000L, detail = "remote API, local")
             ),
-            ingestionSource = FigmaIngestionSource.REMOTE_API,
+            ingestionSource = DesignIngestionSource.REMOTE_API,
             externalNetworkNanos = 150_000_000L
         )
 
@@ -114,10 +114,10 @@ class PipelineProfilerTest {
             Phase                                     Duration      Share
             -------------------------------------------------------------
             PSI parse & composable resolution         20.00 ms      40.0%
-            Figma ingestion (remote API, local)       30.00 ms      60.0%
+            Design ingestion (remote API, local)      30.00 ms      60.0%
             -------------------------------------------------------------
             Total (local)                             50.00 ms     100.0%
-            External Figma API network               150.00 ms
+            External design API network              150.00 ms
             Total (wall-clock)                       200.00 ms
             """.trimIndent(),
             formatted

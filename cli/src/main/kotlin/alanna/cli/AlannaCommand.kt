@@ -1,5 +1,9 @@
 package alanna.cli
 
+import alanna.cli.AlannaCommand.Companion.EXIT_CODE_FATAL_ERROR
+import alanna.cli.AlannaCommand.Companion.EXIT_CODE_OK
+import alanna.cli.AlannaCommand.Companion.EXIT_CODE_VALIDATION_ERROR
+import alanna.cli.AlannaCommand.UnknownCommandLocalization.noSuchSubcommand
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.UsageError
@@ -44,7 +48,7 @@ class AlannaCommand(
      * Returns the description shown at the top of `alanna --help`.
      */
     override fun help(context: Context): String =
-        "Compare Jetpack Compose screens with their Figma designs without building the app."
+        "Compare Jetpack Compose screens with their designs without building the app."
 
     init {
         versionOption(AlannaVersion.CURRENT)
@@ -103,7 +107,7 @@ class AlannaCommand(
 
         /** Names the two main commands, after a missing or unknown command. */
         private const val COMMAND_HINT =
-            "To compare a screen with its design, run: alanna check <source> <figma>. " +
+            "To compare a screen with its design, run: alanna check <source> <design>. " +
                 "To save a Figma frame as a JSON file, run: alanna fetch <figma> <file>. " +
                 "Run alanna --help for all commands."
     }

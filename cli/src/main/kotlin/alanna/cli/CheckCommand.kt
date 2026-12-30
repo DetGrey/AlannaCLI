@@ -22,6 +22,8 @@ import alanna.cli.watch.WatchSessionConfig
 import alanna.compose.parser.material3.Material3Version
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.dump.toAsciiTree
+import alanna.design.DesignProviderId
+import alanna.design.DesignTarget
 import alanna.diff.report.ReportFormat
 import alanna.diff.report.ReporterConfig
 import alanna.diff.report.ReporterFactory
@@ -29,8 +31,6 @@ import alanna.diff.shared.DiagnosticSeverity
 import alanna.diff.shared.DiffReport
 import alanna.diff.shared.LayoutDiagnostic
 import alanna.diff.shared.ValidationContext
-import alanna.figma.target.FigmaTarget
-import alanna.figma.target.FigmaTargetParser
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
 import com.github.ajalt.clikt.parameters.arguments.argument
@@ -78,7 +78,7 @@ class CheckCommand(
      * Returns the one-line description shown in `alanna --help` and `alanna check --help`.
      */
     override fun help(context: Context): String =
-        "Compare a Compose screen with its Figma design and list the differences."
+        "Compare a Compose screen with its design and list the differences."
 
     private val updateNotifier = UpdateNotifier()
 
@@ -93,9 +93,9 @@ class CheckCommand(
         help = "Path to the Kotlin source file containing the target Composable"
     ).optional()
 
-    val figmaArg by argument(
-        name = "FIGMA_TARGET",
-        help = "Figma browser URL, file key, or local JSON test file"
+    val designArg by argument(
+        name = "DESIGN_TARGET",
+        help = "Design browser URL, Figma file key, or local design JSON file"
     ).optional()
 
     // Named options
@@ -106,12 +106,17 @@ class CheckCommand(
 
     val urlOption by option(
         "-u", "--url",
-        help = "Direct Figma browser URL"
+        help = "Direct design browser URL (Figma or Penpot)"
     )
 
     val fileOption by option(
         "-f", "--file",
-        help = "Figma file key or local JSON file path"
+        help = "Local design JSON file path or Figma file key"
+    )
+
+    val providerOption by option(
+        "--provider",
+        help = "Explicit design provider override [figma|penpot] (default: auto-detected from URL or JSON)"
     )
 
     val composableOption by option(
@@ -121,7 +126,7 @@ class CheckCommand(
 
     val refresh by option(
         "--refresh",
-        help = "Bypass local cache and force live fetch from Figma API"
+        help = "Bypass local cache and force live fetch from the design API"
     ).flag(default = false)
 
     val noCache by option(
@@ -153,7 +158,7 @@ class CheckCommand(
 
     val dumpIrOption by option(
         "--dump-ir",
-        help = "Dump normalized canonical IR trees [all|compose|figma]"
+        help = "Dump normalized canonical IR trees [all|compose|design|figma|penpot]"
     ).optionalValue("all")
 
     val jsonOption by option(
@@ -243,7 +248,7 @@ class CheckCommand(
             val request = DumpIrRequest(
                 dumpTarget = dumpTarget,
                 sourcePath = if (dumpTarget.includesCompose) resolveSourcePath() else resolveSourcePathOrNull(),
-                target = if (dumpTarget.includesFigma) resolveFigmaTarget() else resolveFigmaTargetOrNull(),
+                target = if (dumpTarget.includesDesign) resolveDesignTarget() else resolveDesignTargetOrNull(),
                 options = options
             )
             return CommandAction.DumpIr(request = request, format = reportFormat)
@@ -255,7 +260,7 @@ class CheckCommand(
 
         val request = ValidateRequest(
             sourcePath = resolveSourcePath(),
-            target = resolveFigmaTarget(),
+            target = resolveDesignTarget(),
             toleranceDp = resolveTolerance(),
             options = options
         )
@@ -328,7 +333,13 @@ class CheckCommand(
     private fun resolveDumpTarget(): DumpTarget? {
         val raw = dumpIrOption ?: return null
         return DumpTarget.fromRawOrNull(raw)
-            ?: usageError("Invalid --dump-ir target '$raw'. Expected 'all', 'compose', or 'figma'.")
+            ?: usageError("Invalid --dump-ir target '$raw'. Expected 'all', 'compose', 'design', 'figma', or 'penpot'.")
+    }
+
+    private fun resolveProviderOverride(): DesignProviderId? {
+        val raw = providerOption ?: return null
+        return DesignProviderId.fromCliNameOrNull(raw)
+            ?: usageError("Invalid --provider '$raw'. Expected 'figma' or 'penpot'.")
     }
 
     /**
@@ -382,42 +393,44 @@ class CheckCommand(
     }
 
     /**
-     * Resolves the Figma target from `--url`, `--file` with `--node-id`, or the positional
+     * Resolves the design target from `--url`, `--file` with `--node-id`, or the positional
      * argument, in that order. Returns null when none is given.
      */
-    private fun resolveFigmaTargetOrNull(): FigmaTarget? {
+    private fun resolveDesignTargetOrNull(): DesignTarget? {
+        val providerOverride = resolveProviderOverride()
         val url = urlOption
         if (!url.isNullOrBlank()) {
-            return parseTargetOrThrow("Invalid Figma URL") { FigmaTargetParser.parseUrl(url) }
+            return parseTargetOrThrow("Invalid design URL") {
+                DesignTargetResolver.parseUrl(url, providerOverride)
+            }
         }
 
         val file = fileOption
         if (!file.isNullOrBlank()) {
-            return parseTargetOrThrow("Invalid Figma target from --file") {
-                FigmaTargetParser.parse(file, figmaOptions.nodeId)
+            return parseTargetOrThrow("Invalid design target from --file") {
+                DesignTargetResolver.parse(file, figmaOptions.nodeId, providerOverride)
             }
         }
 
-        val arg = figmaArg
+        val arg = designArg
         if (!arg.isNullOrBlank()) {
-            return parseTargetOrThrow("Invalid Figma target '$arg'") {
-                FigmaTargetParser.parse(arg, figmaOptions.nodeId)
+            return parseTargetOrThrow("Invalid design target '$arg'") {
+                DesignTargetResolver.parse(arg, figmaOptions.nodeId, providerOverride)
             }
         }
 
         return null
     }
 
-    private fun resolveFigmaTarget(): FigmaTarget {
-        return resolveFigmaTargetOrNull()
-            ?: usageError("Missing Figma design target. Provide FIGMA_TARGET argument, --url, or --file and --node-id.")
+    private fun resolveDesignTarget(): DesignTarget {
+        return resolveDesignTargetOrNull()
+            ?: usageError("Missing design target. Provide DESIGN_TARGET argument, --url, or --file.")
     }
 
-    private inline fun parseTargetOrThrow(contextMessage: String, parseAction: () -> FigmaTarget): FigmaTarget {
+    private inline fun parseTargetOrThrow(contextMessage: String, parseAction: () -> DesignTarget): DesignTarget {
         return try {
             parseAction()
         } catch (e: IllegalArgumentException) {
-            // FigmaTargetParser reports an invalid URL or file target with IllegalArgumentException.
             usageError("$contextMessage: ${e.message}")
         }
     }
@@ -442,12 +455,12 @@ class CheckCommand(
     }
 
     /**
-     * JSON shape of `--dump-ir --json`, holding the Compose and/or Figma IR tree.
+     * JSON shape of `--dump-ir --json`, holding the Compose and/or design IR tree.
      */
     @Serializable
     private data class IrDumpOutput(
         val compose: LayoutNode? = null,
-        val figma: LayoutNode? = null
+        val design: LayoutNode? = null
     )
 
     /**
@@ -470,7 +483,14 @@ class CheckCommand(
                     )
                 }
                 val formatted = ReporterFactory.create(reporterConfig)
-                    .format(DiffReport(result.diagnostics, result.notCompared, result.material3?.toReportInfo()))
+                    .format(
+                        DiffReport(
+                            diagnostics = result.diagnostics,
+                            notCompared = result.notCompared,
+                            material3 = result.material3?.toReportInfo(),
+                            provider = result.provider.cliName
+                        )
+                    )
                 val reportingNanos = (nanoTimeProvider() - reportStart).coerceAtLeast(0L)
                 echo(formatted)
                 emitProfileIfEnabled(result.profile, reportingNanos)
@@ -498,8 +518,8 @@ class CheckCommand(
                         val activeSerializer = if (verboseOption) VERBOSE_JSON else JSON
                         val output = when (result.target) {
                             DumpTarget.COMPOSE -> IrDumpOutput(compose = result.composeIr)
-                            DumpTarget.FIGMA -> IrDumpOutput(figma = result.figmaIr)
-                            DumpTarget.ALL -> IrDumpOutput(compose = result.composeIr, figma = result.figmaIr)
+                            DumpTarget.DESIGN -> IrDumpOutput(design = result.figmaIr)
+                            DumpTarget.ALL -> IrDumpOutput(compose = result.composeIr, design = result.figmaIr)
                         }
                         activeSerializer.encodeToString(output)
                     }
@@ -565,8 +585,9 @@ class CheckCommand(
                 append("\n\n")
             }
         }
-        if (result.target.includesFigma) {
-            appendLine("=== Figma Canonical IR ===")
+        if (result.target.includesDesign) {
+            val heading = result.provider?.displayName ?: "Design"
+            appendLine("=== $heading Canonical IR ===")
             append(result.figmaIr?.toAsciiTree(verbose = verboseOption, ansiEnabled = colors) ?: "<Empty IR>")
         }
     }
