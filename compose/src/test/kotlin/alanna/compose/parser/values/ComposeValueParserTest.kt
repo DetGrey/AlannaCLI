@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -36,6 +37,38 @@ class ComposeValueParserTest {
         val radius = ComposeValueParser.extractCornerRadius(call.valueArguments.single().getArgumentExpression(), material3 = TEST_MATERIAL3)
         assertEquals(CornerRadius(topStartDp = IrValue.Known(12f),
             topEndDp = IrValue.Unknown("Dimension could not be read")), radius)
+    }
+
+    private fun cornerRadius(arguments: String, psi: PsiTestEnvironment): CornerRadius? {
+        val call = psi.parseCall("Box(shape = RoundedCornerShape($arguments))")
+        return ComposeValueParser.extractCornerRadius(call.valueArguments.single().getArgumentExpression(), material3 = TEST_MATERIAL3)
+    }
+
+    /** `CircleShape` is `RoundedCornerShape(50)` in Compose. A lower percentage depends on the size, and `50f` is pixels. */
+    @ParameterizedTest(name = "RoundedCornerShape({0}) is circular: {1}")
+    @CsvSource("50, true", "percent = 50, true", "100, true", "49, false", "percent = 20, false", "50f, false", "size = 50.dp, false")
+    fun `reads a percentage of at least 50 as a circle`(arguments: String, expected: Boolean, psi: PsiTestEnvironment) {
+        assertEquals(expected, cornerRadius(arguments, psi)?.isCircular)
+    }
+
+    /** A corner that cannot be given in dp is unknown and never 0dp, also when the argument name is not known. */
+    @ParameterizedTest(name = "RoundedCornerShape({0})")
+    @ValueSource(strings = ["20", "percent = 20", "percent = getPercent()", "12f", "radius = 12.dp", "topStart = 8.dp, radius = 12.dp"])
+    fun `keeps every corner unknown without a dp value`(arguments: String, psi: PsiTestEnvironment) {
+        val radius = assertNotNull(cornerRadius(arguments, psi))
+
+        val corners = listOf(radius.topStartDp, radius.topEndDp, radius.bottomEndDp, radius.bottomStartDp)
+        assertTrue(corners.all { it is IrValue.Unknown }, "Corners: $corners")
+    }
+
+    /** Only the named corner is unknown. The corners left out are 0dp in Compose too. */
+    @ParameterizedTest(name = "{0} changes corner {1}")
+    @CsvSource("topStartPercent, 0", "topEndPercent, 1", "bottomEndPercent, 2", "bottomStartPercent, 3")
+    fun `keeps a corner given in percent unknown`(argument: String, unknownIndex: Int, psi: PsiTestEnvironment) {
+        val radius = assertNotNull(cornerRadius("$argument = 50", psi))
+
+        val corners = listOf(radius.topStartDp, radius.topEndDp, radius.bottomEndDp, radius.bottomStartDp)
+        assertEquals(List(4) { it == unknownIndex }, corners.map { it is IrValue.Unknown })
     }
 
     /**

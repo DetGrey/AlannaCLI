@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A component is now paired with a design layer that has a more or less exact name for it, e.g. `Top app bar` with `CenterAlignedTopAppBar` or `Button/Primary` with `Button`.
 - Components whose design layers have other names, e.g. two `Button`s against the layers `Dismiss` and `Confirm`, are now paired by their place when both sides have equally many elements left.
 - When two branches of an `if` or `when` fit the design equally well and the design shows only an icon or image, the branch with only an icon or image is now chosen, e.g. an `IconButton` over a `TextButton`.
+- `RoundedCornerShape(50)` and `RoundedCornerShape(percent = 50)` are now compared as `CircleShape`. Corners given in another percentage, or with an argument name Alanna does not know, are unknown instead of 0dp.
+- `Divider`, the old name of `HorizontalDivider`, now gets the same full width and 1dp thickness.
 
 ## [0.10.0] - 2026-12-30
 

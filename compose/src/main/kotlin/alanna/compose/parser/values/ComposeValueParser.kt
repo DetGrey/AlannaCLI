@@ -26,6 +26,18 @@ import org.jetbrains.kotlin.psi.KtPsiUtil
  */
 object ComposeValueParser {
 
+    /** Corners rounded by half the shortest side or more give a pill, or a circle when the sides are equal. */
+    private const val MIN_FULLY_ROUND_PERCENT = 50
+
+    /** The corner arguments of `RoundedCornerShape`, in constructor order. */
+    private val CORNER_ARGUMENTS = listOf("topStart", "topEnd", "bottomEnd", "bottomStart")
+
+    /** Ends the name of a corner given in percent, e.g. `topStartPercent`. */
+    private const val PERCENT_SUFFIX = "Percent"
+
+    private val PERCENT_CORNER = IrValue.Unknown("Corner percentage depends on the layout bounds")
+    private val UNKNOWN_CORNER = IrValue.Unknown("Corner argument is not known")
+
     private const val MAX_CONDITIONAL_DEPTH = 8
 
     /** Reads each reachable leaf and returns no candidates when any reachable value is unreadable. */
@@ -485,7 +497,9 @@ object ComposeValueParser {
 
     /**
      * Reads the corners of `RoundedCornerShape(16.dp)` or `RoundedCornerShape(topStart = 8.dp, ...)`.
-     * Corners that are not given are 0 dp.
+     * Corners that are not given are 0 dp. `RoundedCornerShape(50)` and `RoundedCornerShape(percent = 50)` are the
+     * same shape as `CircleShape`. Any other percentage is unknown, because it depends on the size of the element.
+     * All corners are unknown when an argument has a name that is not known.
      *
      * @param shapeCall The `RoundedCornerShape(...)` call.
      * @param declarations Named values visible at the call, so `RoundedCornerShape(radius)` can be read.
@@ -497,43 +511,35 @@ object ComposeValueParser {
 
         // Subcase 2A: Single uniform radius argument: RoundedCornerShape(16.dp)
         if (args.size == 1 && (args.first().getArgumentName() == null ||
-                    args.first().getArgumentName()?.asName?.asString() in setOf("size", "all", "corner"))) {
-            val radiusDp = extractCornerDp(args.first().getArgumentExpression(), declarations)
+                    args.first().getArgumentName()?.asName?.asString() in setOf("size", "all", "corner", "percent"))) {
+            val radius = args.first().getArgumentExpression()
+            if (isFullyRoundPercent(radius, declarations)) return CornerRadius.Circular
+            val isPercent = args.first().getArgumentName()?.asName?.asString() == "percent"
+            val radiusDp = if (isPercent) PERCENT_CORNER else extractCornerDp(radius, declarations)
             return CornerRadius(radiusDp, radiusDp, radiusDp, radiusDp)
         }
 
-        // Subcase 2B: Individual corner arguments
-        var topStart: IrValue<Float> = CornerRadius.ZERO_DP
-        var topEnd: IrValue<Float> = CornerRadius.ZERO_DP
-        var bottomEnd: IrValue<Float> = CornerRadius.ZERO_DP
-        var bottomStart: IrValue<Float> = CornerRadius.ZERO_DP
-
-        for ((index, arg) in args.withIndex()) {
+        // Subcase 2B: Individual corner arguments. Unnamed arguments follow the constructor order.
+        val corners = MutableList<IrValue<Float>>(CORNER_ARGUMENTS.size) { CornerRadius.ZERO_DP }
+        for ((position, arg) in args.withIndex()) {
             val name = arg.getArgumentName()?.asName?.asString()
-            val dpValue = extractCornerDp(arg.getArgumentExpression(), declarations)
-            when (name) {
-                "topStart" -> topStart = dpValue
-                "topEnd" -> topEnd = dpValue
-                "bottomEnd" -> bottomEnd = dpValue
-                "bottomStart" -> bottomStart = dpValue
-                // Unnamed arguments follow the constructor order: topStart, topEnd, bottomEnd, bottomStart.
-                null -> {
-                    when (index) {
-                        0 -> topStart = dpValue
-                        1 -> topEnd = dpValue
-                        2 -> bottomEnd = dpValue
-                        3 -> bottomStart = dpValue
-                    }
-                }
-            }
+            val corner = if (name == null) position else CORNER_ARGUMENTS.indexOf(name.removeSuffix(PERCENT_SUFFIX))
+            if (corner !in corners.indices) return CornerRadius(UNKNOWN_CORNER, UNKNOWN_CORNER, UNKNOWN_CORNER, UNKNOWN_CORNER)
+            val isPercent = name?.endsWith(PERCENT_SUFFIX) == true
+            corners[corner] = if (isPercent) PERCENT_CORNER else extractCornerDp(arg.getArgumentExpression(), declarations)
         }
+        val (topStart, topEnd, bottomEnd, bottomStart) = corners
+        return CornerRadius(topStart, topEnd, bottomEnd, bottomStart)
+    }
 
-        return CornerRadius(
-            topStartDp = topStart,
-            topEndDp = topEnd,
-            bottomEndDp = bottomEnd,
-            bottomStartDp = bottomStart
-        )
+    /**
+     * Returns `true` when [expr] is a whole number of at least [MIN_FULLY_ROUND_PERCENT], as in
+     * `RoundedCornerShape(50)`. A number with an `f`, as in `RoundedCornerShape(50f)`, is pixels.
+     */
+    private fun isFullyRoundPercent(expr: KtExpression?, declarations: Map<String, KtExpression>): Boolean {
+        val number = expr?.let { PsiExpressionUtils.resolveValue(it, declarations) } as? KtConstantExpression
+        val percent = number?.text?.toIntOrNull() ?: return false
+        return percent >= MIN_FULLY_ROUND_PERCENT
     }
 
     /**
@@ -597,7 +603,7 @@ object ComposeValueParser {
     private fun extractCornerDp(expr: KtExpression?, declarations: Map<String, KtExpression>): IrValue<Float> {
         val radius = expr?.let { PsiExpressionUtils.resolveValue(it, declarations) }
         // Bare numbers in RoundedCornerShape(50) denote percentage corners requiring runtime layout bounds.
-        if (radius is KtConstantExpression) return IrValue.Unknown("Corner percentage depends on the layout bounds")
+        if (radius is KtConstantExpression) return PERCENT_CORNER
         val dp = extractDp(radius, declarations)
         return if (dp is IrValue.Known && dp.value < 0f) IrValue.Unknown("Corner radius is invalid") else dp
     }

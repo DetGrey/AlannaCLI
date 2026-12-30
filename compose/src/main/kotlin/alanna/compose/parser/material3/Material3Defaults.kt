@@ -224,7 +224,7 @@ data class Material3Defaults private constructor(
         val heightDp: Float = 32f
     )
 
-    /** `HorizontalDivider` and `VerticalDivider` (`DividerDefaults.Thickness`, `DividerTokens`). */
+    /** `HorizontalDivider`, its old name `Divider`, and `VerticalDivider` (`DividerDefaults.Thickness`, `DividerTokens`). */
     internal data class Divider(
         val thicknessDp: Float = 1f
     )

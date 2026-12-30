@@ -16,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.junit.jupiter.params.provider.MethodSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
@@ -345,6 +346,16 @@ class VisualLeafHandlerTest {
         assertEquals(expected to expected, icon.constraints.horizontal to icon.constraints.vertical)
     }
 
+    /** Verifies that `Divider`, the old name of `HorizontalDivider`, gets the same width and thickness. */
+    @ParameterizedTest(name = "Divider({0})")
+    @ValueSource(strings = ["", "thickness = 2.dp", "modifier = Modifier.width(120.dp)"])
+    fun `reads Divider like HorizontalDivider`(args: String, psi: PsiTestEnvironment) {
+        val divider = assertIs<LeafNode>(psi.handleCall(handler, "Divider($args)", errorTheme).single())
+        val horizontalDivider = assertIs<LeafNode>(psi.handleCall(handler, "HorizontalDivider($args)", errorTheme).single())
+
+        assertEquals(horizontalDivider.constraints, divider.constraints)
+    }
+
     /**
      * Verifies that an unreadable divider thickness stays unknown instead of falling back to 1dp.
      */
@@ -382,7 +393,7 @@ class VisualLeafHandlerTest {
      * so they can pair against Figma component frames on outer size alone.
      */
     @ParameterizedTest(name = "{0} emits LeafKind.CONTROL")
-    @org.junit.jupiter.params.provider.ValueSource(
+    @ValueSource(
         strings = [
             "Checkbox(checked = true, onCheckedChange = {})",
             "TriStateCheckbox(state = ToggleableState.On, onClick = {})",
@@ -407,7 +418,7 @@ class VisualLeafHandlerTest {
      * and unknown visual styling so they pair against composite Figma component frames.
      */
     @ParameterizedTest(name = "{0} emits opaque LeafKind.CONTROL")
-    @org.junit.jupiter.params.provider.ValueSource(
+    @ValueSource(
         strings = [
             "LinearProgressIndicator(progress = { 0.5f })",
             "CircularProgressIndicator()",

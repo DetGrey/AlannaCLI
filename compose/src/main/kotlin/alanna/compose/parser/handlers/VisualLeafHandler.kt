@@ -52,7 +52,7 @@ class VisualLeafHandler : ComposableCallHandler {
     )
 
     /**
-     * Reads a visual leaf. Material `HorizontalDivider` defaults to full-width horizontal sizing (`FILL`)
+     * Reads a visual leaf. Material `HorizontalDivider`, and its old name `Divider`, defaults to full-width horizontal sizing (`FILL`)
      * and its line thickness unless overridden by an explicit modifier. `Icon` calls default to
      * 24dp x 24dp and also extract their foreground `tint` color. Selection controls get their
      * Material 3 size, e.g. 52dp x 32dp for `Switch`, and a 48dp touch target when they are clickable.
@@ -95,7 +95,8 @@ class VisualLeafHandler : ComposableCallHandler {
             StyleProperties()
         }
         val constraints = when (calleeName) {
-            "HorizontalDivider" -> SizingConstraints(
+            // `Divider` is the old name of `HorizontalDivider`.
+            "Divider", "HorizontalDivider" -> SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
                 vertical = extractDividerThickness(call, context)
             )
@@ -145,7 +146,7 @@ class VisualLeafHandler : ComposableCallHandler {
     )
 
     /**
-     * Reads the line thickness of `HorizontalDivider` or `VerticalDivider` as a fixed size on the
+     * Reads the line thickness of `Divider`, `HorizontalDivider` or `VerticalDivider` as a fixed size on the
      * thin axis. `HorizontalDivider()` uses `DividerDefaults.Thickness` (1dp), and
      * `HorizontalDivider(thickness = 2.dp)` gives 2dp.
      *
