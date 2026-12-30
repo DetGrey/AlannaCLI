@@ -30,6 +30,7 @@ import alanna.diff.engine.scoring.hasContainerMatchEvidence
 import alanna.diff.engine.scoring.hasSharedTemplatePrefix
 import alanna.diff.engine.scoring.hasSimilarChildCount
 import alanna.diff.engine.scoring.isStructurallyCompatible
+import alanna.diff.engine.scoring.namesSameComponent
 import alanna.diff.shared.ChildCountRange
 import alanna.diff.shared.drawsNothing
 import alanna.diff.shared.filterVisualComposeNodes
@@ -282,8 +283,8 @@ internal class SequentialChildAligner(
             figma = effectiveFigma,
             compose = effectiveCompose,
             match = currentMatch,
-            nextFigma = nextFigma,
-            nextCompose = nextCompose,
+            remainingFigma = figma.subList(figmaIndex + 1, figma.size),
+            remainingCompose = compose,
             context = context
         )
         return 1
@@ -445,13 +446,17 @@ internal class SequentialChildAligner(
         figma: LayoutNode,
         compose: LayoutNode,
         match: SiblingMatchEvidence,
-        nextFigma: LayoutNode?,
-        nextCompose: LayoutNode?,
+        remainingFigma: List<LayoutNode>,
+        remainingCompose: ComposeSiblings,
         context: SiblingContext
     ) {
+        val nextFigma = remainingFigma.firstOrNull()
+        val nextCompose = remainingCompose.firstOrNull()
         if (figma is ContainerNode && compose is ContainerNode) {
+            val isConflict = isUnmatchedContainerConflict(figma, compose, match) &&
+                !isPairedByPlace(figma, compose, remainingFigma, remainingCompose)
             // Incompatible or semantically conflicting containers without overlap must not descend together.
-            if (match == SiblingMatchEvidence.INCOMPATIBLE_TYPES || isUnmatchedContainerConflict(figma, compose, match)) {
+            if (match == SiblingMatchEvidence.INCOMPATIBLE_TYPES || isConflict) {
                 steps.add(ChildAlignmentStep.UnmatchedFigma(figma))
                 steps.add(unmatchedComposeStep(compose))
                 return
@@ -472,6 +477,23 @@ internal class SequentialChildAligner(
     }
 
     /**
+     * Returns `true` when two containers with different names belong together because of their place: each side has
+     * equally many siblings left, and the two hold about the same number of children. The design layers `Dismiss` and
+     * `Confirm` then pair with the two `Button`s in a dialog. When one side has siblings to spare, the names decide.
+     *
+     * @param figma Design container at the current place.
+     * @param compose Compose container at the current place.
+     * @param remainingFigma Design siblings after [figma].
+     * @param remainingCompose Compose siblings after [compose].
+     */
+    private fun isPairedByPlace(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        remainingFigma: List<LayoutNode>,
+        remainingCompose: ComposeSiblings
+    ): Boolean = remainingCompose.fillExactly(remainingFigma.size) && hasSimilarChildCount(figma, compose)
+
+    /**
      * Rejects pairing two conflicting containers when they lack semantic overlap and either
      * carry distinct non-generic names or differ substantially in child count. Allows direction-compatible
      * Compose `Lazy*` list containers carrying a `RepeatNode` (or matching child count delta) to pair
@@ -488,7 +510,7 @@ internal class SequentialChildAligner(
         match: SiblingMatchEvidence
     ): Boolean {
         if (match != SiblingMatchEvidence.SEMANTIC_CONFLICT) return false
-        if (hasContainerMatchEvidence(figma, compose)) return false
+        if (hasContainerMatchEvidence(figma, compose) || namesSameComponent(figma.name, compose.name)) return false
         // Material surfaces (Card/Surface/IconButton) and lazy lists carry no layer name of their own, like Row/Box.
         if (compose.role !in GENERIC_AND_SURFACE_ROLES && !compose.isLazyContainer) return true
         // A loop such as `Row { repeat(totalSteps) { Box(...) } }` emits any number of children, so its
@@ -584,6 +606,10 @@ internal class SequentialChildAligner(
 
         /** Returns the required (non-optional) siblings remaining in the queue, in order. */
         fun requiredNodes(): List<LayoutNode> = required.map { it.node }
+
+        /** Returns `true` when every remaining sibling is always shown as one layer, and there are [layerCount] of them. */
+        fun fillExactly(layerCount: Int): Boolean =
+            pending.size == layerCount && required.size == layerCount && required.all { it.slots == 1L }
 
         /** Returns up to [count] leading unconsumed siblings for choice branch lookahead. */
         fun leadingNodes(count: Int): List<LayoutNode> = pending.take(count)

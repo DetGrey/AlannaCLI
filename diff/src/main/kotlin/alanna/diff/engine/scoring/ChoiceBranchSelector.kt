@@ -397,7 +397,8 @@ class ChoiceBranchSelector(
 
     /**
      * Breaks ties deterministically between two non-empty branches using bounded descendant overlap,
-     * falling back to repeat-template similarity and single-container state fit when overlap ties.
+     * falling back to repeat-template similarity, single-container state fit and whether the design shows
+     * pictures only when overlap ties.
      * Strict '>' preserves declaration-order priority when all signals are equal (NFR-06).
      */
     private fun breaksTieBySubtreeOverlap(
@@ -417,8 +418,33 @@ class ChoiceBranchSelector(
         val incumbentRepeat = scoreRepeatTemplateFit(incumbent.nodes, figmaNodes)
         if (candidateRepeat != incumbentRepeat) return candidateRepeat > incumbentRepeat
 
-        return scoreContainerStateFit(candidate.nodes, figmaNodes) >
-            scoreContainerStateFit(incumbent.nodes, figmaNodes)
+        val candidateState = scoreContainerStateFit(candidate.nodes, figmaNodes)
+        val incumbentState = scoreContainerStateFit(incumbent.nodes, figmaNodes)
+        if (candidateState != incumbentState) return candidateState > incumbentState
+
+        return fitsPictureOnlyDesign(candidate, figmaNodes) && !fitsPictureOnlyDesign(incumbent, figmaNodes)
+    }
+
+    /**
+     * Returns `true` when both [branch] and the design layers it would take shown icons or images and no text.
+     * For `if (label != null) TextButton { Text(label) } else IconButton { Icon(...) }`, a design layer with only
+     * an icon then fits the second branch.
+     */
+    private fun fitsPictureOnlyDesign(branch: ChoiceBranch, figmaNodes: List<LayoutNode>): Boolean =
+        holdsOnlyPictures(figmaNodes.take(branch.nodes.size)) && holdsOnlyPictures(branch.nodes)
+
+    /** Returns `true` when [nodes] hold at least one icon or image and no text. */
+    private fun holdsOnlyPictures(nodes: List<LayoutNode>): Boolean {
+        var hasPicture = false
+        var hasText = false
+        forEachBoundedNode(nodes, MAX_CONTENT_SCAN_DEPTH, { !hasText }) { node ->
+            when (node) {
+                is TextNode -> hasText = true
+                is LeafNode -> if (node.kind == LeafKind.ICON || node.kind == LeafKind.IMAGE) hasPicture = true
+                else -> Unit
+            }
+        }
+        return hasPicture && !hasText
     }
 
     /**

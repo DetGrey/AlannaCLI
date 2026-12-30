@@ -34,6 +34,34 @@ internal fun isGenericLayerName(rawName: String?): Boolean =
 internal fun normalizeLabel(label: String): String =
     label.filterNot { it.isWhitespace() || it == '-' || it == '_' }
 
+/** A note in parentheses after a layer name, e.g. ` (Week / Month)` in `TabRow (Week / Month)`. */
+private val PARENTHESIZED_NOTE = Regex("\\([^)]*\\)")
+
+/** The words of a layer name, e.g. `Top`, `App` and `Bar` in `TopAppBar`. A digit belongs to the word before it. */
+private val LABEL_WORD = Regex("\\p{Lu}+(?!\\p{Ll})\\d*|\\p{L}\\p{Ll}*\\d*|\\d+")
+
+/**
+ * Returns `true` when one name is a more exact name for the component the other one names. The names must then end
+ * with the same words, because the last words say what the component is: `Top app bar` fits
+ * `CenterAlignedTopAppBar`, but `Button row` does not fit `Button`. Each part of a design name with slashes is
+ * compared by itself, so `Button/Primary` also fits `Button`. Notes in parentheses are ignored.
+ *
+ * @param figmaLabel Figma layer name.
+ * @param composeLabel Compose node name, usually the composable call name.
+ */
+internal fun namesSameComponent(figmaLabel: String?, composeLabel: String?): Boolean {
+    if (isGenericLayerName(figmaLabel) || isGenericLayerName(composeLabel)) return false
+    val composeWords = labelWords(composeLabel.orEmpty())
+    return figmaLabel.orEmpty().replace(PARENTHESIZED_NOTE, "").split('/').any { part ->
+        val figmaWords = labelWords(part)
+        val sharedWords = minOf(figmaWords.size, composeWords.size)
+        !isGenericLayerName(part) && sharedWords > 0 &&
+            figmaWords.takeLast(sharedWords) == composeWords.takeLast(sharedWords)
+    }
+}
+
+private fun labelWords(label: String): List<String> = LABEL_WORD.findAll(label).map { it.value.lowercase() }.toList()
+
 /** One or more spaces or line breaks after each other, also the soft line break U+2028 that Figma stores. */
 private val WHITESPACE = Regex("[\\s\\p{Z}]+")
 

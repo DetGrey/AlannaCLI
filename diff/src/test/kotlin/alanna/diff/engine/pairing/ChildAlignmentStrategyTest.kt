@@ -1613,4 +1613,58 @@ class ChildAlignmentStrategyTest {
 
         assertEquals(expectPaired, result.steps.any { it is ChildAlignmentStep.MatchedPair })
     }
+
+    private fun designButton(name: String, childCount: Int = 1) = ContainerNode(
+        IrValue.Known(LayoutDirection.HORIZONTAL),
+        name = name,
+        children = List(childCount) { TextNode("Text $it", IrValue.Absent) }
+    )
+
+    private fun composeButton(isOptional: Boolean = false) = ContainerNode(
+        IrValue.Known(LayoutDirection.HORIZONTAL),
+        name = "Button",
+        role = ContainerRole.TEXT_BUTTON,
+        isOptional = isOptional,
+        children = listOf(TextNode("label", IrValue.Absent, textSourceKind = TextSourceKind.EXPRESSION))
+    )
+
+    private fun countPairs(design: List<LayoutNode>, compose: List<LayoutNode>): Int = strategy.alignWithMetadata(
+        figmaChildren = design,
+        composeChildren = compose,
+        figmaDirection = IrValue.Known(LayoutDirection.HORIZONTAL)
+    ).steps.count { it is ChildAlignmentStep.MatchedPair }
+
+    /** Layers named after what a button does pair by place, but only when both sides have equally many buttons. */
+    @ParameterizedTest(name = "{0} design layers and {1} buttons -> {2} pairs")
+    @CsvSource("1, 1, 1", "2, 2, 2", "2, 1, 0", "1, 2, 0")
+    fun `pairs buttons with other names by their place`(designCount: Int, composeCount: Int, expectedPairs: Int) {
+        val design = listOf("Dismiss", "Confirm").take(designCount).map { designButton(it) }
+
+        assertEquals(expectedPairs, countPairs(design, List(composeCount) { composeButton() }))
+    }
+
+    /** A layer with far more children than the button is another element. */
+    @Test
+    fun `does not pair by place when the child counts differ too much`() {
+        assertEquals(0, countPairs(listOf(designButton("Summary", childCount = 4)), listOf(composeButton())))
+    }
+
+    /** An optional button may be missing from the design, so the number of buttons is not known. */
+    @Test
+    fun `does not pair by place when a later sibling is optional`() {
+        val design = listOf(designButton("Dismiss"), designButton("Confirm"))
+
+        val pairs = countPairs(design, listOf(composeButton(), composeButton(isOptional = true)))
+
+        assertEquals(0, pairs)
+    }
+
+    /** A name that ends with the same words is enough, also when the design has more siblings than the code. */
+    @ParameterizedTest(name = "{0} -> {1} pairs")
+    @CsvSource("Button/Primary, 1", "Button row, 0")
+    fun `pairs a component with a more exact name for it`(designName: String, expectedPairs: Int) {
+        val design = listOf(designButton(designName), designButton("Note"))
+
+        assertEquals(expectedPairs, countPairs(design, listOf(composeButton())))
+    }
 }

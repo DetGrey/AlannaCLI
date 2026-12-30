@@ -10,6 +10,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
@@ -800,5 +801,37 @@ class ChoiceBranchSelectorTest {
 
         val expected = if (expectsPopulatedBranch) populatedBranch else emptyBranch
         assertEquals(expected, selected)
+    }
+
+    /**
+     * Verifies that a design layer with only an icon picks the icon button when the scores are equal. The icon lies in
+     * its own frame, so neither button gets points for its content. With a text in the design, the first branch is kept.
+     */
+    @ParameterizedTest(name = "design has icon {0}, text {1} -> branch {2}")
+    @CsvSource("true, false, 1", "false, true, 0", "true, true, 0", "false, false, 0")
+    fun `picks the icon branch on a tie when the design shows only an icon`(
+        hasIcon: Boolean,
+        hasText: Boolean,
+        expectedIndex: Int
+    ) {
+        fun row(vararg children: LayoutNode) =
+            ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = children.toList())
+
+        val label = TextNode("rightText", IrValue.Absent, textSourceKind = TextSourceKind.EXPRESSION)
+        val textBranch = ChoiceBranch(listOf(row(label)))
+        val iconBranch = ChoiceBranch(listOf(row(LeafNode(kind = LeafKind.ICON))))
+        val designContent = listOfNotNull(
+            LeafNode(kind = LeafKind.ICON).takeIf { hasIcon },
+            text("Save").takeIf { hasText }
+        )
+        val design = row(ContainerNode(direction = IrValue.Unknown("No Auto Layout"), children = designContent))
+
+        val selected = selector.selectInContainer(
+            choice = ChoiceNode(listOf(textBranch, iconBranch)),
+            followingCompose = emptyList(),
+            remainingFigma = listOf(design)
+        )
+
+        assertEquals(listOf(textBranch, iconBranch)[expectedIndex], selected)
     }
 }

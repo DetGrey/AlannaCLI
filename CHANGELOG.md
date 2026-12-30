@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BottomAppBar` now reads both `actions` and `floatingActionButton`, and gets the Material 3 height of 80dp, `surfaceContainer` background, padding and start arrangement.
 - The text column in a `ListItem` no longer has a made-up name, so it is paired with the design's text layer also when the design has a leading icon that the code does not.
 - A loop is now paired with its design layers also when the design lacks the elements after the loop. The missing elements used to reserve the last layers, so the items were reported as missing.
+- A component is now paired with a design layer that has a more or less exact name for it, e.g. `Top app bar` with `CenterAlignedTopAppBar` or `Button/Primary` with `Button`.
+- Components whose design layers have other names, e.g. two `Button`s against the layers `Dismiss` and `Confirm`, are now paired by their place when both sides have equally many elements left.
+- When two branches of an `if` or `when` fit the design equally well and the design shows only an icon or image, the branch with only an icon or image is now chosen, e.g. an `IconButton` over a `TextButton`.
 
 ## [0.10.0] - 2026-12-30
 
