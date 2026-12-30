@@ -78,6 +78,16 @@ internal fun isUnstyledStaticContainer(
 ): Boolean = !container.isOverlayOrScrollable && isUnstyledContainer(container, matchHints)
 
 /**
+ * Returns `true` when [container] is static and draws nothing itself. Unlike [isUnstyledStaticContainer] it may have
+ * a corner radius, because a radius without paint or clipping is not visible.
+ */
+internal fun isInvisibleStaticContainer(
+    container: ContainerNode,
+    matchHints: LayoutMatchHints
+): Boolean = isUnstyledStaticContainer(container, matchHints) ||
+    (!container.isOverlayOrScrollable && matchHints.findDesignSection(container)?.drawsNothing == true)
+
+/**
  * Returns `true` when Figma's own metadata says that [container] has no styling. Unlike [isUnstyledContainer], a
  * container without metadata does not count, so this is used where a wrong guess would open a real section.
  */

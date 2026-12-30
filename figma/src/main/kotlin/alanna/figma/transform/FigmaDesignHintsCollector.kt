@@ -56,7 +56,17 @@ object FigmaDesignHintsCollector {
             if (node.id.isNotBlank() &&
                 (bounds != null || isUndecorated || shadowIds.isNotEmpty() || widthDp != null || heightDp != null)
             ) {
-                put(node.id, DesignSectionHints(bounds, isUndecorated, shadowIds, widthDp, heightDp))
+                put(
+                    node.id,
+                    DesignSectionHints(
+                        verticalBounds = bounds,
+                        isUndecoratedFrame = isUndecorated,
+                        shadowLayerIds = shadowIds,
+                        widthDp = widthDp,
+                        heightDp = heightDp,
+                        drawsNothing = isUnstyledFrame(node, ignoreCornerRadius = true)
+                    )
+                )
             }
             pending.addAll(node.children.asReversed())
         }

@@ -230,6 +230,18 @@ class FigmaSerializationTest {
     }
 
     /**
+     * Checks that a `SLOT`, the frame a designer fills in a component instance, keeps its Auto Layout direction.
+     */
+    @Test
+    fun `should read a SLOT as a frame with its layout direction`() {
+        val json = """{ "id": "1:9", "name": "Tab group", "type": "SLOT", "layoutMode": "HORIZONTAL" }"""
+
+        val node = FigmaJsonParser.json.decodeFromString(FigmaNodeSerializer, json)
+
+        assertEquals(FigmaLayoutMode.HORIZONTAL, assertIs<FigmaFrameNode>(node).layoutMode)
+    }
+
+    /**
      * Checks that an unrecognized Figma node type is read as `FigmaUnknownNode`.
      */
     @Test

@@ -10,6 +10,7 @@ import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
+import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -870,6 +871,35 @@ class WrapperFoldingTest {
     }
 
     /**
+     * A tab group read from a Figma frame always has an unknown elevation. Figma's own metadata decides whether the
+     * group is plain and can be opened, or draws something and is kept.
+     */
+    @ParameterizedTest(name = "undecorated={0}")
+    @ValueSource(booleans = [true, false])
+    fun `opens a tab group with unknown elevation only when the design frame is undecorated`(undecorated: Boolean) {
+        val tabs = listOf("All", "Saved").map { linear(LayoutDirection.VERTICAL, null, TextNode(it, IrValue.Known(14f))) }
+        val tabGroup = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            style = StyleProperties(elevationDp = IrValue.Unknown("Figma effects do not specify Compose elevation")),
+            id = "tab-group",
+            children = tabs
+        )
+        val figmaTabRow = linear(LayoutDirection.VERTICAL, null, tabGroup, LeafNode(LeafKind.DIVIDER))
+        val composeTabRow = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            role = ContainerRole.TAB_ROW,
+            children = tabs
+        )
+        val hints = LayoutMatchHints(
+            designSections = mapOf("tab-group" to DesignSectionHints(null, isUndecoratedFrame = undecorated))
+        )
+
+        val folded = assertIs<ContainerNode>(unwrapOrFoldFigmaWrapper(figmaTabRow, composeTabRow, hints))
+
+        assertEquals(if (undecorated) tabs else figmaTabRow.children, folded.children)
+    }
+
+    /**
      * A regular horizontal `Row` must not drop a trailing divider in Figma, so a forgotten
      * `HorizontalDivider` is still reported.
      */
@@ -950,9 +980,9 @@ class WrapperFoldingTest {
         val outerFrame = ContainerNode(direction = IrValue.Known(LayoutDirection.STACK), id = "outer", children = listOf(targetFrame))
         val hints = LayoutMatchHints(
             designSections = mapOf(
-                "outer" to alanna.core.ir.DesignSectionHints(verticalBounds = null, widthDp = 48f, heightDp = 48f, isUndecoratedFrame = true),
-                "target" to alanna.core.ir.DesignSectionHints(verticalBounds = null, widthDp = 40f, heightDp = 40f, isUndecoratedFrame = !decoratedMiddle),
-                "icon" to alanna.core.ir.DesignSectionHints(verticalBounds = null, widthDp = 24f, heightDp = 24f, isUndecoratedFrame = true)
+                "outer" to DesignSectionHints(verticalBounds = null, widthDp = 48f, heightDp = 48f, isUndecoratedFrame = true),
+                "target" to DesignSectionHints(verticalBounds = null, widthDp = 40f, heightDp = 40f, isUndecoratedFrame = !decoratedMiddle),
+                "icon" to DesignSectionHints(verticalBounds = null, widthDp = 24f, heightDp = 24f, isUndecoratedFrame = true)
             )
         )
         val composeIcon = LeafNode(

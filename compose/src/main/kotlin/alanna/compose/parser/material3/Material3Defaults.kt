@@ -178,6 +178,8 @@ data class Material3Defaults private constructor(
         val horizontalPaddingDp: Float = 16f,
         /** Start padding before a leading icon. */
         val leadingIconStartPaddingDp: Float = 8f,
+        /** Gap between the label and an icon beside it (`HorizontalElementsPadding` around the label). */
+        val iconSpacingDp: Float = 8f,
         val shape: String = "small",
         /** Minimum height that the content is centred in (`AssistChipDefaults.Height`). */
         val minHeightDp: Float = 32f

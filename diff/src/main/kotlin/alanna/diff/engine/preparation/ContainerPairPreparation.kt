@@ -17,6 +17,7 @@ import alanna.diff.engine.folding.foldSingleChildFigmaContainer
 import alanna.diff.engine.folding.isNeutralInnerContainer
 import alanna.diff.engine.folding.isUnstyledStaticContainer
 import alanna.diff.engine.folding.moveEdgeChildInsetToParent
+import alanna.diff.engine.folding.moveTextInsetsToParent
 import alanna.diff.engine.folding.normalizeFigmaIconBoxContainer
 import alanna.diff.engine.folding.stripChildDesignShadowLayers
 import alanna.diff.engine.folding.stripDesignShadowLayers
@@ -114,7 +115,7 @@ private fun foldGrouping(
     return PreparedContainerPair(foldedCompose, grouped.container, grouped.missingLabel)
 }
 
-/** Moves padding on the design's icon box, trailing group and edge children to where Compose has it. */
+/** Moves padding on the design's icon box, trailing group, texts and edge children to where Compose has it. */
 private fun alignDesignPadding(
     figma: ContainerNode,
     compose: ContainerNode,
@@ -122,11 +123,10 @@ private fun alignDesignPadding(
 ): ContainerNode {
     val iconBox = normalizeFigmaIconBoxContainer(figma, compose, hints)
     val separated = separateTrailingGroup(iconBox, compose, hints)
+    val opened = moveTextInsetsToParent(stripDesignShadowLayers(separated, hints), compose, hints)
     // `Row(Modifier.padding(end = 16.dp)) { ...; Row { ... } }` against a design row whose last
     // child holds the 16dp end inset: the inset is moved onto the design row before pairing.
-    return moveEdgeChildInsetToParent(
-        stripDesignShadowLayers(separated, hints), compose, ValidationContext.DESIGN_ROUNDING_DP
-    )
+    return moveEdgeChildInsetToParent(opened, compose, ValidationContext.DESIGN_ROUNDING_DP)
 }
 
 /**

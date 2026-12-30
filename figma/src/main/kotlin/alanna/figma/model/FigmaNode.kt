@@ -75,7 +75,8 @@ sealed interface FigmaAutoLayoutNode : FigmaSizedNode, FigmaStyledNode {
 }
 
 /**
- * Container node representing Figma FRAME, GROUP, COMPONENT, and COMPONENT_SET elements.
+ * Container node representing Figma FRAME, GROUP, COMPONENT, COMPONENT_SET, and SLOT elements.
+ * A SLOT is the frame in a component instance that holds the content a designer inserts, e.g. the tabs in a tab row.
  * Contains AutoLayout configuration, dimensional sizing rules, styling, and nested children.
  */
 @Serializable
@@ -243,7 +244,7 @@ object FigmaNodeSerializer : JsonContentPolymorphicSerializer<FigmaNode>(FigmaNo
         val jsonObject = element.jsonObject
         val type = jsonObject["type"]?.jsonPrimitive?.contentOrNull
         return when (type) {
-            "FRAME", "GROUP", "COMPONENT", "COMPONENT_SET", "BOOLEAN_OPERATION" -> FigmaFrameNode.serializer()
+            "FRAME", "GROUP", "COMPONENT", "COMPONENT_SET", "SLOT", "BOOLEAN_OPERATION" -> FigmaFrameNode.serializer()
             "TEXT" -> FigmaTextNode.serializer()
             "INSTANCE" -> FigmaInstanceNode.serializer()
             "VECTOR", "RECTANGLE", "ELLIPSE", "LINE", "REGULAR_POLYGON", "STAR" -> FigmaVectorNode.serializer()

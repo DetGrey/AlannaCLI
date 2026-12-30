@@ -7,12 +7,14 @@ import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.fixedDpOrNull
@@ -122,6 +124,76 @@ internal fun spacingFromGaps(gaps: List<Float?>): Spacing {
     val firstGap = gaps.firstOrNull() ?: return Spacing.Variable(gaps)
     val isUniform = gaps.all { it != null && abs(it - firstGap) < GAP_EQUALITY_EPSILON_DP }
     return if (isUniform) Spacing.Uniform(firstGap) else Spacing.Variable(gaps)
+}
+
+/**
+ * Opens design frames that only add space beside a text, when the code has the text directly in the container.
+ * The space is drawn the same as part of the container's padding and gaps. For example, a chip
+ * `[icon, frame(8dp sides) > text]` with a -4dp gap and 8dp end padding becomes `[icon, text]` with a 4dp gap and
+ * 16dp end padding.
+ *
+ * The children must line up one to one with the Compose children. A frame that paints, fills its parent, pads the
+ * other axis or stands beside a Compose container is kept.
+ *
+ * @param design Design container paired with [compose].
+ * @param compose Compose container paired with [design].
+ * @param hints Design hints that tell which frames draw nothing.
+ * @return [design] with the texts opened, or [design] unchanged.
+ */
+internal fun moveTextInsetsToParent(design: ContainerNode, compose: ContainerNode, hints: LayoutMatchHints): ContainerNode {
+    val axis = LayoutAxis.of(design.direction.knownValue()) ?: return design
+    val opened = openTextInsets(design, compose, axis, hints) ?: return design
+    val gaps = design.spacing.knownValue()?.fixedGaps(opened.size - 1) ?: return design
+    val padding = design.padding.knownOrZero() ?: return design
+    val startDp = padding.plainDp(axis.startEdge) ?: return design
+    val endDp = padding.plainDp(axis.endEdge) ?: return design
+
+    // A gap also holds the space after the child before it and the space before the child after it.
+    val openedGaps = gaps.mapIndexed { index, gap -> gap?.let { it + opened[index].endDp + opened[index + 1].startDp } }
+    return design.copy(
+        padding = IrValue.Known(
+            padding.withEdge(axis.startEdge, startDp + opened.first().startDp)
+                .withEdge(axis.endEdge, endDp + opened.last().endDp)
+        ),
+        spacing = IrValue.Known(spacingFromGaps(openedGaps)),
+        children = opened.map { it.content }
+    )
+}
+
+/** A design child, with the space before and after it when it was opened from a frame. */
+private class InsetContent(val content: LayoutNode, val startDp: Float = 0f, val endDp: Float = 0f)
+
+/**
+ * Opens the text frames among the children of [design], see [moveTextInsetsToParent].
+ *
+ * @return All children in order, or `null` when they do not line up with the Compose children or none is opened.
+ */
+private fun openTextInsets(
+    design: ContainerNode,
+    compose: ContainerNode,
+    axis: LayoutAxis,
+    hints: LayoutMatchHints
+): List<InsetContent>? {
+    if (!axis.isPrimaryIn(compose.direction) || design.children.size < 2) return null
+    val composeChildren = filterVisualComposeNodes(compose.children)
+    if (composeChildren.size != design.children.size) return null
+    val texts = design.children.zip(composeChildren) { child, composeChild ->
+        if (composeChild is TextNode) findTextInset(child, axis, hints) else null
+    }
+    if (texts.all { it == null }) return null
+    return design.children.mapIndexed { index, child -> texts[index] ?: InsetContent(child) }
+}
+
+/** Reads the space on [axis] when [node] only adds space beside one text, see [moveTextInsetsToParent]. */
+private fun findTextInset(node: LayoutNode, axis: LayoutAxis, hints: LayoutMatchHints): InsetContent? {
+    if (node !is ContainerNode || !isInvisibleStaticContainer(node, hints)) return null
+    val text = node.children.singleOrNull() as? TextNode ?: return null
+    if (axis.sizingOf(node).knownValue() != SizingRule.HUG) return null
+    val padding = node.padding.knownValue() ?: return null
+    if (!padding.isZeroOn(axis.opposite)) return null
+    val startDp = padding.plainDp(axis.startEdge) ?: return null
+    val endDp = padding.plainDp(axis.endEdge) ?: return null
+    return InsetContent(text, startDp, endDp).takeIf { startDp > 0f || endDp > 0f }
 }
 
 /**

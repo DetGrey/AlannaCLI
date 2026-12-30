@@ -16,6 +16,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
@@ -1099,6 +1100,31 @@ class TopologyRuleTest {
                 )
             )
         )
+
+        val actualRules = rule.evaluate(figma, compose, context).map { it.ruleId }
+
+        assertEquals(listOf(expectedRule).filter { it.isNotBlank() }, actualRules)
+    }
+
+    /**
+     * Design children that are wider than the space and begin at its start cannot be moved by the alignment, e.g.
+     * 336dp wide items in a 300dp drawer with 12dp padding. A child that begins elsewhere keeps the check.
+     */
+    @ParameterizedTest(name = "child from {0}dp to {1}dp -> {2}")
+    @CsvSource("12, 348, ''", "-18, 318, ALIGNMENT_COUNTER_MISMATCH", "12, 200, ALIGNMENT_COUNTER_MISMATCH")
+    fun `skips counter alignment when the design child is wider than the space`(left: Float, right: Float, expectedRule: String) {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            alignment = Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(CounterAlignment.CENTER)),
+            children = listOf(text("Family").copy(id = "item"))
+        ).copy(padding = IrValue.Known(PaddingValues.all(12f)))
+        val compose = composeContainer(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            alignment = Alignment(IrValue.Known(PrimaryAlignment.START), IrValue.Known(CounterAlignment.START)),
+            children = listOf(text("Family"))
+        ).copy(padding = IrValue.Known(PaddingValues.all(12f)))
+        val bounds = mapOf("1:42" to DesignBounds(0f, 0f, 300f, 752f), "item" to DesignBounds(left, 12f, right, 68f))
+        val context = ValidationContext(run = RunScope(matchHints = LayoutMatchHints(designBounds = bounds)))
 
         val actualRules = rule.evaluate(figma, compose, context).map { it.ruleId }
 
