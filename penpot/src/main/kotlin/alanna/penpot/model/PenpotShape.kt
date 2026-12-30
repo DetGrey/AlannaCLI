@@ -47,6 +47,7 @@ data class PenpotShape(
     val layoutItemMaxW: Float? = null,
     val layoutItemMinH: Float? = null,
     val layoutItemMaxH: Float? = null,
+    val layoutGridDir: String? = null,
     val layoutGridRows: List<JsonElement> = emptyList(),
     val layoutGridColumns: List<JsonElement> = emptyList(),
     val appliedTokens: Map<String, String> = emptyMap(),
@@ -60,6 +61,9 @@ data class PenpotShape(
 
     /** Strongly-typed Flex direction derived from [layoutFlexDir]. */
     val flexDir: PenpotFlexDir? get() = PenpotFlexDir.fromRawOrNull(layoutFlexDir)
+
+    /** Strongly-typed CSS Grid flow direction derived from [layoutGridDir]. */
+    val gridDir: PenpotGridDir? get() = PenpotGridDir.fromRawOrNull(layoutGridDir)
 
     /** Strongly-typed wrap behavior derived from [layoutWrapType]. */
     val wrapType: PenpotLayoutWrap? get() = PenpotLayoutWrap.fromRawOrNull(layoutWrapType)

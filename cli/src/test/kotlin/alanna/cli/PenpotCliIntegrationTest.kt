@@ -240,6 +240,95 @@ class PenpotCliIntegrationTest {
         assertEquals("#FF000000", bgError.getValue("actual").jsonPrimitive.content)
     }
 
+    /**
+     * Verifies that a Penpot CSS Grid reports GRID_SPAN_COUNT_MISMATCH against a Compose
+     * LazyVerticalGrid with a different fixed column count.
+     */
+    @Test
+    fun `alanna check reports GRID_SPAN_COUNT_MISMATCH for Penpot CSS Grid against LazyVerticalGrid`(
+        @TempDir tempDir: Path
+    ) {
+        val screenFile = tempDir.resolve("GridScreen.kt")
+        val penpotFile = tempDir.resolve("grid.json")
+        Files.writeString(
+            screenFile,
+            """
+            import androidx.compose.foundation.layout.Arrangement
+            import androidx.compose.foundation.lazy.grid.GridCells
+            import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+            import androidx.compose.foundation.lazy.grid.items
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.unit.dp
+
+            @Composable
+            fun GridScreen(days: List<String>) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(days) { day ->
+                        Text(text = day)
+                    }
+                }
+            }
+            """.trimIndent()
+        )
+        Files.writeString(
+            penpotFile,
+            """
+            {
+              "id": "page-1",
+              "objects": {
+                "grid-root": {
+                  "id": "grid-root",
+                  "name": "DaysGrid",
+                  "type": "frame",
+                  "parentId": "00000000-0000-0000-0000-000000000000",
+                  "selrect": { "x": 0, "y": 0, "width": 320, "height": 200 },
+                  "layout": "grid",
+                  "layoutGridDir": "row",
+                  "layoutGridColumns": [
+                    { "type": "flex", "value": 1 },
+                    { "type": "flex", "value": 1 },
+                    { "type": "flex", "value": 1 }
+                  ],
+                  "layoutGap": { "rowGap": 12, "columnGap": 8 },
+                  "shapes": ["d1", "d2"]
+                },
+                "d1": {
+                  "id": "d1",
+                  "name": "Day1",
+                  "type": "text",
+                  "parentId": "grid-root",
+                  "content": { "type": "root", "children": [{ "type": "paragraph-set", "children": [{ "type": "paragraph", "textAlign": "left", "children": [{ "text": "1", "fontSize": "14" }] }] }] }
+                },
+                "d2": {
+                  "id": "d2",
+                  "name": "Day2",
+                  "type": "text",
+                  "parentId": "grid-root",
+                  "content": { "type": "root", "children": [{ "type": "paragraph-set", "children": [{ "type": "paragraph", "textAlign": "left", "children": [{ "text": "2", "fontSize": "14" }] }] }] }
+                }
+              }
+            }
+            """.trimIndent()
+        )
+
+        val result = CheckCommand(baseDir = tempDir, ansiEnabled = false)
+            .test(listOf(screenFile.toString(), penpotFile.toString(), "--json"))
+
+        assertEquals(AlannaCommand.EXIT_CODE_VALIDATION_ERROR, result.statusCode, result.stderr + result.stdout)
+        val report = Json.parseToJsonElement(result.stdout.trim()).jsonObject
+        val gridError = report.getValue("diagnostics").jsonArray
+            .map { it.jsonObject }
+            .firstOrNull { it.getValue("rule").jsonPrimitive.content == "GRID_SPAN_COUNT_MISMATCH" }
+        assertNotNull(gridError, result.stdout)
+        assertEquals("3", gridError.getValue("expected").jsonPrimitive.content)
+        assertEquals("2", gridError.getValue("actual").jsonPrimitive.content)
+    }
+
     private fun samplePenpotColumnJson(gapDp: Int): String = """
         {
           "id": "page-1",

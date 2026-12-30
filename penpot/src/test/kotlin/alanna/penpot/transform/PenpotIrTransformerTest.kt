@@ -203,11 +203,11 @@ class PenpotIrTransformerTest {
     }
 
     /**
-     * Verifies that Penpot CSS Grid containers map to Unknown direction while preserving flat children,
-     * and that SPACE_AROUND / SPACE_EVENLY map cleanly without fixed spacing.
+     * Verifies that a vertical Penpot CSS Grid container maps column count and row/column gaps
+     * into canonical GridLayout metadata while preserving flat children.
      */
     @Test
-    fun `maps CSS Grid container to Unknown direction while keeping flat children`() {
+    fun `maps vertical Penpot CSS Grid into GridLayout with column spanCount and crossAxisSpacing`() {
         val json = """
             {
               "objects": {
@@ -217,7 +217,13 @@ class PenpotIrTransformerTest {
                   "type": "frame",
                   "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
                   "layout": "grid",
-                  "layoutGridColumns": [{ "type": "flex", "value": 1 }],
+                  "layoutGridDir": "row",
+                  "layoutGridColumns": [
+                    { "type": "flex", "value": 1 },
+                    { "type": "flex", "value": 1 },
+                    { "type": "flex", "value": 1 }
+                  ],
+                  "layoutGap": { "rowGap": 12, "columnGap": 8 },
                   "shapes": ["cell-1", "cell-2"]
                 },
                 "cell-1": { "id": "cell-1", "name": "Day 1", "type": "rect", "parentId": "grid" },
@@ -228,8 +234,74 @@ class PenpotIrTransformerTest {
 
         val ir = assertIs<ContainerNode>(PenpotIrTransformer.transform(PenpotJsonParser.extractDocument(json)))
 
-        assertIs<IrValue.Unknown>(ir.direction)
+        assertEquals(LayoutDirection.VERTICAL, ir.direction.knownValue())
+        assertEquals(Spacing.Uniform(12f), ir.spacing.knownValue())
+        val grid = assertNotNull(ir.grid)
+        assertEquals(3, grid.spanCount.knownValue())
+        assertEquals(Spacing.Uniform(8f), grid.crossAxisSpacing.knownValue())
         assertEquals(2, ir.children.size)
+    }
+
+    /**
+     * Verifies that a horizontal Penpot CSS Grid container (layoutGridDir=column) maps row count
+     * to spanCount, columnGap to main spacing, and rowGap to crossAxisSpacing.
+     */
+    @Test
+    fun `maps horizontal Penpot CSS Grid into horizontal GridLayout with row spanCount`() {
+        val json = """
+            {
+              "objects": {
+                "grid": {
+                  "id": "grid",
+                  "name": "HorizontalGrid",
+                  "type": "frame",
+                  "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
+                  "layout": "grid",
+                  "layoutGridDir": "column",
+                  "layoutGridRows": [
+                    { "type": "flex", "value": 1 },
+                    { "type": "flex", "value": 1 }
+                  ],
+                  "layoutGap": { "rowGap": 6, "columnGap": 14 },
+                  "shapes": []
+                }
+              }
+            }
+        """.trimIndent()
+
+        val ir = assertIs<ContainerNode>(PenpotIrTransformer.transform(PenpotJsonParser.extractDocument(json)))
+
+        assertEquals(LayoutDirection.HORIZONTAL, ir.direction.knownValue())
+        assertEquals(Spacing.Uniform(14f), ir.spacing.knownValue())
+        val grid = assertNotNull(ir.grid)
+        assertEquals(2, grid.spanCount.knownValue())
+        assertEquals(Spacing.Uniform(6f), grid.crossAxisSpacing.knownValue())
+    }
+
+    /**
+     * Verifies that a Penpot CSS Grid without declared tracks records an Unknown spanCount.
+     */
+    @Test
+    fun `records Unknown spanCount when Penpot CSS Grid has no track definitions`() {
+        val json = """
+            {
+              "objects": {
+                "grid": {
+                  "id": "grid",
+                  "name": "EmptyTracksGrid",
+                  "type": "frame",
+                  "parentId": "${PenpotJsonParser.ROOT_FRAME_UUID}",
+                  "layout": "grid",
+                  "shapes": []
+                }
+              }
+            }
+        """.trimIndent()
+
+        val ir = assertIs<ContainerNode>(PenpotIrTransformer.transform(PenpotJsonParser.extractDocument(json)))
+
+        val grid = assertNotNull(ir.grid)
+        assertIs<IrValue.Unknown>(grid.spanCount)
     }
 
     /**

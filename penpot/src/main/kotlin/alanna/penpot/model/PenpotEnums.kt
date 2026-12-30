@@ -95,6 +95,30 @@ enum class PenpotFlexDir {
 }
 
 /**
+ * Flow direction of a Penpot CSS Grid container (`layoutGridDir`).
+ *
+ * `"row"` fills cells left-to-right across fixed columns (matching Compose `LazyVerticalGrid`);
+ * `"column"` fills cells top-to-bottom across fixed rows (matching Compose `LazyHorizontalGrid`).
+ */
+enum class PenpotGridDir {
+    ROW,
+    COLUMN,
+    UNKNOWN;
+
+    companion object {
+        /**
+         * Maps a raw JSON `layoutGridDir` value to a [PenpotGridDir], or returns `null` when absent.
+         */
+        fun fromRawOrNull(raw: String?): PenpotGridDir? = when (raw?.trim()?.lowercase(Locale.ROOT)) {
+            null, "" -> null
+            "row" -> ROW
+            "column" -> COLUMN
+            else -> UNKNOWN
+        }
+    }
+}
+
+/**
  * Per-axis sizing mode for a Penpot shape (`layoutItemHSizing` / `layoutItemVSizing`).
  */
 enum class PenpotItemSizing {

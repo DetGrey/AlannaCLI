@@ -554,7 +554,7 @@ internal fun flattenFigmaGridRows(
     compose: ContainerNode,
     matchHints: LayoutMatchHints
 ): ContainerNode {
-    if (compose.role != ContainerRole.LAZY_GRID || compose.grid == null) return figma
+    if (figma.grid != null || compose.role != ContainerRole.LAZY_GRID || compose.grid == null) return figma
     val gridDir = compose.direction.knownValue() ?: return figma
     if ((gridDir != LayoutDirection.VERTICAL && gridDir != LayoutDirection.HORIZONTAL) ||
         figma.direction.knownValue() != gridDir

@@ -5,6 +5,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.FlowLayout
+import alanna.core.ir.GridLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -21,6 +22,7 @@ import alanna.core.ir.transform.RoundingGranularity
 import alanna.core.ir.transform.roundSubpixels
 import alanna.design.DesignValues
 import alanna.penpot.model.PenpotFlexDir
+import alanna.penpot.model.PenpotGridDir
 import alanna.penpot.model.PenpotLayoutType
 import alanna.penpot.model.PenpotLayoutWrap
 import alanna.penpot.model.PenpotMargin
@@ -111,13 +113,11 @@ object PenpotIrTransformer {
             alignItems = shape.alignItems,
             hasFlexLayout = hasFlex
         )
-        val basePadding = resolveContainerPadding(shape, layoutType)
-        val baseSpacing = resolveContainerSpacing(shape, layoutType, alignment.primary)
-        val (effectivePadding, effectiveSpacing) = applyFlexChildMargins(
-            flexDir = childFlexDir,
-            visibleChildren = visibleChildren,
-            basePadding = basePadding,
-            baseSpacing = baseSpacing
+        val (effectivePadding, effectiveSpacing) = resolveEffectivePaddingAndSpacing(
+            shape,
+            direction,
+            alignment.primary,
+            visibleChildren
         )
 
         return ContainerNode(
@@ -132,7 +132,8 @@ object PenpotIrTransformer {
             constraints = PenpotConstraintNormalizer.normalizeConstraints(shape, parentFlexDir),
             style = style,
             isOverlay = isAbsoluteOverlay(shape, parentFlexDir, isRoot),
-            flow = mapFlowLayout(shape, direction)
+            flow = mapFlowLayout(shape, direction),
+            grid = mapGridLayout(shape, direction)
         )
     }
 
@@ -145,9 +146,30 @@ object PenpotIrTransformer {
             shape.flexDir?.isHorizontal == true -> IrValue.Known(LayoutDirection.HORIZONTAL)
             else -> IrValue.Unknown("Penpot Flex container direction is missing or unsupported")
         }
-        PenpotLayoutType.GRID -> IrValue.Unknown("Penpot CSS Grid layout is not yet supported")
+        PenpotLayoutType.GRID -> when (shape.gridDir) {
+            PenpotGridDir.COLUMN -> IrValue.Known(LayoutDirection.HORIZONTAL)
+            PenpotGridDir.ROW, null -> IrValue.Known(LayoutDirection.VERTICAL)
+            PenpotGridDir.UNKNOWN -> IrValue.Unknown("Penpot CSS Grid direction '${shape.layoutGridDir}' is unsupported")
+        }
         PenpotLayoutType.UNKNOWN -> IrValue.Unknown("Penpot layout mode '${shape.layout}' is unsupported")
         null -> IrValue.Unknown("Penpot container lacks Flex layout direction")
+    }
+
+    /**
+     * Resolves container padding and main-axis spacing for [shape], folding Flex child
+     * `layoutItemMargin` values into the enclosing container's outer padding and sibling gaps.
+     */
+    private fun resolveEffectivePaddingAndSpacing(
+        shape: PenpotShape,
+        direction: IrValue<LayoutDirection>,
+        primaryAlignment: IrValue<PrimaryAlignment>,
+        visibleChildren: List<PenpotNode>
+    ): Pair<IrValue<PaddingValues>, IrValue<Spacing>> {
+        val layoutType = shape.layoutType
+        val childFlexDir = if (layoutType == PenpotLayoutType.FLEX && direction is IrValue.Known) shape.flexDir else null
+        val basePadding = resolveContainerPadding(shape, layoutType)
+        val baseSpacing = resolveContainerSpacing(shape, layoutType, direction, primaryAlignment)
+        return applyFlexChildMargins(childFlexDir, visibleChildren, basePadding, baseSpacing)
     }
 
     private fun resolveContainerPadding(shape: PenpotShape, layoutType: PenpotLayoutType?): IrValue<PaddingValues> {
@@ -166,18 +188,23 @@ object PenpotIrTransformer {
     private fun resolveContainerSpacing(
         shape: PenpotShape,
         layoutType: PenpotLayoutType?,
+        direction: IrValue<LayoutDirection>,
         primaryAlignment: IrValue<PrimaryAlignment>
     ): IrValue<Spacing> {
-        if (layoutType != PenpotLayoutType.FLEX) return IrValue.Absent
+        if (layoutType != PenpotLayoutType.FLEX && layoutType != PenpotLayoutType.GRID) return IrValue.Absent
         val primary = primaryAlignment.knownValue()
         if (primary?.isDistributed == true) {
             return IrValue.Absent
         }
+        val isVertical = direction.knownValue() == LayoutDirection.VERTICAL
+        return resolveAxisGap(shape, isVerticalAxis = isVertical)
+    }
+
+    private fun resolveAxisGap(shape: PenpotShape, isVerticalAxis: Boolean): IrValue<Spacing> {
         val gap = shape.layoutGap ?: return IrValue.Known(Spacing.Uniform(0f))
-        val isVertical = shape.flexDir?.isVertical == true
-        val rawGap = if (isVertical) gap.rowGap else gap.columnGap
+        val rawGap = if (isVerticalAxis) gap.rowGap else gap.columnGap
         val resolved = nonNegativeOrNull(rawGap) ?: 0f
-        val gapTokenKey = if (isVertical) TOKEN_KEY_ROW_GAP else TOKEN_KEY_COLUMN_GAP
+        val gapTokenKey = if (isVerticalAxis) TOKEN_KEY_ROW_GAP else TOKEN_KEY_COLUMN_GAP
         val gapToken = shape.appliedTokens[gapTokenKey]?.trim()
         val spacing = if (!gapToken.isNullOrEmpty()) {
             Spacing.Token(DimensionValue.TokenRef(name = gapToken, resolvedDp = IrValue.Known(resolved)))
@@ -268,8 +295,30 @@ object PenpotIrTransformer {
         if (shape.layoutType != PenpotLayoutType.FLEX || shape.wrapType != PenpotLayoutWrap.WRAP) return null
         val axis = direction.knownValue()
         if (axis != LayoutDirection.HORIZONTAL && axis != LayoutDirection.VERTICAL) return null
-        val crossGap = if (axis == LayoutDirection.HORIZONTAL) shape.layoutGap?.rowGap else shape.layoutGap?.columnGap
-        return FlowLayout(lineSpacing = IrValue.Known(Spacing.Uniform(nonNegativeOrNull(crossGap) ?: 0f)))
+        return FlowLayout(lineSpacing = resolveAxisGap(shape, isVerticalAxis = axis == LayoutDirection.HORIZONTAL))
+    }
+
+    /**
+     * Maps a Penpot CSS Grid container (`layout == "grid"`) into canonical [GridLayout] metadata.
+     *
+     * Vertical grids (`layoutGridDir == "row"` or omitted) derive `spanCount` from `layoutGridColumns`
+     * and `crossAxisSpacing` from `columnGap`; horizontal grids (`"column"`) use `layoutGridRows`
+     * and `rowGap`.
+     */
+    private fun mapGridLayout(shape: PenpotShape, direction: IrValue<LayoutDirection>): GridLayout? {
+        if (shape.layoutType != PenpotLayoutType.GRID) return null
+        val axis = direction.knownValue() ?: return null
+        val isVertical = axis == LayoutDirection.VERTICAL
+        val tracks = if (isVertical) shape.layoutGridColumns else shape.layoutGridRows
+        val spanCount = if (tracks.isNotEmpty()) {
+            IrValue.Known(tracks.size)
+        } else {
+            IrValue.Unknown("Penpot CSS Grid track count is missing")
+        }
+        return GridLayout(
+            spanCount = spanCount,
+            crossAxisSpacing = resolveAxisGap(shape, isVerticalAxis = !isVertical)
+        )
     }
 
     private fun mapText(shape: PenpotShape, parentFlexDir: PenpotFlexDir?, isRoot: Boolean): TextNode {
