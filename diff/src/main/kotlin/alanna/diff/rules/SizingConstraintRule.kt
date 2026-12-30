@@ -24,7 +24,8 @@ import kotlin.math.abs
  *    otherwise implicit `HUG`, while silently skipping `IrValue.Unknown`). Compares fixed dp
  *    dimensions via [DimensionValue.valueDp] within `ValidationContext.toleranceDp`. See [compareAxisSizes].
  * 2. **Layout weight:** Compares `LayoutWeight.value` and `LayoutWeight.fill` when both sides
- *    provide `Known` weights, and warns when a multi-child linear container uses unconditional
+ *    provide `Known` weights. The value is skipped when no other child shares the space, see
+ *    `ParentScope.hasOneWeightPerSide`. It also warns when a multi-child linear container uses unconditional
  *    primary-axis `FILL` without `Modifier.weight(...)`.
  * 3. **Aspect ratio:** Compares `constraints.aspectRatio` within [aspectRatioTolerance]. When the ratio decides
  *    the width or height in the code, it is compared with the measured ratio of the design layer.
@@ -85,7 +86,8 @@ class SizingConstraintRule(
             val expectedWeight = weightComparison.figma
             val actualWeight = weightComparison.compose
 
-            val valueCmp = context.compareOrNote("layout weight", figma, compose, expectedWeight.value, actualWeight.value)
+            val valueCmp = if (context.parent.hasOneWeightPerSide) null
+                else context.compareOrNote("layout weight", figma, compose, expectedWeight.value, actualWeight.value)
             if (valueCmp != null && !isWithinWeightTolerance(valueCmp.figma, valueCmp.compose)) {
                 val expected = formatDecimal(valueCmp.figma)
                 val actual = formatDecimal(valueCmp.compose)

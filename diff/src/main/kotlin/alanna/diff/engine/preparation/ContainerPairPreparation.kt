@@ -108,7 +108,8 @@ private fun foldGrouping(
     hints: LayoutMatchHints
 ): PreparedContainerPair {
     val keepWrappedMargin = SiblingMarginAlignment.hasMatchingWrappedSection(figma, compose, hints)
-    val unwrappedCompose = foldComposeSameDirectionRepeatWrappers(compose, figma, hints)
+    val withoutLoopWrappers = foldComposeSameDirectionRepeatWrappers(compose, figma, hints)
+    val unwrappedCompose = openComposeGroups(withoutLoopWrappers, figma, hints)
     if (keepWrappedMargin) return PreparedContainerPair(unwrappedCompose, figma)
     val foldedCompose = foldComposeTextMainAxisMargins(unwrappedCompose, figma)
     val grouped = foldFigmaGroupingWrappers(figma, foldedCompose, hints)

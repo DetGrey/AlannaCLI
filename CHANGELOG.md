@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A design frame that only adds space beside a text, e.g. the label frame in a Design Kit chip, is now opened when the code has the text directly in the container. Its space is added to the container's padding and gaps.
 - Chips with a leading or trailing icon now get the Material 3 gap of 8dp between label and icon instead of 0dp. A chip with only a label has no gap to compare.
 - Counter alignment is no longer reported when the design children are wider than their container and begin at its start, e.g. 336dp wide items in a 300dp wide drawer.
+- A Compose `Column` or `Row` that only groups its children is now opened when the design has the children directly in the parent, e.g. three settings rows in a `Column` inside a `LazyColumn`. The only `Column` in a list is also opened when the design divides its content into sections. Every distance between the children is kept, and the group stays when it paints, pads, has a size of its own or does not fit the design better when opened.
+- The value of a layout weight is no longer compared when one child has a weight on each side, because `Modifier.weight(3f)` then takes the same space as `Modifier.weight(1f)`.
+- A hugging Compose `Column` that centres its content no longer gives `SIZING_HORIZONTAL_MISMATCH` against a filling, centred design layer when its parent centres the column too. Both draw the content in the same place.
 
 ## [0.10.0] - 2026-12-30
 

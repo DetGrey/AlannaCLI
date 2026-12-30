@@ -467,8 +467,8 @@ private fun KnownAxisPair.isWeightInSpaceBetween(): Boolean =
 
 /**
  * Allows undecorated `HUG` Compose containers and `START`-aligned texts, columns, and rows to match Figma
- * `FILL` when their width is visually identical: an undecorated `Column` stretched by a full-width child
- * or `START`-aligned on both sides, an undecorated `START`-aligned `Text`, or an undecorated `START`-aligned
+ * `FILL` when their width is visually identical: an undecorated `Column` stretched by a full-width child,
+ * `START`-aligned on both sides or centred like its parent, an undecorated `START`-aligned `Text`, or an undecorated `START`-aligned
  * or weighted `Row`.
  */
 private fun KnownAxisPair.isImplicitHorizontalFillMatch(): Boolean {
@@ -498,12 +498,23 @@ private fun drawsLikeFilling(figma: LayoutNode, compose: ContainerNode, context:
             val text = compose.children.singleOrNull() as? TextNode
             text != null && hasNoVisibleDecoration(text, hints) && text.startsAtStartEdge
         }
-        LayoutDirection.VERTICAL -> listOf(figma, compose).all { column ->
-            column.alignment.counter.knownValue().let { it == null || it == CounterAlignment.START }
-        }
+        LayoutDirection.VERTICAL -> drawsColumnLikeFilling(figma, compose, context)
         LayoutDirection.HORIZONTAL -> drawsRowLikeFilling(figma, compose, context)
         else -> false
     }
+}
+
+/**
+ * Returns `true` when an undecorated hugging `Column` draws like a filling design column: both are `START`-aligned,
+ * or both centre their children and the Compose parent centres the column itself, e.g.
+ * `LazyColumn(horizontalAlignment = Alignment.CenterHorizontally) { item { Column(horizontalAlignment = ...) } }`.
+ */
+private fun drawsColumnLikeFilling(figma: ContainerNode, compose: ContainerNode, context: ValidationContext): Boolean {
+    val alignments = listOf(figma, compose).map { it.alignment.counter.knownValue() }
+    if (alignments.all { it == null || it == CounterAlignment.START }) return true
+    return context.parent.composeCentersHorizontally &&
+        !compose.constraints.hasSelfAlignment &&
+        alignments.all { it == CounterAlignment.CENTER }
 }
 
 /**
