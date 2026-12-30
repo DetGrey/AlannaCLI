@@ -1087,4 +1087,70 @@ class WrapperFoldingTest {
         val centeredBox = wrapperBox.copy(alignment = Alignment(primary = IrValue.Known(PrimaryAlignment.CENTER)))
         assertSame(centeredBox, foldSingleChildComposeContainer(centeredBox, figmaField))
     }
+
+    /**
+     * Verifies that perpendicular undecorated grid rows (including a shorter last row, e.g. 3 + 1)
+     * flatten into a single cell list with `grid.spanCount = 3` and cleared equal-column weights,
+     * while styled row frames are not flattened.
+     */
+    @Test
+    fun `flattens neutral perpendicular Figma grid rows for lazy grid and keeps styled rows`() {
+        val weightedCell = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))),
+            children = listOf(text("Cell"))
+        )
+        val row1 = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            spacing = IrValue.Known(Spacing.Uniform(8f)),
+            children = listOf(weightedCell, weightedCell, weightedCell)
+        )
+        val row2 = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            spacing = IrValue.Known(Spacing.Uniform(8f)),
+            children = listOf(weightedCell)
+        )
+        val figmaGrid = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            spacing = IrValue.Known(Spacing.Uniform(8f)),
+            children = listOf(row1, row2)
+        )
+        val composeGrid = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            role = ContainerRole.LAZY_GRID,
+            grid = alanna.core.ir.GridLayout(
+                spanCount = IrValue.Known(3),
+                crossAxisSpacing = IrValue.Known(Spacing.Uniform(8f))
+            )
+        )
+
+        val flattened = flattenFigmaGridRows(figmaGrid, composeGrid, LayoutMatchHints())
+        assertEquals(4, flattened.children.size)
+        assertEquals(3, flattened.grid?.spanCount?.knownValue())
+        assertEquals(Spacing.Uniform(8f), flattened.grid?.crossAxisSpacing?.knownValue())
+        assertEquals(true, flattened.children.all { it.constraints.weight == IrValue.Absent })
+
+        val styledRowGrid = figmaGrid.copy(children = listOf(row1.copy(style = StyleProperties(background = shellPaint)), row2))
+        assertSame(styledRowGrid, flattenFigmaGridRows(styledRowGrid, composeGrid, LayoutMatchHints()))
+    }
+
+    /**
+     * Verifies that a synthetic padding wrapper around a Box-aligned text
+     * (`Text(Modifier.align(...).padding(top = 4.dp, start = 4.dp))`) unwraps to the text when
+     * paired with a design text node, while a non-aligned top-padded wrapper does not.
+     */
+    @Test
+    fun `unwraps synthetic self-aligned padded text wrapper against design text`() {
+        val innerText = text("1 Tue")
+        val alignedWrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            padding = IrValue.Known(PaddingValues(topDp = 4f, startDp = 4f)),
+            constraints = SizingConstraints(hasSelfAlignment = true),
+            children = listOf(innerText)
+        )
+        val unalignedWrapper = alignedWrapper.copy(constraints = SizingConstraints())
+
+        assertEquals(innerText, foldSingleChildComposeContainer(alignedWrapper, text("1 Tue")))
+        assertSame(unalignedWrapper, foldSingleChildComposeContainer(unalignedWrapper, text("1 Tue")))
+    }
 }

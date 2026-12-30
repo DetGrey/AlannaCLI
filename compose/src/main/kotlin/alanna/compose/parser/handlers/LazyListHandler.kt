@@ -9,6 +9,7 @@ import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.core.ir.Alignment
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.GridLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -20,7 +21,9 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtPsiUtil
 import org.jetbrains.kotlin.psi.KtValueArgument
 
 /**
@@ -95,6 +98,7 @@ class LazyListHandler : ComposableCallHandler {
         val children = extractLazyChildren(call, context)
         val contentPaddingIndex = if (isGrid) null else 2
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context, contentPaddingIndex)
+        val grid = if (isGrid) parseGridLayout(call, isVertical, context) else null
 
         return listOf(
             ContainerNode(
@@ -103,6 +107,7 @@ class LazyListHandler : ComposableCallHandler {
                 // A spacing finding points at the arrangement argument, e.g. `verticalArrangement = Arrangement.spacedBy(8.dp)`.
                 spacingLocations = listOfNotNull(explicitArrangement?.let { context.locateInFile(it) }),
                 alignment = alignment,
+                grid = grid,
                 scroll = ScrollBehavior(
                     contentInsets = contentPadding,
                     insetsLocation = HandlerExtractionUtils.locateContentPadding(call, context, contentPaddingIndex)
@@ -113,6 +118,59 @@ class LazyListHandler : ComposableCallHandler {
                 role = if (isGrid) ContainerRole.LAZY_GRID else ContainerRole.LAZY_LIST
             )
         )
+    }
+
+    /**
+     * Reads `columns` / `rows` (`GridCells.Fixed(k)` or `StaggeredGridCells.Fixed(k)`) and
+     * cross-axis spacing for a lazy grid. Adaptive or unreadable cell definitions become [IrValue.Unknown].
+     */
+    private fun parseGridLayout(
+        call: KtCallExpression,
+        isVertical: Boolean,
+        context: TransformContext
+    ): GridLayout {
+        val spanArgName = if (isVertical) "columns" else "rows"
+        val spanArg = PsiExpressionUtils.findArgument(call, spanArgName, positionalIndex = 0)
+        val spanCount = parseGridSpanCount(spanArg?.getArgumentExpression(), context.effectiveDeclarations)
+        val crossArgName = if (isVertical) "horizontalArrangement" else "verticalArrangement"
+        val crossAxis = if (isVertical) LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL
+        val crossArg = PsiExpressionUtils.findArgument(call, crossArgName)
+        val crossSpacing = if (crossArg != null) {
+            ComposeArrangementParser.parseArrangementExpression(
+                crossArg.getArgumentExpression(),
+                crossAxis,
+                context.effectiveDeclarations
+            ).spacing
+        } else {
+            IrValue.Known(Spacing.Uniform(0f))
+        }
+        return GridLayout(
+            spanCount = spanCount,
+            crossAxisSpacing = crossSpacing,
+            spanLocation = spanArg?.let { context.locateInFile(it) }
+        )
+    }
+
+    private fun parseGridSpanCount(
+        expression: KtExpression?,
+        declarations: Map<String, KtExpression>
+    ): IrValue<Int> {
+        val unwrapped = KtPsiUtil.deparenthesize(expression) ?: return IrValue.Unknown("Grid span count is missing")
+        val call = when (unwrapped) {
+            is KtCallExpression -> unwrapped
+            is KtDotQualifiedExpression -> unwrapped.selectorExpression as? KtCallExpression
+            else -> null
+        } ?: return IrValue.Unknown("Grid span count could not be read")
+        if (PsiExpressionUtils.extractIdentifierName(call) != "Fixed") {
+            return IrValue.Unknown("Grid span count depends on available space")
+        }
+        val countExpr = PsiExpressionUtils.findArgumentExpression(call, "count", positionalIndex = 0)
+        val count = ComposeValueParser.extractIntegerLiteral(countExpr, declarations)
+        return if (count != null && count > 0) {
+            IrValue.Known(count)
+        } else {
+            IrValue.Unknown("Grid span count could not be read")
+        }
     }
 
     /**

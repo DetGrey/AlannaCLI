@@ -362,6 +362,7 @@ private fun foldBodyInto(outer: ContainerNode, body: ContainerNode): ContainerNo
     paddingLocations = mergePaddingLocations(outer.paddingLocations, body.paddingLocations),
     children = body.children,
     flow = body.flow,
+    grid = body.grid,
     constraints = outer.constraints.orElse(body.constraints),
     isOptional = outer.isOptional || body.isOptional
 )
@@ -530,6 +531,23 @@ private fun isOptionalAbsentInDesign(
 private fun unwrapPaddedComposeText(compose: ContainerNode): TextNode? {
     if (!compose.style.isUnset || compose.isOverlayOrScrollable) return null
     val isStack = compose.direction.knownValue() == LayoutDirection.STACK
+    val text = soleRequiredTextChild(compose, isStack) ?: return null
+    val box = compose.constraints
+    // A synthetic padding wrapper around a Box-positioned text (e.g. `Text(Modifier.align(...).padding(...))`)
+    // only positions the text inside its Box parent and draws the same text as a free-positioned design layer.
+    if (isStack && compose.name == null && box == SizingConstraints(hasSelfAlignment = true)) {
+        return text
+    }
+    val padding = compose.padding.knownOrZero() ?: return null
+    // Only side insets are allowed, e.g. `padding(horizontal = 16.dp)`.
+    if (!padding.isZeroOn(LayoutAxis.VERTICAL)) return null
+    // A plain `Box` takes the text's size, whatever its `contentAlignment`.
+    // A plain `Column { Text("A") }` with no insets is left to the other folds.
+    if (box == SizingConstraints()) return if (padding.isZero && !isStack) null else text
+    return textInWidthSlot(compose, text, padding)
+}
+
+private fun soleRequiredTextChild(compose: ContainerNode, isStack: Boolean): TextNode? {
     val visual = filterVisualComposeNodes(compose.children)
     // Optional layers only sit on top of the text in a `Box`; in a `Row` or `Column` they move it.
     val required = if (isStack) {
@@ -537,16 +555,8 @@ private fun unwrapPaddedComposeText(compose: ContainerNode): TextNode? {
     } else {
         visual
     }
-    val text = required.singleOrNull() as? TextNode ?: return null
     if (!isStack && visual.size != 1) return null
-    val padding = compose.padding.knownOrZero() ?: return null
-    // Only side insets are allowed, e.g. `padding(horizontal = 16.dp)`.
-    if (!padding.isZeroOn(LayoutAxis.VERTICAL)) return null
-    val box = compose.constraints
-    // A plain `Box` takes the text's size, whatever its `contentAlignment`.
-    // A plain `Column { Text("A") }` with no insets is left to the other folds.
-    if (box == SizingConstraints()) return if (padding.isZero && !isStack) null else text
-    return textInWidthSlot(compose, text, padding)
+    return required.singleOrNull() as? TextNode
 }
 
 /**

@@ -23,6 +23,9 @@ object RuleIds {
     /** Diagnostic ID emitted when known FlowLayout line spacings differ beyond dp tolerance. */
     const val FLOW_LINE_SPACING_MISMATCH: String = "FLOW_LINE_SPACING_MISMATCH"
 
+    /** Diagnostic ID emitted when the number of grid columns or rows differs from the design. */
+    const val GRID_SPAN_COUNT_MISMATCH: String = "GRID_SPAN_COUNT_MISMATCH"
+
     /** Finding recorded when the known Compose repeat count differs from the number of Figma groups. */
     const val REPEAT_COUNT_MISMATCH: String = "REPEAT_COUNT_MISMATCH"
 

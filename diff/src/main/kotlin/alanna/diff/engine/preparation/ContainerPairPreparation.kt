@@ -8,6 +8,7 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
 import alanna.diff.engine.folding.DrawnBackdrop
+import alanna.diff.engine.folding.flattenFigmaGridRows
 import alanna.diff.engine.folding.foldComposeSameDirectionRepeatWrappers
 import alanna.diff.engine.folding.foldComposeTextMainAxisMargins
 import alanna.diff.engine.folding.foldEdgeDividerIntoBorder
@@ -92,7 +93,8 @@ private fun foldWrappers(
         isBarSlot = isBarSlot
     ) as ContainerNode
     val foldedFigma = foldSingleChildFigmaContainer(figma, foldedCompose, hints) as ContainerNode
-    return PreparedContainerPair(foldedCompose, foldedFigma)
+    val normalizedFigma = flattenFigmaGridRows(foldedFigma, foldedCompose, hints)
+    return PreparedContainerPair(foldedCompose, normalizedFigma)
 }
 
 /**

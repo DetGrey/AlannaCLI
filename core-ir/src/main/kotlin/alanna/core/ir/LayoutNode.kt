@@ -63,6 +63,7 @@ data class ContainerNode(
     override val isOptional: Boolean = false,
     override val isOverlay: Boolean = false,
     val flow: FlowLayout? = null,
+    val grid: GridLayout? = null,
     val scroll: ScrollBehavior? = null,
     val role: ContainerRole? = null,
     val margin: IrValue<PaddingValues> = IrValue.Absent,
@@ -151,6 +152,21 @@ data class FlowLayout(
     val lineArrangement: IrValue<PrimaryAlignment> = IrValue.Known(PrimaryAlignment.START),
     val maxItemsPerLine: IrValue<Int> = IrValue.Absent,
     val maxLines: IrValue<Int> = IrValue.Absent
+)
+
+/**
+ * Grid layout metadata for lazy grids (columns on vertical grids, rows on horizontal grids).
+ *
+ * @property spanCount Fixed number of columns or rows, or [IrValue.Unknown] for adaptive/dynamic grids.
+ * @property crossAxisSpacing Spacing between items within each row or column (e.g. `horizontalArrangement`
+ *   on `LazyVerticalGrid`).
+ * @property spanLocation Source location of the `columns` or `rows` argument in Compose.
+ */
+@Serializable
+data class GridLayout(
+    val spanCount: IrValue<Int> = IrValue.Absent,
+    val crossAxisSpacing: IrValue<Spacing> = IrValue.Absent,
+    val spanLocation: SourceLocation? = null
 )
 
 /**

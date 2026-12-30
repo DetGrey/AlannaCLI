@@ -1196,4 +1196,48 @@ class TopologyRuleTest {
 
         assertEquals(listOf("primary alignment"), context.run.notCompared.values().map { it.property })
     }
+
+    /**
+     * Verifies that `GRID_SPAN_COUNT_MISMATCH` is reported at `spanLocation` when fixed grid
+     * columns differ, skipped when Compose uses an unknown/adaptive span, and cross-axis spacing
+     * mismatches are reported as `SPACING_MISMATCH`.
+     */
+    @Test
+    fun `validates lazy grid span count and cross-axis spacing`() {
+        val figma = figmaContainer(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(text("A"), text("B"), text("C"))
+        ).copy(
+            grid = alanna.core.ir.GridLayout(
+                spanCount = IrValue.Known(3),
+                crossAxisSpacing = IrValue.Known(Spacing.Uniform(8f))
+            )
+        )
+        val composeMismatch = composeContainer(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOf(RepeatNode(nodes = listOf(text(""))))
+        ).copy(
+            role = ContainerRole.LAZY_GRID,
+            grid = alanna.core.ir.GridLayout(
+                spanCount = IrValue.Known(2),
+                crossAxisSpacing = IrValue.Known(Spacing.Uniform(16f)),
+                spanLocation = SourceLocation("Grid.kt", 12, 9)
+            )
+        )
+
+        val diagnostics = rule.evaluate(figma, composeMismatch, defaultContext)
+        val spanFinding = diagnostics.single { it.ruleId == RuleIds.GRID_SPAN_COUNT_MISMATCH }
+        assertEquals("3", spanFinding.expected)
+        assertEquals("2", spanFinding.actual)
+        assertEquals(12, spanFinding.sourceLocation?.line)
+        assertTrue(diagnostics.any { it.ruleId == RuleIds.SPACING_MISMATCH && it.expected == "8dp" && it.actual == "16dp" })
+
+        val adaptiveCompose = composeMismatch.copy(
+            grid = alanna.core.ir.GridLayout(
+                spanCount = IrValue.Unknown("Adaptive"),
+                crossAxisSpacing = IrValue.Known(Spacing.Uniform(8f))
+            )
+        )
+        assertTrue(rule.evaluate(figma, adaptiveCompose, defaultContext).none { it.ruleId == RuleIds.GRID_SPAN_COUNT_MISMATCH })
+    }
 }

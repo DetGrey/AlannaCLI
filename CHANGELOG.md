@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `LazyVerticalGrid`, `LazyHorizontalGrid`, `LazyVerticalStaggeredGrid`, and `LazyHorizontalStaggeredGrid` now extract `columns`/`rows` (`GridCells.Fixed(...)` / `StaggeredGridCells.Fixed(...)`, with `Adaptive`/`FixedSize` recorded as unknown) and cross-axis spacing into `ContainerNode.grid`. In `:diff`, perpendicular undecorated Figma grid row/column frames are flattened into a cell list before pairing, column/row mismatches are reported as `GRID_SPAN_COUNT_MISMATCH`, and cross-axis spacing mismatches are reported as `SPACING_MISMATCH`.
 - `ComposableInliner` and `ExternalComposableResolver` now resolve and inline project `LazyListScope`, `LazyGridScope`, and `LazyStaggeredGridScope` extension functions (in the same file, same package, or via explicit import) when called inside lazy list or grid containers.
 
 ### Fixed
 
+- `ComposeFolding` now also unwraps synthetic padding wrappers around `Box`-positioned texts (`Text(Modifier.align(...).padding(...))`) when paired against a design text node.
 - `ComposeFolding` now folds an undecorated `LAYOUT` container wrapping a single same-direction lazy list or grid (including nested `ChoiceNode` branches and optional/spacer-only siblings that are absent in Figma) into one container combining outer and inner padding while preserving the lazy container's spacing, scroll insets, and role, and folds an unstyled, unpadded `Box` without fixed dimensions or non-default alignment wrapping a single container (including a `ChoiceNode` such as `TextField`) when its direction matches the design.
 - `NodeSimilarityScorer` now samples lazy list and grid children by best template match per design item rather than positionally, and looks through a single-child `STACK` wrapper around an unstyled linear container when scoring containers.
 - 22 more Compose modifiers no longer make the width, height and padding of the whole modifier chain unknown, because they do not change them: `hoverable`, `indication`, `draggable`, `anchoredDraggable`, `transformable`, `nestedScroll`, `pullToRefresh`, `onKeyEvent`, `onPreviewKeyEvent`, `focusProperties`, `bringIntoViewRequester`, `progressSemantics`, `onSizeChanged`, `onGloballyPositioned`, `onPlaced`, `layoutId`, `keepScreenOn`, `dropShadow`, `innerShadow`, `animateItem`, `animateEnterExit` and `sharedElement`. Differences that were hidden before, e.g. in `Modifier.onSizeChanged { }.size(60.dp)`, are now reported. The shadows and animations themselves are not compared.

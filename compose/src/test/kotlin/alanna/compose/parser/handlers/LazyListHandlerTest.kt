@@ -762,4 +762,62 @@ class LazyListHandlerTest {
         assertEquals("Date", assertIs<TextNode>(root.children[0]).text)
         assertEquals("Meal type", assertIs<TextNode>(root.children[1]).text)
     }
+
+    /**
+     * Verifies that `LazyVerticalGrid` and `LazyHorizontalGrid` extract fixed column/row counts
+     * (literals and constants) and cross-axis spacing into `ContainerNode.grid`, while adaptive
+     * cells resolve to `IrValue.Unknown`.
+     */
+    @ParameterizedTest(name = "{0}({1}) -> expectedSpan={2}")
+    @CsvSource(
+        "LazyVerticalGrid, 'columns = GridCells.Fixed(3)', 3",
+        "LazyVerticalGrid, 'columns = GridCells.Fixed(COLS)', 4",
+        "LazyHorizontalGrid, 'rows = GridCells.Fixed(2)', 2",
+        "LazyVerticalGrid, 'columns = GridCells.Adaptive(120.dp)', "
+    )
+    fun `extracts grid span count and cross-axis spacing for lazy grids`(
+        calleeName: String,
+        spanArg: String,
+        expectedSpan: Int?,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val crossArg = if (calleeName == "LazyVerticalGrid") {
+            "horizontalArrangement = Arrangement.spacedBy(12.dp)"
+        } else {
+            "verticalArrangement = Arrangement.spacedBy(12.dp)"
+        }
+        val root = assertIs<ContainerNode>(
+            psi.createAndTransform(
+                tempDir,
+                "GridScreen.kt",
+                """
+                package test
+                import androidx.compose.foundation.layout.Arrangement
+                import androidx.compose.foundation.lazy.grid.GridCells
+                import androidx.compose.foundation.lazy.grid.$calleeName
+                import androidx.compose.material3.Text
+                import androidx.compose.runtime.Composable
+                import androidx.compose.ui.unit.dp
+
+                private const val COLS = 4
+
+                @Composable
+                fun GridScreen() {
+                    $calleeName($spanArg, $crossArg) {
+                        item { Text("A") }
+                    }
+                }
+                """
+            )
+        )
+
+        val grid = root.grid
+        assertTrue(grid != null)
+        assertEquals(expectedSpan, grid.spanCount.knownValue())
+        if (expectedSpan == null) {
+            assertIs<IrValue.Unknown>(grid.spanCount)
+        }
+        assertEquals(Spacing.Uniform(12f), grid.crossAxisSpacing.knownValue())
+    }
 }

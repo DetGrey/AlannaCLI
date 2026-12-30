@@ -1,8 +1,10 @@
 package alanna.diff.engine.folding
 
 import alanna.core.ir.Alignment
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.GridLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
@@ -16,6 +18,7 @@ import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isOverlayOrScrollable
@@ -456,7 +459,8 @@ private fun foldFrameInto(outer: ContainerNode, inner: ContainerNode, matchHints
         alignment = if (inner.alignment == Alignment()) outer.alignment else inner.alignment,
         children = stripChildDesignShadowLayers(inner.children, matchHints),
         spacingLocations = inner.spacingLocations,
-        flow = inner.flow
+        flow = inner.flow,
+        grid = inner.grid
     )
 
 /**
@@ -528,3 +532,80 @@ private fun mergeFoldedAxis(
     outer.knownValue() == SizingRule.HUG && inner.knownValue() is SizingRule.FIXED -> inner
     else -> outer.orElse(inner)
 }
+
+/**
+ * Flattens perpendicular grid row/column frames inside [figma] into a single list of cells when
+ * paired with a Compose `LAZY_GRID` container, recording the observed span count and cross-axis
+ * spacing in `figma.grid`.
+ *
+ * Equal-column distribution `weight` on cells inside the flattened rows is cleared because a lazy
+ * grid distributes cell size across its columns/rows without child `Modifier.weight`.
+ */
+internal fun flattenFigmaGridRows(
+    figma: ContainerNode,
+    compose: ContainerNode,
+    matchHints: LayoutMatchHints
+): ContainerNode {
+    if (compose.role != ContainerRole.LAZY_GRID || compose.grid == null) return figma
+    val gridDir = compose.direction.knownValue() ?: return figma
+    if ((gridDir != LayoutDirection.VERTICAL && gridDir != LayoutDirection.HORIZONTAL) ||
+        figma.direction.knownValue() != gridDir
+    ) return figma
+
+    val rows = figma.children.map { it as? ContainerNode ?: return figma }
+    val rowDir = if (gridDir == LayoutDirection.VERTICAL) LayoutDirection.HORIZONTAL else LayoutDirection.VERTICAL
+    if (!isConsistentGridRowList(rows, rowDir, matchHints)) return figma
+
+    val fullRowSize = rows.first().children.size
+    val crossSpacing = extractGridRowSpacing(rows)
+    val flattenedCells = rows.flatMap { row -> row.children.map(::clearGridCellWeight) }
+    return figma.copy(
+        children = flattenedCells,
+        grid = GridLayout(spanCount = IrValue.Known(fullRowSize), crossAxisSpacing = crossSpacing)
+    )
+}
+
+private fun isConsistentGridRowList(
+    rows: List<ContainerNode>,
+    rowDir: LayoutDirection,
+    matchHints: LayoutMatchHints
+): Boolean {
+    if (rows.isEmpty()) return false
+    val allNeutralRows = rows.all { row ->
+        row.direction.knownValue() == rowDir &&
+            row.children.isNotEmpty() &&
+            row.padding.isAbsentOrZero() &&
+            isNeutralInnerContainer(row, matchHints)
+    }
+    if (!allNeutralRows) return false
+    val fullRowSize = rows.first().children.size
+    if (rows.size == 1 && fullRowSize < 2) return false
+    return rows.dropLast(1).all { it.children.size == fullRowSize } &&
+        rows.last().children.size in 1..fullRowSize
+}
+
+private fun extractGridRowSpacing(rows: List<ContainerNode>): IrValue<Spacing> {
+    val multiChildRows = rows.filter { it.children.size >= 2 }
+    if (multiChildRows.isEmpty()) return IrValue.Absent
+    val spacings = multiChildRows.map { it.spacing }
+    val firstKnown = spacings.firstOrNull()?.knownValue() ?: return IrValue.Unknown("Grid row spacing is unknown")
+    val firstDp = firstKnown.gapDp(0).knownValue() ?: return IrValue.Unknown("Grid row spacing is unknown")
+    val consistent = spacings.all { sp ->
+        val dp = sp.knownValue()?.gapDp(0)?.knownValue() ?: return@all false
+        kotlin.math.abs(dp - firstDp) <= 1f
+    }
+    return if (consistent) IrValue.Known(firstKnown) else IrValue.Unknown("Grid rows have inconsistent cross-axis spacing")
+}
+
+private fun clearGridCellWeight(cell: LayoutNode): LayoutNode =
+    if (cell.constraints.weight == IrValue.Absent) {
+        cell
+    } else {
+        when (cell) {
+            is ContainerNode -> cell.copy(constraints = cell.constraints.copy(weight = IrValue.Absent))
+            is TextNode -> cell.copy(constraints = cell.constraints.copy(weight = IrValue.Absent))
+            is LeafNode -> cell.copy(constraints = cell.constraints.copy(weight = IrValue.Absent))
+            is ChoiceNode -> cell.copy(constraints = cell.constraints.copy(weight = IrValue.Absent))
+            is RepeatNode -> cell.copy(constraints = cell.constraints.copy(weight = IrValue.Absent))
+        }
+    }

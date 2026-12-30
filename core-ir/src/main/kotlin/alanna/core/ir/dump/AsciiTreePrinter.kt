@@ -242,6 +242,11 @@ object AsciiTreePrinter {
             formatValue(flow.maxItemsPerLine, verbose)?.let { parts.add("maxItemsPerLine=$it") }
             formatValue(flow.maxLines, verbose)?.let { parts.add("maxLines=$it") }
         }
+        node.grid?.let { grid ->
+            val label = if (row) "rows" else "columns"
+            formatValue(grid.spanCount, verbose)?.let { parts.add("$label=$it") }
+            formatValue(grid.crossAxisSpacing, verbose, ::formatSpacingValue)?.let { parts.add("crossSpacing=$it") }
+        }
     }
 
     /**

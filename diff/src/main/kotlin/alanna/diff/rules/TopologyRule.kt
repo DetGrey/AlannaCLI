@@ -5,6 +5,7 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.FlowLayout
+import alanna.core.ir.GridLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
@@ -83,6 +84,7 @@ class TopologyRule : LayoutValidationRule {
                 else -> validateAlignment(figma, withOwnTextPlacement(figma, compose), context, this)
             }
             validateFlow(figma, compose, directionsCompatible, context, this)
+            validateGrid(figma, compose, directionsCompatible, context, this)
             validateChildCount(figma, compose, context, this)
         }
     }
@@ -572,6 +574,88 @@ class TopologyRule : LayoutValidationRule {
                 ruleId = RuleIds.FLOW_LINE_SPACING_MISMATCH,
                 severity = DiagnosticSeverity.ERROR,
                 message = "Expected $expectedDp flow line spacing, found $actualDp.",
+                expected = expectedDp,
+                actual = actualDp
+            ).withNodes(figma, compose)
+        )
+    }
+
+    /**
+     * Validates fixed grid column/row counts (`GRID_SPAN_COUNT_MISMATCH`) and cross-axis item
+     * spacing (`SPACING_MISMATCH`) when both [figma] and [compose] provide [GridLayout] metadata.
+     */
+    private fun validateGrid(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        directionsCompatible: Boolean,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        val figmaGrid = figma.grid ?: return
+        val composeGrid = compose.grid ?: return
+        validateGridSpanCount(figma, compose, figmaGrid, composeGrid, context, diagnostics)
+        if (directionsCompatible) {
+            validateGridCrossAxisSpacing(figma, compose, figmaGrid, composeGrid, context, diagnostics)
+        }
+    }
+
+    private fun validateGridSpanCount(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        figmaGrid: GridLayout,
+        composeGrid: GridLayout,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        val (expectedSpan, actualSpan) = context.compareOrNote(
+            "grid span count",
+            figma,
+            compose,
+            figmaGrid.spanCount,
+            composeGrid.spanCount
+        ) ?: return
+        if (expectedSpan == actualSpan) return
+        val unit = if (compose.direction.knownValue() == LayoutDirection.HORIZONTAL) "rows" else "columns"
+        val base = LayoutDiagnostic(
+            ruleId = RuleIds.GRID_SPAN_COUNT_MISMATCH,
+            severity = DiagnosticSeverity.ERROR,
+            message = "Expected $expectedSpan $unit, found $actualSpan.",
+            expected = expectedSpan.toString(),
+            actual = actualSpan.toString()
+        ).withNodes(figma, compose)
+        diagnostics.add(composeGrid.spanLocation?.let { base.copy(sourceLocation = it) } ?: base)
+    }
+
+    private fun validateGridCrossAxisSpacing(
+        figma: ContainerNode,
+        compose: ContainerNode,
+        figmaGrid: GridLayout,
+        composeGrid: GridLayout,
+        context: ValidationContext,
+        diagnostics: MutableList<LayoutDiagnostic>
+    ) {
+        val (expectedCross, actualCross) = context.compareOrNote(
+            "grid cross-axis spacing",
+            figma,
+            compose,
+            figmaGrid.crossAxisSpacing,
+            composeGrid.crossAxisSpacing
+        ) ?: return
+        val mismatch = findDpMismatch(
+            expected = expectedCross.gapDp(0),
+            actual = actualCross.gapDp(0),
+            context = context,
+            property = "grid cross-axis spacing",
+            figma = figma,
+            compose = compose
+        ) ?: return
+        val expectedDp = formatDp(mismatch.expectedDp)
+        val actualDp = formatDp(mismatch.actualDp)
+        diagnostics.add(
+            LayoutDiagnostic(
+                ruleId = RuleIds.SPACING_MISMATCH,
+                severity = DiagnosticSeverity.ERROR,
+                message = "Expected $expectedDp grid cross-axis spacing, found $actualDp.",
                 expected = expectedDp,
                 actual = actualDp
             ).withNodes(figma, compose)
