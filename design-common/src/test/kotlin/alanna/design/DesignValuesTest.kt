@@ -1,6 +1,7 @@
 package alanna.design
 
 import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LeafKind
@@ -66,5 +67,26 @@ class DesignValuesTest {
         )
         val (gradTint, _) = DesignValues.extractLeafTintAndStyle(LeafKind.ICON, gradStyle, "Penpot")
         assertIs<IrValue.Unknown>(gradTint)
+    }
+
+    /**
+     * Verifies that extractLeafTintAndStyle promotes a LINE divider's stroke color into background
+     * and clears border, while keeping an existing rectangle divider background intact.
+     */
+    @Test
+    fun `extractLeafTintAndStyle promotes divider stroke to background and preserves rectangle fill`() {
+        val lineStyle = StyleProperties(
+            border = IrValue.Known(BorderStroke(widthDp = IrValue.Known(1f), color = IrValue.Known(ColorValue.Literal("#FFCCCCCC"))))
+        )
+        val (lineTint, normalizedLine) = DesignValues.extractLeafTintAndStyle(LeafKind.DIVIDER, lineStyle, "Figma")
+        assertEquals(IrValue.Absent, lineTint)
+        assertEquals(IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FFCCCCCC"))), normalizedLine.background)
+        assertEquals(IrValue.Absent, normalizedLine.border)
+
+        val rectStyle = StyleProperties(
+            background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF112233")))
+        )
+        val (_, normalizedRect) = DesignValues.extractLeafTintAndStyle(LeafKind.DIVIDER, rectStyle, "Figma")
+        assertEquals(rectStyle, normalizedRect)
     }
 }

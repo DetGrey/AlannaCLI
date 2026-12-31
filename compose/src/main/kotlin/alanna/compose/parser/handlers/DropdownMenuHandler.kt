@@ -44,9 +44,15 @@ class DropdownMenuHandler : ComposableCallHandler {
         val expandedState = resolveExpandedState(call, context)
         if (expandedState == ExpandedState.FALSE) return emptyList()
 
+        val menuDefaults = context.material3.menuItem
         val background = PsiExpressionUtils.findArgumentExpression(call, "containerColor")
             ?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
-            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(context.material3.menuItem.containerColor)))
+            ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(menuDefaults.containerColor)))
+        val cornerRadius = HandlerExtractionUtils.extractShape(
+            call = call,
+            context = context,
+            defaultRadius = context.findThemeShape(menuDefaults.shape)
+        )
 
         return listOf(
             ContainerNode(
@@ -54,7 +60,7 @@ class DropdownMenuHandler : ComposableCallHandler {
                 spacing = IrValue.Unknown(MENU_SPACING_REASON),
                 padding = IrValue.Unknown(MENU_PADDING_REASON),
                 children = HandlerExtractionUtils.extractChildren(call, context),
-                style = StyleProperties(background = background),
+                style = StyleProperties(background = background, cornerRadius = cornerRadius),
                 sourceLocation = location,
                 name = calleeName,
                 isOverlay = true,

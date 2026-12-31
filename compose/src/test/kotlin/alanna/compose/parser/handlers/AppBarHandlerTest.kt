@@ -636,4 +636,39 @@ class AppBarHandlerTest {
 
         assertEquals(listOf("A", "B"), bar.children.map { assertIs<TextNode>(it).text })
     }
+
+    /**
+     * Verifies that all four top app bar variants default to Material 3's `surface` container color,
+     * extract explicit `containerColor` from `colors`, and mark unreadable `colors` as unknown.
+     */
+    @ParameterizedTest(name = "{0} reads default and explicit containerColor")
+    @ValueSource(strings = ["TopAppBar", "CenterAlignedTopAppBar", "MediumTopAppBar", "LargeTopAppBar"])
+    fun `extracts default surface and explicit containerColor on top app bars`(
+        calleeName: String,
+        psi: PsiTestEnvironment
+    ) {
+        val defaultBar = assertIs<ContainerNode>(
+            psi.handleCall(handler, "$calleeName(title = { Text(\"Home\") })").single()
+        )
+        assertEquals(
+            BackgroundStyle.Solid(ColorValue.TokenRef("surface")),
+            defaultBar.style.background.knownValue()
+        )
+
+        val explicitBar = assertIs<ContainerNode>(
+            psi.handleCall(
+                handler,
+                "$calleeName(title = { Text(\"Home\") }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF112233)))"
+            ).single()
+        )
+        assertEquals(
+            BackgroundStyle.Solid(ColorValue.Literal("#FF112233")),
+            explicitBar.style.background.knownValue()
+        )
+
+        val unknownBar = assertIs<ContainerNode>(
+            psi.handleCall(handler, "$calleeName(title = { Text(\"Home\") }, colors = customColors)").single()
+        )
+        assertIs<IrValue.Unknown>(unknownBar.style.background)
+    }
 }

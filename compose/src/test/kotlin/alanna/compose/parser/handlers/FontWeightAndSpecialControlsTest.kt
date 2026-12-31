@@ -145,6 +145,67 @@ class FontWeightAndSpecialControlsTest {
     }
 
     /**
+     * Verifies that `HorizontalMultiBrowseCarousel` marks `FILL` item widths as unknown because
+     * Material 3 distributes keyline widths dynamically, while `HorizontalUncontainedCarousel`
+     * keeps explicit `FILL` sizing and fixed widths are preserved on both.
+     */
+    @Test
+    fun `marks HorizontalMultiBrowseCarousel FILL item width unknown but preserves uncontained and fixed widths`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val multiBrowseRoot = psi.createAndTransform(
+            tempDir,
+            "MultiBrowseFillScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.fillMaxSize
+            import androidx.compose.material3.Text
+            import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+
+            @Composable
+            fun MultiBrowseFillScreen() {
+                HorizontalMultiBrowseCarousel(state = rememberCarouselState { 3 }) {
+                    Box(modifier = Modifier.fillMaxSize()) { Text("Item") }
+                }
+            }
+            """
+        )
+        val multiItem = assertIs<ContainerNode>(
+            assertIs<RepeatNode>(assertIs<ContainerNode>(multiBrowseRoot).children.single()).nodes.single()
+        )
+        assertIs<IrValue.Unknown>(multiItem.constraints.horizontal)
+
+        val uncontainedRoot = psi.createAndTransform(
+            tempDir,
+            "UncontainedFillScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.fillMaxWidth
+            import androidx.compose.material3.Text
+            import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+
+            @Composable
+            fun UncontainedFillScreen() {
+                HorizontalUncontainedCarousel(state = rememberCarouselState { 3 }) {
+                    Box(modifier = Modifier.fillMaxWidth()) { Text("Item") }
+                }
+            }
+            """
+        )
+        val uncontainedItem = assertIs<ContainerNode>(
+            assertIs<RepeatNode>(assertIs<ContainerNode>(uncontainedRoot).children.single()).nodes.single()
+        )
+        assertEquals(IrValue.Known(SizingRule.FILL(IrValue.Known(1f))), uncontainedItem.constraints.horizontal)
+    }
+
+    /**
      * Verifies that `SecureTextField` and `OutlinedSecureTextField` emit a filled/empty [ChoiceNode]
      * with outline border on `OutlinedSecureTextField`.
      */

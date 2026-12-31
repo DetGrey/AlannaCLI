@@ -7,17 +7,22 @@ import alanna.compose.parser.values.ComposeValueParser
 import alanna.compose.parser.values.ParsedArrangement
 import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.core.ir.Alignment
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.GridLayout
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.ScrollBehavior
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
+import alanna.core.ir.TextNode
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -260,7 +265,12 @@ class LazyListHandler : ComposableCallHandler {
             dp?.let { IrValue.Known(Spacing.Uniform(it)) } ?: IrValue.Unknown("Carousel itemSpacing could not be read")
         }
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context)
-        val itemNodes = HandlerExtractionUtils.extractChildren(call, context)
+        val rawItemNodes = HandlerExtractionUtils.extractChildren(call, context)
+        val itemNodes = if (calleeName == MULTI_BROWSE_CAROUSEL) {
+            rawItemNodes.map(::markMultiBrowseItemWidthUnknown)
+        } else {
+            rawItemNodes
+        }
         val children = if (itemNodes.isEmpty()) {
             emptyList()
         } else {
@@ -281,9 +291,37 @@ class LazyListHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Replaces horizontal `FILL` sizing on a direct `HorizontalMultiBrowseCarousel` item with
+     * [IrValue.Unknown], because Material 3 distributes item widths dynamically across carousel
+     * keylines rather than letting an item fill the full carousel width.
+     */
+    private fun markMultiBrowseItemWidthUnknown(node: LayoutNode): LayoutNode {
+        fun updateConstraints(constraints: SizingConstraints): SizingConstraints =
+            if (constraints.horizontal.knownValue() is SizingRule.FILL) {
+                constraints.copy(horizontal = IrValue.Unknown(MULTI_BROWSE_ITEM_WIDTH_REASON))
+            } else {
+                constraints
+            }
+        return when (node) {
+            is ContainerNode -> node.copy(constraints = updateConstraints(node.constraints))
+            is LeafNode -> node.copy(constraints = updateConstraints(node.constraints))
+            is TextNode -> node.copy(constraints = updateConstraints(node.constraints))
+            is ChoiceNode -> node.copy(
+                branches = node.branches.map { branch ->
+                    branch.copy(nodes = branch.nodes.map(::markMultiBrowseItemWidthUnknown))
+                }
+            )
+            is RepeatNode -> node.copy(nodes = node.nodes.map(::markMultiBrowseItemWidthUnknown))
+        }
+    }
+
     private companion object {
+        const val MULTI_BROWSE_CAROUSEL = "HorizontalMultiBrowseCarousel"
+        const val MULTI_BROWSE_ITEM_WIDTH_REASON =
+            "HorizontalMultiBrowseCarousel item width is distributed by Material 3"
         val CAROUSEL_CALLEES: Set<String> = setOf(
-            "HorizontalMultiBrowseCarousel",
+            MULTI_BROWSE_CAROUSEL,
             "HorizontalUncontainedCarousel"
         )
         val VERTICAL_CALLEES: Set<String> = setOf(

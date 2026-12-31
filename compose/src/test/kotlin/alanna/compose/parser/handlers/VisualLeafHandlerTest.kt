@@ -496,4 +496,34 @@ class VisualLeafHandlerTest {
 
         assertEquals(expectedComposite, leaf.isCompositeControl)
     }
+
+    /**
+     * Verifies that `Divider`, `HorizontalDivider`, and `VerticalDivider` default to Material 3's
+     * `outlineVariant` color, honor an explicit `color` argument, and mark unreadable colors unknown.
+     */
+    @ParameterizedTest(name = "{0} extracts default and explicit divider color")
+    @ValueSource(strings = ["Divider", "HorizontalDivider", "VerticalDivider"])
+    fun `extracts default outlineVariant and explicit color on dividers`(
+        calleeName: String,
+        psi: PsiTestEnvironment
+    ) {
+        val defaultLeaf = assertIs<LeafNode>(psi.handleCall(handler, "$calleeName()", errorTheme).single())
+        assertEquals(
+            IrValue.Known(alanna.core.ir.BackgroundStyle.Solid(ColorValue.TokenRef("outlineVariant"))),
+            defaultLeaf.style.background
+        )
+
+        val explicitLeaf = assertIs<LeafNode>(
+            psi.handleCall(handler, "$calleeName(color = Color(0xFF112233))", errorTheme).single()
+        )
+        assertEquals(
+            IrValue.Known(alanna.core.ir.BackgroundStyle.Solid(ColorValue.Literal("#FF112233"))),
+            explicitLeaf.style.background
+        )
+
+        val unknownLeaf = assertIs<LeafNode>(
+            psi.handleCall(handler, "$calleeName(color = computeDividerColor())", errorTheme).single()
+        )
+        assertIs<IrValue.Unknown>(unknownLeaf.style.background)
+    }
 }

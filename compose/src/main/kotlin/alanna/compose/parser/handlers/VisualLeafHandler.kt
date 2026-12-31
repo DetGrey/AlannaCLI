@@ -2,9 +2,11 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.material3.Material3Defaults
+import alanna.compose.parser.modifiers.extractBackgroundPaint
 import alanna.compose.parser.theme.extractSemanticColor
 import alanna.compose.parser.values.ComposeValueParser
 import alanna.compose.parser.values.PsiExpressionUtils
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
@@ -89,10 +91,10 @@ class VisualLeafHandler : ComposableCallHandler {
         } else {
             IrValue.Absent
         }
-        val style = if (kind == LeafKind.CONTROL) {
-            SELECTION_CONTROL_STYLE
-        } else {
-            StyleProperties()
+        val style = when (kind) {
+            LeafKind.CONTROL -> SELECTION_CONTROL_STYLE
+            LeafKind.DIVIDER -> StyleProperties(background = extractDividerColor(call, context))
+            else -> StyleProperties()
         }
         val constraints = when (calleeName) {
             // `Divider` is the old name of `HorizontalDivider`.
@@ -162,6 +164,18 @@ class VisualLeafHandler : ComposableCallHandler {
         val dimension = ComposeValueParser.extractDimension(arg, context.effectiveDeclarations)
             ?: return IrValue.Unknown("Divider thickness could not be read")
         return IrValue.Known(SizingRule.FIXED(IrValue.Known(dimension)))
+    }
+
+    /**
+     * Reads the `color` argument of `Divider`, `HorizontalDivider`, or `VerticalDivider` as a solid
+     * background fill, defaulting to Material 3's `DividerDefaults.color` (`outlineVariant`).
+     */
+    private fun extractDividerColor(call: KtCallExpression, context: TransformContext): IrValue<BackgroundStyle> {
+        val arg = PsiExpressionUtils.findArgumentExpression(call, "color", positionalIndex = 2)
+        if (arg == null || arg.text == "DividerDefaults.color") {
+            return IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(context.material3.divider.color)))
+        }
+        return extractBackgroundPaint(arg, context.effectiveDeclarations)
     }
 
     /**

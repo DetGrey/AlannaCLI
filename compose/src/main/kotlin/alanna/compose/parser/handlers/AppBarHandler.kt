@@ -206,6 +206,7 @@ class AppBarHandler : ComposableCallHandler {
                 sourceLocation = location,
                 name = calleeName,
                 role = ContainerRole.TOP_APP_BAR,
+                style = StyleProperties(background = extractTopAppBarBackground(call, context)),
                 constraints = SizingConstraints(
                     horizontal = IrValue.Known(SizingRule.FILL()),
                     vertical = IrValue.Known(SizingRule.FIXED(heightDp))
@@ -263,9 +264,21 @@ class AppBarHandler : ComposableCallHandler {
                 sourceLocation = location,
                 name = calleeName,
                 role = ContainerRole.TOP_APP_BAR,
+                style = StyleProperties(background = extractTopAppBarBackground(call, context)),
                 constraints = constraints
             )
         )
+    }
+
+    /**
+     * Reads `containerColor` from a top app bar's `colors` parameter, falling back to Material 3's
+     * default `surface` role when `colors` is omitted.
+     */
+    private fun extractTopAppBarBackground(call: KtCallExpression, context: TransformContext): IrValue<BackgroundStyle> {
+        if (PsiExpressionUtils.findArgument(call, "colors") == null) {
+            return IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(context.material3.topAppBar.containerColor)))
+        }
+        return HandlerExtractionUtils.extractContainerColor(call, context, "TopAppBar container color could not be read")
     }
 
     /**

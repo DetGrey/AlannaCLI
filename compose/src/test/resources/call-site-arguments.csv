@@ -42,3 +42,8 @@ Boolean | true | LazyColumn(reverseLayout = value) { item { Text("Title") } }
 Boolean | false | Box(Modifier.wrapContentWidth(unbounded = value)) { Text("Title") }
 PaddingValues | PaddingValues(7.dp) | Box(Modifier.padding(value)) { Text("Title") }
 Shape | RoundedCornerShape(9.dp) | Snackbar(shape = value) { Text("Title") }
+Color | Color.Red | HorizontalDivider(color = value)
+Shape | RoundedCornerShape(9.dp) | DropdownMenu(expanded = true, onDismissRequest = {}, shape = value) { Text("Title") }
+Shape | RoundedCornerShape(9.dp) | ModalBottomSheet(onDismissRequest = {}, shape = value) { Text("Title") }
+Color | Color.Red | ModalBottomSheet(onDismissRequest = {}, containerColor = value) { Text("Title") }
+Color | Color.Red | TopAppBar(title = { Text("Title") }, colors = TopAppBarDefaults.topAppBarColors(containerColor = value))

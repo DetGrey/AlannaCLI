@@ -69,7 +69,8 @@ data class Material3Defaults private constructor(
     internal val tooltip: Tooltip = Tooltip(),
     internal val dragHandle: DragHandle = DragHandle(),
     internal val badge: Badge = Badge(),
-    internal val textField: TextField = TextField()
+    internal val textField: TextField = TextField(),
+    internal val bottomSheet: BottomSheet = BottomSheet()
 ) {
 
     /** Corner radii of the default theme shapes, `MaterialTheme.shapes` (`ShapeTokens`). */
@@ -186,11 +187,13 @@ data class Material3Defaults private constructor(
         val minHeightDp: Float = 32f
     )
 
-    /** `TopAppBar`, `MediumTopAppBar`, and `LargeTopAppBar` (`AppBarSmallTokens`, `AppBarMediumTokens`, `AppBarLargeTokens`). */
+    /** `TopAppBar`, `CenterAlignedTopAppBar`, `MediumTopAppBar`, and `LargeTopAppBar` (`AppBarSmallTokens`, `AppBarMediumTokens`, `AppBarLargeTokens`). */
     internal data class TopAppBar(
         val heightDp: Float = 64f,
         val mediumHeightDp: Float = 112f,
-        val largeHeightDp: Float = 152f
+        val largeHeightDp: Float = 152f,
+        /** Default container colour of top app bars (`AppBarSmallTokens.ContainerColor`). */
+        val containerColor: String = "surface"
     )
 
     /** `BottomAppBar` (`AppBar.kt`, `BottomAppBarTokens`). */
@@ -224,9 +227,11 @@ data class Material3Defaults private constructor(
         val heightDp: Float = 32f
     )
 
-    /** `HorizontalDivider`, its old name `Divider`, and `VerticalDivider` (`DividerDefaults.Thickness`, `DividerTokens`). */
+    /** `HorizontalDivider`, its old name `Divider`, and `VerticalDivider` (`DividerDefaults.Thickness`, `DividerDefaults.color`, `DividerTokens`). */
     internal data class Divider(
-        val thicknessDp: Float = 1f
+        val thicknessDp: Float = 1f,
+        /** Default line colour (`DividerTokens.Color`). */
+        val color: String = "outlineVariant"
     )
 
     /** `ListItem` (`ListItem.kt`). */
@@ -253,7 +258,9 @@ data class Material3Defaults private constructor(
         val minWidthDp: Float = 112f,
         val maxWidthDp: Float = 280f,
         /** Default container color of `DropdownMenu` and `ExposedDropdownMenu` (`MenuTokens.ContainerColor`). */
-        val containerColor: String = "surfaceContainer"
+        val containerColor: String = "surfaceContainer",
+        /** Default shape of `DropdownMenu` and `ExposedDropdownMenu` (`MenuTokens.ContainerShape`). */
+        val shape: String = "extraSmall"
     )
 
     /** `Tab` (`Tab.kt`). */
@@ -358,6 +365,14 @@ data class Material3Defaults private constructor(
         val minHeightDp: Float = 56f,
         /** Theme shape of the field (`OutlinedTextFieldTokens.ContainerShape`), only on the top corners of `TextField`. */
         val shape: String = "extraSmall"
+    )
+
+    /** `ModalBottomSheet` (`BottomSheetDefaults.ExpandedShape`, `BottomSheetDefaults.ContainerColor`, `SheetBottomTokens`). */
+    internal data class BottomSheet(
+        /** Theme shape applied to the top corners of the sheet (`ShapeKeyTokens.CornerExtraLargeTop`). */
+        val shape: String = "extraLarge",
+        /** Default container colour of `ModalBottomSheet` (`SheetBottomTokens.DockedContainerColor`). */
+        val containerColor: String = "surfaceContainerLow"
     )
 
     /**

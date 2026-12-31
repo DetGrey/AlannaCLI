@@ -68,19 +68,26 @@ object DesignValues {
     }
 
     /**
-     * Promotes an icon leaf's solid fill from [StyleProperties.background] into `LeafNode.tint`
-     * so design icon colors align 1:1 with Compose `Icon(..., tint = ...)`.
+     * Normalizes leaf color properties for icons and dividers:
+     * - For [LeafKind.ICON], promotes a solid fill from [StyleProperties.background] into
+     *   `LeafNode.tint` so design icon colors align 1:1 with Compose `Icon(..., tint = ...)`.
+     * - For [LeafKind.DIVIDER], promotes a stroke color from [StyleProperties.border] into
+     *   [StyleProperties.background] when no fill is set, so `LINE` and 1dp `RECTANGLE` dividers
+     *   compare uniformly against Compose `HorizontalDivider`/`VerticalDivider`.
      *
      * @param kind Semantic leaf kind of the node.
      * @param style Extracted style properties for the node.
      * @param providerName Design provider display name used in unknown-reason messages.
-     * @return Pair of resolved icon tint and remaining container [StyleProperties].
+     * @return Pair of resolved icon tint and remaining [StyleProperties].
      */
     fun extractLeafTintAndStyle(
         kind: LeafKind,
         style: StyleProperties,
         providerName: String
     ): Pair<IrValue<ColorValue>, StyleProperties> {
+        if (kind == LeafKind.DIVIDER) {
+            return IrValue.Absent to promoteDividerStrokeToBackground(style)
+        }
         if (kind != LeafKind.ICON) {
             return IrValue.Absent to style
         }
@@ -93,5 +100,23 @@ object DesignValues {
             IrValue.Absent -> IrValue.Absent
         }
         return tint to style.copy(background = IrValue.Absent)
+    }
+
+    /**
+     * Promotes a divider's stroke color into [StyleProperties.background] when no background fill is
+     * present, clearing [StyleProperties.border] so line dividers do not trigger border mismatches.
+     */
+    private fun promoteDividerStrokeToBackground(style: StyleProperties): StyleProperties {
+        if (style.background != IrValue.Absent) return style
+        val promoted: IrValue<BackgroundStyle> = when (val border = style.border) {
+            is IrValue.Known -> when (val strokeColor = border.value.color) {
+                is IrValue.Known -> IrValue.Known(BackgroundStyle.Solid(strokeColor.value))
+                is IrValue.Unknown -> strokeColor
+                IrValue.Absent -> IrValue.Absent
+            }
+            is IrValue.Unknown -> border
+            IrValue.Absent -> IrValue.Absent
+        }
+        return style.copy(background = promoted, border = IrValue.Absent)
     }
 }

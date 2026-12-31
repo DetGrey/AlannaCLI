@@ -4,7 +4,10 @@ import alanna.compose.parser.TransformContext
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.compose.testutils.TEST_MATERIAL3
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -66,6 +69,48 @@ class ModalBottomSheetHandlerTest {
         val sheet = handle(psi, "ModalBottomSheet(onDismissRequest = {}, dragHandle = null)")
 
         assertTrue(sheet.children.isEmpty())
+    }
+
+    /**
+     * Verifies that `ModalBottomSheet` defaults to Material 3's top-rounded `extraLarge` shape
+     * (28dp top, 0dp bottom) and `surfaceContainerLow` container color.
+     */
+    @Test
+    fun `applies Material 3 default shape and containerColor to ModalBottomSheet`(psi: PsiTestEnvironment) {
+        val sheet = handle(psi, "ModalBottomSheet(onDismissRequest = {}) { Text(\"Edit\") }")
+
+        assertEquals(
+            IrValue.Known(
+                CornerRadius(
+                    topStartDp = IrValue.Known(28f),
+                    topEndDp = IrValue.Known(28f),
+                    bottomEndDp = CornerRadius.ZERO_DP,
+                    bottomStartDp = CornerRadius.ZERO_DP
+                )
+            ),
+            sheet.style.cornerRadius
+        )
+        assertEquals(
+            IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef("surfaceContainerLow"))),
+            sheet.style.background
+        )
+    }
+
+    /**
+     * Verifies that explicit `shape` and `containerColor` arguments override the Material 3 defaults.
+     */
+    @Test
+    fun `extracts explicit shape and containerColor on ModalBottomSheet`(psi: PsiTestEnvironment) {
+        val sheet = handle(
+            psi,
+            "ModalBottomSheet(onDismissRequest = {}, shape = RoundedCornerShape(16.dp), containerColor = Color(0xFF112233)) {}"
+        )
+
+        assertEquals(IrValue.Known(CornerRadius.all(16f)), sheet.style.cornerRadius)
+        assertEquals(
+            IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF112233"))),
+            sheet.style.background
+        )
     }
 
     /** Parses [code] and returns the single node the handler emits. */

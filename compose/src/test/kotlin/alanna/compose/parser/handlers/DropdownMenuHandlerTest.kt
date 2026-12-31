@@ -5,6 +5,7 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.compose.testutils.TEST_MATERIAL3
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.SourceLocation
@@ -131,6 +132,31 @@ class DropdownMenuHandlerTest {
 
         val container = assertIs<ContainerNode>(nodes.single())
         assertTrue(container.children.isEmpty())
+    }
+
+    /**
+     * Verifies that DropdownMenu and ExposedDropdownMenu default to Material 3's extraSmall (4dp)
+     * corner radius when `shape` is omitted, and honor an explicit `shape` argument.
+     */
+    @ParameterizedTest(name = "{0} reads default and explicit shape")
+    @ValueSource(strings = ["DropdownMenu", "ExposedDropdownMenu"])
+    fun `extracts default extraSmall and explicit shape on dropdown menus`(
+        calleeName: String,
+        psi: PsiTestEnvironment
+    ) {
+        val defaultMenu = assertIs<ContainerNode>(
+            handler.handle(psi.parseCall("$calleeName(expanded = true, onDismissRequest = {}) {}"), dummyLocation, emptyContext()).single()
+        )
+        assertEquals(IrValue.Known(CornerRadius.all(4f)), defaultMenu.style.cornerRadius)
+
+        val customMenu = assertIs<ContainerNode>(
+            handler.handle(
+                psi.parseCall("$calleeName(expanded = true, onDismissRequest = {}, shape = RoundedCornerShape(12.dp)) {}"),
+                dummyLocation,
+                emptyContext()
+            ).single()
+        )
+        assertEquals(IrValue.Known(CornerRadius.all(12f)), customMenu.style.cornerRadius)
     }
 
     /**
