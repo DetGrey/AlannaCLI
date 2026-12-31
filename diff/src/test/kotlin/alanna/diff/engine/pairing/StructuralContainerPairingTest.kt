@@ -116,4 +116,26 @@ class StructuralContainerPairingTest {
     fun `does not pair empty containers`() {
         assertEquals(emptyList(), pairedDesigns(row(emptyList()), design(emptyList())))
     }
+
+    /** `Row { people.forEach { Avatar(it) } }` next to a text is the design's group of avatars. */
+    @ParameterizedTest(name = "group of {0}")
+    @ValueSource(ints = [2, 3])
+    fun `matches a container that only holds a loop with a group of its items`(items: Int) {
+        val text = TextNode("title", IrValue.Absent, textSourceKind = TextSourceKind.EXPRESSION)
+        val compose = row(listOf(text, row(listOf(RepeatNode(listOf(row(listOf(text))))))))
+        val label = TextNode("Label", IrValue.Absent)
+        val group = design(List(items) { design(listOf(label)) })
+
+        assertEquals(listOf(0), pairedDesigns(compose, design(listOf(label, group))))
+    }
+
+    /** Every layer in the group must be like the loop's items, otherwise the group is something else. */
+    @Test
+    fun `does not match a loop with a group of other layers`() {
+        val text = TextNode("title", IrValue.Absent, textSourceKind = TextSourceKind.EXPRESSION)
+        val label = TextNode("Label", IrValue.Absent)
+        val compose = row(listOf(text, row(listOf(RepeatNode(listOf(imageTab()))))))
+
+        assertEquals(emptyList(), pairedDesigns(compose, design(listOf(label, design(listOf(iconFrame(), label))))))
+    }
 }

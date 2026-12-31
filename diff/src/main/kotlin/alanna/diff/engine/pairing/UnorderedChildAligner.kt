@@ -174,7 +174,7 @@ internal class UnorderedChildAligner(
         val innerCompose = expandUnorderedChoices(freeFigma, filterVisualComposeNodes(wrapper.children))
         if (innerCompose.isEmpty()) return null
 
-        // The wrapper is only opened when a child has evidence for a match, so pairs on structure are left out.
+        // The wrapper is only opened when a child has evidence for a match. Pairs on structure are added afterwards.
         val pairing = UnorderedPairing(figma, innerCompose, matchedFigma, context, scorer)
         pairing.pairByEvidence()
         if (wrapper.direction.knownValue() == LayoutDirection.VERTICAL) {
@@ -187,6 +187,7 @@ internal class UnorderedChildAligner(
 
         // Leave completely unmatched wrappers intact rather than exploding them into inner leaf warnings.
         if (!pairing.hasMatches && nested.isEmpty()) return null
+        pairing.pairByStructure(structuralPairing)
         return pairing.toSteps(nested)
     }
 

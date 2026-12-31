@@ -52,3 +52,13 @@ internal fun hasNoKnownPadding(padding: IrValue<PaddingValues>): Boolean = when 
     }
     is IrValue.Unknown, IrValue.Absent -> true
 }
+
+/** Highest number of one-child containers passed when looking for a wrapped node. */
+private const val MAX_SOLE_CONTENT_DEPTH: Int = 3
+
+/**
+ * Returns the node inside a chain of one-child containers, e.g. the divider in
+ * `Box(Modifier.padding(start = 20.dp)) { HorizontalDivider() }`, or [node] itself.
+ */
+internal fun soleContentOf(node: LayoutNode): LayoutNode =
+    singleChildChain(node).take(MAX_SOLE_CONTENT_DEPTH + 1).last()

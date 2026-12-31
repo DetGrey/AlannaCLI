@@ -195,6 +195,18 @@ class FoldRulesTest {
         assertSame<LayoutNode>(button, foldSingleChildFigmaContainer(button, column(TITLE)))
     }
 
+    /** A frame inside the state layer that draws nothing does not hide the text, e.g. `State layer > Contents > Text`. */
+    @Test
+    fun `folds a state layer around a text in an unpainted frame`() {
+        val textFrame = frame(StyleProperties(), PaddingValues(), TITLE).copy(direction = IrValue.Unknown("No Auto Layout"))
+        val stateLayer = frame(StyleProperties(), PaddingValues.symmetric(horizontalDp = 16f), textFrame)
+        val button = frame(PAINT, PaddingValues(), stateLayer)
+
+        val folded = assertIs<ContainerNode>(foldSingleChildFigmaContainer(button, column(TITLE)))
+
+        assertEquals(IrValue.Known(PaddingValues.symmetric(horizontalDp = 16f)), folded.padding)
+    }
+
     /**
      * A state layer that repeats the button's corner radius is folded when the design says it draws nothing, and
      * kept when it is visible.

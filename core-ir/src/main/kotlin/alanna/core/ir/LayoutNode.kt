@@ -137,7 +137,13 @@ enum class ContainerRole {
     TAB_ROW,
 
     /** A text button without a painted container surface by default. */
-    TEXT_BUTTON
+    TEXT_BUTTON,
+
+    /**
+     * The input box of a text field. A field that can be filled or empty is a [ChoiceNode] between two
+     * containers with this role, where the filled one comes first.
+     */
+    TEXT_FIELD
 }
 
 /**

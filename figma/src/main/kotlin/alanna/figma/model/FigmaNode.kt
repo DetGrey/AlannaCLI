@@ -30,6 +30,8 @@ sealed interface FigmaSizedNode : FigmaNode {
     val layoutGrow: Float?
     val layoutPositioning: FigmaLayoutPositioning?
     val absoluteBoundingBox: FigmaBoundingBox?
+    /** Rotation relative to the parent in radians, or `null` when the layer is not rotated. */
+    val rotation: Float?
 }
 
 /**
@@ -109,6 +111,7 @@ data class FigmaFrameNode(
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
+    override val rotation: Float? = null,
     override val fills: List<FigmaPaint>? = null,
     override val strokes: List<FigmaPaint>? = emptyList(),
     override val strokeWeight: Float? = null,
@@ -141,6 +144,7 @@ data class FigmaTextNode(
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
+    override val rotation: Float? = null,
     val fills: List<FigmaPaint>? = null,
     // Layer opacity, which Figma applies on top of the fill's own opacity.
     val opacity: Float = 1f
@@ -165,6 +169,7 @@ data class FigmaVectorNode(
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
+    override val rotation: Float? = null,
     override val fills: List<FigmaPaint>? = null,
     override val strokes: List<FigmaPaint>? = emptyList(),
     override val strokeWeight: Float? = null,
@@ -210,6 +215,7 @@ data class FigmaInstanceNode(
 
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
+    override val rotation: Float? = null,
     override val fills: List<FigmaPaint>? = null,
     override val strokes: List<FigmaPaint>? = emptyList(),
     override val strokeWeight: Float? = null,

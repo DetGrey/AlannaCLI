@@ -10,6 +10,7 @@ import alanna.diff.engine.scoring.isStructurallyCompatible
 import alanna.diff.shared.ChildCountRange
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.isSingleChildStackEquivalent
+import alanna.diff.shared.soleContentOf
 
 /**
  * Pairs containers that share no name or text with the design by how they are built, when the design
@@ -104,38 +105,33 @@ internal class StructuralContainerPairing {
     /**
      * Returns `true` when both nodes are a container, a text, or leaves of matching kinds. A chain of
      * one-child containers counts as what it holds, so a tab `Box { Image(...) }` matches a design
-     * frame around an icon. For a loop or branch, one matching node inside it is enough.
+     * frame around an icon. For a loop or branch, one matching node inside it is enough. A container that only
+     * holds a loop also matches a design container that holds the items of the loop, see [holdsLoopItems].
      */
     private fun isSameKind(design: LayoutNode, compose: LayoutNode): Boolean = when (compose) {
         is RepeatNode -> compose.nodes.any { isSameKind(design, it) }
         is ChoiceNode -> compose.branches.any { branch -> branch.nodes.any { isSameKind(design, it) } }
         else -> {
-            val content = soleContentOf(compose)
-            if (content is RepeatNode || content is ChoiceNode) {
-                isSameKind(design, content)
-            } else {
-                isStructurallyCompatible(soleContentOf(design), content)
+            when (val content = soleContentOf(compose)) {
+                is RepeatNode if holdsLoopItems(design, content) -> {
+                    true
+                }
+                is RepeatNode, is ChoiceNode -> {
+                    isSameKind(design, content)
+                }
+                else -> {
+                    isStructurallyCompatible(soleContentOf(design), content)
+                }
             }
         }
     }
+
+    /** Returns `true` when [design] has several children and each is of the same kind as an item of [loop]. */
+    private fun holdsLoopItems(design: LayoutNode, loop: RepeatNode): Boolean =
+        design is ContainerNode && design.children.size >= MIN_LOOP_ITEMS && design.children.all { isSameKind(it, loop) }
 
     private companion object {
         /** Fewest design children that can be read as the items of a loop. */
         private const val MIN_LOOP_ITEMS: Int = 2
     }
-}
-
-/** Highest number of one-child containers passed when looking for a wrapped node. */
-private const val MAX_SOLE_CONTENT_DEPTH: Int = 3
-
-/**
- * Returns the node inside a chain of one-child containers, e.g. the divider in
- * `Box(Modifier.padding(start = 20.dp)) { HorizontalDivider() }`, or [node] itself.
- */
-internal fun soleContentOf(node: LayoutNode): LayoutNode {
-    var current = node
-    repeat(MAX_SOLE_CONTENT_DEPTH) {
-        current = (current as? ContainerNode)?.children?.singleOrNull() ?: return current
-    }
-    return current
 }

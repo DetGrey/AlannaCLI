@@ -19,6 +19,7 @@ import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.knownOrUnknown
+import alanna.core.ir.knownValue
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -145,7 +146,8 @@ class TabHandler : ComposableCallHandler {
      * Reads a fixed or scrollable Material 3 tab row (`tabs = { ... }`). Fixed rows split the
      * parent's width equally across tabs; scrollable rows let each tab follow its content (see
      * [followContentWidth]) and apply `edgePadding` (defaulting to Material 3's 52dp start/end inset).
-     * Both carry Material 3's default 48dp minimum tab height.
+     * Both carry Material 3's default 48dp minimum tab height, and all tabs get the height of the highest tab
+     * (see [followRowHeight]).
      */
     private fun parseTabRow(
         calleeName: String,
@@ -157,11 +159,12 @@ class TabHandler : ComposableCallHandler {
         val tabs = PsiExpressionUtils.findLambda(call, "tabs")?.bodyExpression
             ?.let { context.extractNodesFromBlock(it, context) }
             ?: HandlerExtractionUtils.extractSlot(call, "tabs", context)
+        val sized = tabs.map(::followRowHeight)
         val children = if (scrollable) {
             val minWidth = extractMinTabWidth(call, context)
-            tabs.map { followContentWidth(it, minWidth) }
+            sized.map { followContentWidth(it, minWidth) }
         } else {
-            tabs.map(HandlerExtractionUtils::fillFreeWidth)
+            sized.map(HandlerExtractionUtils::fillFreeWidth)
         }
         val padding = if (scrollable) extractScrollableEdgePadding(call, context) else IrValue.Known(PaddingValues())
         val tabDefaults = context.material3.tab
@@ -190,6 +193,20 @@ class TabHandler : ComposableCallHandler {
             constraints = tab.constraints.copy(horizontal = IrValue.Known(SizingRule.HUG), minWidth = minWidth)
         )
         is RepeatNode -> tab.copy(nodes = tab.nodes.map { followContentWidth(it, minWidth) })
+        else -> tab
+    }
+
+    /**
+     * Marks the height of a tab as decided by the row, which gives every tab the height of the highest one. A loop
+     * gets it on each tab it repeats. A tab with a fixed height of its own and other nodes are returned unchanged.
+     */
+    private fun followRowHeight(tab: LayoutNode): LayoutNode = when (tab) {
+        is ContainerNode -> if (tab.constraints.vertical.knownValue() is SizingRule.FIXED) {
+            tab
+        } else {
+            tab.copy(constraints = tab.constraints.copy(vertical = IrValue.Unknown(ROW_HEIGHT_REASON)))
+        }
+        is RepeatNode -> tab.copy(nodes = tab.nodes.map(::followRowHeight))
         else -> tab
     }
 
@@ -225,6 +242,7 @@ class TabHandler : ComposableCallHandler {
     }
 
     private companion object {
+        const val ROW_HEIGHT_REASON = "Every tab gets the height of the highest tab in the row"
         val FIXED_TAB_ROWS: Set<String> = setOf("TabRow", "PrimaryTabRow", "SecondaryTabRow")
         val SCROLLABLE_TAB_ROWS: Set<String> = setOf("ScrollableTabRow", "PrimaryScrollableTabRow", "SecondaryScrollableTabRow")
     }

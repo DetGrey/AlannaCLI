@@ -44,7 +44,8 @@ internal data class PreparedContainerPair(
  * Folds the wrappers of both containers so their children can be paired. Each step reads the result
  * of the steps before it, so the order must not change:
  * 1. Leave out design shadows and a painted background shape, see [withoutBackdrop].
- * 2. Fold single-child wrappers, first in Compose and then in the design, see [foldWrappers].
+ * 2. Arrange a filled text field as the design does, see [fitFilledTextField], and fold single-child wrappers, first
+ *    in Compose and then in the design, see [foldWrappers].
  * 3. Open a design frame whose side padding the code has on each child, see [moveGroupInsetToChildren].
  * 4. Turn margin and grouping frames into spacing, and leave out lines a tab row draws, see [foldGrouping].
  * 5. Move the design's remaining padding to where Compose has it, see [alignDesignPadding] and
@@ -61,7 +62,8 @@ internal fun prepareContainerPair(
 ): PreparedContainerPair {
     val hints = context.run.matchHints
     val surfaces = withoutBackdrop(figma, compose, context)
-    val folded = foldWrappers(surfaces.contentFigma, surfaces.compose, hints, context.parent.isBar)
+    val field = fitFilledTextField(surfaces.contentFigma, surfaces.compose)
+    val folded = foldWrappers(surfaces.contentFigma, field, hints, context.parent.isBar)
     val ungrouped = moveGroupInsetToChildren(folded.contentFigma, folded.compose, hints)
     val grouped = foldGrouping(ungrouped, folded.compose, hints)
     val padded = alignDesignPadding(grouped.contentFigma, grouped.compose, hints)

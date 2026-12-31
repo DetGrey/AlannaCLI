@@ -121,6 +121,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A small drawing in a square icon frame of 16 to 32dp now takes the size of the frame, e.g. a 10x5dp arrow in a 24x24dp frame.
 - `Modifier.fillMaxWidth(fraction)` with a fraction that cannot be read is now recorded as not compared against a fixed design width.
 - The items of a `ShortNavigationBar` now share its width equally, unless another `arrangement` is set.
+- The sheet of a `BottomSheetScaffold` now starts with its drag handle, unless `sheetDragHandle` is `null`. It is at least as tall as `sheetPeekHeight` (56dp by default), and has 22dp above the default handle.
+- A drag handle is now paired with the bar in the design, no matter what the layer is called.
+- A slot such as `label` is now read when it is kept in a local `val` or chosen by an `if` whose result is known.
+- A `TextField` whose value is only known at runtime is now read in both its filled and its empty state when it has no label. A filled design field with a label above the value is compared with the filled one. The IR has a new container role, `TEXT_FIELD`.
+- The label and value of a text field with icons in the design are now compared as one column between the icons.
+- The height of a `Tab` is now unknown unless it is written, because the row gives all its tabs the height of the highest one.
+- A tab in a design kit is now compared through the frames around its content, and the mark of the selected tab is recognised when it lies in a frame.
+- Equal padding on both sides of centred content is no longer reported when the design has at least as much space there.
+- Design layers that are tilted a little, e.g. a card turned 2 degrees, now get the size they have before they are turned. Figma gives the larger upright box around them.
+- A `Row` that only holds a loop is now paired with a design group of several such items, e.g. overlapping avatars next to a caption.
+- When a wrapper in the code is opened because one child matches the design, its other children are now also paired by how they are built.
+- A design group is no longer opened when the code draws as many children as the design already has.
+- An offset that is calculated when the app runs no longer gives a warning about a hardcoded offset.
+- A row is now read as filling the width when a weighted child is present in every branch of an `if` or `when`.
 
 ## [0.10.0] - 2026-12-30
 

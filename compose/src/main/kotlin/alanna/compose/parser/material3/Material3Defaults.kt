@@ -377,12 +377,16 @@ data class Material3Defaults private constructor(
         val shape: String = "extraSmall"
     )
 
-    /** `ModalBottomSheet` (`BottomSheetDefaults.ExpandedShape`, `BottomSheetDefaults.ContainerColor`, `SheetBottomTokens`). */
+    /** `ModalBottomSheet` and `BottomSheetScaffold` (`BottomSheetDefaults.ExpandedShape`, `BottomSheetDefaults.ContainerColor`, `SheetBottomTokens`). */
     internal data class BottomSheet(
         /** Theme shape applied to the top corners of the sheet (`ShapeKeyTokens.CornerExtraLargeTop`). */
         val shape: String = "extraLarge",
         /** Default container colour of `ModalBottomSheet` (`SheetBottomTokens.DockedContainerColor`). */
-        val containerColor: String = "surfaceContainerLow"
+        val containerColor: String = "surfaceContainerLow",
+        /** Height a `BottomSheetScaffold` sheet shows when it is collapsed (`BottomSheetDefaults.SheetPeekHeight`). */
+        val peekHeightDp: Float = 56f,
+        /** Padding above and below the default drag handle (`DragHandleVerticalPadding`). */
+        val dragHandleVerticalPaddingDp: Float = 22f
     )
 
     /**

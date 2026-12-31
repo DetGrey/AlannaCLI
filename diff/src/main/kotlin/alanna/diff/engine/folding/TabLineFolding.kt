@@ -19,6 +19,12 @@ private const val MAX_TAB_DIVIDER_HEIGHT_DP: Float = 1f
 /** Highest line that can mark the selected tab. Material 3 uses 2dp and 3dp. */
 private const val MAX_TAB_INDICATOR_HEIGHT_DP: Float = 4f
 
+/** Highest frame around the mark of the selected tab, which can leave a little space beside the line. */
+private const val MAX_TAB_INDICATOR_FRAME_HEIGHT_DP: Float = 6f
+
+/** How many one-child frames inside a tab are searched for the mark, e.g. a state layer around the tab's content. */
+private const val MAX_TAB_WRAPPER_DEPTH: Int = 3
+
 /**
  * Leaves out the lines that a Compose tab row draws itself, so they are not reported as missing in the code:
  * 1. **The mark of the selected tab:** the last layer inside a tab, see [withoutIndicators].
@@ -45,12 +51,23 @@ private fun tabRowParent(compose: ContainerNode): ContainerNode? {
     return candidates.firstOrNull { parent -> parent.children.any { (it as? ContainerNode)?.role == ContainerRole.TAB_ROW } }
 }
 
-/** Removes the mark from each tab in [figma]. The marks are kept when a tab in the code ends with a line of its own. */
+/** Removes the mark from each tab in [figma], see [withoutMark]. The marks are kept when a tab in the code ends with a line of its own. */
 private fun withoutIndicators(figma: ContainerNode, tabRow: ContainerNode): ContainerNode {
     if (tabsIn(tabRow.children).any(::endsWithIndicator)) return figma
-    return figma.copy(children = figma.children.map { tab ->
-        if (tab is ContainerNode && endsWithIndicator(tab)) withoutLastChild(tab) else tab
-    })
+    val tabs = figma.children.map { tab -> if (tab is ContainerNode) withoutMark(tab, MAX_TAB_WRAPPER_DEPTH) else tab }
+    return if (tabs == figma.children) figma else figma.copy(children = tabs)
+}
+
+/**
+ * Removes the mark of the selected tab from [node]. Without a mark of its own, a node with one child frame is
+ * searched inside that frame, at most [remainingDepth] levels down.
+ */
+private fun withoutMark(node: ContainerNode, remainingDepth: Int): ContainerNode {
+    if (endsWithIndicator(node)) return withoutLastChild(node)
+    val frame = node.children.singleOrNull() as? ContainerNode ?: return node
+    if (remainingDepth == 0) return node
+    val stripped = withoutMark(frame, remainingDepth - 1)
+    return if (stripped === frame) node else node.copy(children = listOf(stripped))
 }
 
 /** Returns the tabs in [nodes]. A loop such as `titles.forEach { Tab(...) }` holds them one level down. */
@@ -97,7 +114,14 @@ private fun looksLikeTabs(node: LayoutNode): Boolean =
         node.children.any { it is ContainerNode && endsWithIndicator(it) }
 
 private fun endsWithIndicator(tab: ContainerNode): Boolean =
-    tab.children.size > 1 && tab.children.last().isLineOfAtMost(MAX_TAB_INDICATOR_HEIGHT_DP)
+    tab.children.size > 1 && tab.children.last().let { it.isLineOfAtMost(MAX_TAB_INDICATOR_HEIGHT_DP) || isFramedIndicator(it) }
+
+/** Returns `true` for a low frame that only holds one shape, which is how a design kit can draw the mark. */
+private fun isFramedIndicator(node: LayoutNode): Boolean {
+    if (node !is ContainerNode || node.children.singleOrNull() !is LeafNode) return false
+    val height = node.constraints.vertical.fixedDpOrNull() ?: return false
+    return height <= MAX_TAB_INDICATOR_FRAME_HEIGHT_DP
+}
 
 private fun isTabDivider(node: LayoutNode): Boolean = isDividerNode(node) ||
     (node.isLineOfAtMost(MAX_TAB_DIVIDER_HEIGHT_DP) && node.constraints.horizontal.knownValue() is SizingRule.FILL)

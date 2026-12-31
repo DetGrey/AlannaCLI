@@ -20,6 +20,7 @@ import alanna.diff.engine.pairing.UnorderedPairing.Companion.NAVIGATION_REGION_B
 import alanna.diff.engine.scoring.NodeSimilarityScorer
 import alanna.diff.engine.scoring.hasMatchingLabel
 import alanna.diff.shared.isPureDividerWrapper
+import alanna.diff.shared.soleContentOf
 
 /**
  * What both aligners need to know about the containers whose children they pair.

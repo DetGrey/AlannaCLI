@@ -43,6 +43,7 @@ internal fun resolveDesignForRules(
             withComposeVerticalPlacement(contentFigma, effectiveCompose)
         else -> contentFigma
     }.let { CentredInset.remove(it, effectiveCompose, context) }
+        .let { CentredInset.addUnseenPadding(it, effectiveCompose, context) }
     // A frame without Auto Layout places this child by position, not by padding.
     val freeParent = context.parent.freePositionParent
     val sectionBounds = context.pair.sectionBounds

@@ -1759,4 +1759,39 @@ class ChildAlignmentStrategyTest {
 
         assertFalse(steps.any { it is ChildAlignmentStep.MatchedPair && it.compose == row }, "Steps: $steps")
     }
+
+    /**
+     * A wrapper is opened when one of its children is found in the design by name or text. Its other children can
+     * then be paired by how they are built, e.g. a picture and a name next to a caption. A wrapper with a divider
+     * that the design lacks has no such child and stays closed.
+     */
+    @ParameterizedTest(name = "same caption={0} -> row paired {0}")
+    @ValueSource(booleans = [true, false])
+    fun `pairs by structure inside a wrapper that has a match`(hasSameCaption: Boolean) {
+        val designPerson = ContainerNode(
+            direction = IrValue.Unknown("no Auto Layout"),
+            name = "Frame 7",
+            children = listOf(LeafNode(LeafKind.IMAGE), TextNode("Anna", IrValue.Known(12f)))
+        )
+        val composePerson = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            name = "Row",
+            role = ContainerRole.LAYOUT,
+            children = listOf(LeafNode(LeafKind.IMAGE), TextNode("name", IrValue.Known(12f), textSourceKind = TextSourceKind.EXPRESSION))
+        )
+        val wrapper = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            name = "Box",
+            role = ContainerRole.LAYOUT,
+            children = listOf(if (hasSameCaption) TextNode("Beach", IrValue.Known(16f)) else LeafNode(LeafKind.DIVIDER), composePerson)
+        )
+
+        val steps = strategy.alignWithMetadata(
+            figmaChildren = listOf(TextNode("Beach", IrValue.Known(16f)), designPerson),
+            composeChildren = listOf(wrapper),
+            figmaDirection = IrValue.Unknown("no Auto Layout")
+        ).steps
+
+        assertEquals(hasSameCaption, ChildAlignmentStep.MatchedPair(designPerson, composePerson) in steps)
+    }
 }

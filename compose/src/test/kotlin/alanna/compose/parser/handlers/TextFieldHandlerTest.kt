@@ -5,6 +5,7 @@ import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
@@ -494,5 +495,60 @@ class TextFieldHandlerTest {
 
         val text = field.children.single { it !is LeafNode }
         assertEquals(fills, text.constraints.weight is IrValue.Known)
+    }
+
+    /** Returns the texts in [node] from top to bottom. */
+    private fun textsIn(node: LayoutNode): List<String?> = when (node) {
+        is TextNode -> listOf(node.text)
+        is ContainerNode -> node.children.flatMap(::textsIn)
+        else -> emptyList()
+    }
+
+    /** A label written in a local value, or chosen by a condition whose result is known, is read like a direct one. */
+    @ParameterizedTest(name = "{0} -> {2}")
+    @CsvSource(
+        delimiter = ';',
+        value = [
+            "local value; val slot: (@Composable () -> Unit)? = if (isNamed()) { { Text(\"L\") } } else null; L|A",
+            "true condition; val slot = if (true) { { Text(\"L\") } } else { { Text(\"Other\") } }; L|A",
+            "false condition; val slot = if (false) { { Text(\"L\") } } else null; A"
+        ]
+    )
+    fun `reads a label from a local value`(case: String, declaration: String, texts: String, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val field = transform(psi, tempDir, """
+            $declaration
+            TextField(value = "A", onValueChange = {}, label = slot)
+        """)
+
+        assertEquals(texts.split("|"), textsIn(field), case)
+    }
+
+    /** Without a label, a changing value is shown instead of the placeholder, and the filled field comes first. */
+    @Test
+    fun `gives a field without a label a filled and an empty state`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val field = assertIs<ChoiceNode>(
+            transform(psi, tempDir, "TextField(value = title, onValueChange = {}, placeholder = { Text(\"Title\") })")
+        )
+
+        assertEquals(listOf(listOf("title"), listOf("Title")), field.branches.map { branch -> branch.nodes.flatMap(::textsIn) })
+    }
+
+    /** The value can be empty, and then the field shows nothing. */
+    @Test
+    fun `keeps the value of a field without a label and a placeholder as optional`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val field = assertIs<ContainerNode>(transform(psi, tempDir, "TextField(value = title, onValueChange = {})"))
+
+        assertEquals(listOf("title" to true), field.children.map { (it as TextNode).text to it.isOptional })
+    }
+
+    /** `:diff` recognises a text field on its role, so every state of the input box has it. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = [
+        "TextField(value = \"\", onValueChange = {}, label = { Text(\"L\") })",
+        "TextField(value = \"A\", onValueChange = {}, label = { Text(\"L\") })",
+        "OutlinedTextField(value = \"A\", onValueChange = {}, label = { Text(\"L\") }, leadingIcon = { Icon() })"
+    ])
+    fun `marks the input box as a text field`(call: String, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        assertEquals(ContainerRole.TEXT_FIELD, assertIs<ContainerNode>(transform(psi, tempDir, call)).role)
     }
 }

@@ -137,6 +137,42 @@ class CentredInsetTest {
         assertEquals(design.padding.knownValue(), paddingAfter(centredBox(), ValidationContext()))
     }
 
+    /** The same 44dp frame, where the design only centres the icon and has no padding. */
+    private val centredDesign = design.copy(padding = IrValue.Known(PaddingValues()))
+
+    private fun paddedBox(insetDp: Float, endDp: Float = insetDp, width: IrValue<SizingRule> = IrValue.Known(SizingRule.FILL())) =
+        centredBox(width = width).copy(padding = IrValue.Known(PaddingValues(startDp = insetDp, endDp = endDp)))
+
+    private fun unseenPadding(compose: ContainerNode, context: ValidationContext = context()): PaddingValues? =
+        CentredInset.addUnseenPadding(centredDesign, compose, context).padding.knownValue()
+
+    /** 8dp at each side of a centred icon cannot be seen, because the design has 10dp of space there. */
+    @Test
+    fun `leaves out equal padding around centred content`() {
+        assertEquals(PaddingValues(startDp = 8f, endDp = 8f), unseenPadding(paddedBox(8f)))
+    }
+
+    /** Padding that moves or squeezes the content, or decides the size of the container, can be seen. */
+    @Test
+    fun `keeps padding that is larger than the space in the design`() {
+        assertEquals(PaddingValues(), unseenPadding(paddedBox(12f)))
+    }
+
+    @Test
+    fun `keeps padding that differs at the two ends`() {
+        assertEquals(PaddingValues(), unseenPadding(paddedBox(8f, endDp = 4f)))
+    }
+
+    @Test
+    fun `keeps padding in a container that follows its content`() {
+        assertEquals(PaddingValues(), unseenPadding(paddedBox(8f, width = IrValue.Known(SizingRule.HUG))))
+    }
+
+    @Test
+    fun `keeps padding when the design content is not centred`() {
+        assertEquals(PaddingValues(), unseenPadding(paddedBox(8f), context(iconStart = 18f)))
+    }
+
     private companion object {
         private const val FRAME_DP = 44f
         private const val ICON_DP = 24f

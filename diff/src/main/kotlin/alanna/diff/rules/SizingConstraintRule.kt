@@ -186,7 +186,8 @@ class SizingConstraintRule(
 
     /**
      * Warns when Compose uses a static non-zero `Modifier.offset` or `Modifier.absoluteOffset`
-     * instead of declarative layout spacing, padding, or alignment (FR-07).
+     * instead of declarative layout spacing, padding, or alignment (FR-07). An axis that is calculated when the app
+     * runs, e.g. `offset(x = -Overlap * index)`, is not hardcoded and gives no warning on its own.
      */
     private fun validateHardcodedOffset(
         figma: LayoutNode,
@@ -194,9 +195,7 @@ class SizingConstraintRule(
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
         val offset = compose.constraints.offset.knownValue() ?: return
-        if (isKnownZero(offset.x) && isKnownZero(offset.y)) {
-            return
-        }
+        if (!isHardcoded(offset.x) && !isHardcoded(offset.y)) return
 
         val formattedOffset = "x=${formatOffsetAxis(offset.x)}, y=${formatOffsetAxis(offset.y)}"
         diagnostics.add(
@@ -212,8 +211,9 @@ class SizingConstraintRule(
     private fun isWithinWeightTolerance(expected: Float, actual: Float): Boolean =
         expected.isFinite() && actual.isFinite() && abs(actual - expected) <= WEIGHT_TOLERANCE
 
-    private fun isKnownZero(axisOffset: IrValue<DimensionValue>): Boolean =
-        axisOffset.knownValue()?.valueDp?.knownValue() == 0f
+    /** Returns `true` for a written dp value or token, unless it is known to be 0dp. */
+    private fun isHardcoded(axisOffset: IrValue<DimensionValue>): Boolean =
+        axisOffset is IrValue.Known && axisOffset.value.valueDp.knownValue() != 0f
 
     /**
      * Formats one offset axis for a message: a dp value, a token name, `unknown` or `0dp`.

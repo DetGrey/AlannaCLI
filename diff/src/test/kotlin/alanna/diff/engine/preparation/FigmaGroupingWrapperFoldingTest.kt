@@ -496,4 +496,18 @@ class FigmaGroupingWrapperFoldingTest {
 
         assertEquals(figma.children, fold(figma, codeWithCondition(group, text("Note"))).children)
     }
+
+    /**
+     * `Text(); Column(); repeat(2) { Text() }` draws four children. A design with four layers already has one layer
+     * for each, so its group stays. With three layers, the group must hold more than one of them.
+     */
+    @ParameterizedTest(name = "{0} options in the design")
+    @ValueSource(ints = [2, 1])
+    fun `keeps groups when the code draws as many children as the design`(options: Int) {
+        val group = column(text("Password"), text("Help"))
+        val figma = column(text("Title"), group, *Array(options) { text("Option") })
+        val compose = column(text("Title"), column(text("Password")), RepeatNode(listOf(text("Option")), count = IrValue.Known(2)))
+
+        assertEquals(options == 2, group in fold(figma, compose).children)
+    }
 }

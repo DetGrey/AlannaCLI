@@ -9,6 +9,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
+import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -191,5 +192,26 @@ class TabHandlerTest {
         """)
 
         assertEquals(IrValue.Known(DimensionValue.Literal(48f)), row.constraints.minHeight)
+    }
+
+    /** Every tab row gives its tabs the height of the highest one, which is not known. A written height still counts. */
+    @ParameterizedTest(name = "{0} with \"{1}\" -> {2}")
+    @CsvSource(
+        "SecondaryTabRow, '', ",
+        "SecondaryScrollableTabRow, '', ",
+        "SecondaryTabRow, 'modifier = Modifier.height(60.dp),', 60"
+    )
+    fun `reads the height of a tab from its row`(
+        calleeName: String,
+        argument: String,
+        heightDp: Float?,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val row = transform(psi, tempDir, """
+            $calleeName(selectedTabIndex = 0) { Tab(selected = true, onClick = {}, $argument text = { Text("All") }) }
+        """)
+
+        assertEquals(heightDp, row.children.single().constraints.vertical.fixedDpOrNull())
     }
 }

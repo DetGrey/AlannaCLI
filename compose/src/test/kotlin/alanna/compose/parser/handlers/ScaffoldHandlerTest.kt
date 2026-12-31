@@ -1,6 +1,8 @@
 package alanna.compose.parser.handlers
 
 import alanna.compose.parser.TransformContext
+import alanna.compose.parser.material3.Material3Defaults
+import alanna.compose.parser.material3.Material3Version
 import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.compose.testutils.TEST_MATERIAL3
@@ -9,6 +11,7 @@ import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
@@ -19,6 +22,8 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -259,7 +264,7 @@ class ScaffoldHandlerTest {
         val sheet = assertIs<ContainerNode>(scaffold.children[2])
         assertEquals("BottomSheetScaffoldSheet", sheet.name)
         assertEquals(true, sheet.isOverlay)
-        assertEquals("Weekly goals", assertIs<TextNode>(sheet.children.single()).text)
+        assertEquals("Weekly goals", assertIs<TextNode>(sheet.children.last()).text)
     }
 
     /**
@@ -318,5 +323,68 @@ class ScaffoldHandlerTest {
 
         assertEquals(false to false, body.isOptional to body.isOverlay)
         assertEquals(true to true, snackbar.isOptional to snackbar.isOverlay)
+    }
+
+    /** Reads the sheet of a `BottomSheetScaffold` whose arguments are [arguments], in Material 3 [version]. */
+    private fun sheetOf(psi: PsiTestEnvironment, tempDir: Path, arguments: String, version: String = "1.4.0"): ContainerNode {
+        val parsed = psi.createAndParse(tempDir, "SheetScreen.kt", """
+            @Composable
+            fun SheetScreen() {
+                BottomSheetScaffold($arguments) { Text("Body") }
+            }
+        """)
+        val material3 = Material3Defaults.forVersion(Material3Version.parse(version))
+        val scaffold = assertIs<ContainerNode>(psi.transformer.transform(parsed, psi.resolver.resolve(parsed), material3 = material3))
+        return assertIs<ContainerNode>(scaffold.children.single { it.isOverlay })
+    }
+
+    /** The sheet draws its own handle in every supported version, unless `sheetDragHandle = null` turns it off. */
+    @ParameterizedTest(name = "Material 3 {0}, \"{1}\" -> handle {2}")
+    @CsvSource(
+        "1.3.0, '', true", "1.4.0, '', true", "1.5.0, '', true",
+        "1.3.0, 'sheetDragHandle = null,', false", "1.4.0, 'sheetDragHandle = null,', false", "1.5.0, 'sheetDragHandle = null,', false"
+    )
+    fun `starts the sheet with its drag handle`(
+        version: String,
+        argument: String,
+        hasHandle: Boolean,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val sheet = sheetOf(psi, tempDir, "$argument sheetContent = { Column { Text(\"Goals\") } }", version)
+
+        assertEquals(hasHandle, (sheet.children.first() as? LeafNode)?.isDragHandle == true)
+    }
+
+    /** A collapsed sheet shows 56dp, or the height in `sheetPeekHeight`, so the sheet is never lower than that. */
+    @ParameterizedTest(name = "Material 3 {0}, \"{1}\" -> {2}dp")
+    @CsvSource("1.3.0, '', 56", "1.4.0, '', 56", "1.5.0, '', 56", "1.4.0, 'sheetPeekHeight = 180.dp,', 180")
+    fun `reads the peek height as the minimum height of the sheet`(
+        version: String,
+        argument: String,
+        heightDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val sheet = sheetOf(psi, tempDir, "$argument sheetContent = { Column { Text(\"Goals\") } }", version)
+
+        assertEquals(heightDp, sheet.constraints.minHeight.knownValue()?.valueDp?.knownValue())
+    }
+
+    /** The default handle has 22dp above it, which replaces the content's own top padding. Without a handle that is kept. */
+    @ParameterizedTest(name = "\"{0}\" -> {1}dp")
+    @CsvSource("'', 22", "'sheetDragHandle = null,', 8")
+    fun `reads the space at the top of the sheet`(argument: String, topDp: Float, psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val sheet = sheetOf(psi, tempDir, "$argument sheetContent = { Column(Modifier.padding(8.dp)) { Text(\"Goals\") } }")
+
+        assertEquals(topDp, sheet.padding.knownValue()?.effectiveDp(PaddingEdge.TOP)?.knownValue())
+    }
+
+    /** The handle lies above a `Row`, not beside its children, so the row stays a container inside the sheet. */
+    @Test
+    fun `keeps a row below the drag handle`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val sheet = sheetOf(psi, tempDir, "sheetContent = { Row { Text(\"Goals\") } }")
+
+        assertEquals(LayoutDirection.HORIZONTAL, assertIs<ContainerNode>(sheet.children.last()).direction.knownValue())
     }
 }

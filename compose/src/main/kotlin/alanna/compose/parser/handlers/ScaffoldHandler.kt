@@ -1,15 +1,22 @@
 package alanna.compose.parser.handlers
 
 import alanna.compose.parser.TransformContext
+import alanna.compose.parser.values.ComposeValueParser
 import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.PaddingEdge
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.knownOrUnknown
+import alanna.core.ir.knownOrZero
+import alanna.core.ir.knownValue
 import alanna.core.ir.markOptionalOverlay
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtPsiFactory
@@ -79,7 +86,13 @@ class ScaffoldHandler : ComposableCallHandler {
         )
     }
 
-    /** Appends `sheetContent` of a `BottomSheetScaffold` as an overlay container. */
+    /**
+     * Appends `sheetContent` of a `BottomSheetScaffold` as an overlay container that starts with the sheet's drag
+     * handle and is at least as high as the part that shows when the sheet is collapsed (`sheetPeekHeight`).
+     *
+     * A sheet with a single `Column` is read as that column with the handle on top, because a design has the
+     * handle and the content in the same frame. Other content gets a container of its own.
+     */
     private fun appendSheetContent(
         call: KtCallExpression,
         location: SourceLocation,
@@ -87,20 +100,49 @@ class ScaffoldHandler : ComposableCallHandler {
         target: MutableList<LayoutNode>
     ) {
         val sheetNodes = HandlerExtractionUtils.extractSlot(call, "sheetContent", context)
-        val singleSheetContainer = sheetNodes.singleOrNull() as? ContainerNode
-        if (singleSheetContainer != null) {
-            target.add(singleSheetContainer.copy(isOverlay = true))
-        } else if (sheetNodes.isNotEmpty()) {
-            target.add(
-                ContainerNode(
-                    direction = IrValue.Known(LayoutDirection.VERTICAL),
-                    children = sheetNodes,
-                    sourceLocation = location,
-                    name = "BottomSheetScaffoldSheet",
-                    isOverlay = true
-                )
-            )
+        if (sheetNodes.isEmpty()) return
+        val handle = SheetDragHandle.read(call, SHEET_DRAG_HANDLE, location, context)
+        val content = sheetNodes.singleOrNull() as? ContainerNode
+        val isColumn = content?.direction?.knownValue() == LayoutDirection.VERTICAL
+        val sheet = content?.takeIf { isColumn || handle.isEmpty() } ?: ContainerNode(
+            direction = IrValue.Known(LayoutDirection.VERTICAL),
+            children = sheetNodes,
+            sourceLocation = location,
+            name = "BottomSheetScaffoldSheet"
+        )
+        val minHeight = sheet.constraints.minHeight.takeIf { it != IrValue.Absent } ?: extractPeekHeight(call, context)
+        val padding = if (SheetDragHandle.isDefault(call, SHEET_DRAG_HANDLE)) {
+            withHandlePadding(sheet.padding, context.material3.bottomSheet.dragHandleVerticalPaddingDp)
+        } else {
+            sheet.padding
         }
+        target.add(
+            sheet.copy(
+                children = handle + sheet.children,
+                padding = padding,
+                constraints = sheet.constraints.copy(minHeight = minHeight),
+                isOverlay = true
+            )
+        )
+    }
+
+    /** Reads `sheetPeekHeight`, or returns Material 3's height when it is omitted. */
+    private fun extractPeekHeight(call: KtCallExpression, context: TransformContext): IrValue<DimensionValue> {
+        val argument = PsiExpressionUtils.findArgumentExpression(call, "sheetPeekHeight")
+            ?: return IrValue.Known(DimensionValue.Literal(context.material3.bottomSheet.peekHeightDp))
+        return ComposeValueParser.extractDimension(argument, context.effectiveDeclarations)
+            .knownOrUnknown("Bottom sheet sheetPeekHeight could not be read")
+    }
+
+    /**
+     * Returns [padding] with the space above the drag handle as its top edge. The top padding of the content lies
+     * below the handle, so it is no longer the distance to the top of the sheet.
+     */
+    private fun withHandlePadding(padding: IrValue<PaddingValues>, handlePaddingDp: Float): IrValue<PaddingValues> {
+        val known = padding.knownOrZero() ?: return padding
+        return IrValue.Known(
+            known.withEdge(PaddingEdge.TOP, handlePaddingDp).copy(contributions = known.contributions - PaddingEdge.TOP)
+        )
     }
 
     /**
@@ -139,5 +181,9 @@ class ScaffoldHandler : ComposableCallHandler {
         return listOf("left" to 0, "right" to 2).all { (edge, index) ->
             PsiExpressionUtils.findArgumentExpression(insets, edge, index)?.text in setOf("0", "0.dp")
         }
+    }
+
+    private companion object {
+        const val SHEET_DRAG_HANDLE = "sheetDragHandle"
     }
 }

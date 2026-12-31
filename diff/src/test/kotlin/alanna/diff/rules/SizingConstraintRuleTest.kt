@@ -3,6 +3,8 @@ package alanna.diff.rules
 import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
+import alanna.core.ir.ChoiceBranch
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -218,6 +220,32 @@ class SizingConstraintRuleTest {
         constraints = constraints,
         sourceLocation = SourceLocation("Card.kt", line, 9)
     )
+
+    /** `offset(x = -Overlap * index)` is calculated when the app runs. A written value on the other axis still counts. */
+    @ParameterizedTest(name = "x is calculated, y={0}dp -> {1} warnings")
+    @CsvSource("0, 0", "4, 1")
+    fun `skips the offset warning for a calculated axis`(yDp: Float, warnings: Int) {
+        val offset = LayoutOffset(x = IrValue.Unknown("Calculated offset"), y = IrValue.Known(DimensionValue.Literal(yDp)))
+        val compose = composeLeaf(SizingConstraints(offset = IrValue.Known(offset)))
+
+        assertEquals(warnings, rule.evaluate(figmaLeaf(), compose, defaultContext).size)
+    }
+
+    /** A weighted text field can be filled or empty, but takes the free width either way. */
+    @ParameterizedTest(name = "weight in every alternative={0} -> {1} findings")
+    @CsvSource("true, 0", "false, 1")
+    fun `recognizes full width in a row with a weighted child in every alternative`(always: Boolean, findings: Int) {
+        val design = ContainerNode(
+            IrValue.Known(LayoutDirection.HORIZONTAL),
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+        )
+        val weighted = composeLeaf(SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))))
+        val choice = ChoiceNode(listOf(ChoiceBranch(listOf(weighted)), ChoiceBranch(listOf(if (always) weighted else composeLeaf()))))
+        val row = design.copy(role = ContainerRole.LAYOUT, constraints = SizingConstraints(), children = listOf(weighted, choice))
+        val context = ValidationContext(parent = ParentScope(composeMaxWidthDp = 320f))
+
+        assertEquals(findings, rule.evaluate(design, row, context).count { it.ruleId == "SIZING_HORIZONTAL_MISMATCH" })
+    }
 
     /** Row weights determine the width only when the children must fill a finite allocation. */
     @ParameterizedTest

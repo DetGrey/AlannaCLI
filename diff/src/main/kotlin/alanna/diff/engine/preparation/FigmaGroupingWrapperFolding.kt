@@ -28,13 +28,13 @@ import alanna.diff.engine.folding.unwrapUnstyledFigmaLeafWrapper
 import alanna.diff.engine.pairing.ChildAlignmentStep
 import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
 import alanna.diff.engine.pairing.isUnpaired
-import alanna.diff.engine.pairing.soleContentOf
 import alanna.diff.engine.scoring.compareSiblings
 import alanna.diff.engine.scoring.isStructurallyCompatible
 import alanna.diff.shared.ChildCountRange
 import alanna.diff.shared.MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.singleChildChain
+import alanna.diff.shared.soleContentOf
 
 /** A comparison-only Figma container, with the specific missing label if folding exposed one. */
 internal data class FigmaGroupingFold(val container: ContainerNode, val missingLabel: TextNode? = null)
@@ -48,7 +48,8 @@ internal data class FigmaGroupingFold(val container: ContainerNode, val missingL
  * 2. **Same-direction groups:** an undecorated, unpadded child container with the parent's direction
  *    (for example two sub-rows inside a `Row`) is flattened into the parent when Compose declares a
  *    loop (`RepeatNode`) or enough flat children to align the groups, including a single missing child.
- *    A group that is one item of the loop is kept, see [isOneLoopItem].
+ *    A group that is one item of the loop is kept, see [isOneLoopItem]. So are all groups when the code draws
+ *    exactly as many children as the design has, see [hasExactlyAsManyChildren].
  * 3. **Groups with padding before or after them:** a group as in 2 that also has padding on the main axis is
  *    flattened when a condition in Compose shows its children, see [openPaddedGroups].
  *
@@ -73,7 +74,9 @@ internal fun foldFigmaGroupingWrappers(
     val composeChildren = filterVisualComposeNodes(compose.children)
     val loops = composeChildren.filterIsInstance<RepeatNode>()
     val hasRepeat = loops.isNotEmpty()
-    val flattenAllowed = hasRepeat || (composeChildren.size >= 2 && composeChildren.size >= figma.children.size)
+    val keepsGroups = hasRepeat && hasExactlyAsManyChildren(figma, composeChildren)
+    val flattenAllowed = !keepsGroups &&
+        (hasRepeat || (composeChildren.size >= 2 && composeChildren.size >= figma.children.size))
     val marginsAllowed = !composeChildrenHaveMainAxisPadding(composeChildren, axis)
 
     fun run(flatten: Boolean): FlatResult? =
@@ -104,6 +107,16 @@ internal fun foldFigmaGroupingWrappers(
     val gaps = result.gaps
     val spacing = if (gaps.isEmpty()) figma.spacing else IrValue.Known(spacingFromGaps(gaps))
     return FigmaGroupingFold(figma.copy(children = result.pieces.map { it.node }, spacing = spacing), result.missingLabel)
+}
+
+/**
+ * Returns `true` when the code always draws exactly as many children as [figma] has. The design's groups then already
+ * stand for one Compose child each, e.g. `Title(); TextField(); repeat(2) { Option() }` against four layers where the
+ * text field is a group of its own.
+ */
+private fun hasExactlyAsManyChildren(figma: ContainerNode, composeChildren: List<LayoutNode>): Boolean {
+    val drawn = ChildCountRange.of(composeChildren)
+    return drawn.min == drawn.max && drawn.contains(figma.children.size.toLong())
 }
 
 /**

@@ -13,9 +13,11 @@ import alanna.core.ir.RepeatNode
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import alanna.core.ir.matchesInAnyTheme
+import alanna.diff.shared.filledFieldTextColumn
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.isDividerNode
 import alanna.diff.shared.isPureDividerWrapper
+import alanna.diff.shared.isTextFieldChoice
 
 /**
  * Deterministically selects the best-matching [ChoiceBranch] from a [ChoiceNode] against
@@ -70,6 +72,7 @@ class ChoiceBranchSelector(
     ): ChoiceBranch {
         val lookaheadSiblings = followingCompose.take(LOOKAHEAD_SIBLING_WINDOW)
         val figmaWindow = remainingFigma.take(MAX_COMPARISON_WINDOW)
+        filledFieldBranch(choice, remainingFigma.firstOrNull())?.let { return it }
         val candidates = candidateBranches(choice)
         val hasEmptyAlternative = candidates.any { it.nodes.isEmpty() }
         return selectBestBranch(
@@ -78,6 +81,15 @@ class ChoiceBranchSelector(
         ) { branch ->
             scoreContainerBranch(branch, lookaheadSiblings, remainingFigma, hasEmptyAlternative, hints)
         }
+    }
+
+    /**
+     * Returns the filled branch of a text field when [design] shows both a label and a value. The texts alone can
+     * point to the empty branch, because its placeholder may have the same words as the design's label.
+     */
+    private fun filledFieldBranch(choice: ChoiceNode, design: LayoutNode?): ChoiceBranch? {
+        if (design !is ContainerNode || !isTextFieldChoice(choice)) return null
+        return choice.branches.first().takeIf { filledFieldTextColumn(design) != null }
     }
 
     /**

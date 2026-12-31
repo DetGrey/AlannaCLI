@@ -118,10 +118,12 @@ private fun compareTextSiblings(
 
 /**
  * Compares two leaves by kind and name. Pairs of different or generic kinds rank below
- * pairs of the same kind.
+ * pairs of the same kind. The drag handle of a sheet matches a plain shape whatever the two are called,
+ * because Compose has only one name for it, while a design names the bar after its shape, e.g. `Rectangle`.
  */
 private fun compareLeaves(figma: LeafNode, compose: LeafNode): SiblingMatchEvidence {
     if (!isCompatibleLeafKind(figma.kind, compose.kind)) return SiblingMatchEvidence.INCOMPATIBLE_TYPES
+    if (compose.isDragHandle && figma.kind == LeafKind.GENERIC) return SiblingMatchEvidence.TEXT_OR_KIND_MATCH
     val nameMatch = compareNames(figma.name, compose.name)
     if (nameMatch == SiblingMatchEvidence.SEMANTIC_CONFLICT) return nameMatch
     // Keep cross-kind leaf pairs (GENERIC or ICON->IMAGE) below exact same-kind matches in lookahead.

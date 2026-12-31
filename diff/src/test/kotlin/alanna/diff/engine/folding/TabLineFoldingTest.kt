@@ -10,12 +10,14 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.diff.shared.soleContentOf
 import alanna.diff.testutils.text
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
 
@@ -52,6 +54,18 @@ class TabLineFoldingTest {
         assertSame(design, withoutTabLines(design, compose), case)
     }
 
+    /** A design kit can put the mark in a low frame, inside the state layer of the tab. */
+    @ParameterizedTest(name = "{0} frames around the tab content")
+    @ValueSource(ints = [0, 1, 2, 3])
+    fun `leaves out a framed mark inside the frames of a tab`(frames: Int) {
+        val content = column(FIRST, framedMark(heightDp = 6f))
+        val design = row((1..frames).fold(content) { inner, _ -> column(inner) }, column(SECOND))
+
+        val stripped = withoutTabLines(design, TAB_ROW).children.first()
+
+        assertEquals(FIRST, soleContentOf(stripped).let { if (it is ContainerNode) it.children.single() else it })
+    }
+
     private companion object {
         private val FIRST = text("First")
         private val SECOND = text("Second")
@@ -76,6 +90,10 @@ class TabLineFoldingTest {
             )
         )
 
+        private fun framedMark(heightDp: Float) = column(line(3f)).copy(
+            constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.FIXED(heightDp)))
+        )
+
         @JvmStatic
         fun tabRows(): List<Arguments> = listOf(
             arguments("written tabs", TAB_ROW),
@@ -93,6 +111,7 @@ class TabLineFoldingTest {
             arguments("no tab row in the code", column(DESIGN_TABS, LINE, BODY), column(row(FIRST, SECOND), BODY)),
             arguments("own divider in the code", column(DESIGN_TABS, LINE, BODY), column(TAB_ROW, LeafNode(LeafKind.DIVIDER), BODY)),
             arguments("own line in a tab", DESIGN_TABS, TAB_ROW.copy(children = listOf(column(FIRST, MARK), column(SECOND)))),
+            arguments("high frame around a line", row(column(FIRST, framedMark(heightDp = 24f)), column(SECOND)), TAB_ROW),
             arguments("line further down", column(DESIGN_TABS, BODY, LINE), column(TAB_ROW, BODY)),
             arguments("thick bar below the tabs", column(DESIGN_TABS, line(8f), BODY), column(TAB_ROW, BODY))
         )

@@ -30,6 +30,8 @@ import alanna.diff.shared.MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.isDividerNode
 import alanna.diff.shared.mayBeHidden
+import alanna.diff.shared.singleChildChain
+import alanna.diff.shared.soleContentOf
 
 private const val FOLDED_PADDING_UNKNOWN: String = "Folded wrapper padding is unknown"
 
@@ -307,7 +309,7 @@ internal fun foldSingleChildFigmaContainer(
     val fold = generateSequence(FigmaFold(figma)) { nextFigmaFold(it, context) }
         .take(MAX_STRUCTURAL_CONTAINER_FOLD_DEPTH + 1)
         .last()
-    return if (fold.container !== figma && fitsComposeBetter(fold, figma, effectiveCompose)) fold.container else figma
+    return if (fold.container !== figma && fitsComposeBetter(fold, figma, effectiveCompose, matchHints)) fold.container else figma
 }
 
 /**
@@ -483,13 +485,20 @@ private fun isFrameOfFreeLayers(frame: ContainerNode, compose: ContainerNode): B
  * three ways:
  * - The folded frame has the direction of the Compose container and the original does not.
  * - Folding shows several children, and Compose has several children or a loop.
- * - Folding a padded state layer shows one text or leaf, and Compose also holds one, e.g. a button's label.
+ * - Folding a padded state layer shows one text or leaf, also inside frames that draw nothing, and Compose also
+ *   holds one, e.g. a button's label.
  *
  * @param fold Result of folding [original].
  * @param original Design frame before folding.
  * @param compose Compose container after its own folding.
+ * @param matchHints Design hints confirming frames that draw nothing.
  */
-private fun fitsComposeBetter(fold: FigmaFold, original: ContainerNode, compose: ContainerNode): Boolean {
+private fun fitsComposeBetter(
+    fold: FigmaFold,
+    original: ContainerNode,
+    compose: ContainerNode,
+    matchHints: LayoutMatchHints
+): Boolean {
     val composeDirection = compose.direction.knownValue()
     val directionImproved = composeDirection != null &&
         original.direction.knownValue() != composeDirection &&
@@ -504,8 +513,19 @@ private fun fitsComposeBetter(fold: FigmaFold, original: ContainerNode, compose:
     val childrenExpanded = children.size > 1 && (visualCompose.size > 1 || visualCompose.any { it is RepeatNode })
     // Only expose a single leaf/text child when folding a padded state-layer (e.g. Button -> State-layer -> Text);
     // zero-padded icon wrappers are handled directly by child leaf unwrapping without altering button alignment.
-    val leafChildExposed = fold.foldedPaddedInner && isSingleLeafOrText(children) && isSingleLeafOrText(visualCompose)
+    val leafChildExposed = fold.foldedPaddedInner &&
+        holdsOneLeafOrText(children, matchHints) && isSingleLeafOrText(visualCompose)
     return childrenExpanded || leafChildExposed
+}
+
+/**
+ * Returns `true` when [layers] is one text or leaf, also inside a chain of one-child frames that draw nothing. A
+ * painted frame in the chain is visible, so it is a layer of its own.
+ */
+private fun holdsOneLeafOrText(layers: List<LayoutNode>, matchHints: LayoutMatchHints): Boolean {
+    val layer = layers.singleOrNull() ?: return false
+    if (soleContentOf(layer) is ContainerNode) return false
+    return singleChildChain(layer).filterIsInstance<ContainerNode>().all { isInvisibleStaticContainer(it, matchHints) }
 }
 
 /** Returns `true` when [nodes] is exactly one node that is not a container. */

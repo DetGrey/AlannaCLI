@@ -802,14 +802,25 @@ private fun hasFillingRowWeights(row: ContainerNode, context: ValidationContext)
 
 /**
  * Returns `true` when [row] is a plain, non-scrollable horizontal container with at least one required
- * child using `Modifier.weight(..., fill = true)` and no control-flow children or non-filling weights.
+ * child using `Modifier.weight(..., fill = true)` and no loops or non-filling weights. A branch counts as such a
+ * child when every alternative has one, e.g. a text field with weight that can be filled or empty.
  */
 private fun hasMandatoryFillingWeights(row: ContainerNode): Boolean {
     if (!row.isPlainLayout || row.isScrollable || row.direction.knownValue() != LayoutDirection.HORIZONTAL) return false
-    if (row.children.any { it is ChoiceNode || it is RepeatNode }) return false
+    if (row.children.any { it is RepeatNode || (it is ChoiceNode && !alwaysFillsFreeWidth(it)) }) return false
     val weighted = row.children.filter { it.constraints.weight != IrValue.Absent }
-    val allFill = weighted.all { it.hasPositiveWeight && it.constraints.weight.knownValue()?.fill?.knownValue() == true }
-    return allFill && weighted.any { !it.isOptional }
+    return weighted.all(::hasFillingWeight) && row.children.any(::alwaysFillsFreeWidth)
+}
+
+private fun hasFillingWeight(node: LayoutNode): Boolean =
+    node.hasPositiveWeight && node.constraints.weight.knownValue()?.fill?.knownValue() == true
+
+/** Returns `true` for a required child with a filling weight, or a branch where every alternative is one such child. */
+private fun alwaysFillsFreeWidth(node: LayoutNode): Boolean = when {
+    node.isOptional -> false
+    node is ChoiceNode -> node.branches.isNotEmpty() &&
+        node.branches.all { branch -> branch.nodes.singleOrNull()?.let(::hasFillingWeight) == true }
+    else -> hasFillingWeight(node)
 }
 
 /** A required full-width child gives a bounded footer the viewport width, including its insets. */

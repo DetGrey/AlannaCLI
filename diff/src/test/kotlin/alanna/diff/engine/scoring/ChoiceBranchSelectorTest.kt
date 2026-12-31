@@ -889,4 +889,26 @@ class ChoiceBranchSelectorTest {
 
         assertEquals(if (designShowsRows) list else summary, selected)
     }
+
+    /**
+     * A design field with a label above a value is filled, although the placeholder of the empty field has the same
+     * words as the label. A field with one text is compared on its texts as usual.
+     */
+    @ParameterizedTest(name = "value in the design={0}")
+    @ValueSource(booleans = [true, false])
+    fun `selects the filled text field when the design shows a label and a value`(hasValue: Boolean) {
+        fun field(text: TextNode) = ContainerNode(
+            IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(text), role = ContainerRole.TEXT_FIELD
+        )
+        val filled = ChoiceBranch(listOf(field(TextNode("title", IrValue.Absent, textSourceKind = TextSourceKind.EXPRESSION))))
+        val empty = ChoiceBranch(listOf(field(text("Title"))))
+        val design = ContainerNode(
+            IrValue.Known(LayoutDirection.VERTICAL),
+            children = listOfNotNull(text("Title"), text("Dinner").takeIf { hasValue })
+        )
+
+        val selected = selector.selectInContainer(ChoiceNode(listOf(filled, empty)), emptyList(), listOf(design))
+
+        assertEquals(if (hasValue) filled else empty, selected)
+    }
 }

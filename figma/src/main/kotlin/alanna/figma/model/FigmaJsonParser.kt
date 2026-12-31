@@ -61,6 +61,7 @@ object FigmaJsonParser {
      *
      * Supports both colon-separated API notation (e.g., "1:65") and hyphen-separated URL notation (e.g., "1-65").
      * If [nodeId] is null and the response contains exactly one node, that node is automatically extracted.
+     * Tilted layers get the size they have before they are turned, see [withUntiltedBounds].
      *
      * @param jsonString Raw JSON string of the `/nodes` response.
      * @param nodeId The target node identifier (e.g., "1:65" or "1-65"), or null if single node is expected.
@@ -75,7 +76,7 @@ object FigmaJsonParser {
                 val entry = response.nodes.entries.first()
                 val result = entry.value
                 if (result != null) {
-                    return result.document
+                    return result.document.withUntiltedBounds()
                 }
                 throw IllegalArgumentException("Node ID '${entry.key}' was null in Figma response.")
             }
@@ -90,7 +91,7 @@ object FigmaJsonParser {
         val normalizedId = FigmaTargetParser.normalizeNodeId(nodeId)
         val document = resolveNodeDocumentOrNull(response, nodeId)
         if (document != null) {
-            return document
+            return document.withUntiltedBounds()
         }
 
         val availableKeys = response.nodes.entries

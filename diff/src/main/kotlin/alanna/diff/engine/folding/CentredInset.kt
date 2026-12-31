@@ -15,6 +15,7 @@ import alanna.core.ir.TextNode
 import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
+import alanna.diff.engine.folding.CentredInset.addUnseenPadding
 import alanna.diff.shared.ValidationContext
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.isWithinDesignRounding
@@ -32,6 +33,8 @@ import kotlin.math.abs
  *   recorded as not compared.
  * - **Another outer size**, or a size that follows the content: the padding is kept, so the
  *   difference is reported.
+ *
+ * The other way round, padding in the code that cannot be seen is left out, see [addUnseenPadding].
  */
 internal object CentredInset {
 
@@ -72,6 +75,48 @@ internal object CentredInset {
             result = withCentredAxis(result, padding, axis)
         }
         return result
+    }
+
+    /**
+     * Gives [design] the padding of [compose] on each axis where that padding cannot be seen: it is the same at both
+     * ends, the code centres its content in a container with a size of its own, and the design centres the content
+     * in a frame with room for the padding.
+     *
+     * Example: a tab with 16dp at each side of a centred text looks the same without the padding when the tab is
+     * wider than the text and the padding together.
+     *
+     * @param design Design container after its wrappers are folded.
+     * @param compose Compose container after its wrappers are folded.
+     * @param context Context with the design bounds.
+     * @return The design container the rules compare, or [design] unchanged.
+     */
+    fun addUnseenPadding(design: ContainerNode, compose: ContainerNode, context: ValidationContext): ContainerNode {
+        if (compose.isScrollable || filterVisualComposeNodes(compose.children).size != 1) return design
+        val composePadding = compose.padding.knownValue() ?: return design
+        val frame = context.run.matchHints.findDesignBounds(design) ?: return design
+        return LayoutAxis.entries.fold(design) { result, axis ->
+            val padding = result.padding.knownOrZero() ?: return@fold result
+            val insetDp = equalInsetOrNull(composePadding, axis) ?: return@fold result
+            val isUnseen = padding.isZeroOn(axis) && centres(compose, axis) && hasSizeOfItsOwn(compose, axis) &&
+                isContentCentred(design, frame, axis, context) && spaceBefore(design, frame, axis, context) >= insetDp
+            if (!isUnseen) return@fold result
+            result.copy(padding = IrValue.Known(padding.withEdge(axis.startEdge, insetDp).withEdge(axis.endEdge, insetDp)))
+        }
+    }
+
+    /** Returns the padding at each end of [axis] when both ends have the same known padding above 0dp. */
+    private fun equalInsetOrNull(padding: PaddingValues, axis: LayoutAxis): Float? {
+        val startDp = padding.effectiveDp(axis.startEdge).knownValue() ?: return null
+        return startDp.takeIf { it > 0f && it == padding.effectiveDp(axis.endEdge).knownValue() }
+    }
+
+    private fun hasSizeOfItsOwn(compose: ContainerNode, axis: LayoutAxis): Boolean =
+        axis.sizingOf(compose).knownValue().let { it is SizingRule.FILL || it is SizingRule.FIXED }
+
+    /** Returns the space in [frame] before the first design child on [axis], or 0dp when a child has no bounds. */
+    private fun spaceBefore(design: ContainerNode, frame: DesignBounds, axis: LayoutAxis, context: ValidationContext): Float {
+        val starts = design.children.map { axis.startOf(context.run.matchHints.findDesignBounds(it) ?: return 0f) }
+        return starts.min() - axis.startOf(frame)
     }
 
     private val LayoutAxis.propertyLabel: String

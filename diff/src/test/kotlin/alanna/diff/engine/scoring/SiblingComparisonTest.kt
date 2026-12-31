@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 
 /**
@@ -105,6 +106,16 @@ class SiblingComparisonTest {
         val button = container(LayoutDirection.STACK, listOf(icon), sizeDp = 56f).copy(role = ContainerRole.FLOATING_ACTION_BUTTON)
 
         assertEquals(expected, isFloatingActionButtonPair(design, button))
+    }
+
+    /** The bar in a design is named after its shape, so only the drag handle may match it under another name. */
+    @ParameterizedTest(name = "drag handle={0} -> matches {0}")
+    @ValueSource(booleans = [true, false])
+    fun `a drag handle matches a shape with another name`(isDragHandle: Boolean) {
+        val bar = LeafNode(LeafKind.GENERIC, name = "Rectangle")
+        val control = LeafNode(LeafKind.CONTROL, name = "DragHandle", isDragHandle = isDragHandle)
+
+        assertEquals(isDragHandle, compareSiblings(bar, control).hasSemanticMatch)
     }
 
     companion object {

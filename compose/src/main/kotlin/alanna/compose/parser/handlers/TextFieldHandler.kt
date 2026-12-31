@@ -7,6 +7,7 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CornerRadius
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
@@ -26,7 +27,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * Call handler for text input primitives in Jetpack Compose: `TextField` and `OutlinedTextField`.
  *
  * Maps input fields into canonical [ContainerNode] instances (or a [ChoiceNode] between filled and
- * empty states when `value` is dynamic and `label` is present), extracting leading and trailing
+ * empty states when `value` is dynamic and `label` or `placeholder` is present), extracting leading and trailing
  * icon slots, label/value vertical grouping, placeholder text, and outline styling.
  */
 class TextFieldHandler : ComposableCallHandler {
@@ -62,29 +63,50 @@ class TextFieldHandler : ComposableCallHandler {
         }
 
         val fieldNode: LayoutNode = when {
-            // Without a label, or with an explicitly empty literal value, emit the single-text layout.
-            labelNodes.isEmpty() || staticValue == "" -> buildSingleTextContainer(field, placeholderNodes, labelNodes, staticValue)
+            // An empty or missing value, or a literal value without a label, gives a single text.
+            staticValue == "" || (labelNodes.isEmpty() && (staticValue != null || valueExpr == null)) ->
+                buildSingleTextContainer(field, placeholderNodes, labelNodes, staticValue)
             // Static non-empty value with a label is always rendered as label above value.
             !staticValue.isNullOrEmpty() -> {
                 val valueNode = createValueTextNode(staticValue, TextSourceKind.LITERAL, location)
                 buildFilledContainer(field, labelNodes, valueNode)
             }
-            // Dynamic value with a label can match either a filled design (label + value) or an empty design.
-            else -> {
-                val valueNode = createValueTextNode(valueExpr?.text.orEmpty(), TextSourceKind.EXPRESSION, location)
-                val filled = buildFilledContainer(field, labelNodes, valueNode)
-                val empty = buildSingleTextContainer(field, placeholderNodes, labelNodes, staticValue = null)
-                ChoiceNode(
-                    branches = listOf(ChoiceBranch(listOf(filled)), ChoiceBranch(listOf(empty))),
-                    sourceLocation = location,
-                    name = calleeName
-                )
-            }
+            else -> buildDynamicField(field, labelNodes, placeholderNodes, valueExpr?.text.orEmpty())
         }
 
         val sizedField = applyMinimumSize(fieldNode, context.material3.textField)
         if (supportingNodes.isEmpty()) return listOf(sizedField)
         return listOf(wrapWithSupportingText(calleeName, sizedField, supportingNodes, location))
+    }
+
+    /**
+     * Builds a field whose value is only known when the app runs, e.g. `value = title`.
+     *
+     * @param value Expression that holds the value.
+     * @return With a label or a placeholder, a choice between the filled and the empty field, where the filled one
+     *   comes first (see [ContainerRole.TEXT_FIELD]). Without them, a field that shows the value or nothing.
+     */
+    private fun buildDynamicField(
+        field: FieldParts,
+        labelNodes: List<LayoutNode>,
+        placeholderNodes: List<LayoutNode>,
+        value: String
+    ): LayoutNode {
+        val valueNode = createValueTextNode(value, TextSourceKind.EXPRESSION, field.location)
+        if (labelNodes.isEmpty() && placeholderNodes.isEmpty()) {
+            return fieldRow(field, listOf(valueNode.copy(isOptional = true)), isSingleText = true)
+        }
+        val filled = if (labelNodes.isEmpty()) {
+            fieldRow(field, listOf(valueNode), isSingleText = true)
+        } else {
+            buildFilledContainer(field, labelNodes, valueNode)
+        }
+        val empty = buildSingleTextContainer(field, placeholderNodes, labelNodes, staticValue = null)
+        return ChoiceNode(
+            branches = listOf(ChoiceBranch(listOf(filled)), ChoiceBranch(listOf(empty))),
+            sourceLocation = field.location,
+            name = field.name
+        )
     }
 
     /**
@@ -194,7 +216,8 @@ class TextFieldHandler : ComposableCallHandler {
                 children = textStack,
                 sourceLocation = field.location,
                 style = field.style,
-                name = field.name
+                name = field.name,
+                role = ContainerRole.TEXT_FIELD
             )
         }
         val textColumn = ContainerNode(
@@ -249,7 +272,8 @@ class TextFieldHandler : ComposableCallHandler {
             children = field.leadingIcons + text + field.trailingIcons,
             sourceLocation = field.location,
             style = field.style,
-            name = field.name
+            name = field.name,
+            role = ContainerRole.TEXT_FIELD
         )
     }
 

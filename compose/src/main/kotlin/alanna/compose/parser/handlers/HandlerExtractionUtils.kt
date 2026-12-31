@@ -6,6 +6,7 @@ import alanna.compose.parser.modifiers.ComposeModifierParser
 import alanna.compose.parser.modifiers.extractBackgroundPaint
 import alanna.compose.parser.values.ComposeValueParser
 import alanna.compose.parser.values.PsiExpressionUtils
+import alanna.compose.parser.values.StaticValues
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.ContainerNode
@@ -79,7 +80,7 @@ object HandlerExtractionUtils {
     ): List<LayoutNode> {
         val argument = PsiExpressionUtils.findArgument(call, paramName, positionalIndex)
         val argExpr = argument?.getArgumentExpression()
-        val block = unwrapSlotLambda(argExpr)?.bodyExpression
+        val block = unwrapSlotLambda(argExpr, context)?.bodyExpression
         if (block != null) {
             return context.extractNodesFromBlock(block, context)
         }
@@ -89,11 +90,17 @@ object HandlerExtractionUtils {
 
     /**
      * Unwraps a direct slot lambda or a conditional slot where one branch supplies a lambda and
-     * the other is `null`, e.g. `label = if (label != null) { { Text(label) } } else null`.
+     * the other is `null`, e.g. `label = if (label != null) { { Text(label) } } else null`. The condition
+     * can also be written in a local value, e.g. `val labelSlot = if (...) ...` and `label = labelSlot`.
+     * When the condition is known, only the chosen branch is read.
      */
-    private fun unwrapSlotLambda(expr: KtExpression?): KtLambdaExpression? {
+    private fun unwrapSlotLambda(expr: KtExpression?, context: TransformContext): KtLambdaExpression? {
+        if (expr == null) return null
         PsiExpressionUtils.unwrapLambda(expr)?.let { return it }
-        val ifExpr = (expr?.let(KtPsiUtil::deparenthesize) ?: expr) as? KtIfExpression ?: return null
+        val ifExpr = PsiExpressionUtils.resolveValue(expr, context.localDeclarations) as? KtIfExpression ?: return null
+        StaticValues.resolveCondition(ifExpr.condition, context)?.let { isTrue ->
+            return unwrapBranchLambda(if (isTrue) ifExpr.then else ifExpr.`else`)
+        }
         val thenLambda = unwrapBranchLambda(ifExpr.then)
         val elseLambda = unwrapBranchLambda(ifExpr.`else`)
         return when {
