@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Modifier.minimumInteractiveComponentSize()` now resolves to Material 3's default `48dp` touch target (`Material3Defaults.minInteractiveSizeDp`) instead of `IrValue.Unknown`, matching clickable Material controls.
 - `DropdownMenu` and `ExposedDropdownMenu` now extract `shape` with Material 3's default `extraSmall` (4dp) corner radius.
 - `ModalBottomSheet` now extracts `shape` (defaulting to Material 3's top-rounded `extraLarge` shape, 28dp top / 0dp bottom) and `containerColor` (defaulting to `surfaceContainerLow`).
 - `HorizontalMultiBrowseCarousel` now marks `FILL` horizontal sizing on direct item templates as unknown because Material 3 distributes item widths dynamically across carousel keylines, removing false horizontal sizing mismatches.

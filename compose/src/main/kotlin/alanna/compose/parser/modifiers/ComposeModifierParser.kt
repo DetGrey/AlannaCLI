@@ -317,8 +317,8 @@ object ComposeModifierParser {
         put("weight") { state, call, source ->
             if (state.weight == IrValue.Absent) state.weight = IrValue.Known(parseWeight(call, source.locals))
         }
-        put("minimumInteractiveComponentSize") { state, _, _ ->
-            state.minimumInteractiveSizeDp = IrValue.Unknown("Minimum interactive size depends on Material composition locals")
+        put("minimumInteractiveComponentSize") { state, _, source ->
+            state.minimumInteractiveSizeDp = IrValue.Known(source.material3.minInteractiveSizeDp)
         }
         put("aspectRatio") { state, call, source -> applyAspectRatio(state, call, source.locals) }
     }

@@ -97,10 +97,11 @@ class ComposeStaticValuesTest {
     }
 
     /**
-     * An explicit minimum interactive modifier leaves the requested width independently readable.
+     * An explicit minimum interactive modifier reserves Material 3's 48dp touch target while
+     * leaving the requested width independently readable.
      */
     @Test
-    fun `keeps requested size separate from the ambient interactive minimum`(
+    fun `keeps requested size separate from the 48dp interactive minimum`(
         psi: PsiTestEnvironment, @TempDir directory: Path
     ) {
         val node = psi.createAndTransform(directory, "Panel.kt", """
@@ -108,7 +109,9 @@ class ComposeStaticValuesTest {
             fun Panel() { Box(Modifier.width(32.dp).minimumInteractiveComponentSize()) }
         """)
 
-        assertEquals(SizingRule.FIXED(32f) to true,
-            node.constraints.horizontal.knownValue() to (node.constraints.minimumInteractiveSizeDp is IrValue.Unknown))
+        assertEquals(
+            SizingRule.FIXED(32f) to IrValue.Known(48f),
+            node.constraints.horizontal.knownValue() to node.constraints.minimumInteractiveSizeDp
+        )
     }
 }
