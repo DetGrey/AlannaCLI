@@ -5,6 +5,7 @@ import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ComposeMatchHints
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
@@ -332,7 +333,8 @@ class ChoiceBranchSelector(
         if (hasEmptyAlternative && isUnrelatedOptionalBranch(branch, lookaheadSiblings, remainingFigma, hints)) {
             return UNRELATED_OPTIONAL_CONTAINER_SCORE
         }
-        val spliced = branch.nodes.take(MAX_COMPARISON_WINDOW) + lookaheadSiblings
+        val branchNodes = repeatLoopItem(branch.nodes, lookaheadSiblings, remainingFigma)
+        val spliced = branchNodes.take(MAX_COMPARISON_WINDOW) + lookaheadSiblings
         val windowSize = maxOf(spliced.size, remainingFigma.size)
             .coerceAtMost(MAX_COMPARISON_WINDOW)
         val sequenceScore = scorer.scoreSequence(remainingFigma, spliced, maxWindow = windowSize)
@@ -340,6 +342,45 @@ class ChoiceBranchSelector(
         val figmaSignals = collectSubtreeSignals(remainingFigma.take(MAX_COMPARISON_WINDOW))
         return sequenceScore +
             scoreSemanticSubtreeOverlap(branch.nodes, figmaSignals) * COMPETING_BRANCH_SEMANTIC_MULTIPLIER
+    }
+
+    /**
+     * Writes the only loop in [nodes] out as one item for each design layer it can take, so the branch is scored
+     * for all of them. `items(rows) { Row(it) }` against four design rows gives four items. Without this the loop
+     * counts as one node, and a branch with four different elements would score higher.
+     *
+     * The branch is returned unchanged when it has no loop or several, when the loop's item has several nodes, or
+     * when the loop has a known count.
+     *
+     * @param nodes Nodes of the branch.
+     * @param lookaheadSiblings Compose siblings after the choice. Those always shown keep a design layer each.
+     * @param remainingFigma Design layers left for the branch and the siblings.
+     */
+    private fun repeatLoopItem(
+        nodes: List<LayoutNode>,
+        lookaheadSiblings: List<LayoutNode>,
+        remainingFigma: List<LayoutNode>
+    ): List<LayoutNode> {
+        val loop = nodes.singleOrNull { it is RepeatNode } as? RepeatNode ?: return nodes
+        val item = loop.nodes.singleOrNull() ?: return nodes
+        if (loop.count is IrValue.Known) return nodes
+        val loopIndex = nodes.indexOf(loop)
+        val otherNodes = nodes.size - 1 + lookaheadSiblings.count { !it.isOptional }
+        val itemCount = (minOf(remainingFigma.size, MAX_COMPARISON_WINDOW) - otherNodes).coerceAtLeast(1)
+        val items = List(itemCount) { index -> withContentOf(item, remainingFigma.getOrNull(loopIndex + index)) }
+        return nodes.take(loopIndex) + items + nodes.drop(loopIndex + 1)
+    }
+
+    /**
+     * Returns [item] with the children of its only, unstyled child when that child has the direction of [layer] and
+     * [item] itself does not, e.g. `Card { Row { Text(...); Icon(...) } }` against a horizontal design card. The
+     * children can then be scored against the children of [layer]. Otherwise [item] is returned unchanged.
+     */
+    private fun withContentOf(item: LayoutNode, layer: LayoutNode?): LayoutNode {
+        if (item !is ContainerNode || layer !is ContainerNode) return item
+        val inner = filterVisualComposeNodes(item.children).singleOrNull() as? ContainerNode ?: return item
+        val opensToLayer = inner.style.isUnset && inner.direction == layer.direction && item.direction != layer.direction
+        return if (opensToLayer) item.copy(direction = inner.direction, children = inner.children) else item
     }
 
     /**

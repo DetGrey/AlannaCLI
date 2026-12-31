@@ -2,6 +2,8 @@ package alanna.diff.engine.pairing
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
@@ -23,10 +25,12 @@ import alanna.diff.engine.scoring.hasMatchingLabel
  *
  * @property matchHints Design section hints and Compose hints for the whole comparison.
  * @property isBarParent Whether the Compose parent is a top app bar or a marked navigation bar.
+ * @property composeDirection Direction of the Compose parent, or absent when the caller does not give it.
  */
 internal data class SiblingContext(
     val matchHints: LayoutMatchHints,
-    val isBarParent: Boolean = false
+    val isBarParent: Boolean = false,
+    val composeDirection: IrValue<LayoutDirection> = IrValue.Absent
 ) {
     /** Folds the wrappers of two children that may belong together, see [prepareCandidatePair]. */
     fun foldPair(figma: LayoutNode, compose: LayoutNode): CandidatePair =

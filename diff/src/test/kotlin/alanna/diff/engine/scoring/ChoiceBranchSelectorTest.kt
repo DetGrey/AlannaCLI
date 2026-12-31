@@ -834,4 +834,34 @@ class ChoiceBranchSelectorTest {
 
         assertEquals(listOf(textBranch, iconBranch)[expectedIndex], selected)
     }
+
+    /** A row with a label and an icon. */
+    private fun labelRow(label: LayoutNode) = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+        children = listOf(label, LeafNode(kind = LeafKind.ICON))
+    )
+
+    /**
+     * `when (view) { SUMMARY -> { ... }; LIST -> items(rows) { Row(it) } }` picks the list when the design shows
+     * several rows like the loop's item, and the summary when the design shows the summary's elements.
+     */
+    @ParameterizedTest(name = "design shows rows: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `scores a loop for every design layer it can take`(designShowsRows: Boolean) {
+        val runtimeText = TextNode("value", IrValue.Absent, textSourceKind = TextSourceKind.EXPRESSION)
+        val column = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(runtimeText))
+        val summary = ChoiceBranch(listOf(labelRow(runtimeText), column, labelRow(runtimeText), column))
+        val list = ChoiceBranch(listOf(RepeatNode(nodes = listOf(labelRow(runtimeText)), count = IrValue.Unknown("runtime list"))))
+        val designRow = labelRow(text("12 Dec"))
+        val designColumn = column.copy(children = listOf(text("Total")))
+        val design = if (designShowsRows) List(4) { designRow } else listOf(designRow, designColumn, designRow, designColumn)
+
+        val selected = selector.selectInContainer(
+            choice = ChoiceNode(listOf(summary, list)),
+            followingCompose = emptyList(),
+            remainingFigma = design
+        )
+
+        assertEquals(if (designShowsRows) list else summary, selected)
+    }
 }

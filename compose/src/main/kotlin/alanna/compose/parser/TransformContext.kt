@@ -59,10 +59,18 @@ class LambdaSlot(
 
     /**
      * Reads the UI of the lambda in the caller's context and marks the slot as consumed.
+     *
+     * A lambda called directly inside a lazy list declares list items, e.g. `LazyColumn { content() }` with
+     * `content: LazyListScope.() -> Unit`. Calls such as `item { ... }` in the lambda are then read as items,
+     * although the caller wrote them outside the list.
+     *
+     * @param inLazyListScope Whether the slot is called directly inside a lazy list or grid.
+     * @return Layout nodes the lambda emits.
      */
-    internal fun evaluate(): List<LayoutNode> {
+    internal fun evaluate(inLazyListScope: Boolean = false): List<LayoutNode> {
         markConsumed()
-        return callerContext.extractNodesFromBlock(body, callerContext)
+        val context = if (inLazyListScope) callerContext.copy(inLazyListScope = true) else callerContext
+        return callerContext.extractNodesFromBlock(body, context)
     }
 }
 

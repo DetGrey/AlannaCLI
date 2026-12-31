@@ -7,6 +7,7 @@ import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
@@ -20,10 +21,12 @@ import alanna.diff.engine.folding.fixedGaps
 import alanna.diff.engine.folding.isConfirmedUndecorated
 import alanna.diff.engine.folding.isNeutralInnerContainer
 import alanna.diff.engine.folding.isUnstyledStaticContainer
+import alanna.diff.engine.folding.prepareCandidatePair
 import alanna.diff.engine.folding.spacingFromGaps
 import alanna.diff.engine.folding.unwrapUnstyledFigmaLeafWrapper
 import alanna.diff.engine.pairing.ChildAlignmentStep
 import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
+import alanna.diff.engine.pairing.soleContentOf
 import alanna.diff.engine.scoring.compareSiblings
 import alanna.diff.engine.scoring.isStructurallyCompatible
 import alanna.diff.shared.MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH
@@ -42,6 +45,7 @@ internal data class FigmaGroupingFold(val container: ContainerNode, val missingL
  * 2. **Same-direction groups:** an undecorated, unpadded child container with the parent's direction
  *    (for example two sub-rows inside a `Row`) is flattened into the parent when Compose declares a
  *    loop (`RepeatNode`) or enough flat children to align the groups, including a single missing child.
+ *    A group that is one item of the loop is kept, see [isOneLoopItem].
  *
  * Margin wrappers are kept when a Compose child already carries a known one-sided main-axis inset, since
  * the margin may then be expressed as child padding rather than as spacing.
@@ -62,12 +66,13 @@ internal fun foldFigmaGroupingWrappers(
     // Scaffold sections are projected by ScaffoldContentAlignment, which needs the original wrappers.
     if (compose.role == ContainerRole.SCAFFOLD) return original
     val composeChildren = filterVisualComposeNodes(compose.children)
-    val hasRepeat = composeChildren.any { it is RepeatNode }
+    val loops = composeChildren.filterIsInstance<RepeatNode>()
+    val hasRepeat = loops.isNotEmpty()
     val flattenAllowed = hasRepeat || (composeChildren.size >= 2 && composeChildren.size >= figma.children.size)
     val marginsAllowed = !composeChildrenHaveMainAxisPadding(composeChildren, axis)
 
     fun run(flatten: Boolean): FlatResult? =
-        GroupingFolder(axis, matchHints, marginsAllowed, flatten, hasRepeat).process(figma, allowEdgeMargins = false)
+        GroupingFolder(axis, matchHints, marginsAllowed, flatten, loops).process(figma, allowEdgeMargins = false)
 
     val candidate = if (flattenAllowed) run(true) else null
     // A flattened result only counts when it has no margin before the first or after the last piece.
@@ -247,6 +252,33 @@ private fun composeChildrenHaveMainAxisPadding(
     }
 }
 
+/**
+ * Returns `true` when [group] is the design of one item of [loop] and not a list of items. The first node of the
+ * loop's item then has the same direction and the same children in the same order. For example, a design column
+ * `[Row, Divider]` is one item of `sections.forEach { Column { Row { ... }; HorizontalDivider() } }`.
+ *
+ * @param group Design container with the direction of its parent.
+ * @param loop Compose loop in the container that is compared with the parent.
+ * @param matchHints Hints used to fold the wrappers of both sides.
+ */
+private fun isOneLoopItem(group: ContainerNode, loop: RepeatNode, matchHints: LayoutMatchHints): Boolean {
+    val head = loop.nodes.firstOrNull() ?: return false
+    val item = prepareCandidatePair(group, head, matchHints).compose as? ContainerNode ?: return false
+    if (item.direction.knownValue() != group.direction.knownValue()) return false
+    val content = filterVisualComposeNodes(item.children)
+    if (content.size < 2 || content.size != group.children.size || content.any { it is RepeatNode }) return false
+    return group.children.zip(content).all { (layer, node) -> isSameItemPart(layer, node, matchHints) }
+}
+
+/** Returns `true` when [layer] and [node] have the same kind of content, and the same direction when both are containers. */
+private fun isSameItemPart(layer: LayoutNode, node: LayoutNode, matchHints: LayoutMatchHints): Boolean {
+    // A line in the design can be a padded box around a divider in Compose.
+    if (layer is LeafNode) return isStructurallyCompatible(layer, soleContentOf(node))
+    val (figma, compose) = prepareCandidatePair(layer, node, matchHints)
+    if (!isStructurallyCompatible(figma, compose)) return false
+    return figma !is ContainerNode || compose !is ContainerNode || figma.direction == compose.direction
+}
+
 /** A child node plus the margins (dp) that were folded off its sides. */
 private class Piece(val node: LayoutNode, var lead: Float, var trail: Float)
 
@@ -267,7 +299,7 @@ private class GroupingFolder(
     private val matchHints: LayoutMatchHints,
     private val marginsAllowed: Boolean,
     private val flattenAllowed: Boolean,
-    private val hasRepeat: Boolean
+    private val loops: List<RepeatNode>
 ) {
 
     /**
@@ -335,9 +367,10 @@ private class GroupingFolder(
     private fun canFlatten(node: ContainerNode): Boolean {
         if (node.isOverlayOrScrollable || node.children.isEmpty()) return false
         // With a loop, a single-child container is a loop item; only multi-item containers are lists.
-        if (hasRepeat && node.children.size < 2) return false
+        if (loops.isNotEmpty() && node.children.size < 2) return false
         if (node.direction.knownValue() != axis.direction) return false
         if (!isNeutralInnerContainer(node, matchHints)) return false
+        if (loops.any { isOneLoopItem(node, it, matchHints) }) return false
         val primary = node.alignment.primary.knownValue()
         return primary == null || primary == PrimaryAlignment.START
     }

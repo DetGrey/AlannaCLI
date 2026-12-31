@@ -239,8 +239,7 @@ class LazyListHandler : ComposableCallHandler {
             return context.extractNodesFromBlock(inlineBlock, context.copy(inLazyListScope = true))
         }
         val slot = HandlerExtractionUtils.resolveForwardedSlot(call, "content", context) ?: return emptyList()
-        slot.markConsumed()
-        return context.extractNodesFromBlock(slot.body, slot.callerContext.copy(inLazyListScope = true))
+        return slot.evaluate(inLazyListScope = true)
     }
 
     /**

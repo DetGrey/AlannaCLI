@@ -153,15 +153,16 @@ internal class SequentialChildAligner(
                 is RepeatNode -> {
                     // Reserve enough trailing Figma slots for required Compose siblings declared after the loop.
                     compose.removeFirst()
+                    val loop = openTrailingLoopGroup(head, context.composeDirection)
                     val match = repeatMatcher.match(
-                        repeat = head,
+                        repeat = loop,
                         remainingFigma = figma.subList(figmaIndex, figma.size),
                         requiredTrailingSlots = compose.reservedFigmaSlots,
                         requiredSiblings = compose.requiredNodes(),
                         matchHints = context.matchHints,
                         nextOptionalSibling = compose.firstOrNull()?.takeIf { it.isOptional }
                     )
-                    steps.add(ChildAlignmentStep.MatchedRepeat(head, match.matchedGroups))
+                    steps.add(ChildAlignmentStep.MatchedRepeat(loop, match.matchedGroups))
                     figmaIndex += match.consumedFigmaCount
                 }
 

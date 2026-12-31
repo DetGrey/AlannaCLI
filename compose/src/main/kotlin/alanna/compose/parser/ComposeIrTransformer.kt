@@ -212,7 +212,7 @@ class ComposeIrTransformer(
         // Evaluate bound composable lambda slots passed into an inlined wrapper (e.g. `content()` or `content.invoke()`)
         val boundSlot = resolveInvokedLambdaSlot(calleeName, receiverName, context)
         if (boundSlot != null) {
-            return boundSlot.evaluate()
+            return boundSlot.evaluate(context.inLazyListScope)
         }
 
         // Single Template Extraction for LazyListScope DSL declarations (item, stickyHeader, items, itemsIndexed)

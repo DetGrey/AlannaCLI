@@ -28,7 +28,9 @@ private const val MAX_GAP_TEXTS: Int = 32
  * known which of them is meant, so none is paired.
  *
  * The containers are kept apart when a pair has known directions that differ, or when both sides show
- * known texts and share none. Optional Compose children skipped in the gap do not count.
+ * known texts and share none. Optional Compose children skipped in the gap only count when the
+ * containers cannot be paired without them, and only when they are lists, e.g.
+ * `if (rows.isNotEmpty()) LazyColumn { ... }`. The design then shows the state where the list has content.
  *
  * @param steps Steps from in-order alignment.
  * @return [steps] with such leftover containers replaced by [ChildAlignmentStep.MatchedPair]s.
@@ -52,18 +54,39 @@ internal fun pairGapContainers(steps: List<ChildAlignmentStep>): List<ChildAlign
 /** Pairs the leftovers in one [gap] in order, each at the place of its design layer, or returns [gap] unchanged. */
 private fun pairGap(gap: List<ChildAlignmentStep>): List<ChildAlignmentStep> {
     val figma = gap.filterIsInstance<ChildAlignmentStep.UnmatchedFigma>().map { it.figma }
-    val compose = gap.filterIsInstance<ChildAlignmentStep.UnmatchedCompose>().map { it.compose }
-    if (figma.size != compose.size) return gap
-    val pairs = figma.zip(compose)
-    if (!pairs.all { (layer, node) -> canPairGapContainers(layer, node) }) return gap
-    val remaining = pairs.iterator()
+    val required = gap.filterIsInstance<ChildAlignmentStep.UnmatchedCompose>()
+    val withLists = gap.filter { it is ChildAlignmentStep.UnmatchedCompose || isSkippedList(it) }
+    val leftovers = listOf(required, withLists).firstOrNull { canPairInOrder(figma, it) } ?: return gap
+    val remaining = figma.zip(leftovers.mapNotNull(::leftoverCompose)).iterator()
     return gap.mapNotNull { step ->
         when (step) {
             is ChildAlignmentStep.UnmatchedFigma -> remaining.next().let { (layer, node) -> ChildAlignmentStep.MatchedPair(layer, node) }
-            is ChildAlignmentStep.UnmatchedCompose -> null
+            in leftovers -> null
             else -> step
         }
     }
+}
+
+/** Returns `true` when [figma] and the Compose nodes in [leftovers] are equally many and fit each other in order. */
+private fun canPairInOrder(figma: List<LayoutNode>, leftovers: List<ChildAlignmentStep>): Boolean {
+    val compose = leftovers.mapNotNull(::leftoverCompose)
+    return figma.size == compose.size && figma.zip(compose).all { (layer, node) -> canPairGapContainers(layer, node) }
+}
+
+/** The Compose node of a step without a design partner, or `null` for any other step. */
+private fun leftoverCompose(step: ChildAlignmentStep): LayoutNode? = when (step) {
+    is ChildAlignmentStep.UnmatchedCompose -> step.compose
+    is ChildAlignmentStep.SkippedOptionalCompose -> step.compose
+    else -> null
+}
+
+/**
+ * Returns `true` when [step] skipped an optional list: a lazy list, or a container whose
+ * children come from a loop. An optional error text or a dialog is not a list.
+ */
+private fun isSkippedList(step: ChildAlignmentStep): Boolean {
+    val container = (step as? ChildAlignmentStep.SkippedOptionalCompose)?.compose as? ContainerNode ?: return false
+    return container.isLazyContainer || hasOpenChildCount(container)
 }
 
 /** Returns `true` for a step that pairs design and Compose nodes, which bounds a gap. */

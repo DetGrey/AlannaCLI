@@ -1,7 +1,11 @@
 package alanna.diff.engine.pairing
 
+import alanna.core.ir.ChoiceBranch
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
+import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
@@ -10,11 +14,14 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.Spacing
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
 import alanna.core.ir.TextSourceKind
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -358,5 +365,58 @@ class RepeatNodeMatcherTest {
         )
 
         assertEquals(expectedConsumed, result.consumedFigmaCount)
+    }
+
+    /** A column that holds the rows of one section. */
+    private fun rowsGroup(padding: PaddingValues = PaddingValues(), direction: LayoutDirection = LayoutDirection.VERTICAL) =
+        ContainerNode(
+            direction = IrValue.Known(direction),
+            role = ContainerRole.LAYOUT,
+            padding = IrValue.Known(padding),
+            children = listOf(RepeatNode(nodes = listOf(card("row"))))
+        )
+
+    private val vertical = IrValue.Known(LayoutDirection.VERTICAL)
+
+    /** `if (isOpen) Column { rows.forEach { ... } }` at the end of a loop item becomes an optional inner loop. */
+    @ParameterizedTest(name = "as a branch: {0}")
+    @ValueSource(booleans = [true, false])
+    fun `opens the group around the rows of a section that can be closed`(isBranch: Boolean) {
+        val group = rowsGroup(PaddingValues(bottomDp = 8f))
+        val shown = if (isBranch) ChoiceNode(listOf(ChoiceBranch(listOf(group)), ChoiceBranch(emptyList()))) else group.copy(isOptional = true)
+
+        val opened = openTrailingLoopGroup(RepeatNode(nodes = listOf(header("section"), shown)), vertical)
+
+        assertEquals(listOf(header("section"), RepeatNode(nodes = listOf(card("row")), isOptional = true)), opened.nodes)
+    }
+
+    /** The group keeps its layer when it is always shown, or when it changes how its rows are laid out. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["always shown", "padding", "spacing", "direction", "background"])
+    fun `keeps a group that the design should have a layer for`(case: String) {
+        val group = when (case) {
+            "padding" -> rowsGroup(PaddingValues(startDp = 16f))
+            "spacing" -> rowsGroup().copy(spacing = IrValue.Known(Spacing.Uniform(8f)))
+            "direction" -> rowsGroup(direction = LayoutDirection.HORIZONTAL)
+            "background" -> rowsGroup().copy(style = StyleProperties(cornerRadius = IrValue.Known(CornerRadius.all(8f))))
+            else -> rowsGroup()
+        }.copy(isOptional = case != "always shown")
+        val loop = RepeatNode(nodes = listOf(header("section"), group))
+
+        assertEquals(loop, openTrailingLoopGroup(loop, vertical))
+    }
+
+    /** A closed section has a header without rows, also between two open ones. */
+    @Test
+    fun `takes a header without rows when the inner loop is optional`() {
+        val rows = RepeatNode(nodes = listOf(card("row")), isOptional = true)
+
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(header("section"), rows)),
+            remainingFigma = listOf(header("One"), card("a"), header("Two"), header("Three"), card("b"), card("c")),
+            followingCompose = emptyList()
+        )
+
+        assertEquals(listOf(2, 1, 3), result.matchedGroups.map { it.size })
     }
 }

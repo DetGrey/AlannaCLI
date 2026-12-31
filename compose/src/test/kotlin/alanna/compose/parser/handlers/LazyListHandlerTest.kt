@@ -839,4 +839,57 @@ class LazyListHandlerTest {
         assertEquals("Section", assertIs<TextNode>(header).text)
         assertIs<RepeatNode>(rows)
     }
+
+    /**
+     * A `LazyListScope` lambda passed to another composable holds list items when that composable calls it
+     * directly in its list.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["content()", "content.invoke()"])
+    fun `reads items from a list content lambda passed as a parameter`(
+        slotCall: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(tempDir, "SlotListScreen.kt", """
+            @Composable
+            fun SlotListScreen(rows: List<String>) {
+                ListFrame {
+                    item { Text("First") }
+                    items(rows) { row -> Text(row) }
+                }
+            }
+
+            @Composable
+            private fun ListFrame(content: LazyListScope.() -> Unit) {
+                LazyColumn { $slotCall }
+            }
+        """)
+
+        val (first, rows) = assertIs<ContainerNode>(root).children
+
+        assertEquals("First", assertIs<TextNode>(first).text)
+        assertIs<RepeatNode>(rows)
+    }
+
+    /** A lambda called inside `item { ... }` holds ordinary content, so its own `item` calls declare nothing. */
+    @Test
+    fun `does not read list items from a lambda called inside an item`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val root = psi.createAndTransform(tempDir, "ItemSlotScreen.kt", """
+            @Composable
+            fun ItemSlotScreen() {
+                ItemFrame {
+                    Text("Shown")
+                    item { Text("Not a list item") }
+                }
+            }
+
+            @Composable
+            private fun ItemFrame(content: @Composable () -> Unit) {
+                LazyColumn { item { content() } }
+            }
+        """)
+
+        assertEquals(listOf("Shown"), assertIs<ContainerNode>(root).children.map { (it as? TextNode)?.text })
+    }
 }

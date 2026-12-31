@@ -59,6 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `Column` that only adds dividers around one row or list is now paired by that content when the design draws it without lines. The dividers are reported as extra.
 - `LazyRow { item { Row(Arrangement.spacedBy(8.dp)) { for (...) ... } } }` is now compared as one row of items with 8dp between them. This also covers a plain `Row` or `Column` around a loop in the same direction.
 - The background of a `FilterChip`, `ElevatedFilterChip` or `InputChip` is now unknown when `selected` is a variable, and `selectedContainerColor` when it is `true`. It was always `containerColor`.
+- `item { ... }` and `items(...)` are now read in a lambda that a composable of the project passes on to its own lazy list, e.g. `content: LazyListScope.() -> Unit`. The content used to be missing.
+- An optional list is now paired with the design layer that is left in its place, e.g. `if (items.isNotEmpty()) { LazyColumn { ... } }`. The list used to be skipped, so all its content was reported as one missing layer.
+- A branch of an `if` or `when` that draws its content in a loop is now scored against all the design layers of the loop, and not only the first.
+- A design frame that holds all the parts of one loop item is no longer folded away, e.g. a frame with a label and a progress bar for each goal.
+- A `Column` or `Row` at the end of a loop item that only holds an optional inner loop is now opened when the design has the rows directly in the item, e.g. a header followed by its rows. Padding after the last row of the opened group is not compared.
 
 ## [0.10.0] - 2026-12-30
 

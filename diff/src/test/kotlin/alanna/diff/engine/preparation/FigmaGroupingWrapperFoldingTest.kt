@@ -386,4 +386,38 @@ class FigmaGroupingWrapperFoldingTest {
         assertEquals(IrValue.Known(innerPadding), folded.padding)
         assertEquals(IrValue.Known(Spacing.Variable(listOf(16f, 8f))), folded.spacing)
     }
+
+    /** Two design sections, each with a row and a line below it. */
+    private fun designSections(): ContainerNode {
+        fun section(label: String) = column(row(text(label), text("3")), LeafNode(LeafKind.DIVIDER), spacing = 4f)
+        return column(section("Fruit"), section("Bakery"))
+    }
+
+    /** `sections.forEach { Column { Row { ... }; HorizontalDivider() } }` keeps each design section as one layer. */
+    @Test
+    fun `keeps a group that is one item of the loop`() {
+        val figma = designSections()
+        val item = column(row(text("name"), text("count")), LeafNode(LeafKind.DIVIDER))
+
+        val folded = fold(figma, column(RepeatNode(nodes = listOf(item))))
+
+        assertEquals(figma.children, folded.children)
+    }
+
+    /** A group is still opened when the loop's item is only a part of it, or has other content. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["single row", "other order", "other direction"])
+    fun `opens a group that is not one item of the loop`(case: String) {
+        val figma = designSections()
+        val divider = LeafNode(LeafKind.DIVIDER)
+        val item = when (case) {
+            "single row" -> row(text("name"), text("count"))
+            "other order" -> column(divider, row(text("name"), text("count")))
+            else -> column(column(text("name"), text("count")), divider)
+        }
+
+        val folded = fold(figma, column(RepeatNode(nodes = listOf(item))))
+
+        assertEquals(figma.children.flatMap { (it as ContainerNode).children }, folded.children)
+    }
 }

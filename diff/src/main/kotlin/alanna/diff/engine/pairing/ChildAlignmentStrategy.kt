@@ -205,7 +205,7 @@ class SequentialChildAlignmentStrategy(
         composeDirection: IrValue<LayoutDirection>
     ): ChildAlignmentResult {
         val visualCompose = filterVisualComposeNodes(composeChildren)
-        val context = SiblingContext(matchHints, isBarParent)
+        val context = SiblingContext(matchHints, isBarParent, composeDirection)
         return when (figmaDirection) {
             is IrValue.Unknown ->
                 unorderedAligner.align(figmaChildren, visualCompose, context, composeDirection)

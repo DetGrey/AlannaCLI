@@ -1,14 +1,19 @@
 package alanna.diff.engine.pairing
 
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.NavigationRegion
+import alanna.core.ir.PaddingEdge
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.Spacing
+import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.knownValue
 import alanna.diff.engine.folding.findFigmaMarginWrapper
 import alanna.diff.engine.folding.prepareCandidatePair
@@ -18,6 +23,7 @@ import alanna.diff.engine.scoring.isStructurallyCompatible
 import alanna.diff.shared.ChildCountRange
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.isDividerNode
+import alanna.diff.shared.isPlainLayout
 import alanna.diff.shared.isPureDividerWrapper
 
 /**
@@ -86,7 +92,7 @@ class RepeatNodeMatcher(
         val template = repeat.nodes
         if (template.isEmpty()) return RepeatMatchResult(matchedGroups = emptyList(), consumedFigmaCount = 0)
         val followers = LoopFollowers(requiredTrailingSlots, requiredSiblings, nextOptionalSibling)
-        val shortTemplate = withoutEndDivider(template)
+        val shortTemplate = withoutOmittableEnd(template)
         val maxIterations = resolveMaxIterations(repeat.count)
         val isCrowdedOut = remainingFigma.size < shortTemplate.size + followers.requiredSlots
 
@@ -94,7 +100,7 @@ class RepeatNodeMatcher(
         var cursor = 0
         while (matchedGroups.size < maxIterations && cursor < remainingFigma.size) {
             val available = remainingFigma.subList(cursor, remainingFigma.size)
-            // The last item often lacks the divider that the other items end with.
+            // The last item often lacks the divider that the other items end with, and a collapsed one lacks its rows.
             val item = listOf(template, shortTemplate).firstOrNull { nodes ->
                 (isCrowdedOut || available.size >= nodes.size + followers.requiredSlots) &&
                     startsWithItem(available, nodes, matchHints)
@@ -117,7 +123,7 @@ class RepeatNodeMatcher(
     /**
      * Counts the design layers that belong to the last node of one loop item. This is one layer, unless the item
      * ends with a loop of its own, e.g. `groups.forEach { Header(it); it.rows.forEach { Row(...) } }`. The inner loop
-     * then takes every row up to the next header.
+     * then takes every row up to the next header. It can take none when it is optional, see [openTrailingLoopGroup].
      *
      * @param available Design layers the outer loop can still take.
      * @param item Template nodes of one outer loop item.
@@ -133,7 +139,8 @@ class RepeatNodeMatcher(
         val innerLoop = item.last() as? RepeatNode
         if (innerLoop == null || item.size < 2) return 1
         val layers = available.subList(item.lastIndex, available.size)
-        return match(innerLoop, layers, followers.requiredSlots, listOf(item.first()) + followers.required, hints).consumedFigmaCount.coerceAtLeast(1)
+        val taken = match(innerLoop, layers, followers.requiredSlots, listOf(item.first()) + followers.required, hints)
+        return taken.consumedFigmaCount.coerceAtLeast(if (innerLoop.isOptional) 0 else 1)
     }
 
     /**
@@ -182,12 +189,15 @@ class RepeatNodeMatcher(
     }
 
     /**
-     * Returns [template] without a divider at its end, e.g. `Item(); HorizontalDivider()` for a design that draws no
-     * lines, or `Item(); if (!isLast) HorizontalDivider()` for the last item.
+     * Returns [template] without a last node that the design can lack:
+     * - a divider, e.g. `Item(); HorizontalDivider()` for a design that draws no lines, or
+     *   `Item(); if (!isLast) HorizontalDivider()` for the last item.
+     * - an optional loop, e.g. the hidden rows of a collapsed section, see [openTrailingLoopGroup].
      */
-    private fun withoutEndDivider(template: List<LayoutNode>): List<LayoutNode> {
+    private fun withoutOmittableEnd(template: List<LayoutNode>): List<LayoutNode> {
         val last = template.last()
-        return if (template.size >= 2 && isDividerNode(last)) template.dropLast(1) else template
+        val canBeLeftOut = isDividerNode(last) || (last is RepeatNode && last.isOptional)
+        return if (template.size >= 2 && canBeLeftOut) template.dropLast(1) else template
     }
 
     /**
@@ -195,7 +205,7 @@ class RepeatNodeMatcher(
      *
      * @param available Design layers the loop can still take.
      * @param item Template nodes the next layers would be paired with.
-     * @param shortTemplate Shortest form of one loop item, see [withoutEndDivider].
+     * @param shortTemplate Shortest form of one loop item, see [withoutOmittableEnd].
      * @param followers Siblings declared after the loop.
      * @param hints Hints used to compare design and Compose nodes.
      */
@@ -312,4 +322,49 @@ class RepeatNodeMatcher(
         val followingScore = scoreCandidate(figmaNode, nextFollowing, matchHints)
         return followingScore > 0 && followingScore > scoreCandidate(figmaNode, templateHead, matchHints)
     }
+}
+
+/**
+ * Opens the group around the rows at the end of a loop item when the group is only shown in some states, e.g.
+ * `sections.forEach { Header(it); if (it.isOpen) Column { it.rows.forEach { Row(...) } } }`. A design with the
+ * headers and rows as siblings has no layer for that `Column`. The result is the same loop with the inner loop
+ * directly after the header. The inner loop is optional, because a closed section shows no rows.
+ *
+ * The group is kept when it paints, pads or spaces its rows, or lays them out in another direction than
+ * [parentDirection], because the design should then have a layer for it. Padding after the last row is allowed, as
+ * it is the distance to the next section, e.g. a `Spacer` at the end of the group. That distance is not compared.
+ *
+ * @param loop Outer loop.
+ * @param parentDirection Direction of the Compose container the outer loop stands in.
+ * @return [loop] with the group opened, or [loop] itself.
+ */
+internal fun openTrailingLoopGroup(loop: RepeatNode, parentDirection: IrValue<LayoutDirection>): RepeatNode {
+    if (loop.nodes.size < 2) return loop
+    val group = optionalContainerIn(loop.nodes.last()) ?: return loop
+    val axis = LayoutAxis.of(parentDirection.knownValue()) ?: return loop
+    val onlyGroupsRows = group.isPlainLayout && group.style.isUnset && group.direction.knownValue() == axis.direction &&
+        padsOnlyAfterRows(group, axis) && spacesNothing(group)
+    if (!onlyGroupsRows) return loop
+    val rows = filterVisualComposeNodes(group.children).singleOrNull() as? RepeatNode ?: return loop
+    return loop.copy(nodes = loop.nodes.dropLast(1) + rows.copy(isOptional = true))
+}
+
+/** Returns `true` when [group] has no padding, or only padding after its last child along [axis]. */
+private fun padsOnlyAfterRows(group: ContainerNode, axis: LayoutAxis): Boolean {
+    if (group.padding.isAbsentOrZero()) return true
+    val padding = group.padding.knownValue() ?: return false
+    return PaddingEdge.entries.all { it == axis.endEdge || padding.effectiveDp(it).knownValue() == 0f }
+}
+
+/** Returns `true` when [group] sets no distance between its children. */
+private fun spacesNothing(group: ContainerNode): Boolean =
+    group.spacing == IrValue.Absent || group.spacing.knownValue() == Spacing.Uniform(0f)
+
+/** The container that [node] shows in some states and leaves out in the others, or `null` when it is something else. */
+private fun optionalContainerIn(node: LayoutNode): ContainerNode? {
+    if (node !is ChoiceNode) return (node as? ContainerNode)?.takeIf { it.isOptional }
+    val shown = node.branches.singleOrNull { it.nodes.isNotEmpty() } ?: return null
+    val canBeEmpty = node.isOptional || node.branches.size > 1
+    if (!canBeEmpty) return null
+    return shown.nodes.singleOrNull() as? ContainerNode
 }

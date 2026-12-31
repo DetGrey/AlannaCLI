@@ -1300,6 +1300,40 @@ class ChildAlignmentStrategyTest {
         )
     }
 
+    /** `if (rows.isNotEmpty()) LazyColumn { ... }` is compared with the only design container at its place. */
+    @Test
+    fun `pairs an optional list with the lone leftover design container`() {
+        val content = designContent()
+        val list = composeList().copy(isOptional = true)
+
+        val steps = strategy.align(listOf(topBar, content, bottomBar), listOf(topBar, list, bottomBar))
+
+        assertEquals(ChildAlignmentStep.MatchedPair(content, list), steps[1])
+    }
+
+    /**
+     * An optional list stays skipped when the design has no layer left for it, when it is drawn above the page,
+     * or when it is a plain container without a loop.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["no design layer", "overlay", "no loop"])
+    fun `keeps an optional container skipped when it is not the list in the design`(case: String) {
+        val content = designContent()
+        val list = composeList().copy(isOptional = true)
+        val message = TextNode("Something went wrong", IrValue.Known(14f))
+        val optionalMessage = ChoiceNode(listOf(ChoiceBranch(emptyList()), ChoiceBranch(listOf(message))))
+        val optional = when (case) {
+            "overlay" -> list.copy(isOverlay = true)
+            "no loop" -> list.copy(role = ContainerRole.LAYOUT, children = List(5) { optionalMessage })
+            else -> list
+        }
+        val design = if (case == "no design layer") listOf(topBar, bottomBar) else listOf(topBar, content, bottomBar)
+
+        val steps = strategy.align(design, listOf(topBar, optional, bottomBar))
+
+        assertTrue(ChildAlignmentStep.SkippedOptionalCompose(optional) in steps)
+    }
+
     /** Two design containers left over against one Compose container do not show which one is meant. */
     @Test
     fun `does not pair leftovers when the gap holds two design containers`() {

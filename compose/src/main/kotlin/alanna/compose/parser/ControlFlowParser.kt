@@ -255,7 +255,7 @@ internal object ControlFlowParser {
         if (selectorName == "invoke") {
             val receiverName = (expr.receiverExpression as? KtNameReferenceExpression)?.getReferencedName()
             val slot = context.lambdaSlots[receiverName] ?: return emptyList()
-            return wrapInConditionalNodes(expr, slot.evaluate(), slot.callerContext)
+            return wrapInConditionalNodes(expr, slot.evaluate(context.inLazyListScope), slot.callerContext)
         }
         val isLoop = selectorName in COLLECTION_LOOP_CALLEE_NAMES
         // Other safe-call selectors are outside the supported UI pattern.
