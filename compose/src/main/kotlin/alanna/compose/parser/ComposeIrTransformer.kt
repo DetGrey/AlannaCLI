@@ -238,7 +238,8 @@ class ComposeIrTransformer(
         // Dispatch registered composable handlers via O(1) registry lookup (OCP)
         // A name with its receiver, e.g. `ExposedDropdownMenuDefaults.TrailingIcon`, goes before the plain name.
         val qualifiedHandler = if (receiverName != null) handlerRegistry["$receiverName.$calleeName"] else null
-        val handler = qualifiedHandler ?: handlerRegistry[calleeName]
+        val plainHandler = if (isProjectLabelCall(calleeName, call, context)) null else handlerRegistry[calleeName]
+        val handler = qualifiedHandler ?: plainHandler
         if (handler != null) {
             val nodes = handler.handle(call, location, context)
             val modifierValues = ComposeModifierParser.parse(call, context)
@@ -246,6 +247,21 @@ class ComposeIrTransformer(
         }
 
         return handleNonPrimitiveCall(calleeName, receiverName, call, location, context)
+    }
+
+    /**
+     * Returns `true` when a `Label(...)` call looks like a project-defined composable rather than
+     * Material 3's `Label(label = { ... }) { content }`, so the inliner can resolve it normally.
+     */
+    private fun isProjectLabelCall(
+        calleeName: String,
+        call: KtCallExpression,
+        context: TransformContext
+    ): Boolean {
+        if (calleeName != "Label") return false
+        if (context.intraFileComposables.containsKey("Label")) return true
+        val labelArg = PsiExpressionUtils.findArgumentExpression(call, "label") ?: return true
+        return PsiExpressionUtils.unwrapLambda(labelArg) == null
     }
 
     /**

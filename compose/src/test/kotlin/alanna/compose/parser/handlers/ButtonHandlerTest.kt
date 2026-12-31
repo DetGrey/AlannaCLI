@@ -583,4 +583,18 @@ class ButtonHandlerTest {
         assertEquals(ContainerRole.TEXT_BUTTON, coloredButton.role)
         assertEquals(IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF112233"))), coloredButton.style.background)
     }
+
+    /**
+     * Verifies that Material 3 text buttons get their 58dp minimum width and
+     * `ExtendedFloatingActionButton` gets its 56dp minimum height.
+     */
+    @Test
+    fun `sets 58dp minWidth on Button and 56dp minHeight on ExtendedFloatingActionButton`(psi: PsiTestEnvironment) {
+        val button = handleButton(psi, "Button(onClick = {}) { Text(\"OK\") }")
+        val extendedFab = handleButton(psi, "ExtendedFloatingActionButton(onClick = {}) { Text(\"Add\") }")
+
+        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(58f)), button.constraints.minWidth)
+        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(40f)), button.constraints.minHeight)
+        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(56f)), extendedFab.constraints.minHeight)
+    }
 }

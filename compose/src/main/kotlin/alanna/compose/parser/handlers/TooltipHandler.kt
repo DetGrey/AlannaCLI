@@ -23,7 +23,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  */
 class TooltipHandler : ComposableCallHandler {
 
-    override val supportedCallees: Set<String> = setOf("TooltipBox", "RichTooltip", "PlainTooltip")
+    override val supportedCallees: Set<String> = setOf("TooltipBox", "RichTooltip", "PlainTooltip", "Label")
 
     /**
      * Transforms a supported tooltip composable call into its canonical [LayoutNode] representation.
@@ -36,10 +36,25 @@ class TooltipHandler : ComposableCallHandler {
         val callee = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         return when (callee) {
             "TooltipBox" -> parseTooltipBox(call, context)
+            "Label" -> parseLabel(call, context)
             "RichTooltip" -> listOf(parseRichTooltip(call, location, context))
             "PlainTooltip" -> listOf(parsePlainTooltip(call, location, context))
             else -> emptyList()
         }
+    }
+
+    /**
+     * Extracts Material 3 `Label(label = { ... }) { content }` as its anchor content followed by
+     * the `label` slot marked as an optional overlay.
+     */
+    private fun parseLabel(
+        call: KtCallExpression,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val anchorNodes = HandlerExtractionUtils.extractChildren(call, context)
+        val labelNodes = HandlerExtractionUtils.extractSlot(call, "label", context)
+            .map(LayoutNode::markOptionalOverlay)
+        return anchorNodes + labelNodes
     }
 
     /**

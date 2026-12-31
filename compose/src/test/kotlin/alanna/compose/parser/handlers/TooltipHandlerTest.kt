@@ -112,4 +112,75 @@ class TooltipHandlerTest {
         assertEquals(IrValue.Known(CornerRadius.all(4f)), tooltip.style.cornerRadius)
         assertEquals("Total includes tax", assertIs<TextNode>(tooltip.children.single()).text)
     }
+
+    /**
+     * Verifies that Material 3 `Label(label = { ... }) { content }` emits its anchor content
+     * followed by the `label` slot marked as an optional overlay.
+     */
+    @Test
+    fun `extracts Material 3 Label anchor and optional label overlay`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "LabelScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Label
+            import androidx.compose.material3.PlainTooltip
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun LabelScreen() {
+                Column {
+                    Label(label = { PlainTooltip { Text("50%") } }) {
+                        Text("Slider")
+                    }
+                }
+            }
+            """
+        )
+
+        val column = assertIs<ContainerNode>(root)
+        assertEquals(2, column.children.size)
+        assertEquals("Slider", assertIs<TextNode>(column.children[0]).text)
+        val labelOverlay = assertIs<ContainerNode>(column.children[1])
+        assertTrue(labelOverlay.isOverlay)
+        assertTrue(labelOverlay.isOptional)
+    }
+
+    /**
+     * Verifies that a project-defined `@Composable fun Label(text: String)` is still inlined
+     * normally instead of being intercepted by Material 3's `Label` handler.
+     */
+    @Test
+    fun `inlines project-defined Label composable without shadowing it`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "CustomLabelScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun Label(text: String) {
+                Text(text)
+            }
+
+            @Composable
+            fun CustomLabelScreen() {
+                Label(text = "Custom")
+            }
+            """
+        )
+
+        assertEquals("Custom", assertIs<TextNode>(root).text)
+    }
 }

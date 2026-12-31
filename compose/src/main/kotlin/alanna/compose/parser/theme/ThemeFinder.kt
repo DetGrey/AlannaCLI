@@ -203,38 +203,106 @@ class ThemeFinder(
             val themeIndex = segments.indexOfFirst { segment ->
                 THEME_PACKAGE_SEGMENTS.any { segment.equals(it, ignoreCase = true) }
             }
-            if (themeIndex == -1) continue
+            val beforeCount = candidatePaths.size
+            if (themeIndex != -1) {
+                collectThemePackageFiles(segments, themeIndex, root, candidatePaths)
+            }
+            // When the import is outside a theme package or names a file/object such as `Dimens`,
+            // resolve it in its parent package directory.
+            if (candidatePaths.size == beforeCount && !importDirective.isAllUnder) {
+                findImportedTokenFile(segments, root, candidatePaths)
+            }
+        }
+    }
 
-            // Extract the package directory prefix up to the theme/color segment
-            val matchedPackage = segments.subList(0, themeIndex + 1).joinToString(".")
-
-            // Convert package dot-notation to relative filesystem directory segments
-            val relativeDir = ProjectSourceLocator.toRelativePath(matchedPackage)
-
-            // Check standard source root directories first for direct O(1) resolution
-            val matchedDir = ProjectSourceLocator.findPackageDirectory(root, matchedPackage)
-            if (matchedDir != null) {
-                collectAllKotlinFiles(matchedDir, candidatePaths)
-                // An import of theme.brand.Palette also needs the nested brand directory.
-                for (end in themeIndex + 2..segments.size) {
-                    val importedPackage = segments.take(end).joinToString(".")
-                    ProjectSourceLocator.findPackageDirectory(root, importedPackage)?.let {
-                        collectAllKotlinFiles(it, candidatePaths)
-                    }
+    /**
+     * Collects all Kotlin files in the package directory up to [themeIndex] and any nested subpackages
+     * referenced by [segments], falling back to a root walk when the standard source layout does not match.
+     */
+    private fun collectThemePackageFiles(
+        segments: List<String>,
+        themeIndex: Int,
+        root: Path,
+        candidatePaths: MutableSet<Path>
+    ) {
+        val matchedPackage = segments.subList(0, themeIndex + 1).joinToString(".")
+        val matchedDir = ProjectSourceLocator.findPackageDirectory(root, matchedPackage)
+        if (matchedDir != null) {
+            collectAllKotlinFiles(matchedDir, candidatePaths)
+            // An import of theme.brand.Palette also needs the nested brand directory.
+            for (end in themeIndex + 2..segments.size) {
+                val importedPackage = segments.take(end).joinToString(".")
+                ProjectSourceLocator.findPackageDirectory(root, importedPackage)?.let {
+                    collectAllKotlinFiles(it, candidatePaths)
                 }
-            } else {
-                // Fallback: search for directory matching the imported package under the project root, skipping ignored paths
-                runCatching {
-                    Files.walk(root, 12).use { paths ->
-                        paths.asSequence()
-                            .filter { !isIgnoredPath(it) && Files.isDirectory(it) && it.toString().endsWith(relativeDir) }
-                            .forEach { dir ->
-                                collectAllKotlinFiles(dir, candidatePaths)
-                            }
-                    }
+            }
+        } else {
+            val relativeDir = ProjectSourceLocator.toRelativePath(matchedPackage)
+            runCatching {
+                Files.walk(root, 12).use { paths ->
+                    paths.asSequence()
+                        .filter { !isIgnoredPath(it) && Files.isDirectory(it) && it.toString().endsWith(relativeDir) }
+                        .forEach { dir -> collectAllKotlinFiles(dir, candidatePaths) }
                 }
             }
         }
+    }
+
+    /**
+     * Resolves an explicit import outside a theme package (for example `com.app.design.Dimens` or
+     * `com.app.design.Dimens.big`) to a Kotlin file in that package when the file can hold theme or
+     * token values. Only the imported package directory is checked so unrelated files are never scanned.
+     */
+    private fun findImportedTokenFile(
+        segments: List<String>,
+        root: Path,
+        candidatePaths: MutableSet<Path>
+    ) {
+        for (splitIndex in segments.size - 1 downTo 1) {
+            val packageName = segments.take(splitIndex).joinToString(".")
+            val symbolName = segments[splitIndex]
+            val packageDir = ProjectSourceLocator.findPackageDirectory(root, packageName) ?: continue
+
+            val directFile = packageDir.resolve("$symbolName.kt")
+            if (Files.isRegularFile(directFile)) {
+                if (canHoldThemeValuesSafely(directFile)) {
+                    candidatePaths.add(directFile)
+                }
+                return
+            }
+
+            collectSymbolTokenFiles(packageDir, symbolName, candidatePaths)
+            return
+        }
+    }
+
+    /**
+     * Adds Kotlin files directly inside [packageDir] that declare [symbolName] and can hold theme
+     * or token values (for example `object Dimens` inside `AppTokens.kt`).
+     */
+    private fun collectSymbolTokenFiles(
+        packageDir: Path,
+        symbolName: String,
+        candidatePaths: MutableSet<Path>
+    ) {
+        val declarationRegex = Regex("""\b(?:object|val)\s+${Regex.escape(symbolName)}\b""")
+        runCatching {
+            Files.list(packageDir).use { stream ->
+                stream.asSequence()
+                    .filter { it.isRegularFile() && it.extension == "kt" }
+                    .forEach { file ->
+                        val text = runCatching { Files.readString(file) }.getOrNull() ?: return@forEach
+                        if (declarationRegex.containsMatchIn(text) && ThemeTokenLoader.canHoldThemeValues(text)) {
+                            candidatePaths.add(file)
+                        }
+                    }
+            }
+        }
+    }
+
+    private fun canHoldThemeValuesSafely(file: Path): Boolean {
+        val text = runCatching { Files.readString(file) }.getOrNull() ?: return false
+        return ThemeTokenLoader.canHoldThemeValues(text)
     }
 
     /**

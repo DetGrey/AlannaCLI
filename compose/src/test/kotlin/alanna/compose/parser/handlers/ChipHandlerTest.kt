@@ -323,6 +323,35 @@ class ChipHandlerTest {
         assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(32f)), chip.constraints.minHeight)
     }
 
+    /**
+     * Verifies that `InputChip` applies Material 3's `inputChipPadding` combined with label
+     * padding depending on whether `avatar`, `leadingIcon`, and `trailingIcon` are present.
+     */
+    @ParameterizedTest(name = "InputChip({0}) -> start={1}dp, end={2}dp")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "selected = false, onClick = {}, label = { Text(\"Tag\") }                                                        | 12.0 | 12.0",
+            "selected = false, onClick = {}, label = { Text(\"Tag\") }, avatar = { Icon() }                                  | 4.0  | 12.0",
+            "selected = false, onClick = {}, label = { Text(\"Tag\") }, leadingIcon = { Icon() }                             | 8.0  | 12.0",
+            "selected = false, onClick = {}, label = { Text(\"Tag\") }, trailingIcon = { Icon() }                            | 12.0 | 8.0",
+            "selected = false, onClick = {}, label = { Text(\"Tag\") }, avatar = { Icon() }, trailingIcon = { Icon() }       | 4.0  | 8.0"
+        ]
+    )
+    fun `applies InputChip horizontal padding according to avatar and icons`(
+        args: String,
+        expectedStart: Float,
+        expectedEnd: Float,
+        psi: PsiTestEnvironment
+    ) {
+        val padding = assertNotNull(handleChip(psi, "InputChip($args)").padding.knownValue())
+
+        assertEquals(
+            listOf(IrValue.Known(expectedStart), IrValue.Known(expectedEnd)),
+            listOf(padding.effectiveDp(PaddingEdge.START), padding.effectiveDp(PaddingEdge.END))
+        )
+    }
+
     companion object {
         private val UNSELECTED_CHIPS = listOf(
             "AssistChip(onClick = {}, label = { Text(\"Chip\") })",

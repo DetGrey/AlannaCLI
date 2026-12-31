@@ -111,4 +111,55 @@ class SearchBarHandlerTest {
         assertTrue(overlay.isOptional)
         assertTrue(overlay.isOverlay)
     }
+
+    /**
+     * Verifies that `ExpandedDockedSearchBar` is emitted as an optional overlay with `HUG` height,
+     * docked `extraLarge` (28dp) corners, and both `inputField` and results content.
+     */
+    @Test
+    fun `extracts ExpandedDockedSearchBar as optional overlay with docked shape and inputField`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ExpandedDockedScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.ExpandedDockedSearchBar
+            import androidx.compose.material3.SearchBarDefaults
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ExpandedDockedScreen() {
+                ExpandedDockedSearchBar(
+                    state = state,
+                    inputField = {
+                        SearchBarDefaults.InputField(
+                            query = "",
+                            onQueryChange = {},
+                            onSearch = {},
+                            expanded = true,
+                            onExpandedChange = {},
+                            placeholder = { Text("Search") }
+                        )
+                    }
+                ) {
+                    Text("Result 1")
+                }
+            }
+            """
+        )
+
+        val overlay = assertIs<ContainerNode>(root)
+        assertEquals("ExpandedDockedSearchBar", overlay.name)
+        assertTrue(overlay.isOptional)
+        assertTrue(overlay.isOverlay)
+        assertEquals(IrValue.Known(SizingRule.HUG), overlay.constraints.vertical)
+        assertEquals(CornerRadius.all(28f), overlay.style.cornerRadius.knownValue())
+        assertEquals(2, overlay.children.size)
+        assertEquals("InputField", assertIs<ContainerNode>(overlay.children[0]).name)
+        assertEquals("Result 1", assertIs<TextNode>(overlay.children[1]).text)
+    }
 }

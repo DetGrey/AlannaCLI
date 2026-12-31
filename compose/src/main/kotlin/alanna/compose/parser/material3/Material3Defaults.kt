@@ -135,6 +135,8 @@ data class Material3Defaults private constructor(
         val textButtonHorizontalPaddingDp: Float = 12f,
         /** Top and bottom padding of both content paddings. */
         val verticalPaddingDp: Float = 8f,
+        /** Minimum drawn width, `ButtonDefaults.MinWidth`. */
+        val minWidthDp: Float = 58f,
         /** Minimum drawn height, `ButtonDefaults.MinHeight`. */
         val minHeightDp: Float = 40f,
         /** Touch target reserved around a button, `LocalMinimumInteractiveComponentSize`. */
@@ -180,6 +182,10 @@ data class Material3Defaults private constructor(
         val horizontalPaddingDp: Float = 16f,
         /** Start padding before a leading icon. */
         val leadingIconStartPaddingDp: Float = 8f,
+        /** Start and end padding of `InputChip` without an avatar or icon (`inputChipPadding` 4dp + label 8dp). */
+        val inputHorizontalPaddingDp: Float = 12f,
+        /** Start padding of `InputChip` before an `avatar` (`inputChipPadding`). */
+        val inputAvatarStartPaddingDp: Float = 4f,
         /** Gap between the label and an icon beside it (`HorizontalElementsPadding` around the label). */
         val iconSpacingDp: Float = 8f,
         val shape: String = "small",

@@ -155,9 +155,13 @@ class ButtonHandler : ComposableCallHandler {
         return when {
             singleIcon && sizeDp != null -> fixedSquare(sizeDp)
             calleeName in TEXT_BUTTONS -> SizingConstraints(
+                minWidth = IrValue.Known(DimensionValue.Literal(defaults.button.minWidthDp)),
                 minHeight = IrValue.Known(DimensionValue.Literal(defaults.button.minHeightDp)),
                 // The touch target only adds to the height of the row or column around the button.
                 minimumInteractiveSizeDp = IrValue.Known(defaults.button.touchTargetDp)
+            )
+            calleeName == "ExtendedFloatingActionButton" -> SizingConstraints(
+                minHeight = IrValue.Known(DimensionValue.Literal(defaults.fab.sizeDp))
             )
             else -> SizingConstraints()
         }

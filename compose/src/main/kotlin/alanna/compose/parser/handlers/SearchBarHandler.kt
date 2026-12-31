@@ -35,7 +35,8 @@ class SearchBarHandler : ComposableCallHandler {
         "TopSearchBar",
         "DockedSearchBar",
         "InputField",
-        "ExpandedFullScreenSearchBar"
+        "ExpandedFullScreenSearchBar",
+        "ExpandedDockedSearchBar"
     )
 
     /**
@@ -49,7 +50,8 @@ class SearchBarHandler : ComposableCallHandler {
         val callee = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
         return when (callee) {
             "InputField" -> listOf(parseInputField(call, location, context))
-            "ExpandedFullScreenSearchBar" -> listOf(parseExpandedOverlay(call, location, context))
+            "ExpandedFullScreenSearchBar", "ExpandedDockedSearchBar" ->
+                listOf(parseExpandedOverlay(callee, call, location, context))
             "SearchBar", "TopSearchBar", "DockedSearchBar" -> listOf(parseSearchBar(callee, call, location, context))
             else -> emptyList()
         }
@@ -137,24 +139,40 @@ class SearchBarHandler : ComposableCallHandler {
     )
 
     /**
-     * Reads `ExpandedFullScreenSearchBar` as an optional overlay so closed search screens skip it.
+     * Reads `ExpandedFullScreenSearchBar` or `ExpandedDockedSearchBar` as an optional overlay so
+     * closed search screens skip it.
      */
     private fun parseExpandedOverlay(
+        calleeName: String,
         call: KtCallExpression,
         location: SourceLocation,
         context: TransformContext
     ): ContainerNode {
         val inputFieldNodes = HandlerExtractionUtils.extractSlot(call, "inputField", context)
         val contentNodes = HandlerExtractionUtils.extractChildren(call, context)
+        val isDocked = calleeName == "ExpandedDockedSearchBar"
+        val verticalSizing = if (isDocked) SizingRule.HUG else SizingRule.FILL()
+        val style = if (isDocked) {
+            StyleProperties(
+                cornerRadius = HandlerExtractionUtils.extractShape(
+                    call,
+                    context,
+                    context.findThemeShape(context.material3.searchBar.dockedShape)
+                )
+            )
+        } else {
+            StyleProperties()
+        }
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
             children = inputFieldNodes + contentNodes,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
-                vertical = IrValue.Known(SizingRule.FILL())
+                vertical = IrValue.Known(verticalSizing)
             ),
+            style = style,
             sourceLocation = location,
-            name = "ExpandedFullScreenSearchBar",
+            name = calleeName,
             isOptional = true,
             isOverlay = true
         )

@@ -467,4 +467,56 @@ class ThemeFinderTest {
         val discovered = ThemeFinder(psi.parser).findThemeFiles(psi.parser.parseFile(screenFile), tempDir)
         assertTrue(discovered.any { it.name == tokenFileName })
     }
+
+    /**
+     * Verifies that explicitly imported token objects outside a theme folder are still discovered
+     * even when a theme folder is already found, while unimported broken files in that package are ignored.
+     */
+    @Test
+    fun `discovers explicitly imported token file outside theme folder when theme folder exists`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val srcRoot = tempDir.resolve("src/main/kotlin/com/example")
+        val themeDir = Files.createDirectories(srcRoot.resolve("ui/theme"))
+        val designDir = Files.createDirectories(srcRoot.resolve("design"))
+        Files.writeString(
+            themeDir.resolve("Spacing.kt"),
+            """
+            package com.example.ui.theme
+            import androidx.compose.ui.unit.dp
+            object Spacing { val large = 24.dp }
+            """.trimIndent()
+        )
+        Files.writeString(
+            designDir.resolve("Dimens.kt"),
+            """
+            package com.example.design
+            import androidx.compose.ui.unit.dp
+            object Dimens { val big = 40.dp }
+            """.trimIndent()
+        )
+        Files.writeString(
+            designDir.resolve("BrokenUnused.kt"),
+            "package com.example.design\nval Broken {{{ = 10.dp"
+        )
+        val screenFile = Files.writeString(
+            srcRoot.resolve("Screen.kt"),
+            """
+            package com.example
+            import com.example.ui.theme.Spacing
+            import com.example.design.Dimens
+            import androidx.compose.runtime.Composable
+            @Composable
+            fun Screen() {}
+            """.trimIndent()
+        )
+
+        val discovered = ThemeFinder(psi.parser).findThemeFiles(psi.parser.parseFile(screenFile), tempDir)
+        val names = discovered.map { it.name }
+
+        assertTrue("Spacing.kt" in names)
+        assertTrue("Dimens.kt" in names)
+        assertFalse("BrokenUnused.kt" in names)
+    }
 }

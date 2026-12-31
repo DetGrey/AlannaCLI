@@ -54,10 +54,16 @@ class ChipHandler : ComposableCallHandler {
         val calleeName = PsiExpressionUtils.extractIdentifierName(call) ?: return emptyList()
 
         val style = extractStyleProperties(call, calleeName, context)
-        val slots = extractChipSlots(call, context)
-        val hasLeadingIcon = PsiExpressionUtils.findArgumentExpression(call, "leadingIcon") != null
+        val slots = extractChipSlots(calleeName, call, context)
+        val hasAvatar = calleeName == "InputChip" && hasNonNullSlot(call, "avatar")
+        val hasLeadingIcon = hasNonNullSlot(call, "leadingIcon")
+        val hasTrailingIcon = hasNonNullSlot(call, "trailingIcon")
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context)
-        val chipPadding = if (contentPadding == IrValue.Absent) IrValue.Known(defaultPaddingForChip(hasLeadingIcon, context.material3)) else contentPadding
+        val chipPadding = if (contentPadding == IrValue.Absent) {
+            IrValue.Known(defaultPaddingForChip(calleeName, hasAvatar, hasLeadingIcon, hasTrailingIcon, context.material3))
+        } else {
+            contentPadding
+        }
 
         return listOf(
             ContainerNode(
@@ -81,42 +87,61 @@ class ChipHandler : ComposableCallHandler {
 
     /**
      * Returns the content padding a chip uses when the call has no `contentPadding` argument.
-     * The start inset is 16dp, or 8dp before a leading icon, and the end inset is 16dp. The top
-     * and bottom insets are unknown: Material 3 centres the content in a 32dp minimum height,
-     * so a 20sp label ends up with 6dp above and below (see `docs/material3-defaults.md`).
-     *
-     * @param hasLeadingIcon Whether the call has a `leadingIcon` argument.
-     * @param defaults Material 3 default values of the project's version.
-     * @return Default [PaddingValues] for the chip.
+     * For `InputChip` (`inputChipPadding` + `HorizontalElementsPadding`), start is 4dp with an
+     * avatar, 8dp with a leading icon, or 12dp otherwise, and end is 8dp with a trailing icon or
+     * 12dp otherwise. Other chips use 16dp, or 8dp before a leading icon. Top and bottom remain
+     * unknown because Material 3 centres the content in a 32dp minimum height.
      */
-    private fun defaultPaddingForChip(hasLeadingIcon: Boolean, defaults: Material3Defaults): PaddingValues {
+    private fun defaultPaddingForChip(
+        calleeName: String,
+        hasAvatar: Boolean,
+        hasLeadingIcon: Boolean,
+        hasTrailingIcon: Boolean,
+        defaults: Material3Defaults
+    ): PaddingValues {
         val chipDefaults = defaults.chip
         val verticalInset: IrValue<DimensionValue> = IrValue.Unknown(
             "Material chip centres its content in a ${chipDefaults.minHeightDp.toInt()}dp minimum height"
         )
-        return PaddingValues(
-            startDp = if (hasLeadingIcon) chipDefaults.leadingIconStartPaddingDp else chipDefaults.horizontalPaddingDp,
-            endDp = chipDefaults.horizontalPaddingDp
-        )
+        val (startDp, endDp) = if (calleeName == "InputChip") {
+            val start = when {
+                hasAvatar -> chipDefaults.inputAvatarStartPaddingDp
+                hasLeadingIcon -> chipDefaults.leadingIconStartPaddingDp
+                else -> chipDefaults.inputHorizontalPaddingDp
+            }
+            val end = if (hasTrailingIcon) chipDefaults.leadingIconStartPaddingDp else chipDefaults.inputHorizontalPaddingDp
+            start to end
+        } else {
+            val start = if (hasLeadingIcon) chipDefaults.leadingIconStartPaddingDp else chipDefaults.horizontalPaddingDp
+            start to chipDefaults.horizontalPaddingDp
+        }
+        return PaddingValues(startDp = startDp, endDp = endDp)
             .withContribution(PaddingEdge.TOP, verticalInset)
             .withContribution(PaddingEdge.BOTTOM, verticalInset)
     }
 
+    private fun hasNonNullSlot(call: KtCallExpression, paramName: String): Boolean {
+        val expr = PsiExpressionUtils.findArgumentExpression(call, paramName) ?: return false
+        return expr.text != "null"
+    }
+
     /**
-     * Collects the content of the chip's leading icon, label, and trailing icon in their visual order.
-     * Slots without content are left out.
+     * Collects the content of the chip's leading slot (`avatar` or `leadingIcon`), `label`, and
+     * `trailingIcon` in visual order. Slots without content are left out.
      */
     private fun extractChipSlots(
+        calleeName: String,
         call: KtCallExpression,
         context: TransformContext
-    ): List<List<LayoutNode>> = listOf(
-        // 1. Leading icon slot (e.g. leadingIcon = { Icon(...) })
-        HandlerExtractionUtils.extractSlot(call, "leadingIcon", context),
-        // 2. Label slot (e.g. label = { Text("Trending") })
-        HandlerExtractionUtils.extractSlot(call, "label", context),
-        // 3. Trailing icon slot (e.g. trailingIcon = { Icon(...) })
-        HandlerExtractionUtils.extractSlot(call, "trailingIcon", context)
-    ).filter { it.isNotEmpty() }
+    ): List<List<LayoutNode>> {
+        val avatar = if (calleeName == "InputChip") HandlerExtractionUtils.extractSlot(call, "avatar", context) else emptyList()
+        val leading = avatar.ifEmpty { HandlerExtractionUtils.extractSlot(call, "leadingIcon", context) }
+        return listOf(
+            leading,
+            HandlerExtractionUtils.extractSlot(call, "label", context),
+            HandlerExtractionUtils.extractSlot(call, "trailingIcon", context)
+        ).filter { it.isNotEmpty() }
+    }
 
     /**
      * Returns the gap between the chip's slots. Material 3 has no gap inside a slot, so the spacing is unknown

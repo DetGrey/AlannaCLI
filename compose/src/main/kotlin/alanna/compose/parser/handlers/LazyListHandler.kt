@@ -50,7 +50,8 @@ class LazyListHandler : ComposableCallHandler {
         "LazyVerticalStaggeredGrid",
         "LazyHorizontalStaggeredGrid",
         "HorizontalMultiBrowseCarousel",
-        "HorizontalUncontainedCarousel"
+        "HorizontalUncontainedCarousel",
+        "HorizontalCenteredHeroCarousel"
     )
 
     /**
@@ -266,7 +267,7 @@ class LazyListHandler : ComposableCallHandler {
         }
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context)
         val rawItemNodes = HandlerExtractionUtils.extractChildren(call, context)
-        val itemNodes = if (calleeName == MULTI_BROWSE_CAROUSEL) {
+        val itemNodes = if (calleeName in DYNAMIC_WIDTH_CAROUSELS) {
             rawItemNodes.map(::markMultiBrowseItemWidthUnknown)
         } else {
             rawItemNodes
@@ -317,13 +318,13 @@ class LazyListHandler : ComposableCallHandler {
     }
 
     private companion object {
-        const val MULTI_BROWSE_CAROUSEL = "HorizontalMultiBrowseCarousel"
         const val MULTI_BROWSE_ITEM_WIDTH_REASON =
-            "HorizontalMultiBrowseCarousel item width is distributed by Material 3"
-        val CAROUSEL_CALLEES: Set<String> = setOf(
-            MULTI_BROWSE_CAROUSEL,
-            "HorizontalUncontainedCarousel"
+            "Carousel item width is distributed dynamically by Material 3"
+        val DYNAMIC_WIDTH_CAROUSELS: Set<String> = setOf(
+            "HorizontalMultiBrowseCarousel",
+            "HorizontalCenteredHeroCarousel"
         )
+        val CAROUSEL_CALLEES: Set<String> = DYNAMIC_WIDTH_CAROUSELS + "HorizontalUncontainedCarousel"
         val VERTICAL_CALLEES: Set<String> = setOf(
             "LazyColumn",
             "LazyVerticalGrid",

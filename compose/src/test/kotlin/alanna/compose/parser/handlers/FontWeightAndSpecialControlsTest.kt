@@ -100,7 +100,13 @@ class FontWeightAndSpecialControlsTest {
      * and readable `Modifier.maskClip`.
      */
     @ParameterizedTest(name = "{0} emits horizontal carousel with RepeatNode and maskClip")
-    @ValueSource(strings = ["HorizontalMultiBrowseCarousel", "HorizontalUncontainedCarousel"])
+    @ValueSource(
+        strings = [
+            "HorizontalMultiBrowseCarousel",
+            "HorizontalUncontainedCarousel",
+            "HorizontalCenteredHeroCarousel"
+        ]
+    )
     fun `extracts Material 3 carousels and maskClip corner radius`(
         calleeName: String,
         psi: PsiTestEnvironment,
