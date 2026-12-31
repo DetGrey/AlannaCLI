@@ -110,6 +110,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An unstyled `Column` around one `Row` that fills its width is now compared with one design row.
 - A design group with padding above or below it is now opened when a condition in the code shows its children. The padding is compared as part of the gap.
 - A tooltip or dialog between two children no longer counts as a gap of its own when a group is opened.
+- A design section with a heading and rows is now kept as one item when the code draws it with a loop inside a loop, e.g. `sections.forEach { Column { Text(it.title); it.rows.forEach { Row { ... } } } }`.
+- `Row { if (canEdit) Icon(...); Icon(...) }` is now compared as one icon when the design draws only one.
+- `Box { if (isEditing) TextField(...) else Text(name) }` is now compared as the text when the design draws a text.
+- `Modifier.height(IntrinsicSize.Min)` and the other `IntrinsicSize` sizes are now read as `HUG` instead of an unknown fixed size.
+- A `Canvas` with a fixed width or height is now compared with a design frame that only has shapes, e.g. the bars of a chart.
+- When two branches show the same text in different styles, the branch with the colour and font weight of the design is now compared.
+- The gaps of `SpaceEvenly` and `SpaceAround` are now measured from the padding in the code. The padding of the design used to be left out of its edge gaps.
+- `Modifier.align(Alignment.End)` on a hugging row is now accepted against a design row that fills the width and aligns its content at the end. The IR has a new optional field, `selfAlignment`, for an alignment on one axis.
+- A small drawing in a square icon frame of 16 to 32dp now takes the size of the frame, e.g. a 10x5dp arrow in a 24x24dp frame.
+- `Modifier.fillMaxWidth(fraction)` with a fraction that cannot be read is now recorded as not compared against a fixed design width.
+- The items of a `ShortNavigationBar` now share its width equally, unless another `arrangement` is set.
 
 ## [0.10.0] - 2026-12-30
 

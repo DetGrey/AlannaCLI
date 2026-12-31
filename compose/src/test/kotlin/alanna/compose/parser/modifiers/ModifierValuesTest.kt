@@ -5,6 +5,7 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -145,6 +146,7 @@ class ModifierValuesTest {
                 "aspectRatio" to ModifierValues(aspectRatio = IrValue.Known(2f)),
                 "offset" to ModifierValues(offset = IrValue.Known(LayoutOffset(x = bound, y = zero))),
                 "hasSelfAlignment" to ModifierValues(hasSelfAlignment = true),
+                "selfAlignment" to ModifierValues(selfAlignment = IrValue.Known(CounterAlignment.END)),
                 "unreadableChain" to ModifierValues(unreadableChain = IrValue.Unknown("Not read")),
                 "hasHorizontalScroll" to ModifierValues(hasHorizontalScroll = true),
                 "minimumInteractiveSizeDp" to ModifierValues(minimumInteractiveSizeDp = IrValue.Known(48f)),

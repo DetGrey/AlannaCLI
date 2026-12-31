@@ -1927,6 +1927,18 @@ class SizingConstraintRuleTest {
         assertEquals(expectedMismatches, mismatches)
     }
 
+    /** `Modifier.fillMaxWidth(if (isEditing) 1f else 0.45f)` has no known width, so it is recorded and not reported. */
+    @Test
+    fun `notes a fixed design width as not compared when the filled part is unknown`() {
+        val figma = figmaLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(171f))))
+        val compose = composeLeaf(SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL(IrValue.Unknown("Runtime fraction")))))
+        val context = ValidationContext()
+
+        val findings = rule.evaluate(figma, compose, context)
+
+        assertEquals(0 to listOf("horizontal sizing"), findings.size to context.run.notCompared.values().map { it.property })
+    }
+
     /**
      * Verifies that an unsized vector icon whose intrinsic drawable width exceeds `composeMaxWidthDp`
      * is clamped proportionally to `composeMaxWidthDp`, while an explicit size modifier or a mismatched

@@ -1004,6 +1004,29 @@ class WrapperFoldingTest {
     }
 
     /**
+     * Verifies that a drawing with a known size takes the size of a square icon frame, and keeps its own size in
+     * another frame or when the leaf is not a drawing.
+     */
+    @ParameterizedTest(name = "{0}x{1}dp frame, drawing={2} -> {3}dp wide")
+    @CsvSource("24, 24, true, 24", "24, 40, true, 10", "48, 48, true, 10", "12, 12, true, 10", "24, 24, false, 10")
+    fun `a small drawing takes the size of its icon frame`(width: Float, height: Float, isDrawing: Boolean, expected: Float) {
+        fun size(w: Float, h: Float) =
+            SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(w)), vertical = IrValue.Known(SizingRule.FIXED(h)))
+        val arrow = LeafNode(kind = LeafKind.ICON, id = "arrow", constraints = size(10f, 5f))
+        val frame = ContainerNode(IrValue.Known(LayoutDirection.STACK), id = "frame", constraints = size(width, height), children = listOf(arrow))
+        val hints = LayoutMatchHints(
+            designSections = mapOf(
+                "frame" to DesignSectionHints(verticalBounds = null, isUndecoratedFrame = true),
+                "arrow" to DesignSectionHints(verticalBounds = null, isUndecoratedFrame = false, isVectorDrawing = isDrawing)
+            )
+        )
+
+        val leaf = unwrapUnstyledFigmaLeafWrapper(frame, LeafNode(kind = LeafKind.ICON), hints) as LeafNode
+
+        assertEquals(SizingRule.FIXED(expected), leaf.constraints.horizontal.knownValue())
+    }
+
+    /**
      * Verifies that an undecorated `Column` wrapping an optional bar (absent in Figma) and a
      * `LazyColumn` folds into one `LAZY_LIST` container combining padding while preserving the
      * lazy list's spacing, scroll insets, and children.

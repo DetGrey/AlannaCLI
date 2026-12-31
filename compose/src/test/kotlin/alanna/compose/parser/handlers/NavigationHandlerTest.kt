@@ -12,6 +12,8 @@ import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -110,6 +112,43 @@ class NavigationHandlerTest {
         assertEquals(LayoutDirection.HORIZONTAL, bar.direction.knownValue())
         assertEquals(64f, bar.constraints.minHeight.knownValue()?.valueDp?.knownValue())
         assertEquals(1, bar.children.size)
+    }
+
+    /** The items of a `ShortNavigationBar` share its width, unless another arrangement is set. */
+    @ParameterizedTest(name = "arguments ({0}) -> weight {1}")
+    @CsvSource(
+        "'', 1",
+        "'arrangement = ShortNavigationBarArrangement.EqualWeight', 1",
+        "'arrangement = ShortNavigationBarDefaults.arrangement', 1",
+        "'arrangement = ShortNavigationBarArrangement.Centered', "
+    )
+    fun `items of a ShortNavigationBar share the width equally`(
+        arguments: String,
+        weight: Float?,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ShortBarScreen.kt",
+            """
+            package test
+            import androidx.compose.material3.ShortNavigationBar
+            import androidx.compose.material3.ShortNavigationBarItem
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ShortBarScreen() {
+                ShortNavigationBar($arguments) {
+                    ShortNavigationBarItem(selected = true, onClick = {}, icon = {}, label = {})
+                }
+            }
+            """
+        )
+
+        val item = assertIs<ContainerNode>(root).children.single()
+
+        assertEquals(weight, item.constraints.weight.knownValue()?.value?.knownValue())
     }
 
     /**

@@ -38,7 +38,7 @@ object NodeSimilarityScorer {
     private const val SCORE_SAME_FONT_SIZE: Int = 4
     private const val SCORE_SAME_TINT: Int = 2
     private const val FONT_SIZE_TOLERANCE_SP: Float = 0.5f
-    private const val CONTROL_NAME_BONUS: Int = 8
+    private const val LEAF_CONTAINER_NAME_BONUS: Int = 8
     private const val UNMATCHED_NODE_PENALTY: Int = -2
 
     /** Minimum unordered score required to pair two containers without forced fallback. */
@@ -65,7 +65,7 @@ object NodeSimilarityScorer {
         is TextNode -> if (figma is TextNode) scoreTexts(figma, compose) else 0
         is LeafNode -> when {
             figma is LeafNode -> scoreLeaves(figma, compose)
-            isControlAgainstContainer(figma, compose) -> scoreControlAgainstContainer(figma as ContainerNode, compose)
+            isLeafAgainstContainer(figma, compose) -> scoreLeafAgainstContainer(figma as ContainerNode, compose)
             else -> 0
         }
         is ChoiceNode -> scoreChoiceAgainstSingle(figma, compose, depth)
@@ -298,8 +298,8 @@ object NodeSimilarityScorer {
         return best
     }
 
-    private fun scoreControlAgainstContainer(figma: ContainerNode, compose: LeafNode): Int {
-        val nameBonus = if (compareNames(figma.name, compose.name) == SiblingMatchEvidence.NAME_MATCH) CONTROL_NAME_BONUS else 0
+    private fun scoreLeafAgainstContainer(figma: ContainerNode, compose: LeafNode): Int {
+        val nameBonus = if (compareNames(figma.name, compose.name) == SiblingMatchEvidence.NAME_MATCH) LEAF_CONTAINER_NAME_BONUS else 0
         return MIN_UNORDERED_LEAF_OR_TEXT_SCORE + nameBonus
     }
 

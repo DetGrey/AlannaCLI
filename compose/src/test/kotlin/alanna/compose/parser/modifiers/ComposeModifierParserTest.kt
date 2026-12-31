@@ -10,6 +10,7 @@ import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -1872,6 +1873,35 @@ class ComposeModifierParserTest {
         assertTrue(values.hasSelfAlignment)
         val applied = values.applyTo(ContainerNode(direction = IrValue.Known(LayoutDirection.STACK)))
         assertTrue(applied.constraints.hasSelfAlignment)
+    }
+
+    /** An alignment on one axis is kept. In a `Box` the alignment has two axes, and a runtime value has no known place. */
+    @ParameterizedTest(name = "align({0}) -> {1}")
+    @CsvSource(
+        "Alignment.End, END", "Alignment.CenterHorizontally, CENTER", "Alignment.Top, START", "Alignment.Bottom, END",
+        "Alignment.CenterEnd, ", "alignment, "
+    )
+    fun `keeps the place of a one-axis align`(argument: String, place: CounterAlignment?, psi: PsiTestEnvironment) {
+        val call = psi.parseCall("Row(modifier = Modifier.align($argument)) {}")
+
+        assertEquals(place, ComposeModifierParser.parse(call, TEST_MATERIAL3).selfAlignment.knownValue())
+    }
+
+    /** `IntrinsicSize` takes the size from the content. */
+    @ParameterizedTest(name = "Modifier.{0}")
+    @ValueSource(strings = ["height(IntrinsicSize.Min)", "height(IntrinsicSize.Max)", "requiredHeight(height = IntrinsicSize.Min)"])
+    fun `reads an intrinsic height as HUG`(modifier: String, psi: PsiTestEnvironment) {
+        val call = psi.parseCall("Row(modifier = Modifier.$modifier) {}")
+
+        assertEquals(IrValue.Known(SizingRule.HUG), ComposeModifierParser.parse(call, TEST_MATERIAL3).verticalSizing)
+    }
+
+    /** `IntrinsicSize` on the width hugs the width and leaves the height unset. */
+    @Test
+    fun `reads an intrinsic width as HUG`(psi: PsiTestEnvironment) {
+        val values = ComposeModifierParser.parse(psi.parseCall("Row(modifier = Modifier.width(IntrinsicSize.Max)) {}"), TEST_MATERIAL3)
+
+        assertEquals(IrValue.Known(SizingRule.HUG) to IrValue.Absent, values.horizontalSizing to values.verticalSizing)
     }
 
     /**

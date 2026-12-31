@@ -5,6 +5,7 @@ import alanna.core.ir.BorderStroke
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
@@ -44,6 +45,7 @@ data class ModifierValues(
     val aspectRatio: IrValue<Float> = IrValue.Absent,
     val offset: IrValue<LayoutOffset> = IrValue.Absent,
     val hasSelfAlignment: Boolean = false,
+    val selfAlignment: IrValue<CounterAlignment> = IrValue.Absent,
     val unreadableChain: IrValue.Unknown? = null,
     val hasHorizontalScroll: Boolean = false,
     val minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent,
@@ -96,6 +98,7 @@ data class ModifierValues(
         aspectRatio = aspectRatio,
         offset = offset,
         hasSelfAlignment = hasSelfAlignment,
+        selfAlignment = selfAlignment,
         minimumInteractiveSizeDp = minimumInteractiveSizeDp,
         minHeight = minHeight,
         maxHeight = maxHeight,
@@ -210,6 +213,7 @@ data class ModifierValues(
                 aspectRatio = variants.commonOrUnknown { it.aspectRatio },
                 offset = variants.commonOrUnknown { it.offset },
                 hasSelfAlignment = variants.any { it.hasSelfAlignment },
+                selfAlignment = variants.commonOrUnknown { it.selfAlignment },
                 unreadableChain = variants.firstNotNullOfOrNull { it.unreadableChain },
                 hasHorizontalScroll = variants.any { it.hasHorizontalScroll },
                 minimumInteractiveSizeDp = variants.commonOrUnknown { it.minimumInteractiveSizeDp },

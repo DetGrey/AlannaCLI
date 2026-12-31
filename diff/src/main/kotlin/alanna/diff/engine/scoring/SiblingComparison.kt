@@ -48,8 +48,8 @@ internal fun compareSiblings(
     return when (figma) {
         is TextNode if compose is TextNode -> compareTextSiblings(figma, compose, hints)
         is ContainerNode if compose is ContainerNode -> compareContainers(figma, compose)
-        is ContainerNode if isControlAgainstContainer(figma, compose) ->
-            compareControlWithContainer(figma, compose as LeafNode)
+        is ContainerNode if isLeafAgainstContainer(figma, compose) ->
+            compareLeafWithContainer(figma, compose as LeafNode)
         is LeafNode if compose is LeafNode -> compareLeaves(figma, compose)
         else -> SiblingMatchEvidence.INCOMPATIBLE_TYPES
     }
@@ -133,7 +133,7 @@ private fun compareLeaves(figma: LeafNode, compose: LeafNode): SiblingMatchEvide
     }
 }
 
-private fun compareControlWithContainer(figma: ContainerNode, compose: LeafNode): SiblingMatchEvidence {
+private fun compareLeafWithContainer(figma: ContainerNode, compose: LeafNode): SiblingMatchEvidence {
     val nameMatch = compareNames(figma.name, compose.name)
     return if (nameMatch == SiblingMatchEvidence.NAME_MATCH) {
         SiblingMatchEvidence.TEXT_OR_KIND_MATCH_WITH_NAME
@@ -182,7 +182,7 @@ internal fun isStructurallyCompatible(figma: LayoutNode, compose: LayoutNode): B
     is ContainerNode -> figma is ContainerNode
     is TextNode -> figma is TextNode
     is LeafNode -> (figma is LeafNode && isCompatibleLeafKind(figma.kind, compose.kind)) ||
-        isControlAgainstContainer(figma, compose)
+        isLeafAgainstContainer(figma, compose)
     is ChoiceNode, is RepeatNode -> hasCompatibleRepresentative(figma, compose)
 }
 

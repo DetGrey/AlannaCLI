@@ -73,7 +73,7 @@ internal fun foldSingleChildComposeContainer(
     }
     if (figma != null && isDesignIconTarget(figma)) {
         unwrapTransparentIconButton(compose, figma, matchHints)?.let { return it.withOptionalityOf(compose) }
-        unwrapOptionalOverlayIcon(compose)?.let { return it.withOptionalityOf(compose) }
+        unwrapSoleRequiredIcon(compose)?.let { return it.withOptionalityOf(compose) }
     }
     if (drawsTwoLayers(figma, matchHints)) return compose
     foldCollapsedSection(compose, figma)?.let { return it }
@@ -434,7 +434,8 @@ private fun promoteInnerComposeControl(
     constraints = inner.constraints.copy(
         weight = outer.constraints.weight.orElse(inner.constraints.weight),
         offset = outer.constraints.offset.orElse(inner.constraints.offset),
-        hasSelfAlignment = outer.constraints.hasSelfAlignment || inner.constraints.hasSelfAlignment
+        hasSelfAlignment = outer.constraints.hasSelfAlignment || inner.constraints.hasSelfAlignment,
+        selfAlignment = outer.constraints.selfAlignment.orElse(inner.constraints.selfAlignment)
     )
 )
 
@@ -629,7 +630,7 @@ private fun unwrapPaddedComposeText(compose: ContainerNode): TextNode? {
     val box = compose.constraints
     // A synthetic padding wrapper around a Box-positioned text (e.g. `Text(Modifier.align(...).padding(...))`)
     // only positions the text inside its Box parent and draws the same text as a free-positioned design layer.
-    if (isStack && compose.name == null && box == SizingConstraints(hasSelfAlignment = true)) {
+    if (isStack && compose.name == null && box.copy(selfAlignment = IrValue.Absent) == SizingConstraints(hasSelfAlignment = true)) {
         return text
     }
     val padding = compose.padding.knownOrZero() ?: return null
@@ -641,6 +642,13 @@ private fun unwrapPaddedComposeText(compose: ContainerNode): TextNode? {
     return textInWidthSlot(compose, text, padding)
 }
 
+/**
+ * Returns the only text that [compose] always shows. In a `Box` this can also be the text of a condition, when only
+ * one of its branches is a text, e.g. `Box { if (isEditing) TextField(...) else Text(name) }`.
+ *
+ * @param compose Container to look into.
+ * @param isStack Whether [compose] draws its children on top of each other.
+ */
 private fun soleRequiredTextChild(compose: ContainerNode, isStack: Boolean): TextNode? {
     val visual = filterVisualComposeNodes(compose.children)
     // Optional layers only sit on top of the text in a `Box`; in a `Row` or `Column` they move it.
@@ -650,7 +658,9 @@ private fun soleRequiredTextChild(compose: ContainerNode, isStack: Boolean): Tex
         visual
     }
     if (!isStack && visual.size != 1) return null
-    return required.singleOrNull() as? TextNode
+    val sole = required.singleOrNull()
+    if (!isStack || sole !is ChoiceNode) return sole as? TextNode
+    return sole.branches.mapNotNull { it.nodes.singleOrNull() as? TextNode }.singleOrNull()
 }
 
 /**
@@ -706,18 +716,31 @@ private fun isSmallerThanTouchTarget(
 }
 
 /**
- * Unwraps an undecorated, unsized stack container (such as a `BadgedBox` with a conditional badge)
- * to its sole required icon child when every other sibling is optional or has an empty branch.
+ * Unwraps an undecorated, unsized container to its sole required icon child when every other sibling is optional or
+ * has an empty branch. A design with one icon then shows the container without the optional children:
+ * - In a stack, e.g. a `BadgedBox` with a conditional badge, the optional children can be anything.
+ * - In a row or column, e.g. `Row { if (canEdit) Icon(...); Icon(...) }`, they must be icons too. Other content, such
+ *   as a label, can be missing in the design, and the container is then kept.
  */
-private fun unwrapOptionalOverlayIcon(compose: ContainerNode): LeafNode? {
-    if (compose.direction.knownValue() != LayoutDirection.STACK || compose.isOverlayOrScrollable) return null
+private fun unwrapSoleRequiredIcon(compose: ContainerNode): LeafNode? {
+    if (compose.isOverlayOrScrollable) return null
     if (!compose.style.isUnset || !compose.padding.isAbsentOrZero()) return null
     if (compose.constraints != SizingConstraints()) return null
     val visual = filterVisualComposeNodes(compose.children)
     if (visual.size < 2) return null
+    if (compose.direction.knownValue() != LayoutDirection.STACK && !visual.all(::showsOnlyIcon)) return null
     val required = visual.filterNot { it.mayBeHidden }
     val icon = required.singleOrNull() as? LeafNode ?: return null
     return if (icon.kind == LeafKind.ICON) icon else null
+}
+
+/** Returns `true` for an icon, and for a condition where each branch shows one icon or nothing. */
+private fun showsOnlyIcon(node: LayoutNode): Boolean = when (node) {
+    is LeafNode -> node.kind == LeafKind.ICON
+    is ChoiceNode -> node.branches.all { branch ->
+        branch.nodes.isEmpty() || (branch.nodes.singleOrNull() as? LeafNode)?.kind == LeafKind.ICON
+    }
+    else -> false
 }
 
 /**

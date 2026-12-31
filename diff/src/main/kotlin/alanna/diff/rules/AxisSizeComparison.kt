@@ -32,6 +32,7 @@ import kotlin.math.abs
 
 private const val VECTOR_ICON_BOX_MAX_RATIO: Float = 1.6f
 private const val MIN_STANDARD_ICON_BOX_DP: Float = 16f
+private const val UNREAD_FILL_REASON: String = "The part of the space that Compose fills could not be read"
 
 /**
  * The two nodes and the axis of one size comparison.
@@ -111,11 +112,13 @@ private val WRITTEN_SIZE_CHECKS: List<SizingCheck<AxisPair>> = listOf(
  */
 private val KNOWN_SIZE_CHECKS: List<SizingCheck<KnownAxisPair>> = listOf(
     KnownAxisPair::compareWithAvailableWidth,
+    KnownAxisPair::skipUnreadableFillFraction,
     KnownAxisPair::compareFixedWithPartialFill,
     matchesWhen(KnownAxisPair::isScrollableViewportSizingMatch),
     matchesWhen(KnownAxisPair::isWeightInSpaceBetween),
     matchesWhen(KnownAxisPair::isImplicitHorizontalFillMatch),
     matchesWhen(KnownAxisPair::isSimulatedSpaceBetweenHugVsFill),
+    matchesWhen { isPlacedByOwnAlignment(it.figma, it.compose, it.context) },
     matchesWhen(KnownAxisPair::isMeasuredHugSize),
     matchesWhen(KnownAxisPair::isFixedParentSpace),
     matchesWhen(KnownAxisPair::isWrapWidthText),
@@ -419,6 +422,17 @@ private fun KnownAxisPair.compareWithAvailableWidth(): SizingOutcome? {
     if (!context.parent.isVerticalLazyList && !context.run.matchHints.compose.isBottomBar(compose)) return null
     val availableDp = context.parent.composeMaxWidthDp ?: return null
     return SizingOutcome.Compared(compareFixedMeasures(figmaRule, SizingRule.FIXED(availableDp)))
+}
+
+/**
+ * Records a fixed design size as not compared when the code fills a part that cannot be read, e.g.
+ * `Modifier.fillMaxWidth(if (isEditing) 1f else 0.45f)`. The drawn size is then not known.
+ */
+private fun KnownAxisPair.skipUnreadableFillFraction(): SizingOutcome? {
+    val fraction = (composeRule as? SizingRule.FILL)?.fraction as? IrValue.Unknown ?: return null
+    if (figmaRule !is SizingRule.FIXED) return null
+    context.noteNotCompared("${axis.label} sizing", fraction.reason ?: UNREAD_FILL_REASON, figma, compose)
+    return SizingOutcome.NotCompared
 }
 
 /**

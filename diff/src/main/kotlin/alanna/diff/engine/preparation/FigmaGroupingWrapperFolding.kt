@@ -302,7 +302,8 @@ private fun composeChildrenHaveMainAxisPadding(
 /**
  * Returns `true` when [group] is the design of one item of [loop] and not a list of items. The first node of the
  * loop's item then has the same direction and the same children in the same order. For example, a design column
- * `[Row, Divider]` is one item of `sections.forEach { Column { Row { ... }; HorizontalDivider() } }`.
+ * `[Row, Divider]` is one item of `sections.forEach { Column { Row { ... }; HorizontalDivider() } }`. An item that
+ * has a loop of its own can hold any number of layers, see [isSectionWithOwnLoop].
  *
  * @param group Design container with the direction of its parent.
  * @param loop Compose loop in the container that is compared with the parent.
@@ -313,8 +314,39 @@ private fun isOneLoopItem(group: ContainerNode, loop: RepeatNode, matchHints: La
     val item = prepareCandidatePair(group, head, matchHints).compose as? ContainerNode ?: return false
     if (item.direction.knownValue() != group.direction.knownValue()) return false
     val content = filterVisualComposeNodes(item.children)
+    if (isSectionWithOwnLoop(group, content)) return true
     if (content.size < 2 || content.size != group.children.size || content.any { it is RepeatNode }) return false
     return group.children.zip(content).all { (layer, node) -> isSameItemPart(layer, node, matchHints) }
+}
+
+/**
+ * Returns `true` when [group] is a section whose last part is a loop of its own, e.g. a heading and its rows in
+ * `sections.forEach { Column { Text(it.title); it.rows.forEach { Row { ... } } } }`. The layers after the heading must
+ * all be containers in the direction of the inner loop's item. That direction must differ from the group's, because
+ * a layer in the same direction can be a section as well as a row.
+ *
+ * @param group Design container that may be one section.
+ * @param content Visual children of the outer loop's item.
+ */
+private fun isSectionWithOwnLoop(group: ContainerNode, content: List<LayoutNode>): Boolean {
+    val loop = content.lastOrNull()?.let { innerLoopOf(it, group) } ?: return false
+    val itemDirection = (loop.nodes.singleOrNull() as? ContainerNode)?.direction?.knownValue() ?: return false
+    if (itemDirection == group.direction.knownValue()) return false
+    val lead = content.dropLast(1)
+    if (lead.any { it is RepeatNode }) return false
+    // The optional nodes before the loop may be left out of the design, so each possible count is tried.
+    return (lead.count { !it.isOptional }..lead.size).any { leadCount ->
+        val rows = group.children.drop(leadCount)
+        val fitsLead = group.children.zip(lead.takeLast(leadCount)).all { (layer, node) -> isStructurallyCompatible(layer, node) }
+        fitsLead && rows.isNotEmpty() && rows.all { (it as? ContainerNode)?.direction?.knownValue() == itemDirection }
+    }
+}
+
+/** Returns the loop in [node], also when it is the only content of an unstyled `Column` or `Row` in the direction of [group]. */
+private fun innerLoopOf(node: LayoutNode, group: ContainerNode): RepeatNode? {
+    if (node is RepeatNode) return node
+    if (node !is ContainerNode || node.direction != group.direction || !node.style.isUnset) return null
+    return filterVisualComposeNodes(node.children).singleOrNull() as? RepeatNode
 }
 
 /** Returns `true` when [layer] and [node] have the same kind of content, and the same direction when both are containers. */

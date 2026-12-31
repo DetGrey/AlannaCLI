@@ -4,11 +4,14 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingRule
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
 import alanna.diff.shared.hasMatchingFixedSize
 import alanna.diff.shared.reachesSingleIconLeaf
 
@@ -85,11 +88,28 @@ internal fun asShapeLeafFor(figma: LayoutNode, compose: LayoutNode): LayoutNode 
  * Returns true when [compose] is an atomic selection control (`Switch`, `Checkbox`, `RadioButton`)
  * and [figma] is a non-textual component/frame container representing that control.
  */
-internal fun isControlAgainstContainer(figma: LayoutNode, compose: LayoutNode): Boolean =
+private fun isControlAgainstContainer(figma: LayoutNode, compose: LayoutNode): Boolean =
     compose is LeafNode &&
         compose.kind == LeafKind.CONTROL &&
         figma is ContainerNode &&
         !hasTextDescendant(figma)
+
+/**
+ * Returns `true` when one [compose] leaf stands for all the layers in the design container [figma]: a selection
+ * control, see [isControlAgainstContainer], or a drawing, see [isDrawingAgainstContainer].
+ */
+internal fun isLeafAgainstContainer(figma: LayoutNode, compose: LayoutNode): Boolean =
+    isControlAgainstContainer(figma, compose) || isDrawingAgainstContainer(figma, compose)
+
+/**
+ * Returns `true` when [compose] draws its own content, e.g. `Canvas(Modifier.height(140.dp)) { drawRect(...) }`, and
+ * [figma] is a frame with only shapes, icons or images, such as the bars of a chart. The drawing must have a fixed
+ * width or height. Without one it often fills the space behind other content, and is not a layer in the same order.
+ */
+private fun isDrawingAgainstContainer(figma: LayoutNode, compose: LayoutNode): Boolean =
+    compose is LeafNode && compose.isFreeDrawing &&
+        LayoutAxis.entries.any { it.sizingOf(compose).knownValue() is SizingRule.FIXED } &&
+        figma is ContainerNode && isPureGraphicContainer(figma)
 
 private fun hasTextDescendant(container: ContainerNode, remainingDepth: Int = MAX_CONTROL_TEXT_DEPTH): Boolean {
     if (remainingDepth <= 0) return false

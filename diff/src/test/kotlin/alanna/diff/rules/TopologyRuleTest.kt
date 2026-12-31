@@ -1212,6 +1212,23 @@ class TopologyRuleTest {
         assertEquals("edges 10dp/10dp, between 50dp/50dp" to 7, finding.expected to finding.sourceLocation?.line)
     }
 
+    /**
+     * The padding of the design only says where its children lie, so it is part of the measured edge gaps. The padding
+     * in the code is not shared out by the arrangement. A design padding larger than the measured gap comes from an outer
+     * frame that was folded into the container.
+     */
+    @ParameterizedTest(name = "design padding {0}, code padding {1} -> {2}")
+    @CsvSource("30, 0, ", "0, 0, ", "0, 6, SPACE_EVENLY(27dp)", "40, 0, SPACE_EVENLY(35dp)", "40, 10, ")
+    fun `measures shared free space inside the padding of the code`(designPadding: Float, codePadding: Float, actual: String?) {
+        val (figma, compose, context) = sharedSpaceRows(PrimaryAlignment.SPACE_EVENLY, listOf(30f, 120f, 210f))
+        val padded = { node: ContainerNode, dp: Float -> node.copy(padding = IrValue.Known(PaddingValues.symmetric(horizontalDp = dp))) }
+
+        val findings = rule.evaluate(padded(figma, designPadding), padded(compose, codePadding), context)
+            .filter { it.ruleId == RuleIds.ALIGNMENT_PRIMARY_MISMATCH }
+
+        assertEquals(listOfNotNull(actual), findings.map { it.actual })
+    }
+
     /** Without design positions, the shared free space is recorded as not compared. */
     @Test
     fun `notes shared free space as not compared without design positions`() {

@@ -4,6 +4,7 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -416,6 +417,46 @@ class FigmaGroupingWrapperFoldingTest {
             "single row" -> row(text("name"), text("count"))
             "other order" -> column(divider, row(text("name"), text("count")))
             else -> column(column(text("name"), text("count")), divider)
+        }
+
+        val folded = fold(figma, column(RepeatNode(nodes = listOf(item))))
+
+        assertEquals(figma.children.flatMap { (it as ContainerNode).children }, folded.children)
+    }
+
+    /** Two design sections with a heading and two rows each. */
+    private fun designSectionsWithRows(): ContainerNode {
+        fun section(label: String) = column(text(label), row(text("A"), text("1")), row(text("B"), text("2")), spacing = 4f)
+        return column(section("Fruit"), section("Bakery"))
+    }
+
+    /** `sections.forEach { Column { Text(it.title); it.rows.forEach { Row { ... } } } }` keeps each design section. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["loop", "loop in a column", "optional text before the loop"])
+    fun `keeps a group that is a section with its own loop`(case: String) {
+        val figma = designSectionsWithRows()
+        val rows = RepeatNode(nodes = listOf(row(text("name"), text("count"))))
+        val item = when (case) {
+            "loop" -> column(text("title"), rows)
+            "loop in a column" -> column(text("title"), column(rows).copy(role = ContainerRole.LAYOUT))
+            else -> column(text("title"), text("note").copy(isOptional = true), rows)
+        }
+
+        val folded = fold(figma, column(RepeatNode(nodes = listOf(item))))
+
+        assertEquals(figma.children, folded.children)
+    }
+
+    /** A group is still opened when the inner loop's items lie in the group's own direction, or another part differs. */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = ["items in the same direction", "icon as heading", "no inner loop"])
+    fun `opens a group that is not a section with its own loop`(case: String) {
+        val figma = designSectionsWithRows()
+        val rows = RepeatNode(nodes = listOf(row(text("name"), text("count"))))
+        val item = when (case) {
+            "items in the same direction" -> column(text("title"), RepeatNode(nodes = listOf(column(text("name")))))
+            "icon as heading" -> column(LeafNode(LeafKind.ICON), rows)
+            else -> column(text("title"), row(text("name"), text("count")))
         }
 
         val folded = fold(figma, column(RepeatNode(nodes = listOf(item))))

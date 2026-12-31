@@ -14,6 +14,7 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.TextNode
 import alanna.diff.engine.pairing.ChildAlignmentStep
 import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
 import alanna.diff.shared.isSingleChildStackEquivalent
@@ -46,6 +47,30 @@ class SiblingComparisonTest {
         val compose = container(LayoutDirection.STACK, composeChildren, composeSizeDp)
 
         assertEquals(expected, isSingleChildStackEquivalent(design, compose), case)
+    }
+
+    /**
+     * Checks that a `Canvas` with a fixed height stands for a frame of shapes, such as the bars of a chart. It does
+     * not stand for a frame with text, and a `Canvas` without a fixed size often lies behind other content.
+     */
+    @ParameterizedTest(name = "fixed={0}, draws itself={1}, text in design={2} -> {3}")
+    @CsvSource("true, true, false, true", "false, true, false, false", "true, false, false, false", "true, true, true, false")
+    fun `a drawing with a fixed size equals a frame of shapes`(
+        isFixed: Boolean,
+        drawsItself: Boolean,
+        hasText: Boolean,
+        expected: Boolean
+    ) {
+        val bar = LeafNode(LeafKind.GENERIC)
+        val design = container(LayoutDirection.HORIZONTAL, listOf(bar, if (hasText) TextNode("Mon", IrValue.Absent) else bar), sizeDp = 30f)
+        val height = if (isFixed) SizingRule.FIXED(140f) else SizingRule.FILL()
+        val canvas = LeafNode(
+            LeafKind.GENERIC,
+            isFreeDrawing = drawsItself,
+            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()), vertical = IrValue.Known(height))
+        )
+
+        assertEquals(expected, isStructurallyCompatible(design, canvas))
     }
 
     /**

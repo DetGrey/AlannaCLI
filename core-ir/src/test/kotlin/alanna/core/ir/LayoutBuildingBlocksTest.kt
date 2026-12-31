@@ -225,6 +225,7 @@ class LayoutBuildingBlocksTest {
                 aspectRatio = IrValue.Known(dp),
                 offset = IrValue.Known(LayoutOffset(x = dimension)),
                 hasSelfAlignment = true,
+                selfAlignment = IrValue.Known(if (line == 1) CounterAlignment.END else CounterAlignment.CENTER),
                 minimumInteractiveSizeDp = IrValue.Known(dp),
                 minHeight = dimension,
                 maxHeight = dimension,

@@ -501,6 +501,46 @@ class FoldRulesTest {
         assertEquals(expectedUnwrapped, folded is LeafNode)
     }
 
+    /** `Row { if (canEdit) Icon(...); Icon(...) }` is one icon when the design only draws one. */
+    @ParameterizedTest(name = "extra {0}, optional {1} -> unwraps {2}")
+    @org.junit.jupiter.params.provider.CsvSource("ICON, true, true", "ICON, false, false", "TEXT, true, false")
+    fun `unwraps a row with one required icon when its optional children are icons`(
+        extra: String,
+        isOptional: Boolean,
+        expectedUnwrapped: Boolean
+    ) {
+        val icon = LeafNode(kind = LeafKind.ICON, name = "Arrow")
+        val shown = if (extra == "ICON") LeafNode(kind = LeafKind.ICON, name = "Edit") else TextNode("Edit", IrValue.Absent)
+        val branches = listOfNotNull(ChoiceBranch(listOf(shown)), ChoiceBranch(emptyList()).takeIf { isOptional })
+        val row = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(ChoiceNode(branches), icon))
+
+        val folded = foldSingleChildComposeContainer(row, figma = LeafNode(kind = LeafKind.ICON))
+
+        assertSame(if (expectedUnwrapped) icon else row, folded)
+    }
+
+    /** `Box { if (isEditing) TextField(...) else Text(name) }` is the text when the design draws a text. */
+    @ParameterizedTest(name = "{0} with {1} text branch(es) -> unwraps {2}")
+    @org.junit.jupiter.params.provider.CsvSource("STACK, 1, true", "STACK, 2, false", "HORIZONTAL, 1, false")
+    fun `unwraps a box around a condition with one text branch`(
+        direction: LayoutDirection,
+        textBranches: Int,
+        expectedUnwrapped: Boolean
+    ) {
+        val name = TextNode("name", IrValue.Known(24f))
+        val field = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), style = PAINT)
+        val texts = List(textBranches) { ChoiceBranch(listOf(name.copy(text = "name$it"))) }
+        val box = ContainerNode(
+            IrValue.Known(direction),
+            role = ContainerRole.LAYOUT,
+            children = listOf(ChoiceNode(listOf(ChoiceBranch(listOf(field))) + texts))
+        )
+
+        val folded = foldSingleChildComposeContainer(box, figma = TextNode("Curry", IrValue.Known(24f)))
+
+        assertEquals(expectedUnwrapped, folded is TextNode)
+    }
+
     /**
      * Verifies that an undecorated stack holding an icon and a conditional badge branch unwraps to
      * the icon against a design icon target, while an unconditional badge prevents unwrapping.

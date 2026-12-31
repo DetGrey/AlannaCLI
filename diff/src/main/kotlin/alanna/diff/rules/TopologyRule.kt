@@ -224,6 +224,7 @@ class TopologyRule : LayoutValidationRule {
         if (primary != null &&
             primary.figma != primary.compose &&
             !isPrimaryAlignmentEquivalent(figma, compose, primary.figma, primary.compose, context) &&
+            !isPlacedByOwnAlignment(figma, compose, context) &&
             !hasNoFreeSpace(figma, LayoutAxis.ofPrimaryAlignment(figmaDir), context)
         ) {
             diagnostics.add(valueMismatch(RuleIds.ALIGNMENT_PRIMARY_MISMATCH, "primary alignment", primary.figma.name, primary.compose.name, figma, compose))
@@ -260,8 +261,9 @@ class TopologyRule : LayoutValidationRule {
      * - `SpaceEvenly` gives the same gap at both edges and between the children.
      * - `SpaceAround` gives half a gap at each edge and a whole gap between the children.
      *
-     * The free space is the design container's size on the primary axis, minus its padding and the
-     * children's sizes. Each measured gap is compared with the gap the arrangement gives. For example,
+     * The free space is the design container's size on the primary axis, minus the padding in the code and the
+     * children's sizes. The design's own padding is part of its edge gaps, because it only says where the
+     * children lie. Each measured gap is compared with the gap the arrangement gives. For example,
      * three 60dp tabs in a 360dp row with `SpaceEvenly` need 45dp everywhere, so a design with 16dp
      * edges and 74dp between the tabs gives `Expected gaps edges 16dp, between 74dp, found SPACE_EVENLY(45dp)`.
      * The finding points at the arrangement argument. When the design positions, the padding or
@@ -281,7 +283,7 @@ class TopologyRule : LayoutValidationRule {
         context: ValidationContext,
         diagnostics: MutableList<LayoutDiagnostic>
     ) {
-        val gaps = measureDesignGaps(figma, compose.direction.knownValue(), context)
+        val gaps = measureDesignGaps(figma, compose, context)
         if (gaps == null) {
             context.noteNotCompared(
                 "primary alignment",
@@ -314,31 +316,41 @@ class TopologyRule : LayoutValidationRule {
 
     /**
      * Measures the gaps along the primary axis of a design container from its children's positions:
-     * the two edge gaps inside the padding, and each gap between neighbours in order of position.
+     * the two edge gaps, and each gap between neighbours in order of position. The edge gaps begin where the
+     * padding in the code ends, so they can be compared with the space the arrangement shares out.
+     *
+     * Folding can add the padding of an outer frame to the design container, while its bounds are still those of the
+     * inner frame. The space before the first child is then at least the container's padding, e.g. 34dp for a 16dp
+     * margin around a frame with 18dp padding.
      *
      * @param figma Design container.
-     * @param direction Direction of the Compose container, which sets the primary axis.
+     * @param compose Compose container. Its direction sets the primary axis.
      * @param context Context with the design bounds.
      * @return The edge gaps (start, end) and the gaps between children, or `null` when they cannot be measured.
      */
     private fun measureDesignGaps(
         figma: ContainerNode,
-        direction: LayoutDirection?,
+        compose: ContainerNode,
         context: ValidationContext
     ): Pair<List<Float>, List<Float>>? {
-        val axis = LayoutAxis.of(direction) ?: return null
+        val axis = LayoutAxis.of(compose.direction.knownValue()) ?: return null
         val children = figma.children.filterNot { it.isOverlay }
         if (children.size < 2) return null
         val parent = context.run.matchHints.findDesignBounds(figma) ?: return null
-        val padding = figma.padding.knownOrZero()?.takeIf { it.contributions.isEmpty() } ?: return null
         // Each child's start and end on the primary axis, in order of position.
         val spans = children.map { child ->
             val bounds = context.run.matchHints.findDesignBounds(child) ?: return null
             axis.startOf(bounds) to axis.endOf(bounds)
         }.sortedBy { it.first }
-        val start = axis.startOf(parent) + padding.baseLiteralDp(axis.startEdge)
-        val end = axis.endOf(parent) - padding.baseLiteralDp(axis.endEdge)
-        val edgeGaps = listOf(spans.first().first - start, end - spans.last().second)
+        val measuredEdges = listOf(
+            axis.startEdge to spans.first().first - axis.startOf(parent),
+            axis.endEdge to axis.endOf(parent) - spans.last().second
+        )
+        val edgeGaps = measuredEdges.map { (edge, measuredDp) ->
+            val designPadding = figma.padding.knownOrZero()?.effectiveDp(edge)?.knownValue() ?: return null
+            val codePadding = compose.padding.knownOrZero()?.effectiveDp(edge)?.knownValue() ?: return null
+            maxOf(measuredDp, designPadding) - codePadding
+        }
         val betweenGaps = spans.zipWithNext { previous, next -> next.first - previous.second }
         return edgeGaps to betweenGaps
     }

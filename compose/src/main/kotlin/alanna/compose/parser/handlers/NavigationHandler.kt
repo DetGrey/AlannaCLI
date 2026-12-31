@@ -114,6 +114,8 @@ class NavigationHandler : ComposableCallHandler {
 
     /**
      * Reads `ShortNavigationBar` as a full-width horizontal navigation bar with Material 3's 64dp minimum height.
+     * Its items share the width equally, unless `arrangement` is set to something else than
+     * `ShortNavigationBarArrangement.EqualWeight`.
      */
     private fun parseShortNavigationBar(
         call: KtCallExpression,
@@ -121,6 +123,9 @@ class NavigationHandler : ComposableCallHandler {
         context: TransformContext
     ): ContainerNode {
         val items = HandlerExtractionUtils.extractChildren(call, context)
+        val arrangement = PsiExpressionUtils.findArgumentExpression(call, "arrangement")?.text
+        val hasEqualWeight = arrangement == null || arrangement.endsWith("EqualWeight") ||
+            arrangement == "ShortNavigationBarDefaults.arrangement"
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.HORIZONTAL),
             spacing = IrValue.Unknown(NAV_SPACING_REASON),
@@ -129,7 +134,7 @@ class NavigationHandler : ComposableCallHandler {
                 primary = IrValue.Known(PrimaryAlignment.SPACE_EVENLY),
                 counter = IrValue.Known(CounterAlignment.CENTER)
             ),
-            children = items,
+            children = if (hasEqualWeight) items.map(HandlerExtractionUtils::fillFreeWidth) else items,
             constraints = SizingConstraints(
                 horizontal = IrValue.Known(SizingRule.FILL()),
                 vertical = IrValue.Known(SizingRule.HUG),

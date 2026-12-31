@@ -66,6 +66,8 @@ enum class LayoutDirection {
  * @property aspectRatio Explicit width-to-height ratio constraint.
  * @property offset Hardcoded coordinate offset applied via `Modifier.offset` or `Modifier.absoluteOffset` (FR-07).
  * @property hasSelfAlignment True when an explicit child self-placement modifier (e.g. `Modifier.align(...)`) is present.
+ * @property selfAlignment Place on the parent's counter axis from a one-axis `Modifier.align(...)`, e.g. `END` for
+ *   `Modifier.align(Alignment.End)` in a `Column`. Absent for a two-axis alignment in a `Box`, or when it cannot be read.
  * @property minimumInteractiveSizeDp Minimum touch size set by `Modifier.minimumInteractiveComponentSize()`, e.g. 48 dp.
  * @property minHeight Lower bound of a height that follows the content, e.g. `48.dp` from `Modifier.heightIn(min = 48.dp)`
  *   or the 40dp minimum height of a Material `Button`. Only the drawn height counts, not the touch target.
@@ -84,6 +86,7 @@ data class SizingConstraints(
     val aspectRatio: IrValue<Float> = IrValue.Absent,
     val offset: IrValue<LayoutOffset> = IrValue.Absent,
     val hasSelfAlignment: Boolean = false,
+    val selfAlignment: IrValue<CounterAlignment> = IrValue.Absent,
     val minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent,
     val minHeight: IrValue<DimensionValue> = IrValue.Absent,
     val maxHeight: IrValue<DimensionValue> = IrValue.Absent,
@@ -110,6 +113,7 @@ data class SizingConstraints(
         aspectRatio = aspectRatio.orElse(fallback.aspectRatio),
         offset = offset.orElse(fallback.offset),
         hasSelfAlignment = hasSelfAlignment || fallback.hasSelfAlignment,
+        selfAlignment = selfAlignment.orElse(fallback.selfAlignment),
         minimumInteractiveSizeDp = minimumInteractiveSizeDp.orElse(fallback.minimumInteractiveSizeDp),
         minHeight = minHeight.orElse(fallback.minHeight),
         maxHeight = maxHeight.orElse(fallback.maxHeight),

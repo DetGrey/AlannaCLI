@@ -835,6 +835,31 @@ class ChoiceBranchSelectorTest {
         assertEquals(listOf(textBranch, iconBranch)[expectedIndex], selected)
     }
 
+    /**
+     * Verifies that two branches with the same text are separated by the text style: `if (selected) Text(label,
+     * color = accent, fontWeight = FontWeight.Bold) else Text(label)`.
+     */
+    @ParameterizedTest(name = "design colour {0}, weight {1} -> branch {2}")
+    @CsvSource("#FFE6E1E5, 400, 1", "#FF4DB6AC, 700, 0", ", 400, 1", "#FFE6E1E5, , 1", "#FF000000, 500, 0")
+    fun `picks the text branch with the style of the design on a tie`(color: String?, weight: Int?, expectedIndex: Int) {
+        fun label(text: String, color: String?, weight: Int?) = TextNode(
+            text,
+            IrValue.Known(12f),
+            color = color?.let { IrValue.Known(ColorValue.Literal(it)) } ?: IrValue.Absent,
+            fontWeight = weight?.let { IrValue.Known(it) } ?: IrValue.Absent,
+            textSourceKind = if (text == "day") TextSourceKind.EXPRESSION else TextSourceKind.LITERAL
+        )
+        val branches = listOf(label("day", "#FF4DB6AC", 700), label("day", "#FFE6E1E5", 400)).map { ChoiceBranch(listOf(it)) }
+
+        val selected = selector.selectInContainer(
+            choice = ChoiceNode(branches),
+            followingCompose = emptyList(),
+            remainingFigma = listOf(label("Mon", color, weight))
+        )
+
+        assertEquals(branches[expectedIndex], selected)
+    }
+
     /** A row with a label and an icon. */
     private fun labelRow(label: LayoutNode) = ContainerNode(
         direction = IrValue.Known(LayoutDirection.HORIZONTAL),

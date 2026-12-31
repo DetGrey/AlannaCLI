@@ -438,8 +438,8 @@ class ChoiceBranchSelector(
 
     /**
      * Breaks ties deterministically between two non-empty branches using bounded descendant overlap,
-     * falling back to repeat-template similarity, single-container state fit and whether the design shows
-     * pictures only when overlap ties.
+     * falling back to repeat-template similarity, single-container state fit, text style and whether the design
+     * shows pictures only when overlap ties.
      * Strict '>' preserves declaration-order priority when all signals are equal (NFR-06).
      */
     private fun breaksTieBySubtreeOverlap(
@@ -463,7 +463,26 @@ class ChoiceBranchSelector(
         val incumbentState = scoreContainerStateFit(incumbent.nodes, figmaNodes)
         if (candidateState != incumbentState) return candidateState > incumbentState
 
+        val candidateStyle = scoreTextStyleFit(candidate.nodes, figmaNodes)
+        val incumbentStyle = scoreTextStyleFit(incumbent.nodes, figmaNodes)
+        if (candidateStyle != incumbentStyle) return candidateStyle > incumbentStyle
+
         return fitsPictureOnlyDesign(candidate, figmaNodes) && !fitsPictureOnlyDesign(incumbent, figmaNodes)
+    }
+
+    /**
+     * Counts how many of the colour and font weight a branch with one text shares with the design text it would take.
+     * This separates branches that show the same text in two styles, e.g.
+     * `if (selected) Text(label, fontWeight = FontWeight.Bold) else Text(label)`.
+     */
+    private fun scoreTextStyleFit(branchNodes: List<LayoutNode>, figmaNodes: List<LayoutNode>): Int {
+        val text = branchNodes.singleOrNull() as? TextNode ?: return 0
+        val design = figmaNodes.firstOrNull() as? TextNode ?: return 0
+        val designColor = design.color.knownValue()
+        val designWeight = design.fontWeight.knownValue()
+        val sameColor = designColor != null && text.color.knownValue()?.matchesInAnyTheme(designColor) == true
+        val sameWeight = designWeight != null && text.fontWeight.knownValue() == designWeight
+        return listOf(sameColor, sameWeight).count { it }
     }
 
     /**

@@ -3,15 +3,18 @@ package alanna.compose.parser.modifiers
 import alanna.compose.parser.TransformContext
 import alanna.compose.parser.material3.Material3Defaults
 import alanna.compose.parser.modifiers.ModifierExpressionFinder.findModifierExpression
+import alanna.compose.parser.values.ComposeAlignmentParser
 import alanna.compose.parser.values.ComposeColorParser
 import alanna.compose.parser.values.ComposeValueParser
 import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.BorderStroke
 import alanna.core.ir.CornerRadius
+import alanna.core.ir.CounterAlignment
 import alanna.core.ir.DimensionValue
 import alanna.core.ir.GradientOrientation
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutOffset
 import alanna.core.ir.LayoutWeight
 import alanna.core.ir.LeafNode
@@ -100,6 +103,7 @@ private class ModifierAccumulator {
     var aspectRatio: IrValue<Float> = IrValue.Absent
     var offset: IrValue<LayoutOffset> = IrValue.Absent
     var hasSelfAlignment = false
+    var selfAlignment: IrValue<CounterAlignment> = IrValue.Absent
     var clipsContent = false
     var minimumInteractiveSizeDp: IrValue<Float> = IrValue.Absent
     // Source location of the call being read.
@@ -232,6 +236,7 @@ object ComposeModifierParser {
             aspectRatio = state.aspectRatio,
             offset = state.offset,
             hasSelfAlignment = state.hasSelfAlignment,
+            selfAlignment = state.selfAlignment,
             hasHorizontalScroll = state.hasHorizontalScroll,
             minimumInteractiveSizeDp = state.minimumInteractiveSizeDp,
             clipsContent = state.clipsContent,
@@ -371,7 +376,8 @@ object ComposeModifierParser {
                 padding.withContribution(edge, IrValue.Unknown("Padding is measured from the text baseline"))
             })
         }
-        for (name in listOf("align", "alignByBaseline")) put(name) { state, _, _ -> state.hasSelfAlignment = true }
+        put("alignByBaseline") { state, _, _ -> state.hasSelfAlignment = true }
+        put("align", ::applyAlign)
         put("constrainAs") { state, call, _ -> applyConstrainAs(state, call) }
         put("basicMarquee") { state, _, _ -> state.hasMarquee = true }
         put("horizontalScroll") { state, _, _ -> state.hasHorizontalScroll = true }
@@ -395,6 +401,19 @@ object ComposeModifierParser {
 
     private fun applyPadding(state: ModifierAccumulator, call: KtCallExpression, source: ModifierSource) =
         addPadding(state, parsePadding(call, source.locals, source.themeTokens.dimensions))
+
+    /**
+     * Marks `Modifier.align(...)` as self-aligned. An alignment on one axis, e.g. `Alignment.End` in a `Column` or
+     * `Alignment.Bottom` in a `Row`, also keeps its place. In a `Box` the alignment has two axes and no single place.
+     */
+    private fun applyAlign(state: ModifierAccumulator, call: KtCallExpression, source: ModifierSource) {
+        state.hasSelfAlignment = true
+        val alignment = PsiExpressionUtils.findArgumentExpression(call, "alignment", positionalIndex = 0)
+        val place = listOf(LayoutDirection.HORIZONTAL, LayoutDirection.VERTICAL).firstNotNullOfOrNull { axis ->
+            ComposeAlignmentParser.parseAxisAlignment(alignment, axis, source.locals)
+        }
+        if (place != null) state.selfAlignment = IrValue.Known(place)
+    }
 
     /**
      * Marks a `Modifier.constrainAs(ref) { ... }` call as self-aligned without invalidating the
@@ -664,11 +683,18 @@ object ComposeModifierParser {
         localDeclarations: Map<String, KtExpression> = emptyMap()
     ): SizingRule? {
         val expr = PsiExpressionUtils.findArgumentExpression(call, paramName, positionalIndex = 0) ?: return null
+        // `Modifier.height(IntrinsicSize.Min)` makes the element as tall as its content needs.
+        if (isIntrinsicSize(expr)) return SizingRule.HUG
         if (paramName == "height" && KtPsiUtil.deparenthesize(expr) is KtIfExpression) {
             return parseConditionalHeight(expr, localDeclarations)
         }
         return parseSizingRule(expr, localDeclarations)
     }
+
+    /** Returns `true` for `IntrinsicSize.Min` and `IntrinsicSize.Max`, also with a package name before them. */
+    private fun isIntrinsicSize(expression: KtExpression): Boolean =
+        (KtPsiUtil.deparenthesize(expression) as? KtDotQualifiedExpression)
+            ?.receiverExpression?.text?.substringAfterLast('.') == "IntrinsicSize"
 
     /**
      * Builds a fixed sizing rule from a dimension expression. A negative or unreadable value

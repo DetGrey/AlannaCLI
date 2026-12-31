@@ -13,6 +13,7 @@ import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingRule
+import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
@@ -89,12 +90,19 @@ private fun alignmentFromIconPadding(figma: ContainerNode): Alignment {
     )
 }
 
+/** Smallest frame that is read as the box of an icon. */
+private const val MIN_ICON_FRAME_DP: Float = 16f
+
+/** Largest frame that is read as the box of an icon. A larger frame can be a touch target or a button. */
+private const val MAX_ICON_FRAME_DP: Float = 32f
+
 /**
  * Gives an unwrapped [leaf] the size of the frame around it on each axis where its own size is not known.
  * - A `GENERIC` leaf, e.g. the fill bar inside a progress bar track, takes the frame's sizing rule when it
  *   is known, and otherwise the frame's measured size.
  * - An `ICON` leaf takes only the measured size, so a 20dp vector in a 24dp frame with optical padding is
- *   compared with `Icon(Modifier.size(24.dp))`.
+ *   compared with `Icon(Modifier.size(24.dp))`. A drawing in a square icon frame takes the frame's size even when
+ *   its own size is known, see [isDrawingInIconFrame].
  *
  * @param leaf Leaf found inside [outerFrame].
  * @param outerFrame Outermost frame that was unwrapped.
@@ -109,12 +117,13 @@ internal fun adoptOuterBoxSize(
     useFrameSizing: Boolean
 ): LeafNode {
     val hint = matchHints.findDesignSection(outerFrame)
+    val takesFrameSize = isDrawingInIconFrame(leaf, outerFrame, matchHints)
 
     fun sizingOn(axis: LayoutAxis, measuredDp: Float?): IrValue<SizingRule> {
         val own = axis.sizingOf(leaf)
-        if (own is IrValue.Known) return own
+        if (own is IrValue.Known && !takesFrameSize) return own
         val frameSizing = axis.sizingOf(outerFrame)
-        if (useFrameSizing && frameSizing is IrValue.Known) return frameSizing
+        if ((useFrameSizing || takesFrameSize) && frameSizing is IrValue.Known) return frameSizing
         return measuredDp?.let { IrValue.Known(SizingRule.FIXED(it)) } ?: own
     }
 
@@ -123,6 +132,17 @@ internal fun adoptOuterBoxSize(
         vertical = sizingOn(LayoutAxis.VERTICAL, hint?.heightDp)
     )
     return if (constraints == leaf.constraints) leaf else leaf.copy(constraints = constraints)
+}
+
+/**
+ * Returns `true` when [leaf] is a vector drawing inside a larger square frame of an ordinary icon size, e.g. a 10x5dp
+ * arrow in a 24x24dp frame. The frame is then the size of the icon, as in `Icon(Modifier.size(24.dp))`.
+ */
+private fun isDrawingInIconFrame(leaf: LeafNode, frame: ContainerNode, matchHints: LayoutMatchHints): Boolean {
+    if (leaf.kind != LeafKind.ICON || matchHints.findDesignSection(leaf)?.isVectorDrawing != true) return false
+    val (width, height) = LayoutAxis.entries.map { it.sizingOf(frame).fixedDpOrNull() ?: return false }
+    if (width != height || width !in MIN_ICON_FRAME_DP..MAX_ICON_FRAME_DP) return false
+    return LayoutAxis.entries.all { axis -> (axis.sizingOf(leaf).fixedDpOrNull() ?: 0f) <= width }
 }
 
 /**
