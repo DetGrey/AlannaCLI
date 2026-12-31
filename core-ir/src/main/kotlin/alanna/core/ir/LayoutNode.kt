@@ -44,6 +44,8 @@ data class SourceLocation(
  * could not read, which may draw on the container, e.g. a project modifier such as
  * `Modifier.artworkLayer(R.drawable.bike, ...)` that paints an image with `drawBehind`. Design layers
  * never set it.
+ * @property isModal `true` for a dialog or bottom sheet that covers the screen until it is closed, unlike a menu or a
+ * tooltip. Design layers never set it, because the source does not say which layer is a dialog.
  */
 @Serializable
 @SerialName("container")
@@ -67,7 +69,8 @@ data class ContainerNode(
     val scroll: ScrollBehavior? = null,
     val role: ContainerRole? = null,
     val margin: IrValue<PaddingValues> = IrValue.Absent,
-    val hasUnreadModifier: Boolean = false
+    val hasUnreadModifier: Boolean = false,
+    val isModal: Boolean = false
 ) : LayoutNode {
 
     /** `true` when the container scrolls its content. */

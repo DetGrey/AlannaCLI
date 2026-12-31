@@ -108,7 +108,7 @@ internal class StructuralContainerPairing {
      * frame around an icon. For a loop or branch, one matching node inside it is enough. A container that only
      * holds a loop also matches a design container that holds the items of the loop, see [holdsLoopItems].
      */
-    private fun isSameKind(design: LayoutNode, compose: LayoutNode): Boolean = when (compose) {
+    fun isSameKind(design: LayoutNode, compose: LayoutNode): Boolean = when (compose) {
         is RepeatNode -> compose.nodes.any { isSameKind(design, it) }
         is ChoiceNode -> compose.branches.any { branch -> branch.nodes.any { isSameKind(design, it) } }
         else -> {

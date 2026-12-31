@@ -126,8 +126,8 @@ object FigmaIrTransformer {
      * @return `true` when at least one visible Auto Layout container exists in the subtree.
      */
     private fun containsAnyAutoLayout(node: FigmaNode): Boolean = when (node) {
-        is FigmaAutoLayoutNode -> node.visible && (node.hasAutoLayout || node.children.any { containsAnyAutoLayout(it) })
-        is FigmaUnknownNode -> node.visible && node.children.any { containsAnyAutoLayout(it) }
+        is FigmaAutoLayoutNode -> node.isShown && (node.hasAutoLayout || node.children.any { containsAnyAutoLayout(it) })
+        is FigmaUnknownNode -> node.isShown && node.children.any { containsAnyAutoLayout(it) }
         else -> false
     }
 
@@ -246,7 +246,7 @@ object FigmaIrTransformer {
         backdrop: FigmaColor?
     ): ContainerNode? {
         val children = node.children.mapNotNull { child ->
-            if (child.visible) mapNode(child, parentLayoutMode, backdrop = backdrop) else null
+            if (child.isShown) mapNode(child, parentLayoutMode, backdrop = backdrop) else null
         }
         if (children.isEmpty()) return null
         return ContainerNode(
@@ -277,7 +277,7 @@ object FigmaIrTransformer {
      * @return Mapped children in drawing order.
      */
     private fun mapFreeChildren(node: FigmaAutoLayoutNode, backdrop: FigmaColor?): List<LayoutNode> {
-        val visible = node.children.filter { it.visible }
+        val visible = node.children.filter { it.isShown }
         val mapped = mutableListOf<LayoutNode>()
         var index = 0
         while (index < visible.size) {
@@ -437,7 +437,8 @@ object FigmaIrTransformer {
         } else {
             node.children.mapNotNull { child ->
                 if (!child.visible) return@mapNotNull null
-                val mapped = mapNode(child, parentLayoutMode = node.layoutMode, backdrop = childBackdrop)
+                // A layer with opacity 0 draws nothing, but the space it takes is still there.
+                val mapped = if (child.isShown) mapNode(child, parentLayoutMode = node.layoutMode, backdrop = childBackdrop) else null
                 if (mapped == null) emptyFrames.add(child)
                 mapped
             }

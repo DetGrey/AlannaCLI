@@ -135,6 +135,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A design group is no longer opened when the code draws as many children as the design already has.
 - An offset that is calculated when the app runs no longer gives a warning about a hardcoded offset.
 - A row is now read as filling the width when a weighted child is present in every branch of an `if` or `when`.
+- Content behind a condition such as `val items = state.items ?: return` is now compared when the design has one layer left for it. Before, the condition was read as showing nothing.
+- A design frame around the sections of a list is now opened when the code has the sections in a loop with their own padding. The padding and spacing of the frame are compared with those of each section.
+- Figma layers with `opacity` 0 are no longer reported as missing. Their space still counts in the gap when they lie in Auto Layout.
+- A title in the design's top bar is now compared with the first text of the content when the code has no top bar.
+- A design group is now opened when the code has its layers as siblings, and the cells of a loop inside a loop are compared one by one.
+- With several optional elements after a loop, a later one can now get the last design layer. When texts do not tell them apart, the background does.
+- The margin of a text next to a `Spacer` is now added to the space between the two elements.
+- Design sections in Auto Layout are now opened when the code writes their headings and content directly after each other. The distances between and inside the sections are still compared.
+- A dialog or bottom sheet in the code is now paired with the surface under the design's dark overlay when there is one of each, also when they share no text, e.g. a sheet with a date picker. The IR marks these containers with `isModal`. Menus and tooltips are not marked.
+- `ModalBottomSheet` now fills the width. The padding, spacing and alignment of a dialog or sheet are not compared when a control such as a date picker is its only content.
+- An icon passed as `leadingIcon = if (selected) { { Icon(...) } } else null` is now optional, and the padding beside it is unknown. This applies to every composable with slots.
+- A chip's label is now compared when the design shows only the label and the code also has an icon.
+- The 48dp touch target of chips now counts in the distance between the lines of a `FlowRow`.
+- In frames without Auto Layout, containers with a fixed size are now paired with layers of the same size, padded boxes are opened when every child finds a layer, groups that draw nothing are opened when the code has their content directly in the parent, and an icon is paired with an image when they are the only graphics.
+- The number of children is no longer compared on a screen whose floating action button is written in a nested `Scaffold`.
 
 ## [0.10.0] - 2026-12-30
 

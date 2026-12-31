@@ -89,7 +89,7 @@ internal object FigmaStyleMapper {
             else -> emptyList()
         }
         for (child in children) {
-            if (!child.visible) continue
+            if (!child.isShown) continue
             val childStyle = extractDirectNodeStyle(child)
             if (childStyle.background is IrValue.Known || childStyle.border is IrValue.Known) {
                 return childStyle
@@ -113,7 +113,7 @@ internal object FigmaStyleMapper {
     internal fun hasEffectiveClipping(node: FigmaAutoLayoutNode, clipsContent: Boolean): Boolean {
         if (!clipsContent) return false
         val frame = node.absoluteBoundingBox?.validBounds() ?: return true
-        val visibleChildren = node.children.filter { it.visible }
+        val visibleChildren = node.children.filter { it.isShown }
         if (visibleChildren.isEmpty()) return true
         return visibleChildren.any { child ->
             val bounds = (child as? FigmaSizedNode)?.absoluteBoundingBox?.validBounds()

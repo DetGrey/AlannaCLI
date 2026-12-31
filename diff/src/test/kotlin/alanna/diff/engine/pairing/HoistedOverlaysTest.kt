@@ -73,6 +73,14 @@ class HoistedOverlaysTest {
         )
     }
 
+    /** The design counts the button of an inner scaffold among the children of the screen. */
+    @Test
+    fun `counts the button of a nested scaffold on the root`() {
+        val root = box(screen(LIST, BUTTON), text("Details"))
+
+        assertTrue(HoistedOverlays(root, DESIGN).addsContentButtonTo(root, root))
+    }
+
     /** `Row { Scaffold(floatingActionButton = { AddButton() }) { List() }; Details() }` is compared as the list. */
     @Test
     fun `reads a nested scaffold as its list after the button is moved`() {

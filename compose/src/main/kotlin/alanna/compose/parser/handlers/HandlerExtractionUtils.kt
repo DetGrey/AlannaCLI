@@ -2,6 +2,7 @@ package alanna.compose.parser.handlers
 
 import alanna.compose.parser.LambdaSlot
 import alanna.compose.parser.TransformContext
+import alanna.compose.parser.handlers.HandlerExtractionUtils.isConditionalSlot
 import alanna.compose.parser.modifiers.ComposeModifierParser
 import alanna.compose.parser.modifiers.extractBackgroundPaint
 import alanna.compose.parser.values.ComposeValueParser
@@ -21,6 +22,7 @@ import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownOrUnknown
+import alanna.core.ir.markOptional
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -70,7 +72,8 @@ object HandlerExtractionUtils {
      * @param context Active transformation context.
      * @param positionalIndex Position of the slot when it is passed without a name, e.g. `0` for the
      *   text in `DropdownMenuItem({ Text("Home") }, onClick)`, or `null` to require the name.
-     * @return List of parsed child [LayoutNode] instances from the slot.
+     * @return List of parsed child [LayoutNode] instances from the slot. They are optional when a condition
+     *   decides whether the slot is filled, see [isConditionalSlot].
      */
     fun extractSlot(
         call: KtCallExpression,
@@ -82,10 +85,23 @@ object HandlerExtractionUtils {
         val argExpr = argument?.getArgumentExpression()
         val block = unwrapSlotLambda(argExpr, context)?.bodyExpression
         if (block != null) {
-            return context.extractNodesFromBlock(block, context)
+            val nodes = context.extractNodesFromBlock(block, context)
+            return if (isConditionalSlot(argExpr, context)) nodes.map { it.markOptional() } else nodes
         }
         val slot = resolveForwardedSlot(call, paramName, context) ?: return emptyList()
         return slot.evaluate()
+    }
+
+    /**
+     * Returns `true` when a slot is only filled under a condition that is not known, e.g.
+     * `leadingIcon = if (selected) { { Icon(...) } } else null`.
+     *
+     * @param slot The argument passed for the slot, or `null` when it is left out.
+     */
+    fun isConditionalSlot(slot: KtExpression?, context: TransformContext): Boolean {
+        if (slot == null || PsiExpressionUtils.unwrapLambda(slot) != null) return false
+        val ifExpr = PsiExpressionUtils.resolveValue(slot, context.localDeclarations) as? KtIfExpression ?: return false
+        return StaticValues.resolveCondition(ifExpr.condition, context) == null
     }
 
     /**

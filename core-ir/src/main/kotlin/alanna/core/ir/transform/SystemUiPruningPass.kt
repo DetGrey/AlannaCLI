@@ -260,7 +260,7 @@ private fun statusBarLeaves(node: LayoutNode): Sequence<LayoutNode> =
  * matches a known OS system-chrome overlay name (exact match or followed by whitespace, `-`, or `_`).
  * Spaces inside the name are ignored, so `HomeIndicator` matches `Home Indicator`.
  */
-internal fun isSystemUiOverlayName(rawName: String?): Boolean {
+fun isSystemUiOverlayName(rawName: String?): Boolean {
     if (rawName.isNullOrBlank()) return false
     val segments = rawName.split('/').map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
     return segments.any { segment ->

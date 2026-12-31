@@ -19,6 +19,8 @@ import alanna.diff.rules.CompositeRuleEngine
 import alanna.diff.rules.SpacingToleranceRule
 import alanna.diff.rules.StyleTokenRule
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -32,6 +34,24 @@ import kotlin.test.assertTrue
  *    multiple flat flow children.
  */
 class DesignKitNormalizationTest {
+
+    /** `Icon(); Text("Free")` against a chip whose design state shows only the label. */
+    @ParameterizedTest(name = "{0} -> folds={1}")
+    @CsvSource("Free, true", "Taken, false")
+    fun `folds the state layer around a label that the code has beside an icon`(codeLabel: String, folds: Boolean) {
+        val label = TextNode("Free", IrValue.Known(14f))
+        val stateLayer = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            padding = IrValue.Known(PaddingValues(topDp = 6f, startDp = 16f, bottomDp = 6f, endDp = 16f)),
+            children = listOf(label)
+        )
+        val chip = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(stateLayer))
+        val compose = chip.copy(children = listOf(LeafNode(LeafKind.ICON, isOptional = true), label.copy(text = codeLabel)))
+
+        val folded = assertIs<ContainerNode>(foldSingleChildFigmaContainer(chip, compose))
+
+        assertEquals(if (folds) label else stateLayer, folded.children.single())
+    }
 
     /**
      * Verifies that an outer styled Figma component wrapping one undecorated padded inner layer

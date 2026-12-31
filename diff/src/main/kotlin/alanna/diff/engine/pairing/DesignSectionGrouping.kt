@@ -17,9 +17,11 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.isSpacer
 import alanna.core.ir.knownValue
+import alanna.core.ir.transform.isSystemUiOverlayName
 import alanna.diff.engine.pairing.DesignSectionGrouping.AMBIGUOUS
 import alanna.diff.engine.pairing.DesignSectionGrouping.MAX_DEPTH
 import alanna.diff.engine.pairing.DesignSectionGrouping.groupPlaced
+import alanna.diff.engine.pairing.DesignSectionGrouping.layerToGroup
 import alanna.diff.engine.scoring.hasKnownText
 import alanna.diff.engine.scoring.matchKey
 import alanna.diff.shared.ValidationContext
@@ -103,6 +105,9 @@ private val UNMEASURED_SECTION_PADDING = IrValue.Unknown("A section of loose lay
  * at least half of a container's anchors are found, and each found anchor appears in exactly one layer and
  * in no other Compose container. Unclear cases are left to the normal pairing.
  *
+ * A title in the design's top bar is grouped too when the code has no top bar, see [layerToGroup]. The code then
+ * writes the title as the first element of its content.
+ *
  * When no container has enough texts, for example because they come from data, the only container
  * with several children takes the layers its siblings leave, if one of its own texts is among them.
  */
@@ -124,17 +129,42 @@ internal object DesignSectionGrouping {
         roundingDp: Float = ValidationContext.DESIGN_ROUNDING_DP
     ): List<DesignSection> {
         if (figma.size < 2 || compose.isEmpty()) return emptyList()
-        // Navigation bars are paired on their own.
-        val layers = figma.filter { NavigationRegion.fromLabel(it.name) == null }
-            .map { layer -> Placed(layer, hints.findDesignBounds(layer) ?: return emptyList()) }
+        val hasTopBar = compose.any { hints.compose.navigationRegion(it) == NavigationRegion.TOP }
+        val originals = IdentityHashMap<LayoutNode, LayoutNode>()
+        val layers = figma.mapNotNull { original ->
+            layerToGroup(original, hasTopBar)?.also { originals[it] = original }
+        }.map { layer -> Placed(layer, hints.findDesignBounds(layer) ?: return emptyList()) }
         return groupPlaced(layers, compose, hints, roundingDp, depth = 0).map { found ->
             DesignSection(
                 found.section.node as ContainerNode,
-                found.members,
+                found.members.map(originals::getValue),
                 found.composeIndex,
                 found.section.bounds.takeIf { found.startsAtFirstChild }
             )
         }
+    }
+
+    /**
+     * Returns the layer that can be part of a section for [layer], or `null` when it is left out.
+     *
+     * Navigation bars are paired on their own, so they are left out. The exception is a top bar that only shows one
+     * text while the code has no top bar. The text then stands for the bar, so it can be paired with a title in the
+     * code's content, e.g. `Column { Text("Settings"); ... }`.
+     *
+     * @param layer Child of the design frame.
+     * @param hasTopBar Whether the code has a top bar of its own.
+     */
+    private fun layerToGroup(layer: LayoutNode, hasTopBar: Boolean): LayoutNode? {
+        val region = NavigationRegion.fromLabel(layer.name) ?: return layer
+        if (region != NavigationRegion.TOP || hasTopBar) return null
+        return drawnLeavesOf(layer).singleOrNull() as? TextNode
+    }
+
+    /** Collects the texts, icons and pictures in [node], except those of a status bar. */
+    private fun drawnLeavesOf(node: LayoutNode): List<LayoutNode> = when {
+        isSystemUiOverlayName(node.name) -> emptyList()
+        node is ContainerNode -> node.children.flatMap(::drawnLeavesOf)
+        else -> listOf(node)
     }
 
     /**

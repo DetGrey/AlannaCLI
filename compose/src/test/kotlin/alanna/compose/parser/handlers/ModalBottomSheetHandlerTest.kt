@@ -13,6 +13,7 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.TextNode
 import org.jetbrains.kotlin.psi.KtBlockExpression
@@ -41,6 +42,20 @@ class ModalBottomSheetHandlerTest {
 
         assertTrue(sheet.isOverlay)
         assertEquals(IrValue.Known(LayoutDirection.VERTICAL), sheet.direction)
+    }
+
+    /** Unlike a menu, the sheet covers the screen until it is closed. */
+    @Test
+    fun `marks the sheet as modal`(psi: PsiTestEnvironment) {
+        assertTrue(handle(psi, "ModalBottomSheet(onDismissRequest = {}) {}").isModal)
+    }
+
+    /** The sheet's maximum width of 640dp is wider than a phone. */
+    @Test
+    fun `fills the width`(psi: PsiTestEnvironment) {
+        val sheet = handle(psi, "ModalBottomSheet(onDismissRequest = {}) {}")
+
+        assertEquals(IrValue.Known(SizingRule.FILL()), sheet.constraints.horizontal)
     }
 
     /** The default drag handle precedes the trailing lambda's content as an optional control leaf. */

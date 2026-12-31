@@ -7,10 +7,14 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingRule
 import alanna.core.ir.knownValue
+import alanna.core.ir.mergeWith
 import alanna.diff.engine.pairing.UnorderedChildAligner.Companion.MAX_UNORDERED_CHOICE_EXPANSIONS
+import alanna.diff.engine.pairing.UnorderedChildAligner.Companion.MIN_PAIRS_IN_OPENED_GROUPS
 import alanna.diff.engine.scoring.ChoiceBranchSelector
 import alanna.diff.engine.scoring.NodeSimilarityScorer
+import alanna.diff.shared.drawsNothing
 import alanna.diff.shared.filterVisualComposeNodes
 import java.util.IdentityHashMap
 
@@ -21,7 +25,7 @@ import java.util.IdentityHashMap
  * Executes four top-down steps:
  * - **Step A:** Expand [ChoiceNode]s and unwrap multi-section or better-matching Compose wrappers with
  * [UnorderedWrapperOpener], then group loose design layers into sections with [DesignSectionGrouping].
- * - **Step B:** Greedily pair concrete siblings by descending score, then pair leftover containers
+ * - **Step B:** Pair containers of the same fixed size, greedily pair concrete siblings by descending score, then pair leftover containers
  * that are built alike, then pair by place in the design, and last match [RepeatNode]s, see [UnorderedPairing].
  * - **Step C:** Fallback-unwrap leftover single-section Compose wrappers against unmatched Figma siblings.
  * - **Step D:** Collect all steps deterministically in Compose order, followed by unmatched Figma nodes.
@@ -37,7 +41,9 @@ internal class UnorderedChildAligner(
 
     /**
      * Aligns [figmaChildren] against [visualCompose] deterministically across z-order layer ordering
-     * and records whether any Compose wrapper containers were unwrapped.
+     * and records whether any Compose wrapper containers were unwrapped. When nothing pairs, design groups that draw
+     * nothing are opened, see [openFreeGroups]. The groups stay when fewer than [MIN_PAIRS_IN_OPENED_GROUPS] layers
+     * inside them find a partner.
      *
      * @param figmaChildren Ordered visible children from a Figma frame lacking Auto Layout.
      * @param visualCompose Compose children with non-visual residual `Spacer` leaves already removed.
@@ -52,6 +58,22 @@ internal class UnorderedChildAligner(
         context: SiblingContext,
         composeDirection: IrValue<LayoutDirection> = IrValue.Absent
     ): ChildAlignmentResult {
+        val whole = alignLayers(figmaChildren, visualCompose, context, composeDirection)
+        if (countPairs(whole) > 0) return whole
+        val layers = openFreeGroups(figmaChildren, visualCompose, context.matchHints) ?: return whole
+        val opened = alignLayers(layers, visualCompose, context, composeDirection)
+        return if (countPairs(opened) >= MIN_PAIRS_IN_OPENED_GROUPS) opened.copy(unwrappedComposeWrappers = true) else whole
+    }
+
+    private fun countPairs(result: ChildAlignmentResult): Int = result.steps.count { it is ChildAlignmentStep.MatchedPair }
+
+    /** Runs the four steps of this class on [figmaChildren] as they are, see [align] for the parameters. */
+    private fun alignLayers(
+        figmaChildren: List<LayoutNode>,
+        visualCompose: List<LayoutNode>,
+        context: SiblingContext,
+        composeDirection: IrValue<LayoutDirection>
+    ): ChildAlignmentResult {
         val layers = if (figmaChildren is RandomAccess) figmaChildren else figmaChildren.toList()
 
         // Step A: Replace choices, open qualifying Compose wrappers and group loose layers into sections.
@@ -61,17 +83,19 @@ internal class UnorderedChildAligner(
         sections.forEach { section -> section.members.forEach { groupedLayers[it] = Unit } }
         val figma = layers.filterNot { it in groupedLayers } + sections.map { it.section }
 
-        // Step B: Pair on evidence, then on structure, then on place in the design, and last pair loops.
+        // Step B: Pair on size, then on evidence, then on structure, then on place in the design, and last pair loops.
         val matchedFigma = BooleanArray(figma.size)
         val pairing = UnorderedPairing(figma, siblings.compose, matchedFigma, context, scorer)
         sections.forEachIndexed { offset, section ->
             pairing.presetSection(section, figmaIndex = figma.size - sections.size + offset)
         }
+        pairing.pairBySize()
         pairing.pairByEvidence()
         pairing.pairByStructure(structuralPairing)
         siblings.verticalRuns.forEach { pairing.pairByPosition(it, textsAndLeavesOnly = false, positionalPairing) }
         pairing.pairByPosition(siblings.parentRun, textsAndLeavesOnly = true, positionalPairing)
-        pairing.pairLoops(repeatLists)
+        (siblings.verticalRuns + listOf(siblings.parentRun)).forEach { pairing.pairGroupedLayers(it, structuralPairing) }
+        pairing.pairLoops(repeatLists, structuralPairing)
 
         // Step C: Fallback-unwrap still-unmatched wrappers if any inner child matches leftover Figma siblings.
         val openedWrapperSteps =
@@ -159,7 +183,8 @@ internal class UnorderedChildAligner(
 
     /**
      * Matches inner children of an unmatched [wrapper] against still-unmatched [figma] siblings up to
-     * [remainingDepth], returning replacement steps or `null` if zero inner matches are found.
+     * [remainingDepth], returning replacement steps or `null` if zero inner matches are found. A padded box needs a
+     * partner for every child, see [openPaddedBox].
      */
     private fun openRemainingWrapper(
         wrapper: ContainerNode,
@@ -168,7 +193,9 @@ internal class UnorderedChildAligner(
         context: SiblingContext,
         remainingDepth: Int
     ): List<ChildAlignmentStep>? {
-        if (remainingDepth <= 0 || matchedFigma.all { it } || !canOpenWrapper(wrapper, context.matchHints)) return null
+        if (matchedFigma.all { it }) return null
+        if (!canOpenWrapper(wrapper, context.matchHints)) return openPaddedBox(wrapper, figma, matchedFigma, context)
+        if (remainingDepth <= 0) return null
 
         val freeFigma = figma.filterIndexed { index, _ -> !matchedFigma[index] }
         val innerCompose = expandUnorderedChoices(freeFigma, filterVisualComposeNodes(wrapper.children))
@@ -180,7 +207,7 @@ internal class UnorderedChildAligner(
         if (wrapper.direction.knownValue() == LayoutDirection.VERTICAL) {
             pairing.pairByPosition(innerCompose, textsAndLeavesOnly = true, positionalPairing)
         }
-        pairing.pairLoops(repeatLists)
+        pairing.pairLoops(repeatLists, structuralPairing)
         val nested = openRemainingWrappers(
             innerCompose, pairing, figma, matchedFigma, context.copy(isBarParent = false), remainingDepth - 1
         )
@@ -189,6 +216,43 @@ internal class UnorderedChildAligner(
         if (!pairing.hasMatches && nested.isEmpty()) return null
         pairing.pairByStructure(structuralPairing)
         return pairing.toSteps(nested)
+    }
+
+    /**
+     * Opens a box whose padding is the only thing that keeps it from being opened, when every child the code always
+     * shows finds a layer. The design places these layers directly in the screen, e.g.
+     * `Box(Modifier.padding(horizontal = 16.dp)) { Days(); Times() }` against two loose frames. The padding is
+     * moved to the children that fill the width and draw nothing, so it is still compared.
+     *
+     * @param wrapper Unmatched Compose container.
+     * @param figma Design siblings.
+     * @param matchedFigma Which design siblings have a partner. Only updated when the box is opened.
+     * @param context Hints and parent information.
+     * @return Steps for the children, or `null` when the box stays whole.
+     */
+    private fun openPaddedBox(
+        wrapper: ContainerNode,
+        figma: List<LayoutNode>,
+        matchedFigma: BooleanArray,
+        context: SiblingContext
+    ): List<ChildAlignmentStep>? {
+        if (wrapper.direction.knownValue() != LayoutDirection.STACK || wrapper.padding !is IrValue.Known) return null
+        if (!canOpenWrapper(wrapper.copy(padding = IrValue.Absent), context.matchHints)) return null
+
+        val matched = matchedFigma.copyOf()
+        val freeFigma = figma.filterIndexed { index, _ -> !matched[index] }
+        val children = expandUnorderedChoices(freeFigma, filterVisualComposeNodes(wrapper.children)).map { child ->
+            val fillsWidth = child is ContainerNode && child.style.drawsNothing &&
+                child.constraints.horizontal.knownValue() is SizingRule.FILL
+            if (fillsWidth) child.copy(padding = child.padding.mergeWith(wrapper.padding)) else child
+        }
+        val pairing = UnorderedPairing(figma, children, matched, context, scorer)
+        pairing.pairBySize()
+        pairing.pairByEvidence()
+        pairing.pairByStructure(structuralPairing)
+        if (!pairing.allRequiredPaired()) return null
+        matched.copyInto(matchedFigma)
+        return pairing.toSteps(emptyMap())
     }
 
     /**
@@ -210,5 +274,8 @@ internal class UnorderedChildAligner(
 
     private companion object {
         private const val MAX_UNORDERED_CHOICE_EXPANSIONS: Int = 32
+
+        /** Lowest number of pairs that shows that the code has the content of opened design groups as siblings. */
+        private const val MIN_PAIRS_IN_OPENED_GROUPS: Int = 2
     }
 }

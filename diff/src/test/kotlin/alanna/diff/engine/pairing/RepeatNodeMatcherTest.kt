@@ -1,7 +1,9 @@
 package alanna.diff.engine.pairing
 
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -232,7 +234,30 @@ class RepeatNodeMatcherTest {
             requiredTrailingSlots = 0,
             requiredSiblings = emptyList(),
             matchHints = LayoutMatchHints(compose = hints),
-            nextOptionalSibling = pantry
+            optionalSiblings = listOf(pantry)
+        )
+
+        assertEquals(expectedConsumed, result.consumedFigmaCount)
+    }
+
+    /**
+     * `categories.forEach { Category(it) }; if (a) Others(); if (b) Card { Done() }`, where the design draws a card
+     * after the categories. The texts come from data. A last section without a background is a category.
+     */
+    @ParameterizedTest(name = "background in the design: {0}, consumed {1}")
+    @CsvSource("true, 2", "false, 3")
+    fun `leaves a painted last section to a later optional sibling with a background`(isPainted: Boolean, expectedConsumed: Int) {
+        val paint = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF181818"))))
+        val section = card("Item").copy(
+            style = StyleProperties(),
+            children = listOf(TextNode("category.title", IrValue.Known(14f), textSourceKind = TextSourceKind.EXPRESSION))
+        )
+        val design = card("Fruits").copy(style = StyleProperties())
+
+        val result = matcher.match(
+            repeat = RepeatNode(nodes = listOf(section), count = IrValue.Unknown()),
+            remainingFigma = listOf(design, design, if (isPainted) design.copy(style = paint) else design),
+            followingCompose = listOf(section.copy(isOptional = true), section.copy(isOptional = true, style = paint))
         )
 
         assertEquals(expectedConsumed, result.consumedFigmaCount)

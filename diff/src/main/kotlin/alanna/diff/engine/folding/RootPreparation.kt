@@ -109,9 +109,16 @@ private fun extractUnwrappablePrimaryContainer(
 
     if (primary == null || optionalSiblings.isEmpty()) return null
     if (primary.role != ContainerRole.SCAFFOLD && primary.children.size < 2) return null
-    if (hasOptionalSiblingSemanticMatch(figma, primary, optionalSiblings)) return null
+    if (drawsOpenModal(figma, optionalSiblings) || hasOptionalSiblingSemanticMatch(figma, primary, optionalSiblings)) return null
     return primary
 }
+
+/**
+ * Returns `true` when the design draws the only dialog or sheet among [optionalSiblings] open under a scrim. The dialog
+ * is then compared as a child of the root, so the root must stay.
+ */
+private fun drawsOpenModal(figma: ContainerNode, optionalSiblings: List<LayoutNode>): Boolean =
+    figma.children.count { surfaceUnderScrim(it) != null } == 1 && optionalSiblings.count(::isModal) == 1
 
 /**
  * Returns true when any direct child of [figma] shares stronger semantic signals (known texts

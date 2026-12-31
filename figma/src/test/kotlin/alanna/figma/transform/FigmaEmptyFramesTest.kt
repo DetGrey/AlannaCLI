@@ -48,6 +48,14 @@ class FigmaEmptyFramesTest {
         assertEquals(Spacing.Variable(listOf(null)), gapOf(listOf(TEXT, filling, TEXT)))
     }
 
+    /** A layer with opacity 0 is not drawn, but Auto Layout keeps its place. */
+    @Test
+    fun `adds a transparent layer to the gap around it`() {
+        val transparent = empty().copy(opacity = 0f, children = listOf(TEXT))
+
+        assertEquals(Spacing.Uniform(16f), gapOf(listOf(TEXT, transparent, TEXT)))
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("framesThatAddNoGap")
     fun `keeps the gap when no empty frame lies between two layers`(case: String, children: List<FigmaNode>) {

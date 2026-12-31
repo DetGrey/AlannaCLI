@@ -60,6 +60,34 @@ class InsetPlacementTest {
         assertSame(design, moveGroupInsetToChildren(design, compose, HINTS), case)
     }
 
+    /** The sides go to every section, and the distance between two sections becomes the top padding of the last. */
+    @Test
+    fun `moves the padding of a frame around sections to each section`() {
+        val opened = moveSectionGroupInsetToItems(column(PICTURE, SECTION_GROUP), CODE_WITH_SECTIONS, HINTS)
+
+        val expected = column(PICTURE, section(topDp = 4f), section(topDp = INNER_GAP_DP))
+            .copy(spacing = IrValue.Known(Spacing.Variable(listOf(OUTER_GAP_DP, 0f))))
+        assertEquals(expected, opened)
+    }
+
+    /** `Column(Modifier.padding(bottom = 24.dp))` in the loop has the distance below each section. */
+    @Test
+    fun `puts the distance between sections where the code has it`() {
+        val item = PLAIN_LAYER.copy(padding = IrValue.Known(PaddingValues(startDp = 4f, bottomDp = 24f)))
+
+        val opened = moveSectionGroupInsetToItems(column(PICTURE, SECTION_GROUP), listOfSections(item), HINTS)
+
+        assertEquals(listOf(section(topDp = 4f, bottomDp = INNER_GAP_DP), section()), opened.children.drop(1))
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("keptSectionGroups")
+    fun `keeps a frame that is no group of sections in a loop`(case: String, group: ContainerNode, compose: ContainerNode) {
+        val design = column(PICTURE, group)
+
+        assertSame(design, moveSectionGroupInsetToItems(design, compose, HINTS), case)
+    }
+
     /** The side padding goes to both layers, the top to the first and the bottom to the last. */
     @Test
     fun `moves the padding of a column to the layers of a box`() {
@@ -111,6 +139,15 @@ class InsetPlacementTest {
 
         private val PLAIN_LAYER = column(TITLE, COUNT)
         private val PAINTED_LAYER = PLAIN_LAYER.copy(style = PAINT)
+
+        // Design: a frame with 4dp at the start and the top around two sections.
+        private val SECTION_GROUP = column(PLAIN_LAYER, PLAIN_LAYER).copy(
+            padding = IrValue.Known(PaddingValues(startDp = 4f, topDp = 4f)),
+            spacing = IrValue.Known(Spacing.Uniform(INNER_GAP_DP)),
+            id = "group"
+        )
+        private val PADDED_SECTION = PLAIN_LAYER.copy(padding = IrValue.Known(PaddingValues(startDp = 4f, topDp = 24f)))
+        private val CODE_WITH_SECTIONS = listOfSections(PADDED_SECTION)
         private val LAYERED_DESIGN = column(PLAIN_LAYER, PLAIN_LAYER).copy(padding = INSET)
 
         private fun column(vararg children: LayoutNode) = ContainerNode(
@@ -118,6 +155,14 @@ class InsetPlacementTest {
             spacing = IrValue.Known(Spacing.Uniform(OUTER_GAP_DP)),
             children = children.toList()
         )
+
+        /** `LazyColumn { item { Image() }; items(sections) { item } }`, where the list has no spacing of its own. */
+        private fun listOfSections(item: LayoutNode) =
+            column(PICTURE, RepeatNode(nodes = listOf(item))).copy(spacing = IrValue.Absent)
+
+        /** A section of the opened frame, which keeps 4dp at the start. */
+        private fun section(topDp: Float = 0f, bottomDp: Float = 0f) = box(PLAIN_LAYER)
+            .copy(padding = IrValue.Known(PaddingValues(startDp = 4f, topDp = topDp, bottomDp = bottomDp)), id = "group")
 
         private fun box(vararg children: LayoutNode) =
             ContainerNode(IrValue.Known(LayoutDirection.STACK), children = children.toList())
@@ -146,6 +191,17 @@ class InsetPlacementTest {
             arguments("an unknown frame", TEXT_GROUP.copy(id = "other"), CODE_WITH_PADDED_TEXTS),
             arguments("padding above the texts", TEXT_GROUP.copy(padding = INSET), CODE_WITH_PADDED_TEXTS),
             arguments("a loop", TEXT_GROUP, column(PICTURE, RepeatNode(nodes = listOf(padded(TITLE))), padded(COUNT)))
+        )
+
+        @JvmStatic
+        fun keptSectionGroups(): List<Arguments> = listOf(
+            arguments("spacing in the code", SECTION_GROUP, CODE_WITH_SECTIONS.copy(spacing = IrValue.Known(Spacing.Uniform(OUTER_GAP_DP)))),
+            arguments("sections without padding", SECTION_GROUP, listOfSections(PLAIN_LAYER)),
+            arguments("no loop", SECTION_GROUP, column(PICTURE, PADDED_SECTION).copy(spacing = IrValue.Absent)),
+            arguments("a frame without side padding", SECTION_GROUP.copy(padding = IrValue.Known(PaddingValues(topDp = 4f))), CODE_WITH_SECTIONS),
+            arguments("a frame that may draw something", SECTION_GROUP.copy(id = "other"), CODE_WITH_SECTIONS),
+            // The frame holds a title and a text, just like the item of the loop.
+            arguments("one section", TEXT_GROUP, CODE_WITH_SECTIONS)
         )
 
         @JvmStatic

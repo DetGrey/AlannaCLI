@@ -52,6 +52,7 @@ internal class SequentialChildAligner(
     private val scorer: NodeSimilarityScorer
 ) {
     private val soleContentChooser = SoleContentBranchChooser(::align)
+    private val hiddenContent = HiddenContentPairing(choiceSelector, soleContentChooser)
 
     /**
      * Aligns [figmaChildren] and [visualCompose] sequentially for pure flow containers, or splits
@@ -102,25 +103,33 @@ internal class SequentialChildAligner(
     /**
      * Pairs Figma `isOverlay` (`ABSOLUTE`) children against the highest-scoring matching Compose
      * siblings regardless of z-order, then aligns all non-overlay flow children strictly sequentially.
+     * Content behind a condition that looks empty is one of these flow children, see [HiddenContentPairing].
+     * An open dialog or sheet is paired before the other overlays, see [pairOpenModal].
      */
     private fun alignHybridWithOverlays(
         figma: List<LayoutNode>,
         visualCompose: List<LayoutNode>,
         context: SiblingContext
     ): List<ChildAlignmentStep> {
-        val compose = choiceSelector.expandInUnorderedOrOverlayContainer(visualCompose, figma, MAX_OVERLAY_CHOICE_EXPANSIONS)
-        val overlays = OverlayPairing(context, scorer).pair(figma, compose)
-        val freeCompose = compose.filterIndexed { index, _ -> index !in overlays.pairsByComposeIndex }
-        val freeOverlays = figma.filterIndexed { index, node -> node.isOverlay && index !in overlays.matchedFigma }
+        val compose = choiceSelector.expandInUnorderedOrOverlayContainer(visualCompose, figma, ChoiceBranchSelector.MAX_OVERLAY_CHOICE_EXPANSIONS)
+        val modal = pairOpenModal(figma, compose)
+        val restFigma = figma.filterNot { it === modal?.scrim }
+        val restCompose = compose.filterNot { it === modal?.compose }
+        val overlays = OverlayPairing(context, scorer).pair(restFigma, restCompose)
+        val freeCompose = restCompose.filterIndexed { index, _ -> index !in overlays.pairsByComposeIndex }
+        val freeOverlays = restFigma.filterIndexed { index, node -> node.isOverlay && index !in overlays.matchedFigma }
 
-        val flowCompose = freeCompose.filterNot { it.isOverlay }
+        val content = hiddenContent.find(figma, freeCompose, visualCompose, context)
+        val flowCompose = listOfNotNull(content?.compose) + freeCompose.filterNot { it.isOverlay }
         // When a screen root holds overlays alongside one single neutral flow wrapper (e.g. a
         // `Content` frame wrapping top bar + body) while Compose already emits flat flow children,
         // unwrap that single wrapper so the first Compose child does not pair with the whole wrapper.
-        val flowFigma = unwrapSingleNeutralFlowContainer(figma.filterNot { it.isOverlay }, flowCompose, context.matchHints)
+        val flowFigma = content?.let { listOf(it.figma) }
+            ?: unwrapSingleNeutralFlowContainer(figma.filterNot { it.isOverlay }, flowCompose, context.matchHints)
 
         return buildList {
             addAll(overlays.pairsByComposeIndex.values)
+            modal?.let { context.foldPair(it.surface, it.compose) }?.let { add(ChildAlignmentStep.MatchedPair(it.figma, it.compose)) }
             addAll(alignSequentialOnly(flowFigma, flowCompose, context))
             overlays.leftoverSiblings.mapTo(this) { ChildAlignmentStep.UnmatchedFigma(it) }
             freeCompose.filter { it.isOverlay }.mapTo(this, ::unmatchedComposeStep)
@@ -159,7 +168,7 @@ internal class SequentialChildAligner(
                         requiredTrailingSlots = compose.reservedFigmaSlots,
                         requiredSiblings = compose.requiredNodes(),
                         matchHints = context.matchHints,
-                        nextOptionalSibling = compose.firstOrNull()?.takeIf { it.isOptional }
+                        optionalSiblings = compose.leadingOptionalNodes()
                     )
                     steps.add(ChildAlignmentStep.MatchedRepeat(loop, match.matchedGroups))
                     figmaIndex += match.consumedFigmaCount
@@ -311,7 +320,7 @@ internal class SequentialChildAligner(
         if (isBetterNeighbor(matchAfterSkippingCompose, currentMatch, matchAfterSkippingFigma) ||
             yieldsSlotToRequiredSibling ||
             (!currentMatch.hasSemanticMatch && matchAfterSkippingCompose >= currentMatch &&
-                yieldsLayerToNextContainer(figmaNode, composeNode, nextCompose, context)) ||
+                yieldsLayerToFollower(figmaNode, composeNode, compose, context)) ||
             (effectiveCompose.isOptional && !currentMatch.isCompatibleWithoutConflict &&
                 !isOnlyIconOnBothSides(figma, effectiveFigma, effectiveCompose, nextCompose) &&
                 !(figmaIndex == figma.lastIndex && nextCompose == null && isPaintedLabelPair(effectiveFigma, effectiveCompose)) &&
@@ -350,27 +359,29 @@ internal class SequentialChildAligner(
     }
 
     /**
-     * Returns `true` when a container that may be hidden should leave the design layer to the container after it. For
+     * Returns `true` when a container that may be hidden should leave the design layer to a container after it. For
      * example, `if (photo != null) Row { Photo() }; Row { Title(); CloseButton() }` against a design header with a
      * title and a button pairs the header with the second row, which is always shown and scores higher.
      *
+     * When the next sibling may be hidden too, all optional siblings up to the first one that is always shown are
+     * compared, because the design can draw any of them.
+     *
      * @param figma Design child at the current position.
      * @param current Compose child at the current position.
-     * @param next Compose sibling after [current].
+     * @param following Compose siblings after [current].
      * @param context Hints and parent information.
      */
-    private fun yieldsLayerToNextContainer(
+    private fun yieldsLayerToFollower(
         figma: LayoutNode,
         current: LayoutNode,
-        next: LayoutNode?,
+        following: ComposeSiblings,
         context: SiblingContext
     ): Boolean {
-        if (figma !is ContainerNode || current !is ContainerNode || next !is ContainerNode) return false
-        if (!current.isOptional || next.isOptional) return false
-        val currentPair = context.foldPair(figma, current)
-        val nextPair = context.foldPair(figma, next)
-        return scorer.scoreNodePair(nextPair.figma, nextPair.compose) >
-            scorer.scoreNodePair(currentPair.figma, currentPair.compose)
+        if (figma !is ContainerNode || current !is ContainerNode || !current.isOptional) return false
+        val candidates = following.leadingOptionalNodes().ifEmpty { listOfNotNull(following.firstOrNull()) }
+        return candidates.any {
+            it is ContainerNode && fitsLayerBetter(figma, it, current, scorer, context.matchHints.compose, context::foldPair)
+        }
     }
 
     /**
@@ -776,6 +787,9 @@ internal class SequentialChildAligner(
         fun fillExactly(layerCount: Int): Boolean =
             pending.size == layerCount && required.size == layerCount && required.all { it.slots == 1L }
 
+        /** Returns the next siblings up to the first one that is always shown. */
+        fun leadingOptionalNodes(): List<LayoutNode> = pending.takeWhile { it.isOptional }
+
         /** Returns up to [count] leading unconsumed siblings for choice branch lookahead. */
         fun leadingNodes(count: Int): List<LayoutNode> = pending.take(count)
 
@@ -813,7 +827,6 @@ internal class SequentialChildAligner(
 
     private companion object {
         private const val MAX_DIRECTION_MATCH_CHILDREN: Int = 4
-        private const val MAX_OVERLAY_CHOICE_EXPANSIONS: Int = 32
 
         /** Roles of containers that carry no layer name of their own, such as a row, card or icon button. */
         private val GENERIC_AND_SURFACE_ROLES: Set<ContainerRole> =

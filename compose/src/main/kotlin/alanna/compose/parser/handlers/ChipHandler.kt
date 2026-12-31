@@ -60,7 +60,8 @@ class ChipHandler : ComposableCallHandler {
         val hasTrailingIcon = hasNonNullSlot(call, "trailingIcon")
         val contentPadding = HandlerExtractionUtils.extractContentPadding(call, context)
         val chipPadding = if (contentPadding == IrValue.Absent) {
-            IrValue.Known(defaultPaddingForChip(calleeName, hasAvatar, hasLeadingIcon, hasTrailingIcon, context.material3))
+            val default = defaultPaddingForChip(calleeName, hasAvatar, hasLeadingIcon, hasTrailingIcon, context.material3)
+            IrValue.Known(withoutConditionalEdges(default, call, if (hasAvatar) "avatar" else "leadingIcon", context))
         } else {
             contentPadding
         }
@@ -76,7 +77,8 @@ class ChipHandler : ComposableCallHandler {
                 padding = chipPadding,
                 children = slots.flatten(),
                 constraints = SizingConstraints(
-                    minHeight = IrValue.Known(DimensionValue.Literal(context.material3.chip.minHeightDp))
+                    minHeight = IrValue.Known(DimensionValue.Literal(context.material3.chip.minHeightDp)),
+                    minimumInteractiveSizeDp = IrValue.Known(context.material3.minInteractiveSizeDp)
                 ),
                 sourceLocation = location,
                 style = style,
@@ -118,6 +120,29 @@ class ChipHandler : ComposableCallHandler {
         return PaddingValues(startDp = startDp, endDp = endDp)
             .withContribution(PaddingEdge.TOP, verticalInset)
             .withContribution(PaddingEdge.BOTTOM, verticalInset)
+    }
+
+    /**
+     * Makes the padding unknown on a side where a condition decides whether an icon is shown, because Material 3 uses
+     * less padding beside an icon. For example, `leadingIcon = if (selected) { { Icon(...) } } else null` gives 8dp
+     * at the start when the icon is shown and 16dp when it is not.
+     *
+     * @param padding Default padding when every slot in [call] is filled.
+     * @param leadingSlot Name of the slot at the start of the chip.
+     */
+    private fun withoutConditionalEdges(
+        padding: PaddingValues,
+        call: KtCallExpression,
+        leadingSlot: String,
+        context: TransformContext
+    ): PaddingValues {
+        var result = padding
+        for ((edge, slot) in listOf(PaddingEdge.START to leadingSlot, PaddingEdge.END to "trailingIcon")) {
+            if (HandlerExtractionUtils.isConditionalSlot(PsiExpressionUtils.findArgumentExpression(call, slot), context)) {
+                result = result.withContribution(edge, IrValue.Unknown("The padding depends on whether the icon is shown"))
+            }
+        }
+        return result
     }
 
     private fun hasNonNullSlot(call: KtCallExpression, paramName: String): Boolean {

@@ -566,6 +566,9 @@ class ChoiceBranchSelector(
 
     companion object {
         internal const val LOOKAHEAD_SIBLING_WINDOW: Int = 3
+
+        /** Highest number of conditions replaced among siblings that are not paired in order. */
+        internal const val MAX_OVERLAY_CHOICE_EXPANSIONS: Int = 32
         private const val MAX_COMPARISON_WINDOW: Int = 8
         private const val MAX_CONTENT_SCAN_DEPTH: Int = 8
         private const val EMPTY_SINGLE_NODE_BRANCH_SCORE: Int = -1

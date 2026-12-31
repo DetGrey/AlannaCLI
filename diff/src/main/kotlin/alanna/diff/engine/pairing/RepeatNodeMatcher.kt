@@ -18,7 +18,6 @@ import alanna.core.ir.knownValue
 import alanna.diff.engine.folding.findFigmaMarginWrapper
 import alanna.diff.engine.folding.prepareCandidatePair
 import alanna.diff.engine.scoring.NodeSimilarityScorer
-import alanna.diff.engine.scoring.countTextEvidence
 import alanna.diff.engine.scoring.isStructurallyCompatible
 import alanna.diff.shared.ChildCountRange
 import alanna.diff.shared.filterVisualComposeNodes
@@ -68,7 +67,7 @@ class RepeatNodeMatcher(
         remainingFigma = if (remainingFigma is RandomAccess) remainingFigma else remainingFigma.toList(),
         requiredTrailingSlots = ChildCountRange.of(followingCompose).min,
         requiredSiblings = followingCompose.filterNot { it.isOptional },
-        nextOptionalSibling = followingCompose.firstOrNull()?.takeIf { it.isOptional }
+        optionalSiblings = followingCompose.takeWhile { it.isOptional }
     )
 
     /**
@@ -78,7 +77,7 @@ class RepeatNodeMatcher(
      * @param remainingFigma Unconsumed Figma siblings in a random-access list.
      * @param requiredTrailingSlots Minimum Figma slots reserved for subsequent Compose siblings.
      * @param requiredSiblings Compose siblings after the repeat that are always shown, in order.
-     * @param nextOptionalSibling Adjacent optional sibling that can own a wrapped section.
+     * @param optionalSiblings Optional siblings between the repeat and the first sibling that is always shown.
      * @return Matched iteration groups and the number of Figma nodes they consume.
      */
     internal fun match(
@@ -87,11 +86,11 @@ class RepeatNodeMatcher(
         requiredTrailingSlots: Long,
         requiredSiblings: List<LayoutNode>,
         matchHints: LayoutMatchHints = LayoutMatchHints(),
-        nextOptionalSibling: LayoutNode? = null
+        optionalSiblings: List<LayoutNode> = emptyList()
     ): RepeatMatchResult {
         val template = repeat.nodes
         if (template.isEmpty()) return RepeatMatchResult(matchedGroups = emptyList(), consumedFigmaCount = 0)
-        val followers = LoopFollowers(requiredTrailingSlots, requiredSiblings, nextOptionalSibling)
+        val followers = LoopFollowers(requiredTrailingSlots, requiredSiblings, optionalSiblings)
         val shortTemplate = withoutOmittableEnd(template)
         val maxIterations = resolveMaxIterations(repeat.count)
         val isCrowdedOut = remainingFigma.size < shortTemplate.size + followers.requiredSlots
@@ -148,12 +147,12 @@ class RepeatNodeMatcher(
      *
      * @property requiredSlots Fewest design layers these siblings need.
      * @property required Siblings that are always shown, in order.
-     * @property nextOptional Sibling right after the loop when it is optional.
+     * @property optional Siblings right after the loop that may be hidden, up to the first one that is always shown.
      */
     private class LoopFollowers(
         val requiredSlots: Long,
         val required: List<LayoutNode>,
-        val nextOptional: LayoutNode?
+        val optional: List<LayoutNode>
     ) {
         /** First sibling that is always shown, if any. */
         val nextRequired: LayoutNode? = required.firstOrNull()
@@ -217,15 +216,19 @@ class RepeatNodeMatcher(
         hints: LayoutMatchHints
     ): Boolean {
         val layer = available.first()
-        if (isMarginWrappedOptionalSection(layer, item.first(), followers.nextOptional, hints)) return true
+        if (isMarginWrappedOptionalSection(layer, item.first(), followers.optional.firstOrNull(), hints)) return true
         if (followers.nextRequired != null) {
             return matchesFollowingSiblingBetter(layer, item.first(), followers.nextRequired, hints)
         }
-        // An optional section right after the loop, e.g. `if (staples.isNotEmpty()) item { Staples() }`,
-        // reserves no design slot. It can still own the last design node the loop could take.
-        return followers.nextOptional != null &&
-            !startsWithItem(available.drop(item.size), shortTemplate, hints) &&
-            fitsOptionalSiblingBetter(layer, item.first(), followers.nextOptional, hints)
+        // An optional section after the loop, e.g. `if (staples.isNotEmpty()) item { Staples() }`, reserves no
+        // design slot. It can still own the last design node the loop could take. With several optional sections
+        // the design may draw a later one and leave out the first.
+        val isLastItem = !startsWithItem(available.drop(item.size), shortTemplate, hints)
+        return isLastItem && followers.optional.any { sibling ->
+            fitsLayerBetter(layer, sibling, item.first(), scorer, hints.compose) { design, node ->
+                prepareCandidatePair(design, node, hints)
+            }
+        }
     }
 
     /**
@@ -245,37 +248,6 @@ class RepeatNodeMatcher(
         val direction = wrapped.direction.knownValue() ?: return false
         val templateDirection = template.direction.knownValue() ?: return false
         return direction != templateDirection && direction == heading.direction.knownValue()
-    }
-
-    /**
-     * Returns `true` when the optional sibling after the loop fits [figmaNode] better than the loop
-     * template does: a higher score, or an equal score with more design labels explained by its
-     * texts. For example, a design `Pantry staples` section scores the same against a category
-     * template and a pantry section, but only the pantry section's `"Pantry staples not added ($count)"`
-     * explains its label.
-     *
-     * @param figmaNode Design node the loop would take next.
-     * @param templateHead First node of the loop template.
-     * @param optionalSibling Optional Compose sibling declared right after the loop.
-     * @param matchHints Hints used to fold wrappers and read template beginnings.
-     * @return `true` when [optionalSibling] should own [figmaNode].
-     */
-    private fun fitsOptionalSiblingBetter(
-        figmaNode: LayoutNode,
-        templateHead: LayoutNode,
-        optionalSibling: LayoutNode,
-        matchHints: LayoutMatchHints
-    ): Boolean {
-        val (siblingFigma, sibling) = prepareCandidatePair(figmaNode, optionalSibling, matchHints)
-        val siblingScore = scorer.scoreNodePair(siblingFigma, sibling)
-        if (siblingScore <= 0) return false
-        val (templateFigma, template) = prepareCandidatePair(figmaNode, templateHead, matchHints)
-        val templateScore = scorer.scoreNodePair(templateFigma, template)
-        if (siblingScore != templateScore) return siblingScore > templateScore
-        if (siblingFigma !is ContainerNode || sibling !is ContainerNode) return false
-        if (templateFigma !is ContainerNode || template !is ContainerNode) return false
-        return countTextEvidence(siblingFigma, sibling, matchHints.compose) >
-            countTextEvidence(templateFigma, template, matchHints.compose)
     }
 
     private fun resolveMaxIterations(count: IrValue<Int>): Int = when (count) {

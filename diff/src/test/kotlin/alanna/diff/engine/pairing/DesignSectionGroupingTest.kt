@@ -1,5 +1,6 @@
 package alanna.diff.engine.pairing
 
+import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.DesignBounds
 import alanna.core.ir.IrValue
@@ -8,6 +9,7 @@ import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.NavigationRegion
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.Spacing
@@ -209,5 +211,45 @@ class DesignSectionGroupingTest {
         val nested = assertIs<ContainerNode>(section.children.last())
         assertEquals(IrValue.Known(Spacing.Variable(listOf(0f))), section.spacing)
         assertEquals(49f, nested.padding.knownValue()?.topDp)
+    }
+
+    // Design: a top bar with a status bar and the heading, which the code writes as the first text of the column.
+    private fun topBar(vararg children: LayoutNode) =
+        ContainerNode(IrValue.Known(LayoutDirection.VERTICAL), id = "bar", name = "Top bar", children = children.toList())
+
+    private val statusBar = topBar(designText("clock", "9:41")).copy(id = "status", name = "Status bar")
+    private val headingBar = topBar(statusBar, heading)
+
+    @Test
+    fun `groups the title of a top bar that the code does not have`() {
+        val section = DesignSectionGrouping.group(listOf(headingBar, body, button), listOf(content, composeButton), hints).single()
+
+        assertEquals(listOf<LayoutNode>(heading, body), section.section.children)
+    }
+
+    /** The bar has a partner through its title, so it must not be reported as missing. */
+    @Test
+    fun `counts the top bar as used when its title is grouped`() {
+        val section = DesignSectionGrouping.group(listOf(headingBar, body, button), listOf(content, composeButton), hints).single()
+
+        assertEquals(listOf<LayoutNode>(headingBar, body), section.members)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["top bar in the code", "button in the bar", "bottom bar"])
+    fun `leaves a bar out when its title is not alone in the content`(case: String) {
+        val codeBar = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(LeafNode(LeafKind.ICON)))
+        val (bar, compose) = when (case) {
+            "top bar in the code" -> headingBar to listOf(codeBar, content, composeButton)
+            "button in the bar" -> topBar(LeafNode(LeafKind.ICON), heading) to listOf(content, composeButton)
+            else -> headingBar.copy(name = "Bottom navigation") to listOf(content, composeButton)
+        }
+        val compositionHints = ComposeMatchHintsBuilder().apply {
+            if (case == "top bar in the code") markNavigationRegion(codeBar, NavigationRegion.TOP)
+        }.build()
+
+        val sections = DesignSectionGrouping.group(listOf(bar, body, button), compose, hints.copy(compose = compositionHints))
+
+        assertEquals(emptyList(), sections)
     }
 }

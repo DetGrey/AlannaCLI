@@ -332,6 +332,40 @@ class FigmaIrTransformerTest {
         assertEquals("Shown", assertIs<TextNode>(root.children[0]).text)
     }
 
+    /** A designer may hide a layer with opacity 0 instead of turning it off. */
+    @Test
+    fun `transform leaves out layers with opacity 0`() {
+        val hidden = FigmaTextNode(id = "1:12", name = "HiddenItem", opacity = 0f, characters = "Hidden")
+
+        assertEquals(emptyList(), childrenWith(hidden))
+    }
+
+    @Test
+    fun `transform keeps layers that are partly transparent`() {
+        val faded = FigmaTextNode(id = "1:12", name = "FadedItem", opacity = 0.1f, characters = "Faded")
+
+        assertEquals(listOf("1:12"), childrenWith(faded))
+    }
+
+    /** A status bar takes space at the top of the design, also when it is transparent. */
+    @Test
+    fun `transform keeps a transparent status bar`() {
+        val clock = FigmaTextNode(id = "1:13", characters = "9:41")
+        val statusBar = FigmaFrameNode(id = "1:12", name = "Status bar", opacity = 0f, children = listOf(clock))
+
+        assertEquals(listOf("1:12"), childrenWith(statusBar))
+    }
+
+    /** The IDs of the layers under a column that holds [layer] and a visible text. The text is left out. */
+    private fun childrenWith(layer: FigmaNode): List<String?> {
+        val frame = FigmaFrameNode(
+            id = "1:10",
+            layoutMode = FigmaLayoutMode.VERTICAL,
+            children = listOf(FigmaTextNode(id = "1:11", characters = "Shown"), layer)
+        )
+        return assertIs<ContainerNode>(FigmaIrTransformer.transform(frame)).children.map { it.id } - "1:11"
+    }
+
     /**
      * Checks that `transform` prunes empty unstyled non-root frames while keeping styled empty frames.
      */

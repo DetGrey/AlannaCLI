@@ -46,11 +46,13 @@ internal data class PreparedContainerPair(
  * 1. Leave out design shadows and a painted background shape, see [withoutBackdrop].
  * 2. Arrange a filled text field as the design does, see [fitFilledTextField], and fold single-child wrappers, first
  *    in Compose and then in the design, see [foldWrappers].
- * 3. Open a design frame whose side padding the code has on each child, see [moveGroupInsetToChildren].
+ * 3. Open a design frame whose side padding the code has on each child or on each item of a loop, see
+ *    [moveGroupInsetToChildren] and [moveSectionGroupInsetToItems].
  * 4. Turn margin and grouping frames into spacing, and leave out lines a tab row draws, see [foldGrouping].
  * 5. Move the design's remaining padding to where Compose has it, see [alignDesignPadding] and
  *    [moveColumnPaddingToLayers].
- * 6. Read a Compose margin as padding when neither side draws an edge, see [readMarginAsPadding].
+ * 6. Leave out the insets of a dialog or sheet whose control draws its own, see [withoutControlInsets].
+ * 7. Read a Compose margin as padding when neither side draws an edge, see [readMarginAsPadding].
  *
  * @return The Compose container and the design container to compare, with a design label
  * that grouping left without a Compose partner.
@@ -64,10 +66,11 @@ internal fun prepareContainerPair(
     val surfaces = withoutBackdrop(figma, compose, context)
     val field = fitFilledTextField(surfaces.contentFigma, surfaces.compose)
     val folded = foldWrappers(surfaces.contentFigma, field, hints, context.parent.isBar)
-    val ungrouped = moveGroupInsetToChildren(folded.contentFigma, folded.compose, hints)
+    val withoutInset = moveGroupInsetToChildren(folded.contentFigma, folded.compose, hints)
+    val ungrouped = moveSectionGroupInsetToItems(withoutInset, folded.compose, hints)
     val grouped = foldGrouping(ungrouped, folded.compose, hints)
     val padded = alignDesignPadding(grouped.contentFigma, grouped.compose, hints)
-    val design = moveColumnPaddingToLayers(padded, grouped.compose)
+    val design = withoutControlInsets(moveColumnPaddingToLayers(padded, grouped.compose), grouped.compose)
     return grouped.copy(contentFigma = design, compose = readMarginAsPadding(design, grouped.compose))
 }
 

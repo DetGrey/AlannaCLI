@@ -14,7 +14,7 @@ import alanna.figma.model.FigmaSizedNode
  * Adds the space taken by empty frames to the gaps of an Auto Layout frame. A designer may place a frame without
  * content or paint between two layers, in the same way as `Spacer(Modifier.height(8.dp))` in the code. The frame draws
  * nothing, so it is not a child in the IR, but the distance it makes is. For example, `[picture, empty 8dp, title]`
- * with a 4dp gap has 16dp between the picture and the title.
+ * with a 4dp gap has 16dp between the picture and the title. A layer with opacity 0 is read in the same way.
  *
  * An empty frame that fills the remaining space makes a distance that depends on the screen, so that gap has no fixed
  * value. An empty frame before the first or after the last layer is left out, because it is not between two layers.
@@ -56,7 +56,7 @@ internal fun addEmptyFramesToGaps(
     }
 }
 
-/** Returns `true` when [child] is visible and placed in the flow of [parent], not on top of it. */
+/** Returns `true` when [child] is not turned off and is placed in the flow of [parent], not on top of it. */
 private fun takesSpaceIn(parent: FigmaAutoLayoutNode, child: FigmaNode): Boolean =
     child.visible &&
         !(child is FigmaSizedNode && FigmaIrTransformer.isAbsoluteOverlayInAutoLayout(child, parent.layoutMode, isRoot = false))

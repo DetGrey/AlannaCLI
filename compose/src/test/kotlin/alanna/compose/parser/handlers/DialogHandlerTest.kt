@@ -66,6 +66,7 @@ class DialogHandlerTest {
         val dialog = assertIs<ContainerNode>(root)
         assertEquals("AlertDialog", dialog.name)
         assertTrue(dialog.isOverlay)
+        assertTrue(dialog.isModal)
         assertEquals(LayoutDirection.VERTICAL, dialog.direction.knownValue())
         assertEquals(24f, dialog.padding.knownValue()?.effectiveDp(PaddingEdge.START)?.knownValue())
         assertEquals(IrValue.Known(CornerRadius.all(28f)), dialog.style.cornerRadius)
@@ -110,6 +111,7 @@ class DialogHandlerTest {
         val dialog = assertIs<ContainerNode>(root)
         assertEquals(calleeName, dialog.name)
         assertTrue(dialog.isOverlay)
+        assertTrue(dialog.isModal)
         assertEquals("Share album", assertIs<TextNode>(dialog.children.single()).text)
     }
 
@@ -147,6 +149,7 @@ class DialogHandlerTest {
             )
         )
         assertTrue(dateDialog.isOverlay)
+        assertTrue(dateDialog.isModal)
         assertEquals(IrValue.Known(CornerRadius.all(28f)), dateDialog.style.cornerRadius)
         assertEquals(2, dateDialog.children.size)
 

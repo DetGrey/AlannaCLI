@@ -43,9 +43,9 @@ internal object FigmaVectorMapper {
      */
     private fun hasImageFillInSubtree(node: FigmaNode): Boolean = when (node) {
         is FigmaAutoLayoutNode -> node.fills.hasVisibleImage() ||
-            node.children.any { it.visible && hasImageFillInSubtree(it) }
+            node.children.any { it.isShown && hasImageFillInSubtree(it) }
         is FigmaVectorNode -> node.fills.hasVisibleImage()
-        is FigmaUnknownNode -> node.children.any { it.visible && hasImageFillInSubtree(it) }
+        is FigmaUnknownNode -> node.children.any { it.isShown && hasImageFillInSubtree(it) }
         else -> false
     }
 
@@ -227,7 +227,7 @@ internal object FigmaVectorMapper {
      */
     private fun collectDrawingShapes(children: List<FigmaNode>, shapes: MutableList<FigmaNode>): Boolean {
         for (child in children) {
-            if (!child.visible) continue
+            if (!child.isShown) continue
             when (child) {
                 is FigmaVectorNode -> {
                     if (child.fills.hasVisibleImage()) return false
@@ -258,7 +258,7 @@ internal object FigmaVectorMapper {
     private fun drawingColors(node: FigmaNode): Set<List<Float?>> {
         val colors = mutableSetOf<List<Float?>>()
         fun visit(current: FigmaNode) {
-            if (!current.visible) return
+            if (!current.isShown) return
             if (current is FigmaVectorNode) {
                 (current.fills.orEmpty() + current.strokes.orEmpty())
                     .filter { it.visible && it.type == FigmaPaintType.SOLID }

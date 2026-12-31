@@ -18,6 +18,7 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -115,6 +116,7 @@ class DropdownMenuHandlerTest {
         assertEquals(LayoutDirection.VERTICAL, container.direction.knownValue())
         assertEquals(calleeName, container.name)
         assertTrue(container.isOverlay)
+        assertFalse(container.isModal)
         assertEquals(false, container.isOptional)
         assertEquals(1, container.children.size)
     }

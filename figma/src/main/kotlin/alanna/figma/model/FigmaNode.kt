@@ -1,5 +1,6 @@
 package alanna.figma.model
 
+import alanna.core.ir.transform.isSystemUiOverlayName
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonContentPolymorphicSerializer
@@ -18,6 +19,19 @@ sealed interface FigmaNode {
     val name: String
     val type: String
     val visible: Boolean
+
+    /** Opacity of the whole layer, from `0` (nothing is drawn) to `1`. Figma omits it when it is `1`. */
+    val opacity: Float
+
+    /**
+     * Whether the layer can be seen. A designer may hide a layer by setting its opacity to `0` instead of turning it
+     * off. It is then not drawn, but it still takes space in an Auto Layout frame.
+     *
+     * A status bar with opacity `0` still counts as shown, because it marks where the system draws its own bar.
+     * It is left out later, see `pruneSystemUiNodes`.
+     */
+    val isShown: Boolean
+        get() = visible && (opacity > 0f || isSystemUiOverlayName(name))
 }
 
 /**
@@ -87,6 +101,7 @@ data class FigmaFrameNode(
     override val name: String = "",
     override val type: String = "FRAME",
     override val visible: Boolean = true,
+    override val opacity: Float = 1f,
     override val children: List<FigmaNode> = emptyList(),
 
     // AutoLayout parameters
@@ -131,6 +146,7 @@ data class FigmaTextNode(
     override val name: String = "",
     override val type: String = "TEXT",
     override val visible: Boolean = true,
+    override val opacity: Float = 1f,
     val characters: String = "",
     val style: FigmaTextStyle? = null,
     val characterStyleOverrides: List<Int> = emptyList(),
@@ -145,9 +161,7 @@ data class FigmaTextNode(
     // Geometry & Visual styling
     override val absoluteBoundingBox: FigmaBoundingBox? = null,
     override val rotation: Float? = null,
-    val fills: List<FigmaPaint>? = null,
-    // Layer opacity, which Figma applies on top of the fill's own opacity.
-    val opacity: Float = 1f
+    val fills: List<FigmaPaint>? = null
 ) : FigmaSizedNode
 
 /**
@@ -159,6 +173,7 @@ data class FigmaVectorNode(
     override val name: String = "",
     override val type: String = "VECTOR",
     override val visible: Boolean = true,
+    override val opacity: Float = 1f,
 
     // Layout Sizing constraints
     override val layoutSizingHorizontal: FigmaLayoutSizing? = null,
@@ -189,6 +204,7 @@ data class FigmaInstanceNode(
     override val name: String = "",
     override val type: String = "INSTANCE",
     override val visible: Boolean = true,
+    override val opacity: Float = 1f,
     val componentId: String? = null,
     override val children: List<FigmaNode> = emptyList(),
     val overrides: List<FigmaOverride> = emptyList(),
@@ -236,6 +252,7 @@ data class FigmaUnknownNode(
     override val name: String = "",
     override val type: String = "UNKNOWN",
     override val visible: Boolean = true,
+    override val opacity: Float = 1f,
     val children: List<FigmaNode> = emptyList()
 ) : FigmaNode
 

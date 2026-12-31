@@ -80,7 +80,7 @@ internal fun foldFigmaGroupingWrappers(
     val marginsAllowed = !composeChildrenHaveMainAxisPadding(composeChildren, axis)
 
     fun run(flatten: Boolean): FlatResult? =
-        GroupingFolder(axis, matchHints, marginsAllowed, flatten, loops).process(figma, allowEdgeMargins = false)
+        GroupingFolder(axis, matchHints, marginsAllowed, { flatten }, loops).process(figma, allowEdgeMargins = false)
 
     val candidate = if (flattenAllowed) run(true) else null
     // A flattened result only counts when it has no margin before the first or after the last piece.
@@ -99,7 +99,8 @@ internal fun foldFigmaGroupingWrappers(
             fitsChildSequence(candidate, composeChildren, figma, matchHints) -> candidate
         else -> null
     }
-    val result = openPaddedGroups(figma, composeChildren, axis, marginsAllowed, matchHints) ?: flattened ?: run(false)
+    val result = openPaddedGroups(figma, composeChildren, axis, marginsAllowed, matchHints) ?: flattened
+        ?: openGroupsWrittenAsSiblings(figma, composeChildren, axis, marginsAllowed, matchHints) ?: run(false)
     if (result == null || !result.changed) {
         return foldPaddedFirstGroupWithOuterExtras(figma, composeChildren, matchHints) ?: original
     }
@@ -162,11 +163,32 @@ private fun openPaddedGroups(
     val mostChildren = ChildCountRange.of(compose).max ?: return null
     if (mostChildren <= figma.children.size) return null
     val loops = compose.filterIsInstance<RepeatNode>()
-    val opened = GroupingFolder(axis, hints, marginsAllowed, flattenAllowed = true, loops, opensPaddedGroups = true)
+    val opened = GroupingFolder(axis, hints, marginsAllowed, mayFlatten = { true }, loops, opensPaddedGroups = true)
         .process(figma, allowEdgeMargins = false) ?: return null
     val hasEdgeMargin = opened.pieces.first().lead != 0f || opened.pieces.last().trail != 0f
     if (hasEdgeMargin || opened.pieces.size <= figma.children.size) return null
     return opened.takeIf { pairsMoreThanUnfolded(it, compose, figma, hints) }
+}
+
+/**
+ * Opens the groups from [findGroupsWrittenAsSiblings] and keeps the distances between and inside them.
+ *
+ * @param axis Main direction of [figma].
+ * @param marginsAllowed Whether margin frames may be turned into spacing.
+ * @return The folded children, or `null` when no group fits or a group draws something and cannot be opened.
+ */
+private fun openGroupsWrittenAsSiblings(
+    figma: ContainerNode,
+    compose: List<LayoutNode>,
+    axis: LayoutAxis,
+    marginsAllowed: Boolean,
+    hints: LayoutMatchHints
+): FlatResult? {
+    val groups = findGroupsWrittenAsSiblings(figma, compose).ifEmpty { return null }
+    val folder = GroupingFolder(axis, hints, marginsAllowed, mayFlatten = { node -> groups.any { it === node } }, loops = emptyList())
+    val opened = folder.process(figma, allowEdgeMargins = false) ?: return null
+    val hasEdgeMargin = opened.pieces.first().lead != 0f || opened.pieces.last().trail != 0f
+    return opened.takeIf { !hasEdgeMargin && it.pieces.size == compose.size }
 }
 
 /** Returns `true` when fewer nodes are left without a partner in [candidate] than in the design before folding. */
@@ -322,7 +344,7 @@ private fun composeChildrenHaveMainAxisPadding(
  * @param loop Compose loop in the container that is compared with the parent.
  * @param matchHints Hints used to fold the wrappers of both sides.
  */
-private fun isOneLoopItem(group: ContainerNode, loop: RepeatNode, matchHints: LayoutMatchHints): Boolean {
+internal fun isOneLoopItem(group: ContainerNode, loop: RepeatNode, matchHints: LayoutMatchHints): Boolean {
     val head = loop.nodes.firstOrNull() ?: return false
     val item = prepareCandidatePair(group, head, matchHints).compose as? ContainerNode ?: return false
     if (item.direction.knownValue() != group.direction.knownValue()) return false
@@ -390,7 +412,7 @@ private class GroupingFolder(
     private val axis: LayoutAxis,
     private val matchHints: LayoutMatchHints,
     private val marginsAllowed: Boolean,
-    private val flattenAllowed: Boolean,
+    private val mayFlatten: (ContainerNode) -> Boolean,
     private val loops: List<RepeatNode>,
     private val opensPaddedGroups: Boolean = false
 ) {
@@ -423,7 +445,7 @@ private class GroupingFolder(
                 trail = margin.end
                 changed = true
             }
-            val group = (node as? ContainerNode)?.takeIf { flattenAllowed && canFlatten(it) }
+            val group = (node as? ContainerNode)?.takeIf { mayFlatten(it) && canFlatten(it) }
             val sub = group?.let { process(it, allowEdgeMargins = true) }
             val added = if (sub != null) {
                 changed = true

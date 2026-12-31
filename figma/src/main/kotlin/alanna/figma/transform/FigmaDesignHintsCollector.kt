@@ -40,7 +40,7 @@ object FigmaDesignHintsCollector {
         pending.add(root)
         while (pending.isNotEmpty()) {
             val source = pending.removeLast()
-            if (source is FigmaVectorNode && source.visible && source.type == "VECTOR" && source.effects.isEmpty()) {
+            if (source is FigmaVectorNode && source.isShown && source.type == "VECTOR" && source.effects.isEmpty()) {
                 val width = DesignValues.nonNegativeOrNull(source.absoluteRenderBounds?.width)
                 val height = DesignValues.nonNegativeOrNull(source.absoluteRenderBounds?.height)
                 if (width != null && height != null) {
@@ -48,7 +48,7 @@ object FigmaDesignHintsCollector {
                 }
             }
             val node = source as? FigmaAutoLayoutNode ?: continue
-            if (!node.visible) continue
+            if (!node.isShown) continue
             val bounds = mapVerticalBounds(node)
             val isUndecorated = isUnstyledFrame(node)
             val shadowIds = collectShadowLayerIds(node)
@@ -85,7 +85,7 @@ object FigmaDesignHintsCollector {
         pending.add(root)
         while (pending.isNotEmpty()) {
             val node = pending.removeLast()
-            if (!node.visible) continue
+            if (!node.isShown) continue
             val bounds = (node as? FigmaSizedNode)?.absoluteBoundingBox?.validBounds()
             if (bounds != null && node.id.isNotBlank()) put(node.id, bounds)
             if (node is FigmaAutoLayoutNode) pending.addAll(node.children.asReversed())
@@ -124,11 +124,11 @@ object FigmaDesignHintsCollector {
      */
     internal fun isCoveringSurfaceShape(child: FigmaNode, parent: FigmaAutoLayoutNode): Boolean {
         if (parent.children.size < 2 || parent.fills?.any { it.visible } == true) return false
-        if (child !is FigmaSizedNode || !child.visible) return false
+        if (child !is FigmaSizedNode || !child.isShown) return false
         if (!isCoextensiveBounds(child.absoluteBoundingBox, parent.absoluteBoundingBox)) return false
         return when (child) {
             is FigmaVectorNode -> child.type in SURFACE_BACKGROUND_SHAPE_TYPES
-            is FigmaFrameNode -> child.children.none { it.visible } &&
+            is FigmaFrameNode -> child.children.none { it.isShown } &&
                 (child.fills?.any { it.visible } == true || child.strokes?.any { it.visible } == true)
             else -> false
         }
@@ -155,7 +155,7 @@ object FigmaDesignHintsCollector {
      * Confirms that the rectangle is an overlay with drop shadows and no appreciable visible paint.
      */
     private fun isShadowRectangle(node: FigmaVectorNode): Boolean {
-        if (node.id.isBlank() || !node.visible || node.type != "RECTANGLE" ||
+        if (node.id.isBlank() || !node.isShown || node.type != "RECTANGLE" ||
             node.layoutPositioning != FigmaLayoutPositioning.ABSOLUTE
         ) return false
         if (node.strokes?.none { it.visible } != true) return false

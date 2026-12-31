@@ -14,6 +14,8 @@ import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SourceLocation
+import alanna.core.ir.SpacerContribution
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
@@ -50,6 +52,8 @@ class OptionalFoldingTest {
         isOptional = isOptional,
         children = listOf(child)
     )
+
+    private val spacerLocation = SourceLocation("Screen.kt", 12, 5)
 
     private fun errorWithMargin(isOptional: Boolean = true) = box(PaddingValues(topDp = 4f), isOptional, error)
 
@@ -102,6 +106,28 @@ class OptionalFoldingTest {
         val folded = foldComposeTextMainAxisMargins(compose, column(title, text("4 errors")))
 
         assertEquals(IrValue.Known(Spacing.Variable(listOf(null, 0f))), folded.spacing)
+    }
+
+    /** `Text(Modifier.padding(bottom = 4.dp)); Spacer(Modifier.height(8.dp)); Body()` has 12dp below the first text. */
+    @Test
+    fun `the margin of a text is added to the spacer after it`() {
+        val spacers = Spacing.WithSpacers(IrValue.Known(Spacing.Uniform(0f)), listOf(listOf(SpacerContribution(8f, spacerLocation))))
+        val padded = box(PaddingValues(bottomDp = 4f), isOptional = false, title)
+
+        val folded = foldComposeTextMainAxisMargins(column(padded, body).copy(spacing = IrValue.Known(spacers)), column(title, body))
+
+        val expected = Spacing.WithSpacers(IrValue.Known(Spacing.Uniform(0f)), listOf(listOf(SpacerContribution(12f, spacerLocation))))
+        assertEquals(IrValue.Known(expected), folded.spacing)
+    }
+
+    /** The distance between the children is not known, so the text keeps its box and the padding is compared there. */
+    @Test
+    fun `a text keeps its margin beside a spacer in an unknown gap`() {
+        val spacers = Spacing.WithSpacers(IrValue.Unknown("Variable"), listOf(listOf(SpacerContribution(8f))))
+        val padded = box(PaddingValues(bottomDp = 4f), isOptional = false, title)
+        val compose = column(padded, body).copy(spacing = IrValue.Known(spacers))
+
+        assertEquals(compose, foldComposeTextMainAxisMargins(compose, column(title, body)))
     }
 
     @Test

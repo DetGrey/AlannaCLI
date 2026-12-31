@@ -118,6 +118,35 @@ class ChipHandlerTest {
         assertEquals("Trending", label.text)
     }
 
+    /** `leadingIcon = if (selected) { { Icon(...) } } else null` shows the icon only when the chip is selected. */
+    @ParameterizedTest(name = "if ({0}) -> optional={1}")
+    @CsvSource("isSelected, true", "true, false")
+    fun `makes an icon optional when an unknown condition shows it`(condition: String, isOptional: Boolean, psi: PsiTestEnvironment) {
+        val chip = handleChip(psi, chipWithConditionalSlot("leadingIcon", condition))
+
+        assertEquals(isOptional, chip.children.first().isOptional)
+    }
+
+    /** Material 3 uses less padding beside an icon, so the padding follows the condition. */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource("leadingIcon, START", "trailingIcon, END")
+    fun `leaves the padding beside a conditional icon unknown`(slot: String, edge: PaddingEdge, psi: PsiTestEnvironment) {
+        val padding = handleChip(psi, chipWithConditionalSlot(slot, "isSelected")).padding.knownValue()
+
+        assertIs<IrValue.Unknown>(padding?.effectiveDp(edge))
+    }
+
+    /** The chip is drawn 32dp high but takes up 48dp in its parent. */
+    @Test
+    fun `reads the touch target`(psi: PsiTestEnvironment) {
+        val chip = handleChip(psi, "FilterChip(selected = true, onClick = {}, label = { Text(\"Fruit\") })")
+
+        assertEquals(IrValue.Known(48f), chip.constraints.minimumInteractiveSizeDp)
+    }
+
+    private fun chipWithConditionalSlot(slot: String, condition: String): String =
+        "InputChip(selected = true, onClick = {}, label = { Text(\"Fruit\") }, $slot = if ($condition) { { Icon(\"check\") } } else null)"
+
     /**
      * Checks that the handler extracts leading and trailing icons sequentially around label.
      */

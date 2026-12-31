@@ -1,12 +1,16 @@
 package alanna.diff.engine.folding
 
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutDirection.HORIZONTAL
 import alanna.core.ir.LayoutDirection.VERTICAL
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.StyleProperties
 import alanna.diff.testutils.text
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
@@ -29,11 +33,32 @@ class RootPreparationTest {
         assertSame(compose, wrapRootOfSoleContent(design, compose), case)
     }
 
+    /** `Box { Scaffold { ... }; if (isOpen) Dialog { ... } }` where the design draws the dialog open. */
+    @Test
+    fun `keeps the root when the design draws its dialog`() {
+        val root = container(VERTICAL, CONTENT, DIALOG)
+
+        assertSame(root, unwrapSingleChildRootShell(container(VERTICAL, MENU, SCRIM), root))
+    }
+
+    /** A menu does not darken the screen, so the scrim belongs to something else. */
+    @Test
+    fun `opens the root when the code only has a menu`() {
+        val root = container(VERTICAL, CONTENT, DIALOG.copy(isModal = false))
+
+        assertSame(CONTENT, unwrapSingleChildRootShell(container(VERTICAL, MENU, SCRIM), root))
+    }
+
     private companion object {
         private val MENU = text("Menu")
         private val LIST = text("List")
         private val CODE_ROOT = container(HORIZONTAL, MENU, LIST)
         private val CONTENT = container(HORIZONTAL, MENU, LIST)
+        private val DIALOG = container(VERTICAL, text("Sure?")).copy(isOptional = true, isOverlay = true, isModal = true)
+        private val SCRIM = container(VERTICAL, container(VERTICAL, text("July"))).copy(
+            isOverlay = true,
+            style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#7A000000"))))
+        )
         private val TOOLTIP = container(VERTICAL, text("Tip")).copy(isOverlay = true)
 
         private fun container(direction: LayoutDirection, vararg children: LayoutNode) =

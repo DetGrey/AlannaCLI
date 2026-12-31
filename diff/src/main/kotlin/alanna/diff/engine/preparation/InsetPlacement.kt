@@ -10,6 +10,7 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.RepeatNode
+import alanna.core.ir.Spacing
 import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownOrZero
@@ -71,13 +72,92 @@ internal fun moveGroupInsetToChildren(design: ContainerNode, compose: ContainerN
     )
 }
 
-/** Returns `true` for a frame that draws nothing and only pads the sides across [axis] of at least two children. */
-private fun isInsetGroup(node: LayoutNode, axis: LayoutAxis, hints: LayoutMatchHints): Boolean {
+/**
+ * Opens a design frame around the sections of a list, when the code makes the sections with a loop in the list itself
+ * and gives each section its own padding. For example, the design has
+ * `[Filters, Frame(16dp sides, 24dp between) > [Section, Section]]` and the code has
+ * `LazyColumn { item { Filters() }; items(sections) { Column(Modifier.padding(16.dp, 24.dp, 16.dp, 0.dp)) { ... } } }`.
+ *
+ * The side padding of the frame goes to every section. The distance between two sections goes to the edge where the
+ * code's section has its padding, and the frame's first and last padding go to the first and the last section.
+ *
+ * Only one frame may fit. It must draw nothing, and every layer in it must have the direction of the loop's item. A
+ * frame that is one item of the loop is kept, see [isOneLoopItem].
+ *
+ * @param design Design container paired with [compose].
+ * @param compose Compose container paired with [design].
+ * @param hints Design hints that tell which frames draw nothing.
+ * @return [design] with the frame opened, or [design] unchanged.
+ */
+internal fun moveSectionGroupInsetToItems(design: ContainerNode, compose: ContainerNode, hints: LayoutMatchHints): ContainerNode {
+    val axis = LayoutAxis.of(design.direction.knownValue()) ?: return design
+    if (!axis.isPrimaryIn(compose.direction) || design.children.size < 2) return design
+    // With spacing in the code, the distance between the sections is no padding.
+    if (compose.spacing != IrValue.Absent && compose.spacing.knownValue() != Spacing.Uniform(0f)) return design
+    val index = design.children.indices.singleOrNull { isPaddedGroup(design.children[it], axis, hints) } ?: return design
+    val group = design.children[index] as? ContainerNode ?: return design
+    val item = filterVisualComposeNodes(compose.children).filterIsInstance<RepeatNode>()
+        .filter { isLoopOverSections(it, group, hints) }
+        .singleOrNull()?.nodes?.single() as? ContainerNode ?: return design
+
+    val outerGaps = design.spacing.knownOrZeroGaps(design.children.size - 1) ?: return design
+    val innerGaps = group.spacing.knownOrZeroGaps(group.children.size - 1) ?: return design
+    val sections = withSectionPadding(group, innerGaps.map { it ?: return design }, axis, item) ?: return design
+    val gaps = outerGaps.take(index) + innerGaps.map { 0f } + outerGaps.drop(index)
+    return design.copy(
+        children = design.children.take(index) + sections + design.children.drop(index + 1),
+        spacing = IrValue.Known(spacingFromGaps(gaps))
+    )
+}
+
+/** Returns `true` when [loop] draws one padded container per item, and each layer in [group] can be such an item. */
+private fun isLoopOverSections(loop: RepeatNode, group: ContainerNode, hints: LayoutMatchHints): Boolean {
+    val item = loop.nodes.singleOrNull() as? ContainerNode ?: return false
+    return isInvisibleBoxWithPadding(item) && !isOneLoopItem(group, loop, hints) &&
+        group.children.all { it is ContainerNode && it.direction == item.direction }
+}
+
+/**
+ * Gives each child of [group] the padding of the group, and the distance to the child before or after it.
+ *
+ * @param gaps Distances between the children.
+ * @param axis Direction of the group.
+ * @param item Item of the loop in the code. Its padding tells on which side of a section the distance lies.
+ * @return The padded children, or `null` when the group's padding cannot be read.
+ */
+private fun withSectionPadding(group: ContainerNode, gaps: List<Float>, axis: LayoutAxis, item: ContainerNode): List<LayoutNode>? {
+    val padding = group.padding.knownValue() ?: return null
+    val firstDp = padding.plainDp(axis.startEdge) ?: return null
+    val lastDp = padding.plainDp(axis.endEdge) ?: return null
+    val itemPadding = item.padding.knownValue()
+    val isPaddedAfter = itemPadding?.plainDp(axis.startEdge) == 0f && itemPadding.plainDp(axis.endEdge) != 0f
+    return group.children.mapIndexed { index, child ->
+        val beforeDp = if (index == 0) firstDp else gaps[index - 1].takeUnless { isPaddedAfter } ?: 0f
+        val afterDp = if (index == gaps.size) lastDp else gaps[index].takeIf { isPaddedAfter } ?: 0f
+        val inset = padding.withEdge(axis.startEdge, beforeDp).withEdge(axis.endEdge, afterDp)
+        // The box draws nothing, like the group. It keeps the group's ID, so it is not read as a painted section.
+        withInset(child, IrValue.Known(inset)).copy(id = group.id)
+    }
+}
+
+/** Reads the first [count] distances. No spacing is 0dp. */
+private fun IrValue<Spacing>.knownOrZeroGaps(count: Int): List<Float?>? =
+    if (this == IrValue.Absent) List(count) { 0f } else knownValue()?.fixedGaps(count)
+
+/** Returns `true` for a frame that draws nothing and pads at least one side across [axis] of two or more children. */
+private fun isPaddedGroup(node: LayoutNode, axis: LayoutAxis, hints: LayoutMatchHints): Boolean {
     val group = node as? ContainerNode ?: return false
     if (group.children.size < 2 || !axis.isPrimaryIn(group.direction)) return false
     if (group.isOverlayOrScrollable || !isConfirmedUndecorated(group, hints)) return false
     val padding = group.padding.knownValue() ?: return false
-    return !padding.isZero && axis.edges.all { padding.plainDp(it) == 0f }
+    return axis.opposite.edges.any { (padding.plainDp(it) ?: 0f) > 0f }
+}
+
+/** Returns `true` for a frame that draws nothing and only pads the sides across [axis] of at least two children. */
+private fun isInsetGroup(node: LayoutNode, axis: LayoutAxis, hints: LayoutMatchHints): Boolean {
+    if (!isPaddedGroup(node, axis, hints)) return false
+    val padding = (node as ContainerNode).padding.knownValue() ?: return false
+    return axis.edges.all { padding.plainDp(it) == 0f }
 }
 
 /** Returns `true` for a node such as `Text(name, Modifier.padding(start = 4.dp))`, which is read as a box around the text. */
@@ -85,7 +165,7 @@ private fun isInvisibleBoxWithPadding(node: LayoutNode): Boolean =
     node is ContainerNode && !node.style.paintsOwnEdge && !node.padding.isAbsentOrZero()
 
 /** Puts [content] in a box with [padding], the same form as a padded element in the code. */
-private fun withInset(content: LayoutNode, padding: IrValue<PaddingValues>): LayoutNode = ContainerNode(
+private fun withInset(content: LayoutNode, padding: IrValue<PaddingValues>): ContainerNode = ContainerNode(
     direction = IrValue.Known(LayoutDirection.STACK),
     padding = padding,
     children = listOf(content),

@@ -576,6 +576,29 @@ class TopologyRule : LayoutValidationRule {
     }
 
     /**
+     * Adds the invisible part of the children's touch targets to the distance between the lines of a flow row. A chip
+     * is drawn 32dp high but takes up 48dp, so two lines without spacing are drawn 16dp apart.
+     *
+     * @param gap Line spacing written in the code.
+     * @param flow Compose flow row.
+     * @return The visible distance, or [gap] unchanged when the children do not all have the same known extra height.
+     */
+    private fun withTouchTarget(gap: IrValue<Float>, flow: ContainerNode): IrValue<Float> {
+        val dp = gap.knownValue() ?: return gap
+        if (flow.direction.knownValue() != LayoutDirection.HORIZONTAL) return gap
+        val items = flow.children.flatMap { if (it is RepeatNode) it.nodes else listOf(it) }
+        val extra = items.map(::invisibleTouchHeight).distinct().singleOrNull() ?: return gap
+        return IrValue.Known(dp + extra)
+    }
+
+    /** Returns how much higher the touch target of [node] is than what it draws, or `null` when that is not known. */
+    private fun invisibleTouchHeight(node: LayoutNode): Float? {
+        val target = node.constraints.minimumInteractiveSizeDp.knownValue() ?: return null
+        val drawn = node.constraints.minHeight.knownValue()?.valueDp?.knownValue() ?: return null
+        return (target - drawn).coerceAtLeast(0f)
+    }
+
+    /**
      * Compares `flow.lineSpacing` when both sides provide a known dp distance, ignoring deltas
      * within `ValidationContext.toleranceDp` (FR-08, NFR-07).
      */
@@ -592,7 +615,7 @@ class TopologyRule : LayoutValidationRule {
 
         val mismatch = findDpMismatch(
             expected = expectedLineSpacing.gapDp(0),
-            actual = actualLineSpacing.gapDp(0),
+            actual = withTouchTarget(actualLineSpacing.gapDp(0), compose),
             context = context,
             property = "flow line spacing",
             figma = figma,

@@ -10,6 +10,8 @@ import alanna.core.ir.CornerRadius
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
 import alanna.core.ir.StyleProperties
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -27,7 +29,7 @@ class ModalBottomSheetHandler : ComposableCallHandler {
 
     /**
      * Maps `ModalBottomSheet(onDismissRequest = ...) { Column { ... } }` to a vertical overlay
-     * container holding the sheet's optional drag handle followed by its content.
+     * container holding the sheet's optional drag handle followed by its content. The sheet fills the width.
      */
     override fun handle(
         call: KtCallExpression,
@@ -50,8 +52,11 @@ class ModalBottomSheetHandler : ComposableCallHandler {
                 children = dragHandleNodes + HandlerExtractionUtils.extractChildren(call, context),
                 style = StyleProperties(background = background, cornerRadius = cornerRadius),
                 name = "ModalBottomSheet",
+                // The sheet fills the width up to its maximum width, which is wider than a phone.
+                constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())),
                 sourceLocation = location,
-                isOverlay = true
+                isOverlay = true,
+                isModal = true
             )
         )
     }

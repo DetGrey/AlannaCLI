@@ -1,13 +1,12 @@
 package alanna.diff.engine.pairing
 
-import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafNode
 import alanna.core.ir.TextNode
-import alanna.core.ir.knownValue
 import alanna.core.ir.mergeWith
 import alanna.diff.engine.folding.foldSingleChildFigmaContainer
+import alanna.diff.engine.folding.surfaceUnderScrim
 import alanna.diff.engine.folding.unwrapUnstyledFigmaLeafWrapper
 import alanna.diff.engine.scoring.NodeSimilarityScorer
 import alanna.diff.engine.scoring.SiblingMatchEvidence
@@ -149,7 +148,7 @@ internal class OverlayPairing(
         figmaNode: LayoutNode,
         composeNode: LayoutNode
     ): LayoutNode {
-        val unwrapped = if (composeNode.isOverlay) unwrapOverlayScrim(figmaNode) else figmaNode
+        val unwrapped = if (composeNode.isOverlay) surfaceUnderScrim(figmaNode) ?: figmaNode else figmaNode
         return when (composeNode) {
             is TextNode, is LeafNode -> unwrapUnstyledFigmaLeafWrapper(
                 figma = unwrapped,
@@ -178,7 +177,7 @@ internal class OverlayPairing(
         figmaOverlay: LayoutNode,
         composeNode: LayoutNode
     ): ResolvedOverlayPair {
-        val targetOverlay = if (composeNode.isOverlay) unwrapOverlayScrim(figmaOverlay) else figmaOverlay
+        val targetOverlay = if (composeNode.isOverlay) surfaceUnderScrim(figmaOverlay) ?: figmaOverlay else figmaOverlay
         val effectiveCompose = context.foldCompose(composeNode, targetOverlay)
         if (effectiveCompose is TextNode || effectiveCompose is LeafNode) {
             val unwrapped = unwrapUnstyledFigmaLeafWrapper(
@@ -239,32 +238,6 @@ internal class OverlayPairing(
     }
 
     /**
-     * Unwraps a translucent scrim overlay container (such as a semi-transparent modal backdrop
-     * wrapping a single dialog, sheet, or drawer card) to its inner [ContainerNode] child.
-     */
-    private fun unwrapOverlayScrim(node: LayoutNode): LayoutNode {
-        val container = node as? ContainerNode ?: return node
-        if (!container.isOverlay || container.children.size != 1) return node
-        val child = container.children.single() as? ContainerNode ?: return node
-        val fill = container.style.background.knownValue() as? BackgroundStyle.Solid ?: return node
-        if (!isTranslucentSolid(fill)) return node
-        if (container.style.border.knownValue() != null) return node
-        val radius = container.style.cornerRadius.knownValue()
-        if (radius != null && !radius.isZero) return node
-        return child.copy(isOverlay = true)
-    }
-
-    /** Returns `true` when [fill] has an opacity strictly between 0 and 1. */
-    private fun isTranslucentSolid(fill: BackgroundStyle.Solid): Boolean {
-        val overrideAlpha = fill.alphaOverride.knownValue()
-        if (overrideAlpha != null && overrideAlpha > 0f && overrideAlpha < 1f) return true
-        val hex = fill.color.hexValue.knownValue()?.removePrefix("#") ?: return false
-        if (hex.length != ARGB_HEX_LENGTH) return false
-        val alphaByte = hex.substring(0, 2).toIntOrNull(16) ?: return false
-        return alphaByte in 1 until OPAQUE_ALPHA_BYTE
-    }
-
-    /**
      * The chosen overlay pair and the siblings left unmatched.
      */
     private data class ResolvedOverlayPair(
@@ -272,9 +245,4 @@ internal class OverlayPairing(
         val targetCompose: LayoutNode,
         val unmatchedSiblings: List<LayoutNode>
     )
-
-    private companion object {
-        private const val ARGB_HEX_LENGTH: Int = 8
-        private const val OPAQUE_ALPHA_BYTE: Int = 0xFF
-    }
 }

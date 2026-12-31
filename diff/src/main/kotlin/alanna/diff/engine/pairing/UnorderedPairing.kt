@@ -79,6 +79,21 @@ internal class UnorderedPairing(
             ChildAlignmentStep.MatchedPair(section.section, compose[section.composeIndex], section.bounds)
     }
 
+    /** Pairs containers with a fixed size by the size of the layers, see [pairSameSize]. */
+    fun pairBySize() {
+        val freeCompose = compose.mapIndexed { index, node -> node.takeIf { stepsByComposeIndex[index] == null } }
+        val freeFigma = figma.mapIndexed { index, layer -> layer.takeIf { !matchedFigma[index] } }
+        for ((composeIndex, figmaIndex) in pairSameSize(freeCompose, freeFigma, matchHints)) {
+            val (targetFigma, effectiveCompose) = context.foldPair(figma[figmaIndex], compose[composeIndex])
+            claim(composeIndex, figmaIndex, ChildAlignmentStep.MatchedPair(targetFigma, effectiveCompose))
+        }
+    }
+
+    /** Returns `true` when at least two siblings, and all those the code always shows, have a partner. */
+    fun allRequiredPaired(): Boolean =
+        compose.indices.all { compose[it].isOptional || stepsByComposeIndex[it] != null } &&
+            stepsByComposeIndex.count { it != null } >= 2
+
     /**
      * Pairs concrete Compose siblings greedily against free design siblings in descending candidate score order.
      */
@@ -155,12 +170,50 @@ internal class UnorderedPairing(
     }
 
     /**
-     * Matches each remaining [RepeatNode] against an unmatched multi-child Figma list container if
-     * available, or otherwise against contiguous leftover flat Figma siblings.
+     * Opens the free design groups whose content the code has as siblings, and pairs the content with them, see
+     * [findGroupStart]. The distance between the layers in the group is not compared.
+     *
+     * @param run Children of one container in source order.
+     * @param structure Compares the kind of a layer and a Compose node.
      */
-    fun pairLoops(repeatLists: RepeatListPairing) {
+    fun pairGroupedLayers(run: List<LayoutNode>, structure: StructuralContainerPairing) {
+        val composeIndices = run.map { node -> compose.indexOfFirst { it === node } }.filter { it >= 0 }
+        for (figmaIndex in figma.indices) {
+            val group = figma[figmaIndex] as? ContainerNode ?: continue
+            if (matchedFigma[figmaIndex] || !isPlainColumnGroup(group, matchHints)) continue
+            val siblings = composeIndices.map { index ->
+                compose[index].takeIf { stepsByComposeIndex[index] == null && !it.isOptional }
+            }
+            val start = findGroupStart(group, siblings, structure) ?: continue
+            for ((offset, layer) in group.children.withIndex()) {
+                val composeIndex = composeIndices[start + offset]
+                val (targetFigma, effectiveCompose) = context.foldPair(layer, compose[composeIndex])
+                claim(composeIndex, figmaIndex, ChildAlignmentStep.MatchedPair(targetFigma, effectiveCompose))
+            }
+        }
+    }
+
+    /**
+     * Matches each remaining [RepeatNode] against an unmatched multi-child Figma list container if
+     * available, or otherwise against contiguous leftover flat Figma siblings. A loop inside a loop can take the
+     * layers in the frames of all free siblings, see [findNestedLoopCells].
+     *
+     * @param repeatLists Finds the frame or the loose layers that belong to a loop.
+     * @param structure Compares the kind of a layer and a Compose node.
+     */
+    fun pairLoops(repeatLists: RepeatListPairing, structure: StructuralContainerPairing) {
         for ((composeIndex, node) in compose.withIndex()) {
             if (node !is RepeatNode || stepsByComposeIndex[composeIndex] != null) continue
+
+            val freeLayers = figma.indices.filter { !matchedFigma[it] }
+            val cells = findNestedLoopCells(node, freeLayers.map { figma[it] }, structure)
+            if (cells != null) {
+                freeLayers.forEach { matchedFigma[it] = true }
+                hasMatches = true
+                val innerLoop = node.nodes.single() as RepeatNode
+                stepsByComposeIndex[composeIndex] = ChildAlignmentStep.MatchedRepeat(innerLoop, cells.map(::listOf))
+                continue
+            }
 
             val listFrameIndex = repeatLists.findListFrame(node, figma, matchedFigma, matchHints)
             if (listFrameIndex != null) {
@@ -169,14 +222,39 @@ internal class UnorderedPairing(
                 continue
             }
 
-            // Fallback: match against flat leftover Figma siblings only for groups passing structural repeat scoring.
-            val freeIndices = figma.indices.filter { !matchedFigma[it] }
-            val items = repeatLists.matchLooseItems(node, freeIndices.map { figma[it] }, matchHints)
-            freeIndices.drop(items.skippedCount).take(items.match.consumedFigmaCount).forEach { matchedFigma[it] = true }
-            if (items.match.consumedFigmaCount > 0) hasMatches = true
-            stepsByComposeIndex[composeIndex] = ChildAlignmentStep.MatchedRepeat(node, items.match.matchedGroups)
+            stepsByComposeIndex[composeIndex] = matchItems(node, repeatLists, structure)
         }
     }
+
+    /**
+     * Matches [loop] with the free layers: with all of them when nothing else is drawn, see [isOnlyContent], and
+     * otherwise with those that pass the structural repeat scoring.
+     */
+    private fun matchItems(
+        loop: RepeatNode,
+        repeatLists: RepeatListPairing,
+        structure: StructuralContainerPairing
+    ): ChildAlignmentStep.MatchedRepeat {
+        if (isOnlyContent(loop, structure)) {
+            figma.indices.forEach { matchedFigma[it] = true }
+            hasMatches = true
+            return ChildAlignmentStep.MatchedRepeat(loop, figma.map { listOf(context.foldPair(it, loop.nodes.single()).figma) })
+        }
+        val freeIndices = figma.indices.filter { !matchedFigma[it] }
+        val items = repeatLists.matchLooseItems(loop, freeIndices.map { figma[it] }, matchHints)
+        freeIndices.drop(items.skippedCount).take(items.match.consumedFigmaCount).forEach { matchedFigma[it] = true }
+        if (items.match.consumedFigmaCount > 0) hasMatches = true
+        return ChildAlignmentStep.MatchedRepeat(loop, items.match.matchedGroups)
+    }
+
+    /**
+     * Returns `true` when [loop] makes everything in the frame, so each layer is one item, e.g.
+     * `Box { days.forEach { Day(it) } }` against a frame that only holds alike day frames. It needs at least two
+     * frames, and all of them must be built like the item of the loop.
+     */
+    private fun isOnlyContent(loop: RepeatNode, structure: StructuralContainerPairing): Boolean =
+        compose.size == 1 && loop.nodes.size == 1 && figma.size >= 2 && matchedFigma.none { it } &&
+            figma.all { it is ContainerNode && structure.isSameKind(it, loop) }
 
     /**
      * Emits one step sequence per Compose sibling, splicing in the steps of an opened wrapper where present
@@ -245,7 +323,8 @@ internal class UnorderedPairing(
      * shared name the pair is too weak for unordered matching, but no other pairing is possible.
      * Two containers pair in the same way when each is the only child of its parent, e.g. the inner
      * circle of a badge and the inner `Box` of `Box { Box { Icon() } }`, and so do a design icon and an
-     * `Image`, because a custom icon is often shown as an image. Two texts pair when each is
+     * `Image`, because a custom icon is often shown as an image. That icon and image may have other siblings, as long as
+     * they are the only graphics on each side. Two texts pair when each is
      * the only text on its side, e.g. a tab label and `Text(stringResource(tab.labelRes))`, so a
      * changed font size or wording is reported on the pair instead of as a missing text.
      *
@@ -257,7 +336,7 @@ internal class UnorderedPairing(
     private fun soleKindScore(design: LayoutNode, node: LayoutNode): Int {
         if ((design is ContainerNode && node is ContainerNode) || isIconShownAsImage(design, node)) {
             val onlyChildren = figma.size == 1 && compose.size == 1
-            return if (onlyChildren) maxOf(scorer.scoreNodePair(design, node), 1) else 0
+            return if (onlyChildren || areOnlyGraphics(design)) maxOf(scorer.scoreNodePair(design, node), 1) else 0
         }
         if (compose.any { it is RepeatNode || it is ChoiceNode }) return 0
         if (design is TextNode && node is TextNode) {
@@ -267,6 +346,11 @@ internal class UnorderedPairing(
         val leaf = soleContentOf(node)
         return if (isSoleGraphicPair(design, leaf)) scorer.scoreNodePair(design, leaf) else 0
     }
+
+    /** Returns `true` when [design] and one Compose sibling are the only leaves, and no loop or branch can draw another. */
+    private fun areOnlyGraphics(design: LayoutNode): Boolean =
+        design is LeafNode && figma.count { it is LeafNode } == 1 &&
+            compose.count { soleContentOf(it) is LeafNode } == 1 && compose.none { it is RepeatNode || it is ChoiceNode }
 
     private fun isIconShownAsImage(design: LayoutNode, node: LayoutNode): Boolean =
         (design as? LeafNode)?.kind == LeafKind.ICON && (node as? LeafNode)?.kind == LeafKind.IMAGE

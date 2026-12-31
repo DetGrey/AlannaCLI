@@ -1,13 +1,16 @@
 package alanna.diff.engine.pairing
 
+import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextSourceKind
 import alanna.diff.engine.pairing.ChildAlignmentStep.MatchedPair
 import alanna.diff.testutils.text
@@ -31,6 +34,25 @@ class OptionalNeighbourPairingTest {
     @MethodSource("firstRowStays")
     fun `keeps the design row with the first row`(case: String, first: ContainerNode, second: ContainerNode) {
         assertEquals(listOf<LayoutNode>(first), partnersOf(DESIGN_HEADER, listOf(first, second)), case)
+    }
+
+    /**
+     * `if (others.isNotEmpty()) Column { ... }; if (done.isNotEmpty()) Card { ... }`, where the design only draws the
+     * card. The texts come from data, so the background tells which of the two it is.
+     */
+    @Test
+    fun `gives a painted section to the optional sibling with a background`() {
+        val optionalRow = HEADER.copy(isOptional = true)
+
+        assertEquals(listOf(painted(optionalRow)), partnersOf(painted(DESIGN_HEADER), listOf(optionalRow, painted(optionalRow))))
+    }
+
+    /** Without a background in the design, the first of two equal optional siblings keeps the layer. */
+    @Test
+    fun `keeps a plain section with the first optional sibling`() {
+        val optionalRow = HEADER.copy(isOptional = true)
+
+        assertEquals(listOf<LayoutNode>(optionalRow), partnersOf(DESIGN_HEADER, listOf(optionalRow, painted(optionalRow))))
     }
 
     /** `Row { Switch() }; if (hasEnd) { Text("To"); Field() }`, where the design has no row with a switch. */
@@ -70,6 +92,9 @@ class OptionalNeighbourPairingTest {
         private val DESIGN_HEADER = row(text("Aarhus"), ICON)
         private val HEADER = row(text("place.name").copy(textSourceKind = TextSourceKind.EXPRESSION), ICON)
         private val PHOTO_ROW = row(LeafNode(LeafKind.IMAGE)).copy(isOptional = true)
+
+        private fun painted(node: ContainerNode): ContainerNode =
+            node.copy(style = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#FF181818")))))
 
         private fun row(vararg children: LayoutNode) =
             ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = children.toList())

@@ -25,6 +25,7 @@ import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
 import alanna.core.ir.mergeWith
 import alanna.core.ir.orElse
+import alanna.diff.engine.scoring.hasKnownText
 import alanna.diff.shared.MAX_UNSTYLED_FIGMA_ICON_WRAPPER_DEPTH
 import alanna.diff.shared.MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH
 import alanna.diff.shared.filterVisualComposeNodes
@@ -486,7 +487,7 @@ private fun isFrameOfFreeLayers(frame: ContainerNode, compose: ContainerNode): B
  * - The folded frame has the direction of the Compose container and the original does not.
  * - Folding shows several children, and Compose has several children or a loop.
  * - Folding a padded state layer shows one text or leaf, also inside frames that draw nothing, and Compose also
- *   holds one, e.g. a button's label.
+ *   holds one, e.g. a button's label. Compose may also hold icons beside that label, see [holdsSameLabel].
  *
  * @param fold Result of folding [original].
  * @param original Design frame before folding.
@@ -514,7 +515,8 @@ private fun fitsComposeBetter(
     // Only expose a single leaf/text child when folding a padded state-layer (e.g. Button -> State-layer -> Text);
     // zero-padded icon wrappers are handled directly by child leaf unwrapping without altering button alignment.
     val leafChildExposed = fold.foldedPaddedInner &&
-        holdsOneLeafOrText(children, matchHints) && isSingleLeafOrText(visualCompose)
+        holdsOneLeafOrText(children, matchHints) &&
+        (isSingleLeafOrText(visualCompose) || holdsSameLabel(children, visualCompose))
     return childrenExpanded || leafChildExposed
 }
 
@@ -526,6 +528,20 @@ private fun holdsOneLeafOrText(layers: List<LayoutNode>, matchHints: LayoutMatch
     val layer = layers.singleOrNull() ?: return false
     if (soleContentOf(layer) is ContainerNode) return false
     return singleChildChain(layer).filterIsInstance<ContainerNode>().all { isInvisibleStaticContainer(it, matchHints) }
+}
+
+/**
+ * Returns `true` when the only layer is a label and the code has the same label beside its icons, e.g.
+ * `Icon(); Text("Free")` against a chip whose design state shows only `Free`. A label that is only known when the app
+ * runs also counts.
+ *
+ * @param layers The only layer of the folded design frame, see [holdsOneLeafOrText].
+ * @param nodes Compose children.
+ */
+private fun holdsSameLabel(layers: List<LayoutNode>, nodes: List<LayoutNode>): Boolean {
+    val label = soleContentOf(layers.single()) as? TextNode ?: return false
+    val text = nodes.singleOrNull { it is TextNode } as? TextNode ?: return false
+    return nodes.all { it is TextNode || it is LeafNode } && (!hasKnownText(text) || label.text.trim() == text.text.trim())
 }
 
 /** Returns `true` when [nodes] is exactly one node that is not a container. */

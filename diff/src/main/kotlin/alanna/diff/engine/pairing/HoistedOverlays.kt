@@ -79,11 +79,12 @@ internal class HoistedOverlays(private val root: LayoutNode, design: LayoutNode)
     }
 
     /**
-     * Returns `true` when a button from the content is compared as a child of this container. The code has one child
-     * less than the design then, so the child counts should not be compared.
+     * Returns `true` when a button from the content or from a nested scaffold is compared as a child of this container.
+     * The code has one child less than the design then, so the child counts should not be compared.
      */
     fun addsContentButtonTo(compose: LayoutNode, effectiveCompose: LayoutNode): Boolean =
-        movedContentButton && (compose === root || effectiveCompose === root)
+        (movedContentButton || rootOverlays.any(::isFloatingActionButtonGroup)) &&
+            (compose === root || effectiveCompose === root)
 
     /**
      * Iteratively collects nested Compose `isOverlay = true` nodes (and floating action buttons

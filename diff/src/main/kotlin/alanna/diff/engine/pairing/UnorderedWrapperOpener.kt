@@ -110,6 +110,7 @@ internal class UnorderedWrapperOpener(
         if (!canOpenWrapper(wrapper, matchHints) && !canOpenPaddedWrapperInFlatGroup(wrapper, figma)) {
             return false
         }
+        if (hasOneLayerOfSameSize(wrapper, figma, matchHints)) return false
         val wrapperName = wrapper.name?.matchKey()
         // Never unwrap a named domain component when a Figma sibling carries that same non-generic name.
         val hasDirectNonGenericLabelMatch = wrapperName != null &&

@@ -14,6 +14,7 @@ import alanna.core.ir.PaddingEdge
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
+import alanna.core.ir.SpacerContribution
 import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.fixedDpOrNull
@@ -48,7 +49,8 @@ internal fun foldComposeTextMainAxisMargins(container: ContainerNode, design: Co
     val axis = LayoutAxis.of(container.direction.knownValue()) ?: return container
     if (container.children.size < 2 || container.spacing is IrValue.Unknown) return container
     if (container.children.any { it is RepeatNode }) return container
-    val gaps = declaredGaps(container, container.children.size - 1) ?: return container
+    val spacers = container.spacing.knownValue() as? Spacing.WithSpacers
+    val gaps = if (spacers == null) declaredGaps(container, container.children.size - 1) ?: return container else emptyList()
     val drawsOptional = drawsOptionalChildren(design, container)
     val margins = MutableList(container.children.size) { ChildMargin.NONE }
     var changed = false
@@ -73,8 +75,30 @@ internal fun foldComposeTextMainAxisMargins(container: ContainerNode, design: Co
     }
     if (!changed) return container
     val gapsChanged = margins.any { it != ChildMargin.NONE }
-    val spacing = if (gapsChanged) IrValue.Known(spacingFromGaps(addMargins(gaps, margins))) else container.spacing
+    val spacing = when {
+        !gapsChanged -> container.spacing
+        spacers != null -> IrValue.Known(addMarginsToSpacers(spacers, margins) ?: return container)
+        else -> IrValue.Known(spacingFromGaps(addMargins(gaps, margins)))
+    }
     return container.copy(children = newChildren, spacing = spacing)
+}
+
+/**
+ * Adds the space around each child to the gaps made by spacers. For example, `Text(Modifier.padding(bottom = 4.dp))`
+ * followed by `Spacer(Modifier.height(8.dp))` has 12dp below the text. Each gap keeps the location of its first
+ * spacer, so a finding still points to it.
+ *
+ * @param spacing Gaps of the container.
+ * @param margins Space around each child, one more than the gaps.
+ * @return The combined gaps, or `null` when a distance is unknown.
+ */
+private fun addMarginsToSpacers(spacing: Spacing.WithSpacers, margins: List<ChildMargin>): Spacing.WithSpacers? {
+    if (spacing.gaps.size != margins.size - 1) return null
+    val declared = spacing.gaps.indices.map { spacing.gapDp(it).knownValue() ?: return null }
+    val combined = addMargins(declared, margins).mapIndexed { index, gapDp ->
+        listOf(SpacerContribution(gapDp ?: return null, spacing.gaps[index].firstOrNull()?.sourceLocation))
+    }
+    return Spacing.WithSpacers(IrValue.Known(Spacing.Uniform(0f)), combined)
 }
 
 /**

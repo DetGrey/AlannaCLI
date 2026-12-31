@@ -92,7 +92,8 @@ class DialogHandler : ComposableCallHandler {
             ),
             name = "AlertDialog",
             sourceLocation = location,
-            isOverlay = true
+            isOverlay = true,
+            isModal = true
         )
     }
 
@@ -110,7 +111,7 @@ class DialogHandler : ComposableCallHandler {
         val children = HandlerExtractionUtils.extractChildren(call, context)
         val singleContainer = children.singleOrNull() as? ContainerNode
         if (singleContainer != null) {
-            return singleContainer.copy(isOverlay = true)
+            return singleContainer.copy(isOverlay = true, isModal = true)
         }
         return ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),
@@ -119,7 +120,8 @@ class DialogHandler : ComposableCallHandler {
             children = children,
             name = calleeName,
             sourceLocation = location,
-            isOverlay = true
+            isOverlay = true,
+            isModal = true
         )
     }
 
@@ -157,7 +159,8 @@ class DialogHandler : ComposableCallHandler {
             ),
             name = calleeName,
             sourceLocation = location,
-            isOverlay = true
+            isOverlay = true,
+            isModal = true
         )
     }
 

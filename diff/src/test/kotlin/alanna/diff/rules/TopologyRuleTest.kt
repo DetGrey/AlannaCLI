@@ -457,6 +457,44 @@ class TopologyRuleTest {
     }
 
     /**
+     * Verifies that the invisible part of a chip's touch target counts as distance between the lines: a chip is drawn
+     * 32dp high and takes up 48dp.
+     */
+    @ParameterizedTest(name = "design gap {0}dp, touch target {1}dp -> expectError={2}")
+    @CsvSource("16, 48, false", "0, 48, true", "0, 32, false", "16, 32, true")
+    fun `adds the touch target to FlowLayout lineSpacing`(designGapDp: Float, touchTargetDp: Float, expectError: Boolean) {
+        val chip = composeContainer().copy(
+            constraints = SizingConstraints(
+                minHeight = IrValue.Known(DimensionValue.Literal(32f)),
+                minimumInteractiveSizeDp = IrValue.Known(touchTargetDp)
+            )
+        )
+
+        assertEquals(expectError, hasLineSpacingError(designGapDp, listOf(RepeatNode(nodes = listOf(chip)))))
+    }
+
+    /** The distance is only known when all children have the same extra height. */
+    @Test
+    fun `does not add a touch target when a child has none`() {
+        val chip = composeContainer().copy(
+            constraints = SizingConstraints(
+                minHeight = IrValue.Known(DimensionValue.Literal(32f)),
+                minimumInteractiveSizeDp = IrValue.Known(48f)
+            )
+        )
+
+        assertTrue(hasLineSpacingError(designGapDp = 16f, children = listOf(chip, composeContainer())))
+    }
+
+    /** Compares a `FlowRow` without spacing between its lines with a design that has [designGapDp]. */
+    private fun hasLineSpacingError(designGapDp: Float, children: List<LayoutNode>): Boolean {
+        fun flow(gapDp: Float) = FlowLayout(lineSpacing = IrValue.Known(Spacing.Uniform(gapDp)))
+        val figma = figmaContainer(IrValue.Known(LayoutDirection.HORIZONTAL), children = children, flow = flow(designGapDp))
+        val compose = composeContainer(IrValue.Known(LayoutDirection.HORIZONTAL), children = children, flow = flow(0f))
+        return rule.evaluate(figma, compose, defaultContext).any { it.ruleId == RuleIds.FLOW_LINE_SPACING_MISMATCH }
+    }
+
+    /**
      * Verifies that FlowLayout lineSpacing supports resolved Spacing.Token values and skips
      * unresolved Unknown tokens cleanly.
      */
