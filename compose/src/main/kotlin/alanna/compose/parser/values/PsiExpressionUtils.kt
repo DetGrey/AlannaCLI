@@ -113,9 +113,12 @@ object PsiExpressionUtils {
      */
     internal fun resolveConstantName(expression: KtExpression?, owner: String, declarations: Map<String, KtExpression>): String? {
         return when (val value = expression?.let { resolveValue(it, declarations) }) {
-            // In Alignment.Bottom, only read Bottom when it belongs to Alignment.
+            // In Alignment.Bottom or Arrangement.Absolute.Left, match the full owner or a capitalized suffix.
             is KtDotQualifiedExpression -> {
-                if (value.receiverExpression.text !in setOf(owner, owner.substringAfterLast('.'))) return null
+                val receiver = value.receiverExpression.text
+                val matchesOwner = receiver == owner ||
+                    (receiver.firstOrNull()?.isUpperCase() == true && owner.endsWith(".$receiver"))
+                if (!matchesOwner) return null
                 (value.selectorExpression as? KtNameReferenceExpression)?.getReferencedName()
             }
             is KtNameReferenceExpression -> {

@@ -84,10 +84,10 @@ class ControlFlowParserTest {
     @CsvSource(
         delimiter = '|',
         value = [
-            "listOf(\"Alice\", \"Bob\").forEach { name -> Text(text = name) } | name     | UNKNOWN | 0",
+            "listOf(\"Alice\", \"Bob\").forEach { name -> Text(text = name) } | name     | KNOWN   | 2",
             "names.map { name -> Text(text = name) }                       | name     | UNKNOWN | 0",
             "names.mapIndexed { index, name -> Text(text = name) }         | name     | UNKNOWN | 0",
-            "for (item in listOf(\"A\", \"B\")) { Text(text = item) }          | item     | UNKNOWN | 0",
+            "for (item in listOf(\"A\", \"B\")) { Text(text = item) }          | item     | KNOWN   | 2",
             "repeat(3) { Text(text = \"repeated\") }                           | repeated | KNOWN   | 3",
             "repeat(0) { Text(text = \"zero\") }                               | zero     | KNOWN   | 0"
         ]
@@ -610,5 +610,88 @@ class ControlFlowParserTest {
         assertEquals(2, choice.branches.size)
         assertTrue(choice.branches[0].isLoading)
         assertFalse(choice.branches[1].isLoading)
+    }
+
+    /**
+     * Verifies that loops over static integer ranges and static collection literals resolve their
+     * exact repetition count on the emitted [RepeatNode].
+     */
+    @ParameterizedTest(name = "{0} -> count {1}")
+    @CsvSource(
+        "for (i in 0..2) { Text(\"A\") }, 3",
+        "for (i in 0 until 3) { Text(\"A\") }, 3",
+        "for (i in 0..<4) { Text(\"A\") }, 4",
+        "(1..3).forEach { Text(\"A\") }, 3",
+        "listOf(\"a\" to 1).forEach { Text(\"A\") }, 1",
+        "arrayOf(1).forEach { Text(\"A\") }, 1",
+        "emptyList<String>().forEach { Text(\"A\") }, 0"
+    )
+    fun `extracts static repetition count from ranges and static collection literals`(
+        loopStatement: String,
+        expectedCount: Int,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "StaticLoopScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun StaticLoopScreen() {
+                Column {
+                    $loopStatement
+                }
+            }
+            """
+        )
+
+        val repeat = assertIs<RepeatNode>(assertIs<ContainerNode>(root).children.single())
+        assertEquals(IrValue.Known(expectedCount), repeat.count)
+    }
+
+    /**
+     * Verifies that `listOf("a", "b")` counts multiple elements in `forEach` and `LazyColumn.items`,
+     * while spread calls (`listOf(*items)`) and dynamic collections remain unknown.
+     */
+    @Test
+    fun `counts multi-element listOf in loops and keeps spread or dynamic collections unknown`(
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val root = psi.createAndTransform(
+            tempDir,
+            "ListLoopScreen.kt",
+            """
+            package test
+            import androidx.compose.foundation.layout.Column
+            import androidx.compose.foundation.lazy.LazyColumn
+            import androidx.compose.foundation.lazy.items
+            import androidx.compose.material3.Text
+            import androidx.compose.runtime.Composable
+
+            @Composable
+            fun ListLoopScreen(dynamic: Array<String>) {
+                val fixed = listOf("a", "b", "c")
+                Column {
+                    fixed.forEach { Text(it) }
+                    listOf(*dynamic).forEach { Text(it) }
+                    LazyColumn {
+                        items(listOf("x", "y")) { Text(it) }
+                    }
+                }
+            }
+            """
+        )
+
+        val column = assertIs<ContainerNode>(root)
+        assertEquals(IrValue.Known(3), assertIs<RepeatNode>(column.children[0]).count)
+        assertIs<IrValue.Unknown>(assertIs<RepeatNode>(column.children[1]).count)
+        val lazyList = assertIs<ContainerNode>(column.children[2])
+        assertEquals(IrValue.Known(2), assertIs<RepeatNode>(lazyList.children.single()).count)
     }
 }

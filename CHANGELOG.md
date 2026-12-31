@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Arrangement.Absolute` horizontal arrangements (`Left`, `Right`, `Center`, `SpaceBetween`, `SpaceAround`, `SpaceEvenly`, and `Arrangement.Absolute.spacedBy(...)`) are now read under LTR layout.
+- Loops over static integer ranges (`0..2`, `0 until 3`, `0..<3`) and static collection literals (`listOf(...)`, `arrayOf(...)`, `setOf(...)`, `emptyList()`) in `for`, `forEach`/`map`, and lazy `items(...)` now resolve their exact repetition count on `RepeatNode`.
 - `Modifier.minimumInteractiveComponentSize()` now resolves to Material 3's default `48dp` touch target (`Material3Defaults.minInteractiveSizeDp`) instead of `IrValue.Unknown`, matching clickable Material controls.
 - `DropdownMenu` and `ExposedDropdownMenu` now extract `shape` with Material 3's default `extraSmall` (4dp) corner radius.
 - `ModalBottomSheet` now extracts `shape` (defaulting to Material 3's top-rounded `extraLarge` shape, 28dp top / 0dp bottom) and `containerColor` (defaulting to `surfaceContainerLow`).

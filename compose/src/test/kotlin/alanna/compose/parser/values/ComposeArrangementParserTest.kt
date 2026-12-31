@@ -11,6 +11,7 @@ import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 /**
  * Unit tests for [ComposeArrangementParser], verifying spacing and primary alignment extraction.
@@ -110,5 +111,43 @@ class ComposeArrangementParserTest {
 
         assertEquals(Spacing.Uniform(24f), result.spacing.knownValue())
         assertEquals(IrValue.Known(PrimaryAlignment.END), result.alignment)
+    }
+
+    /**
+     * Checks that `Arrangement.Absolute.*` constants map to LTR horizontal alignments and remain
+     * unknown on a vertical axis.
+     */
+    @ParameterizedTest(name = "Arrangement.Absolute.{0} -> {1}")
+    @CsvSource(
+        "Left, START",
+        "Right, END",
+        "Center, CENTER",
+        "SpaceBetween, SPACE_BETWEEN",
+        "SpaceAround, SPACE_AROUND",
+        "SpaceEvenly, SPACE_EVENLY"
+    )
+    fun `extracts Arrangement Absolute horizontal alignments`(
+        constant: String,
+        expected: PrimaryAlignment,
+        psi: PsiTestEnvironment
+    ) {
+        val rowCall = psi.parseCall("Row(horizontalArrangement = Arrangement.Absolute.$constant) {}")
+        assertEquals(IrValue.Known(expected), ComposeArrangementParser.parse(rowCall, "horizontalArrangement").alignment)
+
+        val colCall = psi.parseCall("Column(verticalArrangement = Arrangement.Absolute.$constant) {}")
+        assertIs<IrValue.Unknown>(ComposeArrangementParser.parse(colCall, "verticalArrangement").alignment)
+    }
+
+    /**
+     * Checks that `Arrangement.Absolute.spacedBy(12.dp)` extracts the gap and default start alignment.
+     */
+    @Test
+    fun `extracts Arrangement Absolute spacedBy`(psi: PsiTestEnvironment) {
+        val call = psi.parseCall("Row(horizontalArrangement = Arrangement.Absolute.spacedBy(12.dp)) {}")
+
+        val result = ComposeArrangementParser.parse(call, "horizontalArrangement")
+
+        assertEquals(Spacing.Uniform(12f), result.spacing.knownValue())
+        assertEquals(IrValue.Known(PrimaryAlignment.START), result.alignment)
     }
 }

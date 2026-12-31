@@ -28,7 +28,14 @@ data class ParsedArrangement(
  * Reads arrangements such as Arrangement.Center and Arrangement.spacedBy(8.dp).
  */
 object ComposeArrangementParser {
-    private const val arrangementOwner = "androidx.compose.foundation.layout.Arrangement"
+    private const val ARRANGEMENT_OWNER = "androidx.compose.foundation.layout.Arrangement"
+    private const val ABSOLUTE_ARRANGEMENT_OWNER = "$ARRANGEMENT_OWNER.Absolute"
+    private val ARRANGEMENT_RECEIVERS = setOf(
+        "Arrangement",
+        ARRANGEMENT_OWNER,
+        "Arrangement.Absolute",
+        ABSOLUTE_ARRANGEMENT_OWNER
+    )
 
     /**
      * Parses the arrangement argument for a `Column` or `Row`.
@@ -131,15 +138,16 @@ object ComposeArrangementParser {
         val expr = KtPsiUtil.deparenthesize(expression)
         val call = PsiExpressionUtils.extractCallExpression(expr) ?: return null
         if (PsiExpressionUtils.extractIdentifierName(call) != "spacedBy") return null
-        if (expr is KtDotQualifiedExpression && expr.receiverExpression.text !in setOf("Arrangement", arrangementOwner)) {
+        if (expr is KtDotQualifiedExpression && expr.receiverExpression.text !in ARRANGEMENT_RECEIVERS) {
             return null
         }
         return call
     }
 
     /**
-     * Maps an arrangement constant such as `Arrangement.Center` or `Arrangement.Bottom` to its
-     * position on [axis]. `Top` and `Bottom` only count on a vertical axis, `Start` and `End` on a horizontal one.
+     * Maps an arrangement constant such as `Arrangement.Center`, `Arrangement.Bottom`, or
+     * `Arrangement.Absolute.Left` to its position on [axis]. `Top` and `Bottom` only count on a
+     * vertical axis; `Start`, `End`, and `Arrangement.Absolute.*` only count on a horizontal axis.
      */
     private fun parseArrangementAlignment(
         expression: KtExpression,
@@ -147,16 +155,34 @@ object ComposeArrangementParser {
         declarations: Map<String, KtExpression>
     ): IrValue<PrimaryAlignment> {
         val horizontal = axis == LayoutDirection.HORIZONTAL
-        val position = when (PsiExpressionUtils.resolveConstantName(expression, arrangementOwner, declarations)) {
+        val constant = PsiExpressionUtils.resolveConstantName(expression, ARRANGEMENT_OWNER, declarations)
+        val position = when (constant) {
             "Center" -> PrimaryAlignment.CENTER
             "SpaceBetween" -> PrimaryAlignment.SPACE_BETWEEN
             "SpaceAround" -> PrimaryAlignment.SPACE_AROUND
             "SpaceEvenly" -> PrimaryAlignment.SPACE_EVENLY
             if (horizontal) "Start" else "Top" -> PrimaryAlignment.START
             if (horizontal) "End" else "Bottom" -> PrimaryAlignment.END
-            else -> null
+            else -> if (horizontal) parseAbsoluteHorizontalAlignment(expression, declarations) else null
         }
         return position.knownOrUnknown("Arrangement position could not be read")
+    }
+
+    /**
+     * Maps `Arrangement.Absolute.*` horizontal constants under LTR layout (`Left` -> `START`,
+     * `Right` -> `END`, plus `Center`, `SpaceBetween`, `SpaceAround`, and `SpaceEvenly`).
+     */
+    private fun parseAbsoluteHorizontalAlignment(
+        expression: KtExpression,
+        declarations: Map<String, KtExpression>
+    ): PrimaryAlignment? = when (PsiExpressionUtils.resolveConstantName(expression, ABSOLUTE_ARRANGEMENT_OWNER, declarations)) {
+        "Left" -> PrimaryAlignment.START
+        "Right" -> PrimaryAlignment.END
+        "Center" -> PrimaryAlignment.CENTER
+        "SpaceBetween" -> PrimaryAlignment.SPACE_BETWEEN
+        "SpaceAround" -> PrimaryAlignment.SPACE_AROUND
+        "SpaceEvenly" -> PrimaryAlignment.SPACE_EVENLY
+        else -> null
     }
 
     /**

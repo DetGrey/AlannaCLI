@@ -6,6 +6,7 @@ import alanna.compose.parser.LoadingConditions.isLoadingWhenCondition
 import alanna.compose.parser.RepeatNodeFactory.createRepeatNode
 import alanna.compose.parser.RepeatNodeFactory.extractItemsCount
 import alanna.compose.parser.RepeatNodeFactory.extractRepeatCount
+import alanna.compose.parser.RepeatNodeFactory.extractStaticCollectionCount
 import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.compose.parser.values.StaticValues
 import alanna.core.ir.ChoiceBranch
@@ -163,7 +164,8 @@ internal object ControlFlowParser {
             else -> emptyList()
         }
         val location = context.extractSourceLocation(expr, context)
-        return createRepeatNode(bodyNodes, IrValue.Unknown("Dynamic collection size"), location)
+        val count = extractStaticCollectionCount(expr.loopRange, context)
+        return createRepeatNode(bodyNodes, count, location)
     }
 
     /**
@@ -178,7 +180,7 @@ internal object ControlFlowParser {
         val body = PsiExpressionUtils.findLambda(call)?.bodyExpression ?: return emptyList()
         val nodes = extractNodesFromBlock(body, context.copy(inLazyListScope = false))
         if (calleeName in SINGLE_LAZY_ITEM_CALLEE_NAMES) return nodes
-        val count = extractItemsCount(call, context.effectiveDeclarations)
+        val count = extractItemsCount(call, context)
         return createRepeatNode(nodes, count, context.extractSourceLocation(call, context))
     }
 
@@ -195,10 +197,8 @@ internal object ControlFlowParser {
         val count = if (calleeName == "repeat") {
             extractRepeatCount(call, context.effectiveDeclarations)
         } else {
-            // `MyEnum.entries.forEach { ... }` repeats once per declared constant.
             val receiver = (call.parent as? KtDotQualifiedExpression)?.receiverExpression
-            StaticValues.enumEntryCount(receiver, context)?.let { IrValue.Known(it) }
-                ?: IrValue.Unknown("Dynamic collection size")
+            extractStaticCollectionCount(receiver, context)
         }
         return createRepeatNode(nodes, count, context.extractSourceLocation(call, context))
     }
