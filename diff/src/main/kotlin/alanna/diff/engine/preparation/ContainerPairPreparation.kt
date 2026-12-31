@@ -22,6 +22,7 @@ import alanna.diff.engine.folding.moveTextInsetsToParent
 import alanna.diff.engine.folding.normalizeFigmaIconBoxContainer
 import alanna.diff.engine.folding.stripChildDesignShadowLayers
 import alanna.diff.engine.folding.stripDesignShadowLayers
+import alanna.diff.engine.folding.withoutTabLines
 import alanna.diff.engine.pairing.SiblingMarginAlignment
 import alanna.diff.shared.ValidationContext
 import alanna.diff.shared.filterVisualComposeNodes
@@ -45,7 +46,7 @@ internal data class PreparedContainerPair(
  * 1. Leave out design shadows and a painted background shape, see [withoutBackdrop].
  * 2. Fold single-child wrappers, first in Compose and then in the design, see [foldWrappers].
  * 3. Open a design frame whose side padding the code has on each child, see [moveGroupInsetToChildren].
- * 4. Turn margin and grouping frames into spacing, see [foldGrouping].
+ * 4. Turn margin and grouping frames into spacing, and leave out lines a tab row draws, see [foldGrouping].
  * 5. Move the design's remaining padding to where Compose has it, see [alignDesignPadding] and
  *    [moveColumnPaddingToLayers].
  * 6. Read a Compose margin as padding when neither side draws an edge, see [readMarginAsPadding].
@@ -106,8 +107,9 @@ private fun foldWrappers(
 }
 
 /**
- * Turns frames that only group, place or hold a margin around children into spacing on both sides. The margins stay
- * when a wrapped section matches on both sides, see [SiblingMarginAlignment.hasMatchingWrappedSection].
+ * Turns frames that only group, place or hold a margin around children into spacing on both sides, and leaves out the
+ * design's lines around tabs once the tab row is a direct child, see [withoutTabLines]. The margins stay when a
+ * wrapped section matches on both sides, see [SiblingMarginAlignment.hasMatchingWrappedSection].
  */
 private fun foldGrouping(
     figma: ContainerNode,
@@ -118,10 +120,11 @@ private fun foldGrouping(
     val withoutLayers = openPlacementLayers(compose, figma, hints)
     val withoutLoopWrappers = foldComposeSameDirectionRepeatWrappers(withoutLayers, figma, hints)
     val withoutGroups = openComposeGroups(withoutLoopWrappers, figma, hints)
-    val unwrappedCompose = openRowsAroundControls(withoutGroups, figma, hints)
-    if (keepWrappedMargin) return PreparedContainerPair(unwrappedCompose, figma)
-    val foldedCompose = foldDividerMargins(foldComposeTextMainAxisMargins(unwrappedCompose, figma), figma)
-    val grouped = foldFigmaGroupingWrappers(figma, foldedCompose, hints)
+    val design = withoutTabLines(figma, withoutGroups)
+    val unwrappedCompose = openRowsAroundControls(withoutGroups, design, hints)
+    if (keepWrappedMargin) return PreparedContainerPair(unwrappedCompose, design)
+    val foldedCompose = foldDividerMargins(foldComposeTextMainAxisMargins(unwrappedCompose, design), design)
+    val grouped = foldFigmaGroupingWrappers(design, foldedCompose, hints)
     return PreparedContainerPair(foldedCompose, grouped.container, grouped.missingLabel)
 }
 

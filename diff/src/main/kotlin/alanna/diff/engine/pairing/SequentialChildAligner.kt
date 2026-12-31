@@ -28,6 +28,7 @@ import alanna.diff.engine.scoring.collectSubtreeSignals
 import alanna.diff.engine.scoring.compareSiblings
 import alanna.diff.engine.scoring.countSharedKnownTexts
 import alanna.diff.engine.scoring.hasContainerMatchEvidence
+import alanna.diff.engine.scoring.hasKnownText
 import alanna.diff.engine.scoring.hasSharedTemplatePrefix
 import alanna.diff.engine.scoring.hasSimilarChildCount
 import alanna.diff.engine.scoring.isStructurallyCompatible
@@ -282,6 +283,7 @@ internal class SequentialChildAligner(
             yieldsSlotToRequiredSibling ||
             (effectiveCompose.isOptional && !currentMatch.isCompatibleWithoutConflict &&
                 !isOnlyIconOnBothSides(figma, effectiveFigma, effectiveCompose, nextCompose) &&
+                !(figmaIndex == figma.lastIndex && nextCompose == null && isPaintedLabelPair(effectiveFigma, effectiveCompose)) &&
                 !isCompatibleGenericOptionalContainer(effectiveFigma, effectiveCompose, currentMatch, context.matchHints))
         ) {
             steps.add(unmatchedComposeStep(effectiveCompose))
@@ -316,6 +318,21 @@ internal class SequentialChildAligner(
         compose: LayoutNode,
         nextCompose: LayoutNode?
     ): Boolean = siblings.size == 1 && isIcon(design) && isIcon(compose) && !isIcon(nextCompose)
+
+    /**
+     * Returns `true` when both nodes paint a background behind a single text, and the text in the code only gets its
+     * value when the app runs. For example, a design count such as `[3]` belongs to
+     * `if (count > 0) Badge { Text("$count") }` when both are the last child, also when the names differ.
+     *
+     * @param design Design child after its wrappers are folded.
+     * @param compose Compose child after its wrappers are folded.
+     */
+    private fun isPaintedLabelPair(design: LayoutNode, compose: LayoutNode): Boolean {
+        if (design !is ContainerNode || compose !is ContainerNode) return false
+        if (design.style.background == IrValue.Absent || compose.style.background == IrValue.Absent) return false
+        val composeText = filterVisualComposeNodes(compose.children).singleOrNull() as? TextNode ?: return false
+        return design.children.singleOrNull() is TextNode && !hasKnownText(composeText)
+    }
 
     private fun isIcon(node: LayoutNode?): Boolean = (node as? LeafNode)?.kind == LeafKind.ICON
 

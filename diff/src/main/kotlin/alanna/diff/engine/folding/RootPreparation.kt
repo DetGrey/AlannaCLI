@@ -4,11 +4,13 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
+import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.SizingRule
 import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isSpacer
+import alanna.core.ir.knownValue
 import alanna.diff.engine.scoring.NodeSimilarityScorer
 import alanna.diff.engine.scoring.collectSubtreeSignals
 import alanna.diff.engine.scoring.scoreSemanticSubtreeOverlap
@@ -38,6 +40,41 @@ internal fun unwrapSingleChildRootShell(
         current = inner
     }
     return current
+}
+
+/**
+ * Puts the code's root inside a container like the design's root when the design draws the screen's content in one
+ * child and places other layers on top of it. The root is then compared with the content and not with the screen.
+ *
+ * Example: `Row { Rail(); List() }` against a vertical screen `[Row[Rail, List], tooltip on top]`.
+ *
+ * @param figma Design root.
+ * @param compose Compose root.
+ * @return A container around [compose] with the direction of [figma], or [compose] unchanged.
+ */
+internal fun wrapRootOfSoleContent(figma: LayoutNode, compose: LayoutNode): LayoutNode {
+    if (figma !is ContainerNode || compose !is ContainerNode) return compose
+    if (figma.children.none { it.isOverlay }) return compose
+    val rootDirection = figma.direction.knownValue() ?: return compose
+    val codeDirection = compose.direction.knownValue() ?: return compose
+    if (codeDirection == rootDirection) return compose
+    val content = figma.children.singleOrNull { !it.isOverlay } ?: return compose
+    if (!reachesDirection(content, codeDirection)) return compose
+    return ContainerNode(
+        direction = figma.direction,
+        children = listOf(compose),
+        sourceLocation = compose.sourceLocation,
+        constraints = compose.constraints
+    )
+}
+
+/** Returns `true` when [content], or the only child inside its wrappers, places its children in [direction]. */
+private fun reachesDirection(content: LayoutNode, direction: LayoutDirection): Boolean {
+    var current = content as? ContainerNode ?: return false
+    while (current.direction.knownValue() != direction) {
+        current = current.children.singleOrNull() as? ContainerNode ?: return false
+    }
+    return true
 }
 
 /**

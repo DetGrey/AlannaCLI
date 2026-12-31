@@ -502,7 +502,7 @@ class AppBarHandlerTest {
         )
         assertEquals(LayoutDirection.HORIZONTAL, row.direction.knownValue())
         assertEquals(2, row.children.size)
-        assertIs<LeafNode>(row.children[0])
+        assertEquals("Icon", assertIs<ContainerNode>(row.children[0]).children.single().name)
         assertEquals("IconButton", assertIs<ContainerNode>(row.children[1]).name)
 
         val column = assertIs<ContainerNode>(
@@ -568,9 +568,50 @@ class AppBarHandlerTest {
 
         assertEquals(3, bar.children.size)
         assertEquals("Shop", assertIs<TextNode>(bar.children[0]).text)
-        assertIs<LeafNode>(bar.children[1])
-        assertIs<LeafNode>(bar.children[2])
+        assertEquals(listOf("IconButton", "IconButton"), bar.children.drop(1).map { it.name })
     }
+
+    /**
+     * Material 3 shows a clickable item in an `IconButton` and a toggleable item in an `IconToggleButton`, while a
+     * custom item shows its content as it is.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "clickableItem(onClick = {}, icon = { Icon() }, label = \"Share\") | IconButton",
+            "toggleableItem(checked = false, onCheckedChange = {}, icon = { Icon() }, label = \"Pin\") | IconToggleButton",
+            "customItem(appbarContent = { Icon() }, menuContent = {}) | Icon"
+        ]
+    )
+    fun `reads the button that Material puts around an item`(
+        item: String,
+        expected: String,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val column = assertIs<ContainerNode>(psi.createAndTransform(tempDir, "Tools.kt", screen("AppBarColumn { $item }")))
+
+        assertEquals(expected, column.children.single().name)
+    }
+
+    /** The button around an item is the same as a written `IconButton`, apart from its place in the file. */
+    @Test
+    fun `gives an item the size of an icon button`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val item = "clickableItem(onClick = {}, icon = { Icon() }, label = \"Share\")"
+        val column = assertIs<ContainerNode>(
+            psi.createAndTransform(tempDir, "Tools.kt", screen("AppBarColumn { $item; customItem(appbarContent = { IconButton(onClick = {}) { Icon() } }, menuContent = {}) }"))
+        )
+
+        assertEquals(column.children.last().constraints, column.children.first().constraints)
+    }
+
+    private fun screen(call: String): String = """
+        @Composable
+        fun Tools() {
+            $call
+        }
+    """
 
     /** Transforms a screen whose root is the `BottomAppBar` in [call]. */
     private fun bottomAppBar(call: String, psi: PsiTestEnvironment, tempDir: Path): ContainerNode =

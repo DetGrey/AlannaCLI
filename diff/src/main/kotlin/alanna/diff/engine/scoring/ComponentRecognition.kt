@@ -18,6 +18,9 @@ private val GRAPHIC_LEAF_KINDS: Set<LeafKind> = setOf(LeafKind.ICON, LeafKind.IM
 /** How deep a design container is searched for texts before it can stand for a `Switch` or another control. */
 private const val MAX_CONTROL_TEXT_DEPTH: Int = 4
 
+/** The full name of a floating action button in a design kit. */
+private const val FAB_FULL_NAME: String = "Floating action button"
+
 /** Names such as `FAB / Add` or `FAB - primary`. */
 private val FAB_NAME_PREFIX = Regex("^fab\\s*[/\\-\u2013]")
 
@@ -37,10 +40,16 @@ internal fun isFloatingActionButtonPair(figma: ContainerNode, compose: Container
     return hasMatchingFixedSize(figma, compose)
 }
 
-/** Reads `FAB`, `Floating action button` and names starting with `FAB /` or `FAB -`. */
+/**
+ * Reads `FAB`, `Floating action button`, names starting with `FAB /` or `FAB -`, and more exact names that end with
+ * `FloatingActionButton`, e.g. `LargeFloatingActionButton (Add)`.
+ */
 private fun isFloatingActionButtonLabel(name: String?): Boolean {
     val label = name?.matchKey() ?: return false
-    return label == "fab" || normalizeLabel(label) == "floatingactionbutton" || FAB_NAME_PREFIX.containsMatchIn(label)
+    if (label == "fab" || FAB_NAME_PREFIX.containsMatchIn(label)) return true
+    // A shorter name such as `Action button` ends with the same words, but can be any button.
+    return normalizeLabel(label).contains(normalizeLabel(FAB_FULL_NAME), ignoreCase = true) &&
+        namesSameComponent(name, FAB_FULL_NAME)
 }
 
 /**

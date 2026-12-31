@@ -29,6 +29,7 @@ import alanna.diff.shared.MAX_UNSTYLED_FIGMA_ICON_WRAPPER_DEPTH
 import alanna.diff.shared.MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.isDividerNode
+import alanna.diff.shared.mayBeHidden
 
 private const val FOLDED_PADDING_UNKNOWN: String = "Folded wrapper padding is unknown"
 
@@ -209,6 +210,8 @@ private fun resolveUnwrappedLeaf(
     compose: LeafNode,
     matchHints: LayoutMatchHints
 ): LeafNode = when {
+    // The frame around a symbol says how large the button is, not the icon.
+    isSymbolIcon(leaf) -> leaf
     leaf.kind == LeafKind.ICON -> {
         val sizeFrame = if (depth > MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH) innermostFrame else outerFrame
         adoptOuterBoxSize(leaf, sizeFrame, matchHints, useFrameSizing = false)
@@ -241,7 +244,10 @@ private fun isUnstyledSingleChildLeafWrapper(
         allowTrailingTextPadding -> hasZeroOrTrailingTextPadding(container.padding)
         else -> container.padding.isAbsentOrZero()
     }
-    return hasValidPadding && isUnstyledContainer(container, matchHints)
+    if (!hasValidPadding) return false
+    // An icon frame can keep the corner radius of the button's pressed state without drawing anything itself.
+    return isUnstyledContainer(container, matchHints) ||
+        (allowOpticalIconPadding && isInvisibleStaticContainer(container, matchHints))
 }
 
 /**
@@ -294,6 +300,7 @@ internal fun foldSingleChildFigmaContainer(
     }
 
     if (holdsOnlyLoopItem(figma, effectiveCompose, matchHints)) return figma
+    if (leavesOutOptionalSibling(figma, visualCompose, effectiveCompose)) return figma
 
     val context = FigmaFoldContext(effectiveCompose, matchHints)
     // The unfolded frame comes first, followed by one result for each folded layer.
@@ -322,6 +329,27 @@ private fun holdsOnlyLoopItem(figma: ContainerNode, compose: ContainerNode, matc
     if (!isNeutralInnerContainer(figma, matchHints)) return false
     if (!compose.style.isUnset || !compose.padding.isAbsentOrZero()) return false
     return !item.style.isUnset && !template.style.isUnset && item.direction == template.direction
+}
+
+/**
+ * Returns `true` when the design shows a layout without the parts the code only shows sometimes, e.g.
+ * `Row { Column { ... }; if (count > 0) Badge() }` drawn as a row with only the column. The row and the column are
+ * then two separate layers, just as when the design shows the optional part. This concerns components such as
+ * `ListItem`. A plain layout has already been folded into its shown child by [foldSingleChildComposeContainer].
+ *
+ * @param figma Design frame with one child.
+ * @param visualCompose Visible children of [compose].
+ * @param compose Compose container after its own folding.
+ */
+private fun leavesOutOptionalSibling(
+    figma: ContainerNode,
+    visualCompose: List<LayoutNode>,
+    compose: ContainerNode
+): Boolean {
+    if (visualCompose.size < 2 || figma.direction != compose.direction) return false
+    val shown = figma.children.single() as? ContainerNode ?: return false
+    val required = visualCompose.filterNot { it.mayBeHidden }.singleOrNull() as? ContainerNode ?: return false
+    return shown.direction == required.direction && shown.direction != figma.direction
 }
 
 /**

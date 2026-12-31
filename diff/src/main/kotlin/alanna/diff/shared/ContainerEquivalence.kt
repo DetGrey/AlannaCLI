@@ -48,14 +48,17 @@ internal fun isSingleChildStackEquivalent(
  * the code, while the design draws the same card as a row with one icon.
  *
  * The Compose container must be a surface with at most one child that is always shown and at most
- * [MAX_SURFACE_ALTERNATIVES] in total. A loop does not count, because it can draw several children.
+ * [MAX_SURFACE_ALTERNATIVES] in total. A loop does not count, because it can draw several children. A painted button
+ * around one icon on both sides, e.g. `FilledIconButton { Icon(...) }`, needs no surface.
  *
  * @param figma Design container.
  * @param compose Compose container.
  */
 internal fun isPaintedSingleChildPair(figma: ContainerNode, compose: ContainerNode): Boolean {
-    if (figma.children.size != 1 || compose.role != ContainerRole.SURFACE) return false
+    if (figma.children.size != 1) return false
     if (!figma.style.paintsOwnEdge || !compose.style.paintsOwnEdge) return false
+    if (reachesSingleIconLeaf(figma) && reachesSingleIconLeaf(compose)) return true
+    if (compose.role != ContainerRole.SURFACE) return false
     val children = filterVisualComposeNodes(compose.children)
     return children.size in 1..MAX_SURFACE_ALTERNATIVES &&
         children.none { it is RepeatNode } &&

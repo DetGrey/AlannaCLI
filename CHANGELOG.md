@@ -88,6 +88,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Side padding on a design frame around several texts is now compared with the same padding on each text in the code.
 - A design column is now compared with a `Box` that draws its children on top of each other. The column's padding is moved to the children it surrounds.
 - Empty Figma frames used as spacers between two layers are now added to the gap.
+- The column in a `Scaffold` body is now opened when the design has its children next to the bars. A last `Row` or `Column` that fills the rest of the space can be opened too.
+- A code root in another direction than the design screen is now compared with the screen's only content when other layers lie on top of it. A layer on top no longer takes the place of that content.
+- A nested `Scaffold` whose floating action button is compared on the screen is now compared as the list it holds.
+- The line below tabs and the mark of the selected tab are no longer reported as missing, because Material 3 draws them. They are still compared when the code draws its own.
+- A design text with one symbol, e.g. `☺` or `✎`, is now paired with an `Icon`. Its size is not compared.
+- Design names that end with `FloatingActionButton`, e.g. `LargeFloatingActionButton (Add)`, are now recognised as a floating action button.
+- An unstyled `Box` or `BoxWithConstraints` with padding around one `Row` or `Column` is now compared with one padded design frame.
+- An optional painted label, e.g. `if (count > 0) Badge { Text("$count") }`, is now paired with the last label in the design. A design row drawn without the label keeps its own layer.
+- The direction of a painted button around one icon is no longer compared.
+- Tabs in scrollable tab rows now follow their content with a minimum width of 90dp or `minTabWidth`, instead of filling the row.
+- Items in `AppBarRow` and `AppBarColumn` are now read as an `IconButton` or `IconToggleButton` around the icon.
+- `Badge` with content now has 4dp padding at the sides.
+- Padding from the call site on a `ListItem` is now read as margin, because it lies outside the background.
 
 ## [0.10.0] - 2026-12-30
 

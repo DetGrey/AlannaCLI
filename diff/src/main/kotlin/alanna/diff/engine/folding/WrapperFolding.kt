@@ -36,10 +36,11 @@ internal fun prepareCandidatePair(
     matchHints: LayoutMatchHints,
     isBarSlot: Boolean = false
 ): CandidatePair {
-    val foldedCompose = foldSingleChildComposeContainer(compose, figma, matchHints, isBarSlot)
+    val design = readSymbolAsIcon(figma, compose)
+    val foldedCompose = foldSingleChildComposeContainer(compose, design, matchHints, isBarSlot)
     // A divider that keeps its padded box is compared as box with box.
-    boxAroundLine(figma, foldedCompose)?.let { return CandidatePair(it, foldedCompose) }
-    val foldedFigma = unwrapOrFoldFigmaWrapper(figma, foldedCompose, matchHints)
+    boxAroundLine(design, foldedCompose)?.let { return CandidatePair(it, foldedCompose) }
+    val foldedFigma = unwrapOrFoldFigmaWrapper(design, foldedCompose, matchHints)
     return CandidatePair(joinWrappedRows(foldedFigma, foldedCompose, matchHints), foldedCompose)
 }
 

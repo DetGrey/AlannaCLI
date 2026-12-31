@@ -1,9 +1,12 @@
 package alanna.diff.shared
 
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingEdge
+import alanna.core.ir.PaddingValues
 
 /** How many single-child design frames may lie around a text or generic leaf. */
 internal const val MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH: Int = 2
@@ -36,4 +39,16 @@ internal fun singleChildChain(node: LayoutNode): Sequence<LayoutNode> =
 internal fun reachesSingleIconLeaf(container: ContainerNode): Boolean {
     val innermost = singleChildChain(container).take(MAX_UNSTYLED_FIGMA_ICON_WRAPPER_DEPTH + 1).last()
     return innermost is LeafNode && innermost.kind == LeafKind.ICON
+}
+
+/**
+ * Returns `true` when [padding] holds no value that can be compared: there is no padding, or every part of it is
+ * unread, e.g. `Modifier.padding(innerPadding)` where a scaffold decides the padding at runtime. Padding with a known
+ * part, such as `Modifier.padding(innerPadding).padding(16.dp)`, gives `false`.
+ */
+internal fun hasNoKnownPadding(padding: IrValue<PaddingValues>): Boolean = when (padding) {
+    is IrValue.Known -> PaddingEdge.entries.all { edge ->
+        padding.value.baseLiteralDp(edge) == 0f && padding.value.contributions[edge].orEmpty().none { it is IrValue.Known }
+    }
+    is IrValue.Unknown, IrValue.Absent -> true
 }

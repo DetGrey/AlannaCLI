@@ -40,6 +40,11 @@ internal object CallSiteModifierApplier {
         "SuggestionChip"
     )
 
+    /**
+     * Rows that paint their own background and pad their content inside it. Padding from the call site lies outside
+     * the background, e.g. `ListItem(Modifier.padding(horizontal = 8.dp))`, and is read as margin.
+     */
+    private val PAINTED_ROWS: Set<String> = setOf("ListItem")
 
     /**
      * Returns `true` when [modifierValues] carries visual decoration (background, border, or corner radius)
@@ -102,18 +107,7 @@ internal object CallSiteModifierApplier {
         val first = nodes.first()
         val rest = nodes.drop(1)
 
-        if (first is ChoiceNode) {
-            // Propagate wrapper/call-site modifiers (weight, padding, sizing, styling) to each non-empty branch
-            // so whichever branch matches Figma keeps the layout and style of the original wrapper.
-            val branches = first.branches.map { branch ->
-                if (branch.nodes.isEmpty()) {
-                    branch
-                } else {
-                    branch.copy(nodes = unwrapTransparentWrapper(null, branch.nodes, modifierValues, callLocation))
-                }
-            }
-            return listOf(first.copy(branches = branches)) + rest
-        }
+        if (first is ChoiceNode) return listOf(applyToBranches(first, modifierValues, callLocation)) + rest
 
         // Case 1: Two-Layer Hierarchy for Buttons and Chips with internal padding and outer Modifier.padding
         if (first is ContainerNode && first.name in TWO_LAYER_COMPONENTS
@@ -129,8 +123,31 @@ internal object CallSiteModifierApplier {
             return listOf(wrapWithModifierPadding(first, modifierValues, callLocation)) + rest
         }
 
-        return listOf(modifierValues.applyTo(first)) + rest
+        // Case 3: Padding on a row that paints its own background lies outside the background.
+        val values = if (first.name in PAINTED_ROWS) paddingAsMargin(modifierValues) else modifierValues
+        return listOf(values.applyTo(first)) + rest
     }
+
+    /**
+     * Propagates wrapper/call-site modifiers (weight, padding, sizing, styling) to each non-empty branch so whichever
+     * branch matches Figma keeps the layout and style of the original wrapper.
+     */
+    private fun applyToBranches(choice: ChoiceNode, modifiers: ModifierValues, location: SourceLocation): ChoiceNode =
+        choice.copy(branches = choice.branches.map { branch ->
+            if (branch.nodes.isEmpty()) {
+                branch
+            } else {
+                branch.copy(nodes = unwrapTransparentWrapper(null, branch.nodes, modifiers, location))
+            }
+        })
+
+    /** Returns [modifiers] with the padding as margin. Values that already have a margin are returned unchanged. */
+    private fun paddingAsMargin(modifiers: ModifierValues): ModifierValues =
+        if (!modifiers.hasPadding || modifiers.hasMargin) {
+            modifiers
+        } else {
+            modifiers.copy(padding = PaddingValues(), margin = modifiers.padding, paddingLocations = emptyMap())
+        }
 
     /**
      * Creates a stack for modifier padding and keeps layout weight on the wrapper seen by the parent.

@@ -76,7 +76,7 @@ class ChildAlignmentStrategyTest {
     @ParameterizedTest
     @ValueSource(strings = ["4", "12"])
     fun `aligns an interpolated label without pulling in the preceding icon`(count: String) {
-        val symbol = TextNode("🏷️", IrValue.Known(14f))
+        val symbol = TextNode("New", IrValue.Known(14f))
         val symbolFrame = ContainerNode(direction = IrValue.Known(LayoutDirection.VERTICAL), children = listOf(symbol))
         val label = TextNode("$count deals found", IrValue.Known(14f))
         val icon = LeafNode(kind = LeafKind.ICON)

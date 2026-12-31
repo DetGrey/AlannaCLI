@@ -4,11 +4,13 @@ import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ComposeMatchHints
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.knownValue
 import alanna.core.ir.markOptional
 import alanna.diff.engine.scoring.isFloatingActionButtonPair
+import alanna.diff.shared.hasNoKnownPadding
 import java.util.Collections
 import java.util.IdentityHashMap
 
@@ -49,6 +51,31 @@ internal class HoistedOverlays(private val root: LayoutNode, design: LayoutNode)
         hoisted.isEmpty() -> children
         compose === root || effectiveCompose === root -> children + rootOverlays
         else -> children.filterNot { it in hoisted }
+    }
+
+    /**
+     * Prepares a nested scaffold for wrapper folding by leaving out children that are compared on the root. A
+     * scaffold with one plain container left only places that container, so the container is returned with the
+     * scaffold's size and paint.
+     *
+     * Example: `Scaffold(floatingActionButton = { AddButton() }) { LazyColumn { ... } }` inside a screen is
+     * compared as the list.
+     *
+     * @param compose Compose container as it stands in the tree.
+     * @return The container to compare, or [compose] unchanged for other containers and for the root.
+     */
+    fun withoutHoistedChildren(compose: ContainerNode): ContainerNode {
+        if (compose.role != ContainerRole.SCAFFOLD || compose === root) return compose
+        val rest = compose.children.filterNot { it in hoisted }
+        if (rest.size == compose.children.size) return compose
+        val content = rest.singleOrNull() as? ContainerNode
+        if (content == null || !content.style.isUnset || !hasNoKnownPadding(content.padding)) return compose.copy(children = rest)
+        return content.copy(
+            padding = IrValue.Absent,
+            constraints = compose.constraints,
+            style = compose.style,
+            isOptional = compose.isOptional
+        )
     }
 
     /**

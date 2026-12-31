@@ -1,5 +1,7 @@
 package alanna.diff.engine.pairing
 
+import alanna.core.ir.BackgroundStyle
+import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
@@ -7,6 +9,9 @@ import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
+import alanna.core.ir.SizingConstraints
+import alanna.core.ir.SizingRule
+import alanna.core.ir.StyleProperties
 import alanna.diff.testutils.text
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -66,6 +71,38 @@ class HoistedOverlaysTest {
             listOf(true, false),
             listOf(overlays.addsContentButtonTo(screen, screen), overlays.addsContentButtonTo(content, content))
         )
+    }
+
+    /** `Row { Scaffold(floatingActionButton = { AddButton() }) { List() }; Details() }` is compared as the list. */
+    @Test
+    fun `reads a nested scaffold as its list after the button is moved`() {
+        val size = SizingConstraints(horizontal = IrValue.Known(SizingRule.FIXED(320f)))
+        val pane = screen(LIST, BUTTON).copy(constraints = size)
+
+        val overlays = HoistedOverlays(box(pane, text("Details")), DESIGN)
+
+        assertEquals(LIST.copy(constraints = size, padding = IrValue.Absent), overlays.withoutHoistedChildren(pane))
+    }
+
+    @Test
+    fun `keeps a painted list inside the nested scaffold`() {
+        val paint = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#3A233D"))))
+        val paintedList = LIST.copy(style = paint)
+        val pane = screen(paintedList, BUTTON)
+
+        val overlays = HoistedOverlays(box(pane, text("Details")), DESIGN)
+
+        assertEquals(screen(paintedList), overlays.withoutHoistedChildren(pane))
+    }
+
+    /** The root shows the moved button itself, and a scaffold without a moved button has nothing to leave out. */
+    @Test
+    fun `keeps the root and a scaffold without a moved button`() {
+        val screen = screen(box(LIST, box(BUTTON)))
+        val plain = screen(LIST)
+        val overlays = HoistedOverlays(screen, DESIGN)
+
+        assertEquals(listOf(screen, plain), listOf(screen, plain).map(overlays::withoutHoistedChildren))
     }
 
     private companion object {

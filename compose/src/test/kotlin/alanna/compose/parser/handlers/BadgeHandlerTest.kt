@@ -9,12 +9,15 @@ import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LeafNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.TextNode
 import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -83,6 +86,23 @@ class BadgeHandlerTest {
         assertEquals(1, badge.children.size)
         val text = assertIs<TextNode>(badge.children[0])
         assertEquals("8", text.text)
+    }
+
+    /** Material pads the content of a badge at the sides, while an empty dot has no padding. */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(delimiter = '|', value = ["Badge { Text(\"8\") } | 4", "Badge() | 0"])
+    fun `pads the sides of a badge with content`(
+        call: String,
+        expectedDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val badge = assertIs<ContainerNode>(
+            psi.createAndTransform(tempDir, "Count.kt", "@Composable fun Count() { $call }")
+        )
+        val padding = badge.padding.knownValue() ?: PaddingValues()
+
+        assertEquals(PaddingValues(startDp = expectedDp, endDp = expectedDp), padding)
     }
 
     /**

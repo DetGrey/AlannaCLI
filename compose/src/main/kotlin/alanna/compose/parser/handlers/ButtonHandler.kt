@@ -95,6 +95,38 @@ class ButtonHandler : ComposableCallHandler {
         )
     }
 
+    /**
+     * Reads the icon button that a Material component puts around an icon it is given, e.g.
+     * `clickableItem(icon = { Icon(...) })` in an `AppBarRow`. It equals `IconButton(onClick) { Icon(...) }`.
+     *
+     * @param calleeName The button the component uses, `IconButton` or `IconToggleButton`.
+     * @param icon Nodes read from the icon slot.
+     * @param location Source location of the item the button belongs to.
+     * @param context Context with the Material 3 default values of the project's version.
+     */
+    internal fun iconButtonAround(
+        calleeName: String,
+        icon: List<LayoutNode>,
+        location: SourceLocation,
+        context: TransformContext
+    ): ContainerNode {
+        val children = constrainIconButtonChildren(calleeName, icon, context.material3)
+        return ContainerNode(
+            direction = IrValue.Known(LayoutDirection.HORIZONTAL),
+            alignment = Alignment(
+                primary = IrValue.Known(PrimaryAlignment.CENTER),
+                counter = IrValue.Known(CounterAlignment.CENTER)
+            ),
+            padding = IrValue.Known(PaddingValues()),
+            children = children,
+            sourceLocation = location,
+            style = StyleProperties(cornerRadius = IrValue.Known(CornerRadius.Circular)),
+            name = calleeName,
+            role = roleOf(calleeName),
+            constraints = defaultConstraintsForButton(calleeName, children, context.material3)
+        )
+    }
+
     /** Returns the role the comparison uses to recognise the button, or `null` for a button without one. */
     private fun roleOf(calleeName: String): ContainerRole? = when (calleeName) {
         in TRANSPARENT_ICON_BUTTONS -> ContainerRole.ICON_BUTTON

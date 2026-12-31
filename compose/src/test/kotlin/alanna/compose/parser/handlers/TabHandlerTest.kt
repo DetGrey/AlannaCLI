@@ -4,8 +4,11 @@ import alanna.compose.testutils.PsiTestEnvironment
 import alanna.compose.testutils.PsiTestExtension
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
+import alanna.core.ir.RepeatNode
+import alanna.core.ir.SizingRule
 import alanna.core.ir.knownValue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -119,6 +122,33 @@ class TabHandlerTest {
         assertEquals(16f to 16f, row.padding.knownValue()?.let { it.startDp to it.endDp })
     }
 
+    /** A tab in a scrollable row is as wide as its content, but at least 90dp unless `minTabWidth` is given. */
+    @ParameterizedTest(name = "{0}{1} -> {2}")
+    @CsvSource(
+        delimiter = '|',
+        value = [
+            "'' | Tab(selected = true, onClick = {}, text = { Text(\"All\") }) | 90",
+            "', minTabWidth = 40.dp' | Tab(selected = true, onClick = {}, text = { Text(\"All\") }) | 40",
+            "'' | titles.forEach { Tab(selected = true, onClick = {}, text = { Text(it) }) } | 90"
+        ]
+    )
+    fun `lets a scrollable tab follow its content`(
+        argument: String,
+        tabs: String,
+        minWidthDp: Float,
+        psi: PsiTestEnvironment,
+        @TempDir tempDir: Path
+    ) {
+        val row = transform(psi, tempDir, "PrimaryScrollableTabRow(selectedTabIndex = 0$argument) { $tabs }")
+        val child = row.children.single()
+        val tab = if (child is RepeatNode) child.nodes.single() else child
+
+        assertEquals(
+            IrValue.Known(SizingRule.HUG) to IrValue.Known(DimensionValue.Literal(minWidthDp)),
+            tab.constraints.horizontal to tab.constraints.minWidth
+        )
+    }
+
     /**
      * Verifies that `LeadingIconTab` emits a centered horizontal row with icon before text,
      * 16dp horizontal padding, and 48dp minimum height.
@@ -140,7 +170,7 @@ class TabHandlerTest {
         assertEquals("LeadingIconTab", tab.name)
         assertEquals(LayoutDirection.HORIZONTAL, tab.direction.knownValue())
         assertEquals(16f to 16f, tab.padding.knownValue()?.let { it.startDp to it.endDp })
-        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(48f)), tab.constraints.minHeight)
+        assertEquals(IrValue.Known(DimensionValue.Literal(48f)), tab.constraints.minHeight)
         assertEquals(2, tab.children.size)
     }
 
@@ -160,6 +190,6 @@ class TabHandlerTest {
             }
         """)
 
-        assertEquals(IrValue.Known(alanna.core.ir.DimensionValue.Literal(48f)), row.constraints.minHeight)
+        assertEquals(IrValue.Known(DimensionValue.Literal(48f)), row.constraints.minHeight)
     }
 }

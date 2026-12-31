@@ -13,6 +13,8 @@ import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.StyleProperties
+import alanna.diff.testutils.text
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
@@ -28,6 +30,17 @@ class ContainerEquivalenceTest {
         assertEquals(true, isPaintedSingleChildPair(DESIGN, card(children)), case)
     }
 
+    /** `FilledIconButton { Icon(...) }` is a row in the code, while the design often centres the icon in a column. */
+    @Test
+    fun `ignores the direction of a painted button around one icon`() {
+        assertEquals(true, isPaintedSingleChildPair(DESIGN, iconButton(ICON)))
+    }
+
+    @Test
+    fun `compares the direction of a painted button around a text`() {
+        assertEquals(false, isPaintedSingleChildPair(DESIGN, iconButton(text("Save"))))
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("differentCards")
     fun `compares the direction in any other case`(case: String, design: ContainerNode, compose: ContainerNode) {
@@ -40,6 +53,8 @@ class ContainerEquivalenceTest {
         private val OPTIONAL_ICON = ICON.copy(isOptional = true)
         private val IMAGE = LeafNode(LeafKind.IMAGE)
         private val DESIGN = ContainerNode(IrValue.Known(LayoutDirection.HORIZONTAL), children = listOf(ICON), style = PAINT)
+
+        private fun iconButton(content: LayoutNode) = card(listOf(content)).copy(role = null)
 
         private fun card(children: List<LayoutNode>) = ContainerNode(
             direction = IrValue.Known(LayoutDirection.VERTICAL),

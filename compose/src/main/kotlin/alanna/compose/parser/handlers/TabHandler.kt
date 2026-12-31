@@ -14,9 +14,11 @@ import alanna.core.ir.LayoutNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
+import alanna.core.ir.knownOrUnknown
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -27,7 +29,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  *   the text. The text has 16dp at each side, and the tab is at least 48dp tall, or 72dp with both
  *   an icon and a text. A `Tab` with a content lambda is a centred column of that content.
  * - Fixed tab rows split the available width equally between tabs (weight 1 each).
- * - Scrollable tab rows preserve each tab's natural width and apply `edgePadding` (default 52dp).
+ * - Scrollable tab rows give each tab the width of its content, at least 90dp, and apply `edgePadding` (default 52dp).
  *
  * The tab text style (`titleSmall`) is not applied, because Alanna does not pass a provided text
  * style on to `Text`. The indicator and divider are drawn on top and are not read.
@@ -141,9 +143,9 @@ class TabHandler : ComposableCallHandler {
 
     /**
      * Reads a fixed or scrollable Material 3 tab row (`tabs = { ... }`). Fixed rows split the
-     * parent's width equally across tabs; scrollable rows preserve natural tab widths and apply
-     * `edgePadding` (defaulting to Material 3's 52dp start/end inset). Both carry Material 3's
-     * default 48dp minimum tab height.
+     * parent's width equally across tabs; scrollable rows let each tab follow its content (see
+     * [followContentWidth]) and apply `edgePadding` (defaulting to Material 3's 52dp start/end inset).
+     * Both carry Material 3's default 48dp minimum tab height.
      */
     private fun parseTabRow(
         calleeName: String,
@@ -155,7 +157,12 @@ class TabHandler : ComposableCallHandler {
         val tabs = PsiExpressionUtils.findLambda(call, "tabs")?.bodyExpression
             ?.let { context.extractNodesFromBlock(it, context) }
             ?: HandlerExtractionUtils.extractSlot(call, "tabs", context)
-        val children = if (scrollable) tabs else tabs.map(HandlerExtractionUtils::fillFreeWidth)
+        val children = if (scrollable) {
+            val minWidth = extractMinTabWidth(call, context)
+            tabs.map { followContentWidth(it, minWidth) }
+        } else {
+            tabs.map(HandlerExtractionUtils::fillFreeWidth)
+        }
         val padding = if (scrollable) extractScrollableEdgePadding(call, context) else IrValue.Known(PaddingValues())
         val tabDefaults = context.material3.tab
         return ContainerNode(
@@ -172,6 +179,26 @@ class TabHandler : ComposableCallHandler {
             name = calleeName,
             role = ContainerRole.TAB_ROW
         )
+    }
+
+    /**
+     * Gives a tab in a scrollable row the width of its content, but at least [minWidth]. A loop gets it on each tab
+     * it repeats. Other nodes are returned unchanged.
+     */
+    private fun followContentWidth(tab: LayoutNode, minWidth: IrValue<DimensionValue>): LayoutNode = when (tab) {
+        is ContainerNode -> tab.copy(
+            constraints = tab.constraints.copy(horizontal = IrValue.Known(SizingRule.HUG), minWidth = minWidth)
+        )
+        is RepeatNode -> tab.copy(nodes = tab.nodes.map { followContentWidth(it, minWidth) })
+        else -> tab
+    }
+
+    /** Reads `minTabWidth` on a scrollable tab row, or returns Material 3's 90dp when it is omitted. */
+    private fun extractMinTabWidth(call: KtCallExpression, context: TransformContext): IrValue<DimensionValue> {
+        val argument = PsiExpressionUtils.findArgumentExpression(call, "minTabWidth")
+            ?: return IrValue.Known(DimensionValue.Literal(context.material3.tab.scrollableMinWidthDp))
+        return ComposeValueParser.extractDimension(argument, context.effectiveDeclarations)
+            .knownOrUnknown("Scrollable tab row minTabWidth could not be read")
     }
 
     /**

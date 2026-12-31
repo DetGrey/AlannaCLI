@@ -15,10 +15,13 @@ import alanna.core.ir.isAbsentOrZero
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownValue
 import alanna.diff.engine.folding.spacingFromGaps
+import alanna.diff.engine.folding.withoutTabLines
 import alanna.diff.engine.pairing.ChildAlignmentStep
+import alanna.diff.engine.pairing.ScaffoldContentAlignment
 import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
 import alanna.diff.engine.scoring.countSharedKnownTexts
 import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.hasNoKnownPadding
 
 /** A group holds at least this many children. A container with one child is a wrapper, not a group. */
 private const val MIN_GROUP_SIZE: Int = 2
@@ -26,11 +29,13 @@ private const val MIN_GROUP_SIZE: Int = 2
 /**
  * Opens Compose groups that the design does not have, so their children are paired with the design's children.
  * A group is a `Column` in a `Column` or a `Row` in a `Row` that draws nothing itself. The distance between
- * every two neighbours is kept. Two patterns are opened:
+ * every two neighbours is kept. Three patterns are opened:
  * 1. **The only content:** `LazyColumn { item { Column { ... } } }` against a design with several sections,
  *    see [openSoleGroup].
  * 2. **Extra groups:** `Column { Column { A(); B() }; C() }` against a design with A, B and C directly in one
  *    frame, see [openExtraGroups].
+ * 3. **The body of a scaffold:** `Scaffold(topBar = { Bar() }) { Column { A(); B() } }` against a design with the
+ *    bar, A and B directly in one frame, see [openScaffoldBody].
  *
  * @param compose Compose container after wrapper folding.
  * @param figma Design container it is compared with.
@@ -40,8 +45,8 @@ private const val MIN_GROUP_SIZE: Int = 2
 internal fun openComposeGroups(compose: ContainerNode, figma: ContainerNode, hints: LayoutMatchHints): ContainerNode {
     val axis = LayoutAxis.of(compose.direction.knownValue()) ?: return compose
     if (!axis.isPrimaryIn(figma.direction) || figma.children.size < MIN_GROUP_SIZE) return compose
-    // Scaffold sections are projected by ScaffoldContentAlignment, which needs the original containers.
-    if (compose.role == ContainerRole.SCAFFOLD || !compose.isPackedAtStart) return compose
+    if (compose.role == ContainerRole.SCAFFOLD) return openScaffoldBody(compose, figma, axis, hints)
+    if (!compose.isPackedAtStart) return compose
     return openExtraGroups(openSoleGroup(compose, figma, axis, hints), figma, axis, hints)
 }
 
@@ -64,6 +69,32 @@ private fun openSoleGroup(
 }
 
 /**
+ * Opens the column that holds the body of a scaffold when the design has its children next to the bars. The scaffold
+ * is kept when that pairs as many nodes, because [ScaffoldContentAlignment] then projects its sections.
+ * The padding that the scaffold gives its body at runtime is left out. A body with padding of its own is not opened.
+ */
+private fun openScaffoldBody(
+    compose: ContainerNode,
+    figma: ContainerNode,
+    axis: LayoutAxis,
+    hints: LayoutMatchHints
+): ContainerNode {
+    if (compose.children.count { !it.isOverlay } < MIN_GROUP_SIZE) return compose
+    val body = compose.children.filterIsInstance<ContainerNode>().singleOrNull(::isScaffoldBody) ?: return compose
+    val plainBody = if (hasNoKnownPadding(body.padding)) body.copy(padding = IrValue.Absent) else body
+    if (!isPlainGroup(plainBody, axis, hints, isLast = true) || !placesChildrenLike(body, compose, axis.opposite)) return compose
+    val opened = openGroup(compose, body)
+    // Lines that a tab row in the body draws itself do not count as missing.
+    val design = withoutTabLines(figma, opened)
+    return if (unpairedSteps(design, opened, hints).size < unpairedSteps(design, compose, hints).size) opened else compose
+}
+
+/** Returns `true` for a plain layout that is not placed on top of the body and does not only hold floating buttons. */
+private fun isScaffoldBody(node: ContainerNode): Boolean =
+    node.role == ContainerRole.LAYOUT && !node.isOverlay && !node.isOptional &&
+        node.children.any { (it as? ContainerNode)?.role != ContainerRole.FLOATING_ACTION_BUTTON }
+
+/**
  * Opens each group in [compose] as long as the design has more children than the code and the opened children
  * pair better with them, see [pairsBetter].
  */
@@ -76,7 +107,8 @@ private fun openExtraGroups(
     var result = compose
     for (group in filterVisualComposeNodes(compose.children).filterIsInstance<ContainerNode>()) {
         if (figma.children.size <= filterVisualComposeNodes(result.children).size) return result
-        if (!isPlainGroup(group, axis, hints) || !placesChildrenLike(group, compose, axis.opposite)) continue
+        val isLast = result.children.lastOrNull { !it.isOverlay } === group
+        if (!isPlainGroup(group, axis, hints, isLast) || !placesChildrenLike(group, compose, axis.opposite)) continue
         val opened = openGroup(result, group)
         if (pairsBetter(figma, before = result, after = opened, group = group, hints = hints)) result = opened
     }
@@ -86,25 +118,36 @@ private fun openExtraGroups(
 /**
  * Returns `true` when [group] only puts its children after each other: it has the direction of [axis], draws
  * nothing, has no padding and has no size of its own except filling the width.
+ *
+ * @param isLast Whether [group] is the last child of its parent. It may then also fill the rest of the space along
+ * [axis], because its children get the same space without the group.
  */
-private fun isPlainGroup(group: ContainerNode, axis: LayoutAxis, hints: LayoutMatchHints): Boolean {
+private fun isPlainGroup(
+    group: ContainerNode,
+    axis: LayoutAxis,
+    hints: LayoutMatchHints,
+    isLast: Boolean = false
+): Boolean {
     if (!axis.isPrimaryIn(group.direction) || !group.isPackedAtStart) return false
     if (group.role != null && group.role != ContainerRole.LAYOUT) return false
     if (group.isOptional || group.isOverlayOrScrollable || group.hasUnreadModifier) return false
     if (!group.style.isUnset || !group.padding.isAbsentOrZero() || !group.margin.isAbsentOrZero()) return false
-    if (hints.compose.navigationRegion(group) != null || !hasNoSizeExceptFill(group, axis.opposite)) return false
+    val fillAxes = if (isLast) listOf(axis.opposite, axis) else listOf(axis.opposite)
+    if (hints.compose.navigationRegion(group) != null || !hasNoSizeExceptFill(group, fillAxes)) return false
     return filterVisualComposeNodes(group.children).size >= MIN_GROUP_SIZE
 }
 
-/** Returns `true` when [group] has no constraints, apart from filling its parent on [crossAxis]. */
-private fun hasNoSizeExceptFill(group: ContainerNode, crossAxis: LayoutAxis): Boolean {
-    val size = crossAxis.sizingOf(group)
-    if (size != IrValue.Absent && size.knownValue() !is SizingRule.FILL) return false
-    val withoutCrossSize = when (crossAxis) {
-        LayoutAxis.HORIZONTAL -> group.constraints.copy(horizontal = IrValue.Absent)
-        LayoutAxis.VERTICAL -> group.constraints.copy(vertical = IrValue.Absent)
+/** Returns `true` when [group] has no constraints, apart from filling its parent on [fillAxes]. */
+private fun hasNoSizeExceptFill(group: ContainerNode, fillAxes: List<LayoutAxis>): Boolean {
+    val rest = fillAxes.fold(group.constraints) { constraints, axis ->
+        val size = axis.sizingOf(group)
+        if (size != IrValue.Absent && size.knownValue() !is SizingRule.FILL) return false
+        when (axis) {
+            LayoutAxis.HORIZONTAL -> constraints.copy(horizontal = IrValue.Absent)
+            LayoutAxis.VERTICAL -> constraints.copy(vertical = IrValue.Absent)
+        }
     }
-    return withoutCrossSize.copy(widthLocation = null, heightLocation = null) == SizingConstraints()
+    return rest.copy(widthLocation = null, heightLocation = null) == SizingConstraints()
 }
 
 /**

@@ -78,6 +78,17 @@ class ListRowHandlerTest {
         assertEquals(IrValue.Known(SizingRule.FILL()), row.children.first().constraints.horizontal)
     }
 
+    /** `ListItem` paints its background inside the call-site padding, so its own 16dp is not made larger. */
+    @Test
+    fun `reads padding on a ListItem as margin`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {
+        val row = transform(
+            psi, tempDir,
+            "ListItem(headlineContent = { Text(\"Title\") }, modifier = Modifier.padding(horizontal = 8.dp))"
+        )
+
+        assertEquals(16f to 8f, row.padding.knownValue()?.startDp to row.margin.knownValue()?.startDp)
+    }
+
     /** Several texts without leading and trailing content give one column instead of a row around a column. */
     @Test
     fun `reads ListItem texts without other slots into one column`(psi: PsiTestEnvironment, @TempDir tempDir: Path) {

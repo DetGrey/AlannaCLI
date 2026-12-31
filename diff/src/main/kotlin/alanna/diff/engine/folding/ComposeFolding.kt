@@ -120,6 +120,7 @@ private val COMPOSE_FOLD_RULES: List<ComposeFoldRule> = listOf(
     TransparentIconControl,
     BarSlotInset,
     TransparentBoxAroundContainer,
+    PaddedBoxAroundLayout,
     ListAroundLoopRow
 )
 
@@ -207,10 +208,14 @@ private object TransparentBoxAroundContainer : ComposeFoldRule {
         return figma == null || (figma is ContainerNode && figma.direction == inner.direction)
     }
 
-    fun isCandidateOuter(outer: ContainerNode): Boolean {
-        if (!outer.isPlainStack || outer.isOverlayOrScrollable || outer.hasUnreadModifier) return false
-        if (!outer.style.isUnset || !outer.padding.isAbsentOrZero()) return false
-        return hasNoFixedAxis(outer) && hasDefaultStartAlignment(outer)
+    fun isCandidateOuter(outer: ContainerNode): Boolean =
+        outer.isPlainStack && outer.padding.isAbsentOrZero() && isUnstyledStack(outer)
+
+    /** Returns `true` for a stack that draws nothing and does not size or move its content. */
+    fun isUnstyledStack(outer: ContainerNode): Boolean {
+        if (outer.direction.knownValue() != LayoutDirection.STACK) return false
+        if (outer.isOverlayOrScrollable || outer.hasUnreadModifier) return false
+        return outer.style.isUnset && hasNoFixedAxis(outer) && hasDefaultStartAlignment(outer)
     }
 
     private fun hasNoFixedAxis(outer: ContainerNode): Boolean =
@@ -223,6 +228,27 @@ private object TransparentBoxAroundContainer : ComposeFoldRule {
         return (primary == null || primary == PrimaryAlignment.START) &&
             (counter == null || counter == CounterAlignment.START)
     }
+}
+
+/**
+ * An unstyled box with padding around one unstyled `Row` or `Column`, e.g.
+ * `Box(Modifier.padding(16.dp)) { Row(Arrangement.spacedBy(8.dp)) { ... } }`. The design draws both as one frame with
+ * padding, so they are only folded when the design has the direction of the layout inside. The box can also be a
+ * wrapper that the parser reads as a stack without a role, such as `BoxWithConstraints`.
+ */
+private object PaddedBoxAroundLayout : ComposeFoldRule {
+    override fun fold(layers: ComposeLayers): ContainerNode? {
+        val outer = layers.outer
+        val inner = layers.inner
+        val design = layers.figma as? ContainerNode ?: return null
+        if (!isPaddedBox(outer)) return null
+        if (!inner.isPlainLayout || inner.isOverlayOrScrollable || inner.hasUnreadModifier || !inner.style.isUnset) return null
+        return if (design.direction == inner.direction) foldBodyInto(outer, inner) else null
+    }
+
+    fun isPaddedBox(outer: ContainerNode): Boolean =
+        (outer.role == null || outer.isPlainStack) &&
+            !outer.padding.isAbsentOrZero() && TransparentBoxAroundContainer.isUnstyledStack(outer)
 }
 
 /**
@@ -304,7 +330,8 @@ private fun slotContent(
     isSlot: Boolean
 ): ContainerNode? {
     if (sole is ContainerNode) return sole
-    val canResolveChoice = isBarSlotInsetWrapper(outer, isSlot) || TransparentBoxAroundContainer.isCandidateOuter(outer)
+    val canResolveChoice = isBarSlotInsetWrapper(outer, isSlot) ||
+        TransparentBoxAroundContainer.isCandidateOuter(outer) || PaddedBoxAroundLayout.isPaddedBox(outer)
     if (sole !is ChoiceNode || figma == null || !canResolveChoice) return null
     return ChoiceBranchSelector().selectForSingleNode(figma, sole).nodes.singleOrNull() as? ContainerNode
 }

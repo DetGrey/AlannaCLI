@@ -35,6 +35,8 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  */
 class AppBarHandler : ComposableCallHandler {
 
+    private val buttonHandler = ButtonHandler()
+
     override val supportedCallees: Set<String> = setOf(
         "TopAppBar",
         "CenterAlignedTopAppBar",
@@ -102,13 +104,31 @@ class AppBarHandler : ComposableCallHandler {
         )
     }
 
-    /** Extracts the visible icon or custom content slot from one `AppBarRow`/`AppBarColumn` DSL item. */
+    /**
+     * Reads the visible part of one `AppBarRow`/`AppBarColumn` DSL item. Material 3 shows the icon of a
+     * `clickableItem` in an `IconButton` and the icon of a `toggleableItem` in an `IconToggleButton`. A
+     * `customItem` shows its content as it is.
+     *
+     * @return The nodes of the item, or `null` when [itemCall] is another call.
+     */
     private fun extractAppBarDslItem(itemCall: KtCallExpression, context: TransformContext): List<LayoutNode>? =
         when (PsiExpressionUtils.extractIdentifierName(itemCall)) {
-            "clickableItem", "toggleableItem" -> HandlerExtractionUtils.extractSlot(itemCall, "icon", context)
+            "clickableItem" -> extractIconItem("IconButton", itemCall, context)
+            "toggleableItem" -> extractIconItem("IconToggleButton", itemCall, context)
             "customItem" -> HandlerExtractionUtils.extractSlot(itemCall, "appbarContent", context)
             else -> null
         }
+
+    /** Reads the `icon` slot of [itemCall] inside the button [buttonName]. An icon that cannot be read gives no nodes. */
+    private fun extractIconItem(
+        buttonName: String,
+        itemCall: KtCallExpression,
+        context: TransformContext
+    ): List<LayoutNode> {
+        val icon = HandlerExtractionUtils.extractSlot(itemCall, "icon", context)
+        val iconLocation = icon.firstOrNull()?.sourceLocation ?: return icon
+        return listOf(buttonHandler.iconButtonAround(buttonName, icon, iconLocation, context))
+    }
 
     /**
      * Flattens an unstyled, unpadded, unsized `AppBarRow` placed directly inside a top app bar's

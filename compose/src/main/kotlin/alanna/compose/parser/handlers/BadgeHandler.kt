@@ -1,6 +1,7 @@
 package alanna.compose.parser.handlers
 
 import alanna.compose.parser.TransformContext
+import alanna.compose.parser.material3.Material3Defaults
 import alanna.compose.parser.modifiers.extractBackgroundPaint
 import alanna.compose.parser.values.PsiExpressionUtils
 import alanna.core.ir.Alignment
@@ -13,6 +14,7 @@ import alanna.core.ir.DimensionValue
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
@@ -92,20 +94,7 @@ class BadgeHandler : ComposableCallHandler {
         val background = colorExpr?.let { extractBackgroundPaint(it, context.effectiveDeclarations) }
             ?: IrValue.Known(BackgroundStyle.Solid(ColorValue.TokenRef(badgeDefaults.containerColor)))
 
-        // Empty dot badge is 6dp x 6dp; badge with content has a 16dp minimum width and height.
-        val constraints = if (children.isEmpty()) {
-            SizingConstraints(
-                horizontal = IrValue.Known(SizingRule.FIXED(badgeDefaults.emptySizeDp)),
-                vertical = IrValue.Known(SizingRule.FIXED(badgeDefaults.emptySizeDp))
-            )
-        } else {
-            SizingConstraints(
-                horizontal = IrValue.Known(SizingRule.HUG),
-                vertical = IrValue.Known(SizingRule.HUG),
-                minWidth = IrValue.Known(DimensionValue.Literal(badgeDefaults.largeMinSizeDp)),
-                minHeight = IrValue.Known(DimensionValue.Literal(badgeDefaults.largeMinSizeDp))
-            )
-        }
+        val constraints = if (children.isEmpty()) emptyBadgeSize(badgeDefaults) else contentBadgeSize(badgeDefaults)
 
         return listOf(
             ContainerNode(
@@ -114,6 +103,11 @@ class BadgeHandler : ComposableCallHandler {
                     primary = IrValue.Known(PrimaryAlignment.CENTER),
                     counter = IrValue.Known(CounterAlignment.CENTER)
                 ),
+                padding = if (children.isEmpty()) {
+                    IrValue.Absent
+                } else {
+                    IrValue.Known(PaddingValues(startDp = badgeDefaults.sidePaddingDp, endDp = badgeDefaults.sidePaddingDp))
+                },
                 children = children,
                 sourceLocation = location,
                 constraints = constraints,
@@ -125,4 +119,18 @@ class BadgeHandler : ComposableCallHandler {
             )
         )
     }
+
+    /** An empty badge is a dot with a fixed size, 6dp in Material 3. */
+    private fun emptyBadgeSize(defaults: Material3Defaults.Badge) = SizingConstraints(
+        horizontal = IrValue.Known(SizingRule.FIXED(defaults.emptySizeDp)),
+        vertical = IrValue.Known(SizingRule.FIXED(defaults.emptySizeDp))
+    )
+
+    /** A badge with content follows its content, but is at least 16dp wide and tall in Material 3. */
+    private fun contentBadgeSize(defaults: Material3Defaults.Badge) = SizingConstraints(
+        horizontal = IrValue.Known(SizingRule.HUG),
+        vertical = IrValue.Known(SizingRule.HUG),
+        minWidth = IrValue.Known(DimensionValue.Literal(defaults.largeMinSizeDp)),
+        minHeight = IrValue.Known(DimensionValue.Literal(defaults.largeMinSizeDp))
+    )
 }

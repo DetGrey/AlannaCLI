@@ -15,6 +15,7 @@ import alanna.diff.engine.folding.stripChildDesignShadowLayers
 import alanna.diff.engine.folding.stripDesignShadowLayers
 import alanna.diff.engine.folding.unwrapSingleChildRootShell
 import alanna.diff.engine.folding.withRootViewportDimensions
+import alanna.diff.engine.folding.wrapRootOfSoleContent
 import alanna.diff.engine.pairing.ChildAlignmentResult
 import alanna.diff.engine.pairing.ChildAlignmentStep
 import alanna.diff.engine.pairing.ChildAlignmentStrategy
@@ -96,7 +97,7 @@ class IrConformanceDiffVisitor(
             context: ValidationContext,
             collector: DiagnosticCollector
         ) {
-            val effectiveCompose = unwrapSingleChildRootShell(figma, compose)
+            val effectiveCompose = wrapRootOfSoleContent(figma, unwrapSingleChildRootShell(figma, compose))
             hoistedOverlays = HoistedOverlays(effectiveCompose, figma)
             val viewport = withRootViewportDimensions(figma, context)
             val rootContext = viewport.copy(
@@ -216,7 +217,7 @@ class IrConformanceDiffVisitor(
                 visitContainerPair(primaryBox, compose, context, collector)
                 return
             }
-            val prepared = prepareContainerPair(figma, compose, context)
+            val prepared = prepareContainerPair(figma, hoistedOverlays.withoutHoistedChildren(compose), context)
             val effectiveCompose = prepared.compose
             val contentFigma = prepared.contentFigma
             val alignment = childAlignmentStrategy.alignWithMetadata(

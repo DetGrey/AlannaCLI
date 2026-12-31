@@ -278,7 +278,9 @@ data class Material3Defaults private constructor(
         /** Minimum height with both an icon and a text. */
         val iconAndTextMinHeightDp: Float = 72f,
         /** Default start and end edge padding of scrollable tab rows (`TabRowDefaults.ScrollableTabRowEdgeStartPadding`). */
-        val scrollableEdgePaddingDp: Float = 52f
+        val scrollableEdgePaddingDp: Float = 52f,
+        /** Minimum width of a tab in a scrollable tab row (`TabRowDefaults.ScrollableTabRowMinTabWidth`). */
+        val scrollableMinWidthDp: Float = 90f
     )
 
     /** `Snackbar` (`Snackbar.kt`, `SnackbarTokens`). */
@@ -359,6 +361,8 @@ data class Material3Defaults private constructor(
         val emptySizeDp: Float = 6f,
         /** Minimum width and height of a `Badge` with content (`BadgeTokens.LargeSize`). */
         val largeMinSizeDp: Float = 16f,
+        /** Padding at each side of the content (`BadgeWithContentHorizontalPadding`). */
+        val sidePaddingDp: Float = 4f,
         /** Default container color of `Badge` (`BadgeTokens.Color`). */
         val containerColor: String = "error"
     )

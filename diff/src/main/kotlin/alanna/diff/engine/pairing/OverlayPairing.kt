@@ -86,6 +86,7 @@ internal class OverlayPairing(
             val bestNonOverlayScore = if (composeNode.isOverlay) 0 else figma.maxOfOrNull { other ->
                 if (other.isOverlay) 0 else scoreOverlayCandidate(other, composeNode)
             } ?: 0
+            if (isSoleContentPair(figma, compose, composeNode)) continue
             for (figmaIndex in figma.indices) {
                 val figmaOverlay = figma[figmaIndex]
                 if (!figmaOverlay.isOverlay) continue
@@ -98,6 +99,15 @@ internal class OverlayPairing(
         }
         return candidates.sortedWith(PairCandidate.BEST_FIRST)
     }
+
+    /**
+     * Returns `true` when [composeNode] is the only container in the normal flow and the design has exactly one child
+     * in the flow. The two hold the content together, so a layer placed on top of the content cannot take
+     * [composeNode], e.g. a tooltip that contains the same words as the content.
+     */
+    private fun isSoleContentPair(figma: List<LayoutNode>, compose: List<LayoutNode>, composeNode: LayoutNode): Boolean =
+        composeNode is ContainerNode && !composeNode.isOverlay &&
+            compose.count { !it.isOverlay } == 1 && figma.count { !it.isOverlay } == 1
 
     /**
      * Scores a candidate Figma node (overlay or flow baseline) against [composeNode], unwrapping

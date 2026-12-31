@@ -25,6 +25,7 @@ import alanna.core.ir.SourceLocation
 import alanna.core.ir.Spacing
 import alanna.core.ir.StyleProperties
 import alanna.core.ir.TextNode
+import alanna.core.ir.knownValue
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
@@ -223,6 +224,26 @@ class FoldRulesTest {
         private val FIXED_SIZE = SizingConstraints(
             horizontal = IrValue.Known(SizingRule.FIXED(32f)),
             vertical = IrValue.Known(SizingRule.FIXED(32f))
+        )
+        private val ROW_LAYOUT = layout(LayoutDirection.HORIZONTAL)
+        private val COLUMN_LAYOUT = layout(LayoutDirection.VERTICAL)
+
+        private fun layout(direction: LayoutDirection) = ContainerNode(
+            IrValue.Known(direction), children = listOf(TITLE, SUBTITLE), role = ContainerRole.LAYOUT
+        )
+
+        private fun paddedBox(content: ContainerNode) = ContainerNode(
+            direction = IrValue.Known(LayoutDirection.STACK),
+            padding = IrValue.Known(PaddingValues.all(8f)),
+            children = listOf(content),
+            role = ContainerRole.LAYOUT
+        )
+
+        @JvmStatic
+        fun keptPaddedBoxes(): List<Arguments> = listOf(
+            arguments("design in another direction", paddedBox(ROW_LAYOUT), COLUMN_LAYOUT),
+            arguments("box with an unread modifier", paddedBox(ROW_LAYOUT).copy(hasUnreadModifier = true), ROW_LAYOUT),
+            arguments("painted layout", paddedBox(ROW_LAYOUT.copy(style = PAINT)), ROW_LAYOUT)
         )
 
         private fun frame(style: StyleProperties, padding: PaddingValues, vararg children: LayoutNode) = ContainerNode(
@@ -500,5 +521,45 @@ class FoldRulesTest {
         val folded = foldSingleChildComposeContainer(outer) as ContainerNode
 
         assertEquals(expectedFolded, folded.padding == padding && folded.style == PAINT)
+    }
+
+    /**
+     * `Box(Modifier.padding(8.dp)) { Row { ... } }` is drawn as one padded frame. The box can also be a wrapper
+     * without a role, such as `BoxWithConstraints`.
+     */
+    @ParameterizedTest(name = "role={0}")
+    @org.junit.jupiter.params.provider.CsvSource("LAYOUT", "''")
+    fun `folds a padded box into the layout inside it`(roleName: String) {
+        val box = paddedBox(ROW_LAYOUT).copy(role = ContainerRole.entries.firstOrNull { it.name == roleName })
+
+        val folded = foldSingleChildComposeContainer(box, figma = ROW_LAYOUT) as ContainerNode
+
+        assertEquals(LayoutDirection.HORIZONTAL to box.padding, folded.direction.knownValue() to folded.padding)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("keptPaddedBoxes")
+    fun `keeps a padded box that is a layer of its own`(case: String, box: ContainerNode, design: ContainerNode) {
+        assertSame(box, foldSingleChildComposeContainer(box, figma = design), case)
+    }
+
+    /** A component such as `ListItem` with `[Column, optional Badge]` drawn without the badge still has two layers. */
+    @Test
+    fun `keeps the design row when the code has an optional part beside the column`() {
+        val row = ROW_LAYOUT.copy(padding = IrValue.Known(PaddingValues.all(8f)))
+        val design = row.copy(children = listOf(COLUMN_LAYOUT))
+        val compose = row.copy(role = null, children = listOf(COLUMN_LAYOUT, TITLE.copy(isOptional = true)))
+
+        assertSame(design, foldSingleChildFigmaContainer(design, compose))
+    }
+
+    /** Without the row in the code, the design's row around the column adds nothing. */
+    @Test
+    fun `folds the design row when the code only has the column`() {
+        val design = ROW_LAYOUT.copy(children = listOf(COLUMN_LAYOUT))
+
+        val folded = foldSingleChildFigmaContainer(design, COLUMN_LAYOUT) as ContainerNode
+
+        assertEquals(COLUMN_LAYOUT.children, folded.children)
     }
 }

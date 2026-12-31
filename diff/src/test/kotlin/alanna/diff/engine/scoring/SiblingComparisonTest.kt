@@ -4,6 +4,7 @@ import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ComposeMatchHintsBuilder
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
@@ -64,6 +65,21 @@ class SiblingComparisonTest {
         ).steps
 
         assertEquals(isPaired, steps.any { it is ChildAlignmentStep.MatchedPair && it.compose.name == "AppTopBar" })
+    }
+
+    /** Kits name the button by its size and add a label, e.g. `LargeFloatingActionButton (Add)`. */
+    @ParameterizedTest
+    @CsvSource(
+        "LargeFloatingActionButton (Add), true",
+        "Floating action button, true",
+        "Action button, false",
+        "FloatingActionButtonMenu, false"
+    )
+    fun `recognises a floating action button on the end of its name`(designName: String, expected: Boolean) {
+        val design = container(LayoutDirection.HORIZONTAL, listOf(icon), sizeDp = 96f).copy(name = designName)
+        val button = container(LayoutDirection.STACK, listOf(icon), sizeDp = 56f).copy(role = ContainerRole.FLOATING_ACTION_BUTTON)
+
+        assertEquals(expected, isFloatingActionButtonPair(design, button))
     }
 
     companion object {

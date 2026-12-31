@@ -4,6 +4,7 @@ import alanna.core.ir.Alignment
 import alanna.core.ir.BackgroundStyle
 import alanna.core.ir.ColorValue
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.CounterAlignment
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
@@ -122,6 +123,41 @@ class ComposeGroupOpeningTest {
         assertSame(list, openComposeGroups(list, SECTIONED_DESIGN, LayoutMatchHints()))
     }
 
+    /** The last group may fill the rest of the height, because its rows get the same space without it. */
+    @Test
+    fun `opens the last group when it fills the rest of the space`() {
+        val opened = openComposeGroups(column(16f, VERSION, FILLING_GROUP), column(16f, VERSION, PROFILE, FAMILY), LayoutMatchHints())
+
+        assertEquals(listOf(VERSION, PROFILE, FAMILY), opened.children)
+    }
+
+    /** A filling group pushes what comes after it to the bottom, so it does more than order its rows. */
+    @Test
+    fun `keeps a filling group before other content`() {
+        val compose = column(32f, FILLING_GROUP, VERSION)
+
+        assertSame(compose, openComposeGroups(compose, FLAT_DESIGN, LayoutMatchHints()))
+    }
+
+    /** `Scaffold(topBar = { Bar() }) { padding -> Column(Modifier.padding(padding)) { ... } }`. */
+    @Test
+    fun `opens the body of a scaffold when the design has its rows beside the bar`() {
+        val rows = listOf(PROFILE, FAMILY, fillingRow("Help"), text("Only in the code"))
+        val design = column(16f, VERSION, PROFILE, FAMILY, fillingRow("Help"))
+
+        val opened = openComposeGroups(scaffold(BODY.copy(children = rows)), design, LayoutMatchHints())
+
+        assertEquals(listOf(VERSION) + rows, opened.children)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("keptBodies")
+    fun `keeps the body of a scaffold`(case: String, body: ContainerNode, design: ContainerNode) {
+        val scaffold = scaffold(body)
+
+        assertSame(scaffold, openComposeGroups(scaffold, design, LayoutMatchHints()), case)
+    }
+
     companion object {
         private val CENTERED = Alignment(counter = IrValue.Known(CounterAlignment.CENTER))
         private val PAINT = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#3A233D"))))
@@ -131,6 +167,18 @@ class ComposeGroupOpeningTest {
         private val ROW_GROUP = column(16f, PROFILE, FAMILY)
         private val FLAT_DESIGN = column(16f, PROFILE, FAMILY, VERSION)
         private val SECTIONED_DESIGN = column(32f, column(8f, PROFILE), column(8f, FAMILY))
+
+        private val FILLING_GROUP = ROW_GROUP.copy(constraints = SizingConstraints(vertical = IrValue.Known(SizingRule.FILL())))
+        private val BODY = ROW_GROUP.copy(role = ContainerRole.LAYOUT)
+
+        private fun scaffold(body: ContainerNode) = column(0f, VERSION, body).copy(role = ContainerRole.SCAFFOLD)
+
+        /** A body with its own padding, and a design that has the same body. */
+        @JvmStatic
+        fun keptBodies(): List<Arguments> = listOf(
+            arguments("own padding", BODY.copy(padding = IrValue.Known(PaddingValues(topDp = 8f))), column(16f, VERSION, PROFILE, FAMILY)),
+            arguments("same body in the design", BODY, column(0f, VERSION, ROW_GROUP))
+        )
 
         /** Groups that differ from [ROW_GROUP] in one property that opening would lose. */
         @JvmStatic
