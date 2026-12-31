@@ -23,6 +23,7 @@ import alanna.core.ir.ThemeTokensMap
 import alanna.core.ir.knownOrUnknown
 import alanna.core.ir.knownValue
 import alanna.core.ir.orElse
+import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -371,6 +372,7 @@ object ComposeModifierParser {
             })
         }
         for (name in listOf("align", "alignByBaseline")) put(name) { state, _, _ -> state.hasSelfAlignment = true }
+        put("constrainAs") { state, call, _ -> applyConstrainAs(state, call) }
         put("basicMarquee") { state, _, _ -> state.hasMarquee = true }
         put("horizontalScroll") { state, _, _ -> state.hasHorizontalScroll = true }
     }
@@ -393,6 +395,24 @@ object ComposeModifierParser {
 
     private fun applyPadding(state: ModifierAccumulator, call: KtCallExpression, source: ModifierSource) =
         addPadding(state, parsePadding(call, source.locals, source.themeTokens.dimensions))
+
+    /**
+     * Marks a `Modifier.constrainAs(ref) { ... }` call as self-aligned without invalidating the
+     * rest of the modifier chain, marking width or height unknown only when the constraint block
+     * assigns `width = ...` or `height = ...`.
+     */
+    private fun applyConstrainAs(state: ModifierAccumulator, call: KtCallExpression) {
+        state.hasSelfAlignment = true
+        val statements = PsiExpressionUtils.findLambda(call)?.bodyExpression?.statements.orEmpty()
+        for (statement in statements) {
+            val assignment = statement as? KtBinaryExpression ?: continue
+            if (assignment.operationReference.getReferencedName() != "=") continue
+            when (assignment.left?.text) {
+                "width" -> state.width.setFirst(IrValue.Unknown("Width is determined by ConstraintLayout constraints"))
+                "height" -> state.height.setFirst(IrValue.Unknown("Height is determined by ConstraintLayout constraints"))
+            }
+        }
+    }
 
     /** Adds the padding of the call being read to [state] and remembers its line for each edge it sets. */
     private fun addPadding(state: ModifierAccumulator, padding: PaddingValues) {

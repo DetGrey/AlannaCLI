@@ -29,11 +29,11 @@ class StandardContainerHandlerTest {
     private val handler = StandardContainerHandler()
 
     /**
-     * Checks that the handler supportedCallees contains Column Row Box FlowRow and FlowColumn.
+     * Checks that the handler supportedCallees contains Column, Row, Box, FlowRow, FlowColumn, and ConstraintLayout.
      */
     @Test
-    fun `supportedCallees contains Column Row Box FlowRow and FlowColumn`() {
-        assertEquals(setOf("Column", "Row", "Box", "FlowRow", "FlowColumn"), handler.supportedCallees)
+    fun `supportedCallees contains Column Row Box FlowRow FlowColumn and ConstraintLayout`() {
+        assertEquals(setOf("Column", "Row", "Box", "FlowRow", "FlowColumn", "ConstraintLayout"), handler.supportedCallees)
     }
 
     /**
@@ -210,10 +210,22 @@ class StandardContainerHandlerTest {
      * Checks that every column, row, box and flow call gets the layout role.
      */
     @ParameterizedTest
-    @ValueSource(strings = ["Column", "Row", "Box", "FlowRow", "FlowColumn"])
+    @ValueSource(strings = ["Column", "Row", "Box", "FlowRow", "FlowColumn", "ConstraintLayout"])
     fun `gives layout containers the LAYOUT role`(calleeName: String, psi: PsiTestEnvironment) {
         val container = assertIs<ContainerNode>(psi.handleCall(handler, "$calleeName {}").single())
 
+        assertEquals(ContainerRole.LAYOUT, container.role)
+    }
+
+    /**
+     * Checks that `ConstraintLayout` emits a `STACK` container preserving its extracted children.
+     */
+    @Test
+    fun `extracts ConstraintLayout as a STACK container`(psi: PsiTestEnvironment) {
+        val container = assertIs<ContainerNode>(psi.handleCall(handler, "ConstraintLayout {}").single())
+
+        assertEquals("ConstraintLayout", container.name)
+        assertEquals(IrValue.Known(LayoutDirection.STACK), container.direction)
         assertEquals(ContainerRole.LAYOUT, container.role)
     }
 }

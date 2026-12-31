@@ -2190,4 +2190,45 @@ class ComposeModifierParserTest {
         assertTrue(root.hasUnreadModifier)
         assertEquals(1, root.children.size)
     }
+
+    /**
+     * Verifies that `Modifier.constrainAs` preserves padding and explicit sizes when the constraint
+     * block only links edges, and marks width unknown when the block assigns `width = ...`.
+     */
+    @Test
+    fun `keeps chain readable for constrainAs and marks constraint-driven axes unknown`(
+        psi: PsiTestEnvironment
+    ) {
+        val linkedCall = psi.parseCall(
+            "Box(Modifier.constrainAs(title) { top.linkTo(parent.top) }.width(100.dp).padding(8.dp)) {}"
+        )
+        val linked = ComposeModifierParser.parse(linkedCall, TEST_MATERIAL3)
+        assertEquals(IrValue.Known(SizingRule.FIXED(100f)), linked.horizontalSizing)
+        assertEquals(PaddingValues(8f, 8f, 8f, 8f), linked.padding)
+        assertTrue(linked.hasSelfAlignment)
+
+        val sizedCall = psi.parseCall(
+            "Box(Modifier.constrainAs(title) { width = Dimension.fillToConstraints }.padding(8.dp)) {}"
+        )
+        val sized = ComposeModifierParser.parse(sizedCall, TEST_MATERIAL3)
+        assertIs<IrValue.Unknown>(sized.horizontalSizing)
+        assertEquals(PaddingValues(8f, 8f, 8f, 8f), sized.padding)
+    }
+
+    /**
+     * Verifies that Reorderable gesture modifiers (`longPressDraggableHandle`, `draggableHandle`)
+     * do not invalidate the layout size or padding of the modifier chain.
+     */
+    @ParameterizedTest(name = "{0} keeps modifier chain readable")
+    @ValueSource(strings = ["longPressDraggableHandle()", "draggableHandle()"])
+    fun `treats Reorderable drag handle modifiers as layout-neutral`(
+        modifierCall: String,
+        psi: PsiTestEnvironment
+    ) {
+        val call = psi.parseCall("Box(Modifier.$modifierCall.width(60.dp).padding(4.dp)) {}")
+        val values = ComposeModifierParser.parse(call, TEST_MATERIAL3)
+
+        assertEquals(IrValue.Known(SizingRule.FIXED(60f)), values.horizontalSizing)
+        assertEquals(PaddingValues(4f, 4f, 4f, 4f), values.padding)
+    }
 }

@@ -91,6 +91,8 @@ internal object ModifierExpressionFinder {
         "hoverable",
         "indication",
         "draggable",
+        "draggableHandle",
+        "longPressDraggableHandle",
         "anchoredDraggable",
         "transformable",
         "nestedScroll",

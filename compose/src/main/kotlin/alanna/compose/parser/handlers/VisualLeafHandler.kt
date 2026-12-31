@@ -36,6 +36,10 @@ class VisualLeafHandler : ComposableCallHandler {
         "HorizontalDivider",
         "VerticalDivider",
         "Image",
+        "AsyncImage",
+        "SubcomposeAsyncImage",
+        "GlideImage",
+        "LottieAnimation",
         "Canvas",
         "LinearProgressIndicator",
         "CircularProgressIndicator",
@@ -50,6 +54,12 @@ class VisualLeafHandler : ComposableCallHandler {
         "TimePicker",
         "DatePicker",
         "DateRangePicker",
+        "GoogleMap",
+        "AndroidView",
+        "AndroidViewBinding",
+        "PlayerSurface",
+        "CameraXViewfinder",
+        "CartesianChartHost",
         EXPOSED_DROPDOWN_TRAILING_ICON
     )
 
@@ -74,15 +84,19 @@ class VisualLeafHandler : ComposableCallHandler {
         if (calleeName == EXPOSED_DROPDOWN_TRAILING_ICON.substringAfter('.')) {
             return listOf(exposedDropdownTrailingIcon(location, context))
         }
+        // `GoogleMap { MarkerComposable { Icon(...) } }` can draw Compose UI pins inside its lambda;
+        // preserve those nodes when present and emit a composite control leaf otherwise.
+        if (calleeName == "GoogleMap") {
+            val mapChildren = HandlerExtractionUtils.extractChildren(call, context)
+            if (mapChildren.isNotEmpty()) return mapChildren
+        }
 
         val kind = when (calleeName) {
             "Spacer" -> LeafKind.SPACER
             "Icon" -> LeafKind.ICON
-            "Checkbox", "TriStateCheckbox", "RadioButton", "Switch", "VerticalDragHandle",
-            "LinearProgressIndicator", "CircularProgressIndicator", "Slider", "RangeSlider",
-            "TimeInput", "TimePicker", "DatePicker", "DateRangePicker" -> LeafKind.CONTROL
+            in SELECTION_CONTROLS, "VerticalDragHandle", in OPAQUE_CONTROLS -> LeafKind.CONTROL
             "Divider", "HorizontalDivider", "VerticalDivider" -> LeafKind.DIVIDER
-            "Image" -> LeafKind.IMAGE
+            in IMAGE_LEAVES -> LeafKind.IMAGE
             else -> LeafKind.GENERIC
         }
 
@@ -344,15 +358,30 @@ class VisualLeafHandler : ComposableCallHandler {
         // Matches `R.drawable.ic_back`, `CoreR.drawable.ic_back`, or `com.example.R.drawable.ic_back`.
         val DRAWABLE_RESOURCE_REGEX = Regex("""(?:[A-Za-z_][A-Za-z0-9_.]*\.)?drawable\.([A-Za-z_][A-Za-z0-9_]*)""")
 
+        // Image leaves from Compose and third-party image/animation libraries.
+        val IMAGE_LEAVES: Set<String> = setOf(
+            "Image",
+            "AsyncImage",
+            "SubcomposeAsyncImage",
+            "GlideImage",
+            "LottieAnimation"
+        )
+
         // Selection controls with a fixed Material 3 size, e.g. `Checkbox(checked, onCheckedChange)`.
         val SELECTION_CONTROLS: Set<String> = setOf("Checkbox", "TriStateCheckbox", "RadioButton", "Switch")
         const val SELECTION_CONTROL_STYLE_REASON = "Selection control visual styling is managed by Material 3"
-        const val OPAQUE_CONTROL_SIZE_REASON = "Opaque Material 3 control dimensions are managed by Material 3"
+        const val OPAQUE_CONTROL_SIZE_REASON = "Opaque control dimensions are managed by the component"
         val COMPOSITE_CONTROLS: Set<String> = setOf(
             "TimeInput",
             "TimePicker",
             "DatePicker",
-            "DateRangePicker"
+            "DateRangePicker",
+            "GoogleMap",
+            "AndroidView",
+            "AndroidViewBinding",
+            "PlayerSurface",
+            "CameraXViewfinder",
+            "CartesianChartHost"
         )
         val OPAQUE_CONTROLS: Set<String> = setOf(
             "LinearProgressIndicator",

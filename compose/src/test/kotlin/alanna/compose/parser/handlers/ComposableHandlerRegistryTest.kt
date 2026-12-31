@@ -41,7 +41,10 @@ class ComposableHandlerRegistryTest {
             "AssistChip", "FilterChip", "InputChip", "SuggestionChip",
             "BadgedBox", "Badge",
             "ListItem", "DropdownMenuItem", "Tab", "SecondaryTabRow", "Snackbar", "SnackbarHost",
-            "ExpandedDockedSearchBar", "HorizontalCenteredHeroCarousel", "Label"
+            "ExpandedDockedSearchBar", "HorizontalCenteredHeroCarousel", "Label",
+            "AsyncImage", "SubcomposeAsyncImage", "GlideImage", "LottieAnimation",
+            "GoogleMap", "AndroidView", "AndroidViewBinding", "PlayerSurface", "CameraXViewfinder", "CartesianChartHost",
+            "ConstraintLayout"
         ]
     )
     fun `default registry resolves all built-in composable callees`(calleeName: String) {

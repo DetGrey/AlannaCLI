@@ -30,11 +30,12 @@ class StandardContainerHandler : ComposableCallHandler {
         "Row",
         "Box",
         "FlowRow",
-        "FlowColumn"
+        "FlowColumn",
+        "ConstraintLayout"
     )
 
     /**
-     * Reads a supported column, row, box, or flow call into its corresponding container node.
+     * Reads a supported column, row, box, flow, or constraint layout call into its corresponding container node.
      */
     override fun handle(
         call: KtCallExpression,
@@ -47,9 +48,26 @@ class StandardContainerHandler : ComposableCallHandler {
             "Column", "Row" -> listOf(parseLinear(call, calleeName, location, context))
             "FlowRow", "FlowColumn" -> listOf(parseFlow(call, calleeName, location, context))
             "Box" -> parseBox(call, location, context)
+            "ConstraintLayout" -> listOf(parseConstraintLayout(call, location, context))
             else -> emptyList()
         }
     }
+
+    /**
+     * Reads `ConstraintLayout { ... }` as a `STACK` container holding its extracted children.
+     * Inter-child constraints are not evaluated statically.
+     */
+    private fun parseConstraintLayout(
+        call: KtCallExpression,
+        location: SourceLocation,
+        context: TransformContext
+    ): ContainerNode = ContainerNode(
+        direction = IrValue.Known(LayoutDirection.STACK),
+        children = HandlerExtractionUtils.extractChildren(call, context),
+        sourceLocation = location,
+        name = "ConstraintLayout",
+        role = ContainerRole.LAYOUT
+    )
 
     /**
      * Reads a flow container's item placement, line placement, and limits.

@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.MethodSource
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 /**
  * Unit tests for [VisualLeafHandler], verifying transformation of visual leaf composables,
@@ -525,5 +526,55 @@ class VisualLeafHandlerTest {
             psi.handleCall(handler, "$calleeName(color = computeDividerColor())", errorTheme).single()
         )
         assertIs<IrValue.Unknown>(unknownLeaf.style.background)
+    }
+
+    /**
+     * Verifies that third-party image and animation composables emit `LeafKind.IMAGE`, including
+     * when `LottieAnimation` carries a `progress` lambda.
+     */
+    @ParameterizedTest(name = "{0} emits LeafKind.IMAGE")
+    @ValueSource(
+        strings = [
+            "AsyncImage(model = url, contentDescription = null)",
+            "SubcomposeAsyncImage(model = url, contentDescription = null)",
+            "GlideImage(model = url, contentDescription = null)",
+            "LottieAnimation(composition = comp, progress = { 0.5f })"
+        ]
+    )
+    fun `emits LeafKind IMAGE for third-party image and animation composables`(
+        code: String,
+        psi: PsiTestEnvironment
+    ) {
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, code, errorTheme).single())
+
+        assertEquals(LeafKind.IMAGE, leaf.kind)
+    }
+
+    /**
+     * Verifies that embedded view and third-party composite UI components emit `LeafKind.CONTROL`
+     * with `isCompositeControl = true`, even when carrying a trailing lambda (such as `GoogleMap`
+     * markers or `AndroidView` factories).
+     */
+    @ParameterizedTest(name = "{0} emits composite LeafKind.CONTROL")
+    @ValueSource(
+        strings = [
+            "GoogleMap(cameraPositionState = state) { Marker(state = m) }",
+            "AndroidView(factory = { ctx -> WebView(ctx).apply { loadUrl(url) } })",
+            "AndroidViewBinding(factory = LayoutBinding::inflate)",
+            "PlayerSurface(player = player)",
+            "CameraXViewfinder(surfaceRequest = request)",
+            "CartesianChartHost(chart = chart, modelProducer = producer)"
+        ]
+    )
+    fun `emits composite LeafKind CONTROL for AndroidView and third-party composite components`(
+        code: String,
+        psi: PsiTestEnvironment
+    ) {
+        val leaf = assertIs<LeafNode>(psi.handleCall(handler, code, errorTheme).single())
+
+        assertEquals(LeafKind.CONTROL, leaf.kind)
+        assertTrue(leaf.isCompositeControl)
+        assertIs<IrValue.Unknown>(leaf.constraints.horizontal)
+        assertIs<IrValue.Unknown>(leaf.constraints.vertical)
     }
 }
