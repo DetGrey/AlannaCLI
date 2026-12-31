@@ -1,6 +1,6 @@
 # Alanna CLI – Quickstart
 
-Alanna compares a Jetpack Compose screen with its Figma design without building the app. It lists the differences in layout, spacing, sizing and styling, with the file, line and column where each one is.
+Alanna compares a Jetpack Compose screen with its Figma or Penpot design without building the app. It lists the differences in layout, spacing, sizing and styling, with the file, line and column where each one is.
 
 ## Run it
 
@@ -27,14 +27,14 @@ Stop it with `Ctrl+C`.
 Each finding is one line:
 
 ```text
-app/src/main/java/com/example/ProfileScreen.kt:42:9: [ERROR: PADDING_TOP_MISMATCH] Expected 16dp top padding, found 20dp. (Figma: Header [1:340])
+app/src/main/java/com/example/ProfileScreen.kt:42:9: [ERROR: PADDING_TOP_MISMATCH] Expected 16dp top padding, found 20dp. (Design: Header [1:340])
 
 Summary: 1 error, 0 warnings.
 ```
 
 - **`file:line:column`** is where the code is, see [Open a finding](#open-a-finding).
-- **Expected** is the value in Figma. **Found** is the value in your Compose code.
-- **`(Figma: Header [1:340])`** is the name and id of the matching Figma layer.
+- **Expected** is the value in the design. **Found** is the value in your Compose code.
+- **`(Design: Header [1:340])`** is the name and id of the matching design layer.
 - **ERROR** means the code differs from the design. **WARNING** points to code that may cause problems, such as a hardcoded `Modifier.offset` or a `.dp` text size.
 - Differences below **1 dp** are ignored. A difference of exactly 1 dp is reported.
 - **`N values not compared`** in the summary counts values Alanna could not read on one side, such as a theme colour it could not resolve. Add `--verbose` to list them.

@@ -1,9 +1,9 @@
 # Alanna CLI
 
-Alanna compares a Jetpack Compose screen with its Figma design without building the app. It parses the Kotlin source and a Figma node, turns both into the same intermediate representation, and lists the differences in layout, spacing, sizing and styling, with the file, line and column of each one.
+Alanna compares a Jetpack Compose screen with its Figma or Penpot design without building the app. It parses the Kotlin source and a Figma node or Penpot board, turns both into the same intermediate representation, and lists the differences in layout, spacing, sizing and styling, with the file, line and column of each one.
 
 ```text
-app/src/main/java/com/example/ProfileScreen.kt:42:9: [ERROR: PADDING_TOP_MISMATCH] Expected 16dp top padding, found 20dp. (Figma: Header [1:340])
+app/src/main/java/com/example/ProfileScreen.kt:42:9: [ERROR: PADDING_TOP_MISMATCH] Expected 16dp top padding, found 20dp. (Design: Header [1:340])
 
 Summary: 1 error, 0 warnings.
 ```
@@ -14,36 +14,47 @@ Summary: 1 error, 0 warnings.
 
 **1. [Install Alanna](#install).**
 
-**2. Add a Figma access token.** Alanna uses it to fetch the design from a Figma link. Skip this step if you run Alanna against a [local JSON file](#use-a-local-json-file), which needs no token. In Figma, go to **Settings > Security > Personal access tokens**, create a token with the `file_content:read` scope, and copy it. Then save it in the `FIGMA_TOKEN` environment variable.
+**2. Add a design access token (for remote URLs).** Alanna uses it to fetch the design from a Figma or Penpot link. Skip this step if you run Alanna against a [local JSON file](#use-a-local-json-file), which needs no token.
+
+- **Figma:** Go to **Settings > Security > Personal access tokens**, create a token with the `file_content:read` scope, and save it in `FIGMA_TOKEN`.
+- **Penpot:** Open **Your account > Access tokens** in Penpot (cloud `design.penpot.app` or self-hosted), generate a token, and save it in `PENPOT_ACCESS_TOKEN`.
 
 macOS (zsh):
 
 ```sh
 echo 'export FIGMA_TOKEN="<your-token>"' >> ~/.zshrc
+# or for Penpot:
+echo 'export PENPOT_ACCESS_TOKEN="<your-token>"' >> ~/.zshrc
 ```
 
 Windows PowerShell:
 
 ```powershell
 [Environment]::SetEnvironmentVariable('FIGMA_TOKEN', '<your-token>', 'User')
+# or for Penpot:
+[Environment]::SetEnvironmentVariable('PENPOT_ACCESS_TOKEN', '<your-token>', 'User')
 ```
 
 Open a new terminal afterwards. On Windows, restart Android Studio before you use its terminal. Treat the token like a password, and don't commit it to your repository.
 
-**3. Run Alanna** from the root folder of your Android project with a screen and a link to its Figma frame:
+**3. Run Alanna** from the root folder of your Android project with a screen and a link to its Figma frame or Penpot board (Alanna auto-detects the provider from the URL or JSON file):
 
 ```sh
+# Figma frame URL
 alanna check app/src/main/java/com/example/ProfileScreen.kt "https://www.figma.com/design/<key>/<name>?node-id=1-23"
+
+# Penpot board URL (cloud or self-hosted)
+alanna check app/src/main/java/com/example/ProfileScreen.kt "https://design.penpot.app/?screen=workspace&file-id=<file-uuid>&page-id=<page-uuid>&board-id=<board-uuid>"
 ```
 
-- **Where does the design come from?** Alanna fetches it from the link, so you don't need to export anything. In Figma, right-click the frame and choose **Copy/Paste as > Copy link to selection**. You can also pass a [local JSON file](#use-a-local-json-file) instead of the link.
+- **Where does the design come from?** Alanna fetches it from the link, so you don't need to export anything. In Figma, right-click the frame and choose **Copy/Paste as > Copy link to selection**. In Penpot, select the board in the workspace and copy the browser URL (making sure it includes `file-id`, `page-id` and `board-id`, or pass `--node-id <board-uuid>`). You can also pass a [local JSON file](#use-a-local-json-file) instead of the link.
 - **Who runs it?** You can, in a terminal, or your AI coding agent can, with `--json`. Both get the same findings.
 - **Does it change my code?** No. Alanna only reads your files and lists the differences. You or your agent decide what to fix.
 
 ## Requirements
 
 - Java 17 or newer for manual installs. Android Studio's bundled runtime works. Homebrew and Scoop install Java as a dependency.
-- A Figma design, either as a Figma URL with an access token or as a [local JSON file](#use-a-local-json-file).
+- A Figma or Penpot design, either as a browser URL with an access token or as a [local JSON file](#use-a-local-json-file).
 
 ## Install
 
@@ -74,20 +85,20 @@ To upgrade, run `scoop update` followed by `scoop update alanna`.
 ./gradlew :cli:installDist
 ```
 
-The CLI is then in `cli/build/install/alanna/bin/` (`alanna` on macOS/Linux, `alanna.bat` on Windows). Add that folder to your `PATH`, or copy the tool into another project with [`distribution/vendor.sh`](distribution/vendor.sh), which adds a launcher that finds Java on its own.
+The CLI is then in `cli/build/install/alanna/bin/` (`alanna` on macOS/Linux, `alanna.ps1` for PowerShell and `alanna.bat` for `cmd.exe` on Windows). Add that folder to your `PATH`, or copy the tool into another project with [`distribution/vendor.sh`](distribution/vendor.sh), which adds launchers that find Java on their own.
 
 ## Usage
 
 Alanna has these commands:
 
 ```sh
-alanna check <Screen.kt> <figma-target> [options]   # compare a screen with its design
-alanna fetch <figma-target> <file.json>             # save a Figma frame as a local JSON file
-alanna cache clear <figma-url|all>                  # delete cached Figma responses
+alanna check <Screen.kt> <design-target> [options]  # compare a screen with its Figma or Penpot design
+alanna fetch <design-target> <file.json>            # save a Figma frame or Penpot board as a local JSON file
+alanna cache clear <design-url|all>                 # delete cached design responses
 alanna version [--check]                            # print the version, or check for a newer one
 ```
 
-`<figma-target>` is a Figma URL or a file key with `--node-id`. For `check`, it can also be a local JSON file. URLs and file keys need a Figma access token in `FIGMA_TOKEN` (see [Quick start](#quick-start)) or in `--token`.
+`<design-target>` is a Figma URL, a Penpot workspace URL, or a Figma file key with `--node-id`. For `check`, it can also be a local Figma or Penpot JSON file (auto-detected). Remote URLs need `FIGMA_TOKEN` or `PENPOT_ACCESS_TOKEN` (see [Quick start](#quick-start)) or `--token`.
 
 ```sh
 # Check a screen once
@@ -108,11 +119,12 @@ Options for `alanna check`:
 | `-c, --composable <name>`         | Choose the composable when a file has several screen-level composables            |
 | `--tolerance <dp>`                | Allowed difference for spacing, padding, sizing and corner radius (default `0.9`) |
 | `--material3 <version>`           | Material 3 version, e.g. `1.3` (default: from Gradle, else `1.4`)                 |
-| `--json`, `--format json`         | Compact JSON output for tools and AI agents                                       |
+| `--provider [figma\|penpot]`      | Override automatic provider detection (`figma` or `penpot`)                       |
+| `--json`, `--format json`         | Compact JSON output for tools and AI agents (`designId`, `designName`, `provider`) |
 | `--fail-on-warning`               | Exit with `1` when there are warnings                                             |
-| `--dump-ir[=all\|compose\|figma]` | Print the intermediate representation instead of comparing                        |
+| `--dump-ir[=all\|compose\|design]` | Print the intermediate representation instead of comparing (`figma`/`penpot` aliases supported) |
 | `--profile`                       | Print the time spent in each pipeline phase                                       |
-| `--refresh`, `--no-cache`         | Ignore the local Figma cache, or don't write it to disk                           |
+| `--refresh`, `--no-cache`         | Ignore the local design cache, or don't write it to disk                          |
 | `--verbose`                       | List the values not compared, pretty-print JSON, and show where an internal error happened |
 
 Run `alanna --help` for the commands, and e.g. `alanna check --help` for the options of one command. `alanna --version` prints the version like `alanna version`.
@@ -128,13 +140,15 @@ Whether the path is a link depends on the Android Studio version. Alanna prints 
 
 ### Use a local JSON file
 
-A local file is useful without network access, or when a team shares one copy of the design. Figma has no menu item for this format, so save the frame with `alanna fetch`:
+A local file is useful without network access, or when a team shares one copy of the design. Save a Figma frame or Penpot board with `alanna fetch`:
 
 ```sh
 alanna fetch "https://www.figma.com/design/<key>/<name>?node-id=1-23" designs/profile.json
+# or from Penpot:
+alanna fetch "https://design.penpot.app/?screen=workspace&file-id=<file-uuid>&page-id=<page-uuid>&board-id=<board-uuid>" designs/profile.json
 ```
 
-Then pass the file to `alanna check` instead of the link. Fetching needs a [Figma access token](#quick-start) once. `alanna fetch` always fetches the frame from Figma and does not use the cache. It creates missing folders and replaces an existing file. The file is not updated when the design changes, so fetch it again after a change.
+Then pass the file to `alanna check` instead of the link. Fetching needs a [design access token](#quick-start) once. `alanna fetch` always fetches live from the API and does not use the cache. It creates missing folders and replaces an existing file. The file is not updated when the design changes, so fetch it again after a change.
 
 ### Exit codes
 
@@ -144,19 +158,19 @@ Then pass the file to `alanna check` instead of the link. Fetching needs a [Figm
 | `1` | Differences reported as errors (or warnings with `--fail-on-warning`) |
 | `2` | Alanna could not run, for example an invalid argument or an unreadable file |
 
-### Figma cache
+### Design cache
 
-Responses from the Figma API are cached on disk so repeated runs work offline: `$XDG_CACHE_HOME/alanna/` if set, otherwise `~/.cache/alanna/` on macOS and Linux, and `%LOCALAPPDATA%\alanna\cache\` on Windows. Use `--no-cache` to keep everything in memory, and `alanna cache clear <figma-url>` to delete the cached responses of one frame (or of the whole file, when the link has no `node-id`). `alanna cache clear all` deletes the whole cache.
+Responses from the Figma and Penpot APIs are cached on disk so repeated runs work offline: `$XDG_CACHE_HOME/alanna/` if set, otherwise `~/.cache/alanna/` on macOS and Linux, and `%LOCALAPPDATA%\alanna\cache\` on Windows. Use `--no-cache` to keep everything in memory, and `alanna cache clear <design-url>` to delete the cached responses of one frame/board (or of the whole file, when the link has no `node-id`/`board-id`). `alanna cache clear all` deletes the whole cache.
 
 ### Values not compared
 
-When one side of a matched layer is unknown, for example a theme colour that could not be resolved or a Figma frame without Auto Layout, the value is not compared. The summary says how many values this applies to, and `--verbose` lists them with the reason. These values do not change the exit code.
+When one side of a matched layer is unknown, for example a theme colour that could not be resolved or a design frame without Auto Layout / Flex, the value is not compared. The summary says how many values this applies to, and `--verbose` lists them with the reason. These values do not change the exit code.
 
-### Figma connection errors
+### API connection errors
 
-- **Expired or invalid token:** Alanna says which one it is. Create a new personal access token in Figma under Settings > Security > Personal access tokens and update `FIGMA_TOKEN`.
+- **Expired or invalid token:** Alanna says which one it is. Create a new personal access token in Figma (Settings > Security > Personal access tokens, `FIGMA_TOKEN`) or Penpot (Your account > Access tokens, `PENPOT_ACCESS_TOKEN`) and update the environment variable.
 - **Antivirus or proxy that scans HTTPS:** Alanna trusts both Java's certificates and the operating system's (Windows certificate store, macOS Keychain), so this normally works without setup. If a run still fails with `PKIX path building failed`, point Java at the system store, for example on Windows: `[Environment]::SetEnvironmentVariable('ALANNA_OPTS', '-Djavax.net.ssl.trustStoreType=Windows-ROOT', 'User')`.
-- **No network,** for example in an agent sandbox: [save the frame as a JSON file](#use-a-local-json-file) beforehand and pass the file instead of the URL.
+- **No network,** for example in an agent sandbox: [save the frame or board as a JSON file](#use-a-local-json-file) beforehand and pass the file instead of the URL.
 
 ### Update notices
 
@@ -200,13 +214,15 @@ Known limits:
 
 ## Project structure
 
-| Module    | Purpose                                                     |
-|-----------|-------------------------------------------------------------|
-| `core-ir` | Shared intermediate representation and normalisation passes |
-| `compose` | Kotlin PSI parsing and Compose-to-IR transformation         |
-| `figma`   | Figma API client, cache and Figma-to-IR transformation      |
-| `diff`    | Comparison engine, validation rules and reporters           |
-| `cli`     | Command line, pipeline orchestration and watch mode         |
+| Module          | Purpose                                                                      |
+|-----------------|------------------------------------------------------------------------------|
+| `core-ir`       | Shared intermediate representation and normalisation passes                  |
+| `design-common` | Shared design target contracts, atomic disk cache, TLS trust and value utils |
+| `compose`       | Kotlin PSI parsing and Compose-to-IR transformation                          |
+| `figma`         | Figma API client, cache and Figma-to-IR transformation                       |
+| `penpot`        | Penpot RPC client, cache and Penpot-to-IR transformation                     |
+| `diff`          | Comparison engine, validation rules and reporters                            |
+| `cli`           | Command line, pipeline orchestration and watch mode                          |
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for where to start in each module. Run the tests with `./gradlew test` and the code checks with `./gradlew detektMain`.
 

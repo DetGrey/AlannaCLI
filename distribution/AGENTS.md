@@ -2,7 +2,7 @@
 
 ## Alanna CLI
 
-This repository contains Alanna CLI, a command-line tool that compares a Jetpack Compose screen with its Figma design without building the app. It reports layout, spacing, sizing and styling differences with file, line and column.
+This repository contains Alanna CLI, a command-line tool that compares a Jetpack Compose screen with its Figma or Penpot design without building the app. It reports layout, spacing, sizing and styling differences with file, line and column.
 
 Run it from the repository root:
 
@@ -20,12 +20,13 @@ Run it from the repository root:
 `--json` prints one JSON object:
 
 ```json
-{"status":"fail","errors":1,"warnings":0,"notCompared":3,"diagnostics":[{"rule":"...","severity":"ERROR","file":"...","line":42,"col":13,"expected":"16dp","actual":"24dp","figmaId":"1:23","figmaName":"Title"}]}
+{"status":"fail","provider":"figma","errors":1,"warnings":0,"notCompared":3,"diagnostics":[{"rule":"...","severity":"ERROR","file":"...","line":42,"col":13,"expected":"16dp","actual":"24dp","designId":"1:23","designName":"Title"}]}
 ```
 
 - `status` is `ok`, `warning` or `fail`.
-- Each diagnostic has a rule id, a severity and a source location. `expected` is the Figma value and `actual` is the Compose value. `message` appears when there is no expected/actual pair.
-- `notCompared` counts values that could not be compared because one side is unknown, e.g. a theme colour Alanna could not resolve. They are not differences. Add `--verbose` to get them as `notComparedValues`, each with `property`, `reason`, location and Figma layer.
+- `provider` is `"figma"` or `"penpot"` (auto-detected from the URL or JSON file).
+- Each diagnostic has a rule id, a severity and a source location. `expected` is the design value and `actual` is the Compose value. `message` appears when there is no expected/actual pair.
+- `notCompared` counts values that could not be compared because one side is unknown, e.g. a theme colour Alanna could not resolve. They are not differences. Add `--verbose` to get them as `notComparedValues`, each with `property`, `reason`, location and design layer (`designId`, `designName`).
 
 ### Exit codes
 
