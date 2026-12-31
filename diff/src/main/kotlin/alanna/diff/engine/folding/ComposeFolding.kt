@@ -23,6 +23,7 @@ import alanna.core.ir.Spacing
 import alanna.core.ir.TextNode
 import alanna.core.ir.fixedDpOrNull
 import alanna.core.ir.isAbsentOrZero
+import alanna.core.ir.isFullFill
 import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
@@ -121,6 +122,7 @@ private val COMPOSE_FOLD_RULES: List<ComposeFoldRule> = listOf(
     BarSlotInset,
     TransparentBoxAroundContainer,
     PaddedBoxAroundLayout,
+    ColumnAroundFillingRow,
     ListAroundLoopRow
 )
 
@@ -249,6 +251,32 @@ private object PaddedBoxAroundLayout : ComposeFoldRule {
     fun isPaddedBox(outer: ContainerNode): Boolean =
         (outer.role == null || outer.isPlainStack) &&
             !outer.padding.isAbsentOrZero() && TransparentBoxAroundContainer.isUnstyledStack(outer)
+}
+
+/**
+ * An unstyled `Column` around one unstyled `Row` that fills its width, e.g.
+ * `Column(Modifier.padding(16.dp)) { Row(Modifier.fillMaxWidth()) { ... } }`. Both are drawn as one row with padding,
+ * so they are only folded when the design has a row with several children. A column with a height of its own places
+ * the row in it and is kept.
+ */
+private object ColumnAroundFillingRow : ComposeFoldRule {
+    override fun fold(layers: ComposeLayers): ContainerNode? {
+        val design = layers.figma as? ContainerNode ?: return null
+        if (design.direction.knownValue() != LayoutDirection.HORIZONTAL || design.children.size < 2) return null
+        return if (isPlainColumn(layers.outer) && isFillingRow(layers.inner)) foldBodyInto(layers.outer, layers.inner) else null
+    }
+
+    /** A leftover `Spacer` beside the row moves it, so the column must have no other child at all. */
+    private fun isPlainColumn(outer: ContainerNode): Boolean =
+        outer.direction.knownValue() == LayoutDirection.VERTICAL && drawsOnlyChildren(outer) && outer.children.size == 1
+
+    private fun isFillingRow(inner: ContainerNode): Boolean =
+        inner.direction.knownValue() == LayoutDirection.HORIZONTAL && drawsOnlyChildren(inner) &&
+            inner.margin.isAbsentOrZero() && inner.constraints.horizontal.knownValue()?.isFullFill == true
+
+    private fun drawsOnlyChildren(node: ContainerNode): Boolean =
+        node.isPlainLayout && !node.isOverlayOrScrollable && !node.hasUnreadModifier && node.style.isUnset &&
+            node.constraints.vertical == IrValue.Absent
 }
 
 /**

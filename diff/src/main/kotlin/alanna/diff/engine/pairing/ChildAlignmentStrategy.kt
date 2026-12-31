@@ -73,6 +73,12 @@ sealed interface ChildAlignmentStep {
     ) : ChildAlignmentStep
 }
 
+/** `true` when the step leaves a required node without a fitting partner. */
+internal val ChildAlignmentStep.isUnpaired: Boolean
+    get() = this is ChildAlignmentStep.UnmatchedFigma ||
+        this is ChildAlignmentStep.UnmatchedCompose ||
+        this is ChildAlignmentStep.TypeMismatch
+
 /**
  * Alignment output returned by [ChildAlignmentStrategy.alignWithMetadata], recording both the
  * ordered [steps] and whether any Compose wrapper containers were unwrapped inside a non-AutoLayout

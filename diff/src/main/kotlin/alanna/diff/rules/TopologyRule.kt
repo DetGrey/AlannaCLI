@@ -10,6 +10,7 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PrimaryAlignment
 import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingRule
@@ -234,10 +235,23 @@ class TopologyRule : LayoutValidationRule {
         if (counter != null &&
             counter.figma != counter.compose &&
             !isCounterAlignmentNoOp(figma, compose) &&
+            !onlyDragHandleHasRoom(figma, compose) &&
             !hasNoFreeSpace(figma, LayoutAxis.ofPrimaryAlignment(figmaDir)?.opposite, context)
         ) {
             diagnostics.add(valueMismatch(RuleIds.ALIGNMENT_COUNTER_MISMATCH, "counter alignment", counter.figma.name, counter.compose.name, figma, compose))
         }
+    }
+
+    /**
+     * Returns `true` when the drag handle of a sheet is the only design child that the counter alignment can move.
+     * The design centres its children to centre the handle, and the rest fill the width. A bottom sheet in Compose
+     * centres its handle itself, so the alignment in the code has no effect on it.
+     */
+    private fun onlyDragHandleHasRoom(figma: ContainerNode, compose: ContainerNode): Boolean {
+        if (figma.alignment.counter.knownValue() != CounterAlignment.CENTER || figma.children.size < 2) return false
+        if (compose.children.none { it is LeafNode && it.isDragHandle }) return false
+        val counterAxis = LayoutAxis.of(figma.direction.knownValue())?.opposite ?: return false
+        return figma.children.drop(1).all { counterAxis.sizingOf(it).knownValue()?.isFullFill == true }
     }
 
     /**

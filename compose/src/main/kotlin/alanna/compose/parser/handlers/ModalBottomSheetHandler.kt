@@ -87,7 +87,8 @@ class ModalBottomSheetHandler : ComposableCallHandler {
             cornerRadius = IrValue.Unknown(DRAG_HANDLE_STYLE_REASON),
             border = IrValue.Unknown(DRAG_HANDLE_STYLE_REASON)
         ),
-        isOptional = true
+        isOptional = true,
+        isDragHandle = true
     )
 
     private companion object {

@@ -1,5 +1,6 @@
 package alanna.diff.engine.pairing
 
+import alanna.core.ir.ChoiceBranch
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
@@ -50,6 +51,7 @@ internal class SequentialChildAligner(
     private val repeatMatcher: RepeatNodeMatcher,
     private val scorer: NodeSimilarityScorer
 ) {
+    private val soleContentChooser = SoleContentBranchChooser(::align)
 
     /**
      * Aligns [figmaChildren] and [visualCompose] sequentially for pure flow containers, or splits
@@ -143,12 +145,7 @@ internal class SequentialChildAligner(
                 is ChoiceNode -> {
                     // Splice the winning branch's visual nodes back at the front so they align in order.
                     compose.removeFirst()
-                    val selectedBranch = choiceSelector.selectInContainer(
-                        choice = head,
-                        followingCompose = compose.leadingNodes(ChoiceBranchSelector.LOOKAHEAD_SIBLING_WINDOW),
-                        remainingFigma = figma.subList(figmaIndex, figma.size),
-                        hints = context.matchHints.compose
-                    )
+                    val selectedBranch = chooseBranch(head, compose, figma.subList(figmaIndex, figma.size), context)
                     compose.prepend(filterVisualComposeNodes(selectedBranch.nodes))
                 }
 
@@ -180,6 +177,34 @@ internal class SequentialChildAligner(
             steps.add(ChildAlignmentStep.UnmatchedFigma(figma[index]))
         }
         return pairGapContainers(steps)
+    }
+
+    /**
+     * Chooses the branch of [choice] that the design draws. When the condition is the last Compose child and one
+     * design child is left, the whole content of the branches is compared first, see [SoleContentBranchChooser].
+     *
+     * @param choice Condition at the head of the queue.
+     * @param following Compose siblings after [choice].
+     * @param remainingFigma Design siblings without a partner.
+     * @param context Hints and parent information.
+     */
+    private fun chooseBranch(
+        choice: ChoiceNode,
+        following: ComposeSiblings,
+        remainingFigma: List<LayoutNode>,
+        context: SiblingContext
+    ): ChoiceBranch {
+        val soleContentBranch = if (following.firstOrNull() == null) {
+            soleContentChooser.choose(choice, remainingFigma.singleOrNull(), context)
+        } else {
+            null
+        }
+        return soleContentBranch ?: choiceSelector.selectInContainer(
+            choice = choice,
+            followingCompose = following.leadingNodes(ChoiceBranchSelector.LOOKAHEAD_SIBLING_WINDOW),
+            remainingFigma = remainingFigma,
+            hints = context.matchHints.compose
+        )
     }
 
     /**
@@ -250,7 +275,11 @@ internal class SequentialChildAligner(
         val nextCompose = compose.nextOrNull()
         val (effectiveFigma, effectiveCompose) = context.foldPair(figmaNode, composeNode)
         val currentMatch = comparePreparedSiblings(effectiveFigma, effectiveCompose, context.matchHints)
-        val matchAfterSkippingCompose = compareCandidates(figmaNode, nextCompose, context)
+        val matchAfterSkippingCompose = compareCandidates(
+            figmaNode,
+            if (currentMatch == SiblingMatchEvidence.INCOMPATIBLE_TYPES) matchingBranchStart(figmaNode, nextCompose, context) else nextCompose,
+            context
+        )
         val matchAfterSkippingFigma = compareCandidates(nextFigma, composeNode, context)
 
         // A fixed template ending can anchor the next pair across two different leading elements.
@@ -281,6 +310,8 @@ internal class SequentialChildAligner(
         // would starve following required siblings—advance Compose only.
         if (isBetterNeighbor(matchAfterSkippingCompose, currentMatch, matchAfterSkippingFigma) ||
             yieldsSlotToRequiredSibling ||
+            (!currentMatch.hasSemanticMatch && matchAfterSkippingCompose >= currentMatch &&
+                yieldsLayerToNextContainer(figmaNode, composeNode, nextCompose, context)) ||
             (effectiveCompose.isOptional && !currentMatch.isCompatibleWithoutConflict &&
                 !isOnlyIconOnBothSides(figma, effectiveFigma, effectiveCompose, nextCompose) &&
                 !(figmaIndex == figma.lastIndex && nextCompose == null && isPaintedLabelPair(effectiveFigma, effectiveCompose)) &&
@@ -300,6 +331,46 @@ internal class SequentialChildAligner(
             context = context
         )
         return 1
+    }
+
+    /**
+     * Returns the first node of a branch in [next] that shares a text or name with [figma], or [next] itself. A
+     * condition has no text of its own, so its content is compared instead. For example, in
+     * `Row { ... }; if (hasEnd) { Text("To") }` the design text `To` belongs to the condition and not to the row.
+     *
+     * @param figma Design child at the current position.
+     * @param next Compose sibling after the current one.
+     * @param context Hints and parent information.
+     */
+    private fun matchingBranchStart(figma: LayoutNode, next: LayoutNode?, context: SiblingContext): LayoutNode? {
+        if (next !is ChoiceNode) return next
+        return next.branches.mapNotNull { filterVisualComposeNodes(it.nodes).firstOrNull() }
+            .filterNot { it is ChoiceNode || it is RepeatNode }
+            .firstOrNull { compareCandidates(figma, it, context).hasSemanticMatch } ?: next
+    }
+
+    /**
+     * Returns `true` when a container that may be hidden should leave the design layer to the container after it. For
+     * example, `if (photo != null) Row { Photo() }; Row { Title(); CloseButton() }` against a design header with a
+     * title and a button pairs the header with the second row, which is always shown and scores higher.
+     *
+     * @param figma Design child at the current position.
+     * @param current Compose child at the current position.
+     * @param next Compose sibling after [current].
+     * @param context Hints and parent information.
+     */
+    private fun yieldsLayerToNextContainer(
+        figma: LayoutNode,
+        current: LayoutNode,
+        next: LayoutNode?,
+        context: SiblingContext
+    ): Boolean {
+        if (figma !is ContainerNode || current !is ContainerNode || next !is ContainerNode) return false
+        if (!current.isOptional || next.isOptional) return false
+        val currentPair = context.foldPair(figma, current)
+        val nextPair = context.foldPair(figma, next)
+        return scorer.scoreNodePair(nextPair.figma, nextPair.compose) >
+            scorer.scoreNodePair(currentPair.figma, currentPair.compose)
     }
 
     /**

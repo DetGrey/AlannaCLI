@@ -1,5 +1,6 @@
 package alanna.diff.engine.preparation
 
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
@@ -26,9 +27,11 @@ import alanna.diff.engine.folding.spacingFromGaps
 import alanna.diff.engine.folding.unwrapUnstyledFigmaLeafWrapper
 import alanna.diff.engine.pairing.ChildAlignmentStep
 import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
+import alanna.diff.engine.pairing.isUnpaired
 import alanna.diff.engine.pairing.soleContentOf
 import alanna.diff.engine.scoring.compareSiblings
 import alanna.diff.engine.scoring.isStructurallyCompatible
+import alanna.diff.shared.ChildCountRange
 import alanna.diff.shared.MAX_UNSTYLED_FIGMA_LEAF_WRAPPER_DEPTH
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.singleChildChain
@@ -38,7 +41,7 @@ internal data class FigmaGroupingFold(val container: ContainerNode, val missingL
 
 /**
  * Normalizes Figma grouping wrappers of [figma] against the Compose container [compose] during diffing,
- * leaving `--dump-ir=figma` untouched. Two patterns are folded:
+ * leaving `--dump-ir=figma` untouched. Three patterns are folded:
  * 1. **Margin wrappers:** an undecorated single-child frame whose only padding sits on the main axis
  *    (CSS `margin-top` exported as a frame). The margin is added to the gap between siblings, so it is
  *    compared with the Compose `spacing` instead of being matched as a separate layer.
@@ -46,6 +49,8 @@ internal data class FigmaGroupingFold(val container: ContainerNode, val missingL
  *    (for example two sub-rows inside a `Row`) is flattened into the parent when Compose declares a
  *    loop (`RepeatNode`) or enough flat children to align the groups, including a single missing child.
  *    A group that is one item of the loop is kept, see [isOneLoopItem].
+ * 3. **Groups with padding before or after them:** a group as in 2 that also has padding on the main axis is
+ *    flattened when a condition in Compose shows its children, see [openPaddedGroups].
  *
  * Margin wrappers are kept when a Compose child already carries a known one-sided main-axis inset, since
  * the margin may then be expressed as child padding rather than as spacing.
@@ -91,7 +96,7 @@ internal fun foldFigmaGroupingWrappers(
             fitsChildSequence(candidate, composeChildren, figma, matchHints) -> candidate
         else -> null
     }
-    val result = flattened ?: run(false)
+    val result = openPaddedGroups(figma, composeChildren, axis, marginsAllowed, matchHints) ?: flattened ?: run(false)
     if (result == null || !result.changed) {
         return foldPaddedFirstGroupWithOuterExtras(figma, composeChildren, matchHints) ?: original
     }
@@ -120,6 +125,48 @@ private fun alignPieces(
     figmaDirection = original.direction,
     matchHints = hints
 ).steps
+
+/**
+ * Opens groups with padding on the main axis when a condition in Compose shows their children, and more nodes then
+ * get a partner. For example, a design has `[Name, Group(8dp above) > [Label, Options]]` and the code has
+ * `Text(name); if (canChoose) { Text("Label"); Row { ... } }`. The 8dp becomes part of the gap after the name.
+ *
+ * @param figma Design container.
+ * @param compose Visual Compose children.
+ * @param axis Main axis of both containers.
+ * @param marginsAllowed Whether padding in the design may become a gap, see [composeChildrenHaveMainAxisPadding].
+ * @param hints Design and Compose hints for the pairing.
+ * @return The opened children, or `null` when no group is opened.
+ */
+private fun openPaddedGroups(
+    figma: ContainerNode,
+    compose: List<LayoutNode>,
+    axis: LayoutAxis,
+    marginsAllowed: Boolean,
+    hints: LayoutMatchHints
+): FlatResult? {
+    if (!marginsAllowed || compose.none { it is ChoiceNode }) return null
+    val mostChildren = ChildCountRange.of(compose).max ?: return null
+    if (mostChildren <= figma.children.size) return null
+    val loops = compose.filterIsInstance<RepeatNode>()
+    val opened = GroupingFolder(axis, hints, marginsAllowed, flattenAllowed = true, loops, opensPaddedGroups = true)
+        .process(figma, allowEdgeMargins = false) ?: return null
+    val hasEdgeMargin = opened.pieces.first().lead != 0f || opened.pieces.last().trail != 0f
+    if (hasEdgeMargin || opened.pieces.size <= figma.children.size) return null
+    return opened.takeIf { pairsMoreThanUnfolded(it, compose, figma, hints) }
+}
+
+/** Returns `true` when fewer nodes are left without a partner in [candidate] than in the design before folding. */
+private fun pairsMoreThanUnfolded(
+    candidate: FlatResult,
+    compose: List<LayoutNode>,
+    original: ContainerNode,
+    hints: LayoutMatchHints
+): Boolean {
+    val unfolded = FlatResult(original.children.map { Piece(it, 0f, 0f) }, gaps = emptyList(), changed = false)
+    return alignPieces(candidate, compose, original, hints).count { it.isUnpaired } <
+        alignPieces(unfolded, compose, original, hints).count { it.isUnpaired }
+}
 
 /** Opens a group around one missing label when its neighboring elements establish the alignment. */
 private fun exposeSingleMissingText(
@@ -299,7 +346,8 @@ private class GroupingFolder(
     private val matchHints: LayoutMatchHints,
     private val marginsAllowed: Boolean,
     private val flattenAllowed: Boolean,
-    private val loops: List<RepeatNode>
+    private val loops: List<RepeatNode>,
+    private val opensPaddedGroups: Boolean = false
 ) {
 
     /**
@@ -330,11 +378,12 @@ private class GroupingFolder(
                 trail = margin.end
                 changed = true
             }
-            val sub = if (flattenAllowed && node is ContainerNode && canFlatten(node)) process(node, true) else null
+            val group = (node as? ContainerNode)?.takeIf { flattenAllowed && canFlatten(it) }
+            val sub = group?.let { process(it, allowEdgeMargins = true) }
             val added = if (sub != null) {
                 changed = true
-                sub.pieces.first().lead += lead
-                sub.pieces.last().trail += trail
+                sub.pieces.first().lead += lead + paddingDp(group, axis.startEdge)
+                sub.pieces.last().trail += trail + paddingDp(group, axis.endEdge)
                 sub.pieces
             } else {
                 listOf(Piece(node, lead, trail))
@@ -363,13 +412,30 @@ private class GroupingFolder(
         return container.spacing.knownValue()?.fixedGaps(gapCount)
     }
 
-    /** Returns `true` when [node] is a neutral container with this fold's direction and a plain start alignment. */
+    /** Returns the padding of [group] on [edge]. [canFlatten] has checked that it can be read. */
+    private fun paddingDp(group: ContainerNode, edge: PaddingEdge): Float =
+        group.padding.knownValue()?.effectiveDp(edge)?.knownValue() ?: 0f
+
+    /**
+     * Returns `true` when [node] draws nothing and only has padding before its first and after its last child, e.g. a
+     * design column `[Label, Options]` with 8dp at the top. That padding is part of the distance to its neighbours.
+     */
+    private fun hasOnlyMainAxisPadding(node: ContainerNode): Boolean {
+        if (node.children.size < 2 || !isUnstyledStaticContainer(node, matchHints)) return false
+        val padding = node.padding.knownValue() ?: return false
+        return PaddingEdge.entries.all { edge ->
+            val dp = padding.effectiveDp(edge).knownValue()
+            if (edge in axis.edges) dp != null else dp == 0f
+        }
+    }
+
+    /** Returns `true` when [node] only groups its children in this fold's direction with a plain start alignment. */
     private fun canFlatten(node: ContainerNode): Boolean {
         if (node.isOverlayOrScrollable || node.children.isEmpty()) return false
         // With a loop, a single-child container is a loop item; only multi-item containers are lists.
         if (loops.isNotEmpty() && node.children.size < 2) return false
         if (node.direction.knownValue() != axis.direction) return false
-        if (!isNeutralInnerContainer(node, matchHints)) return false
+        if (!isNeutralInnerContainer(node, matchHints) && !(opensPaddedGroups && hasOnlyMainAxisPadding(node))) return false
         if (loops.any { isOneLoopItem(node, it, matchHints) }) return false
         val primary = node.alignment.primary.knownValue()
         return primary == null || primary == PrimaryAlignment.START

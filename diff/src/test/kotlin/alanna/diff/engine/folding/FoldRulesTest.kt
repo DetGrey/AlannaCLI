@@ -63,6 +63,23 @@ class FoldRulesTest {
         assertSame<LayoutNode>(button, foldSingleChildComposeContainer(button), case)
     }
 
+    /** `Column(Modifier.padding(8.dp)) { Row(Modifier.fillMaxWidth()) { ... } }` is drawn as one padded row. */
+    @Test
+    fun `folds a padded column around a row that fills it`() {
+        val folded = assertIs<ContainerNode>(foldSingleChildComposeContainer(paddedColumn(FILLING_ROW), ROW_LAYOUT))
+
+        assertEquals(
+            FILLING_ROW.copy(padding = IrValue.Known(PaddingValues.all(8f))),
+            folded
+        )
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("keptPaddedColumns")
+    fun `keeps a column around a row`(case: String, column: ContainerNode, design: ContainerNode) {
+        assertSame<LayoutNode>(column, foldSingleChildComposeContainer(column, design), case)
+    }
+
     /** `LazyRow { item { Row(spacedBy(8.dp)) { for (...) ... } } }` draws one row of items with 8dp between them. */
     @ParameterizedTest
     @EnumSource(ContainerRole::class, names = ["LAZY_LIST", "LAYOUT"])
@@ -237,6 +254,21 @@ class FoldRulesTest {
             padding = IrValue.Known(PaddingValues.all(8f)),
             children = listOf(content),
             role = ContainerRole.LAYOUT
+        )
+
+        private val FILLING_ROW =
+            ROW_LAYOUT.copy(constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL())))
+
+        private fun paddedColumn(content: ContainerNode) =
+            paddedBox(content).copy(direction = IrValue.Known(LayoutDirection.VERTICAL))
+
+        /** Columns that can place the row, or that the design draws as a layer of its own. */
+        @JvmStatic
+        fun keptPaddedColumns(): List<Arguments> = listOf(
+            arguments("design with a column", paddedColumn(FILLING_ROW), COLUMN_LAYOUT),
+            arguments("row that does not fill the width", paddedColumn(ROW_LAYOUT), ROW_LAYOUT),
+            arguments("column with a height", paddedColumn(FILLING_ROW).copy(constraints = FIXED_SIZE), ROW_LAYOUT),
+            arguments("painted row", paddedColumn(FILLING_ROW.copy(style = PAINT)), ROW_LAYOUT)
         )
 
         @JvmStatic

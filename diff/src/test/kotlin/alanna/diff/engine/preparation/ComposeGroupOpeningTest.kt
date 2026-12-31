@@ -10,8 +10,12 @@ import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LayoutWeight
+import alanna.core.ir.LeafKind
+import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingValues
 import alanna.core.ir.PrimaryAlignment
+import alanna.core.ir.RepeatNode
 import alanna.core.ir.SizingConstraints
 import alanna.core.ir.SizingRule
 import alanna.core.ir.SourceLocation
@@ -158,7 +162,85 @@ class ComposeGroupOpeningTest {
         assertSame(scaffold, openComposeGroups(scaffold, design, LayoutMatchHints()), case)
     }
 
+    /** A tooltip lies on top of the rows, so there is no distance before or after it. */
+    @Test
+    fun `gives an overlay no distance of its own`() {
+        val tooltip = text("Tip").copy(isOverlay = true, isOptional = true)
+
+        val rows = listOf(PROFILE, FAMILY, fillingRow("Help"))
+        val group = ROW_GROUP.copy(children = rows)
+        val design = column(16f, VERSION, PROFILE, FAMILY, fillingRow("Help"))
+
+        val opened = openComposeGroups(column(32f, VERSION, tooltip, group), design, LayoutMatchHints())
+
+        assertEquals(IrValue.Known(Spacing.Variable(listOf(32f, 16f, 16f))), opened.spacing)
+    }
+
+    /** `Column { Text("Version"); LazyColumn { items(people) { Row { ... } } } }` against rows beside the text. */
+    @Test
+    fun `opens a loop list at the end when the design has the items beside the other children`() {
+        val opened = openComposeGroups(column(16f, VERSION, LOOP_LIST), ITEMS_DESIGN, LayoutMatchHints())
+
+        assertEquals(listOf(VERSION) + LOOP_LIST.children, opened.children)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("keptLists")
+    fun `keeps a list at the end`(case: String, list: ContainerNode, design: ContainerNode) {
+        val compose = column(16f, VERSION, list)
+
+        assertSame(compose, openComposeGroups(compose, design, LayoutMatchHints()), case)
+    }
+
+    /** `Row(Arrangement.SpaceBetween) { Title(Modifier.weight(1f)); Row { Edit(); Close() } }`. */
+    @Test
+    fun `opens a group of buttons beside a title that takes all free space`() {
+        val opened = openComposeGroups(header(FILLING_TITLE), HEADER_DESIGN, LayoutMatchHints())
+
+        assertEquals(listOf(FILLING_TITLE, EDIT, CLOSE), opened.children)
+    }
+
+    /** The free space lies before the buttons, and opening them would share it between all three children. */
+    @Test
+    fun `keeps a group of buttons when there is free space to share`() {
+        val compose = header(text("Aarhus"))
+
+        assertSame(compose, openComposeGroups(compose, HEADER_DESIGN, LayoutMatchHints()))
+    }
+
     companion object {
+        private val EDIT = icon(24f)
+        private val CLOSE = icon(24f)
+        private val FILLING_TITLE = text("Aarhus").copy(constraints = SizingConstraints(weight = IrValue.Known(LayoutWeight(IrValue.Known(1f), IrValue.Known(true)))))
+        private val HEADER_DESIGN = horizontal(text("Aarhus"), EDIT, CLOSE)
+        private val LOOP_LIST = column(0f, RepeatNode(listOf(fillingRow("Person")))).copy(role = ContainerRole.LAZY_LIST)
+        private val ITEMS_DESIGN = column(16f, text("Version 2.4.0"), fillingRow("Alex"), fillingRow("Kim"))
+
+        private fun icon(sizeDp: Float) = LeafNode(
+            LeafKind.ICON,
+            constraints = SizingConstraints(
+                horizontal = IrValue.Known(SizingRule.FIXED(sizeDp)),
+                vertical = IrValue.Known(SizingRule.FIXED(sizeDp))
+            )
+        )
+
+        private fun horizontal(vararg children: LayoutNode) =
+            ContainerNode(direction = IrValue.Known(LayoutDirection.HORIZONTAL), children = children.toList())
+
+        /** A header with [title] and two buttons in a row of their own. Only the header centres its children. */
+        private fun header(title: LayoutNode) = horizontal(title, horizontal(EDIT, CLOSE)).copy(
+            alignment = Alignment(IrValue.Known(PrimaryAlignment.SPACE_BETWEEN), IrValue.Known(CounterAlignment.CENTER))
+        )
+
+        /** Lists that are seen, pad their items or hold more than a loop, and a design that has the list too. */
+        @JvmStatic
+        fun keptLists(): List<Arguments> = listOf(
+            arguments("painted", LOOP_LIST.copy(style = PAINT), ITEMS_DESIGN),
+            arguments("padded", LOOP_LIST.copy(padding = IrValue.Known(PaddingValues(topDp = 8f))), ITEMS_DESIGN),
+            arguments("text beside the loop", LOOP_LIST.copy(children = listOf(text("People")) + LOOP_LIST.children), ITEMS_DESIGN),
+            arguments("same list in the design", LOOP_LIST, column(16f, VERSION, column(0f, fillingRow("Alex"), fillingRow("Kim"))))
+        )
+
         private val CENTERED = Alignment(counter = IrValue.Known(CounterAlignment.CENTER))
         private val PAINT = StyleProperties(background = IrValue.Known(BackgroundStyle.Solid(ColorValue.Literal("#3A233D"))))
         private val PROFILE = fillingRow("Alex")

@@ -1,6 +1,8 @@
 package alanna.diff.engine.preparation
 
 import alanna.core.ir.Alignment
+import alanna.core.ir.ChoiceBranch
+import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.DesignSectionHints
 import alanna.core.ir.IrValue
@@ -419,5 +421,38 @@ class FigmaGroupingWrapperFoldingTest {
         val folded = fold(figma, column(RepeatNode(nodes = listOf(item))))
 
         assertEquals(figma.children.flatMap { (it as ContainerNode).children }, folded.children)
+    }
+
+    /** A design column with a group that has [groupPadding] around its label and options. */
+    private fun designWithPaddedGroup(groupPadding: PaddingValues): ContainerNode =
+        column(text("Name"), column(text("Type"), row(text("Visited")), spacing = 4f, padding = groupPadding), spacing = 16f)
+
+    /** `Text("Name"); if (canChoose) { Text("Type"); Row { ... } }`. */
+    private fun codeWithCondition(vararg shown: LayoutNode): ContainerNode =
+        column(text("Name"), ChoiceNode(listOf(ChoiceBranch(shown.toList()), ChoiceBranch(emptyList()))))
+
+    /** The 8dp above the group is part of the distance to the text before it: 16dp + 8dp. */
+    @Test
+    fun `opens a group with padding above it when a condition shows its children`() {
+        val folded = fold(designWithPaddedGroup(PaddingValues(topDp = 8f)), codeWithCondition(text("Type"), row(text("Visited"))))
+
+        assertEquals(IrValue.Known(Spacing.Variable(listOf(24f, 4f))), folded.spacing)
+    }
+
+    /** Padding at the sides moves the children, so the group is a layer of its own. */
+    @Test
+    fun `keeps a group with padding at its sides`() {
+        val figma = designWithPaddedGroup(PaddingValues(startDp = 8f, topDp = 8f))
+
+        assertSame(figma, fold(figma, codeWithCondition(text("Type"), row(text("Visited")))))
+    }
+
+    /** The condition shows the same group as the design, so opening it would leave its children without partners. */
+    @Test
+    fun `keeps a group that the condition shows as a whole`() {
+        val figma = designWithPaddedGroup(PaddingValues(topDp = 8f))
+        val group = column(text("Type"), row(text("Visited")), spacing = 4f)
+
+        assertEquals(figma.children, fold(figma, codeWithCondition(group, text("Note"))).children)
     }
 }

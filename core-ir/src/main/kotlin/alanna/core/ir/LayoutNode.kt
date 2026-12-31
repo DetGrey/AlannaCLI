@@ -244,6 +244,7 @@ enum class LeafKind {
  *   Such a leaf can stand for a whole group of shapes in the design.
  * @property isCompositeControl Whether the leaf represents a multi-section native control (such as a
  *   date or time picker) that designs typically lay out as multiple sibling layers.
+ * @property isDragHandle Whether the leaf is the handle that a bottom sheet draws and centres above its content.
  */
 @Serializable
 @SerialName("leaf")
@@ -258,7 +259,8 @@ data class LeafNode(
     override val isOptional: Boolean = false,
     override val isOverlay: Boolean = false,
     val isFreeDrawing: Boolean = false,
-    val isCompositeControl: Boolean = false
+    val isCompositeControl: Boolean = false,
+    val isDragHandle: Boolean = false
 ) : LayoutNode
 
 /**

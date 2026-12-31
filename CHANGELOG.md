@@ -101,6 +101,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Items in `AppBarRow` and `AppBarColumn` are now read as an `IconButton` or `IconToggleButton` around the icon.
 - `Badge` with content now has 4dp padding at the sides.
 - Padding from the call site on a `ListItem` is now read as margin, because it lies outside the background.
+- When an `if` or `when` shows the whole content of a sheet or screen, the branch whose children fit the design best is now compared. Before, a wrong branch could be chosen when the texts are only known at runtime.
+- A centred design sheet no longer reports a different alignment when only its drag handle has room to move. The IR marks the handle of `ModalBottomSheet` with `isDragHandle`.
+- An optional row no longer takes the design row that fits the row after it better, and the first text of a condition is now recognised after an extra row.
+- A `LazyColumn` at the end of a column is now opened when the design has its items next to the other children.
+- A group of buttons beside a title with `Modifier.weight(1f)` is now opened when the design has the buttons directly in the row.
+- An unstyled `Column` around one `Row` that fills its width is now compared with one design row.
+- A design group with padding above or below it is now opened when a condition in the code shows its children. The padding is compared as part of the gap.
+- A tooltip or dialog between two children no longer counts as a gap of its own when a group is opened.
 
 ## [0.10.0] - 2026-12-30
 

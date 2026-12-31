@@ -52,6 +52,7 @@ class ModalBottomSheetHandlerTest {
         val dragHandle = assertIs<LeafNode>(sheet.children[0])
         assertEquals(LeafKind.CONTROL, dragHandle.kind)
         assertTrue(dragHandle.isOptional)
+        assertTrue(dragHandle.isDragHandle)
         assertEquals(content, sheet.children[1])
     }
 

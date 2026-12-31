@@ -1266,4 +1266,30 @@ class TopologyRuleTest {
         )
         assertTrue(rule.evaluate(figma, adaptiveCompose, defaultContext).none { it.ruleId == RuleIds.GRID_SPAN_COUNT_MISMATCH })
     }
+
+    /**
+     * A bottom sheet centres its handle itself, and the content fills the width, so `CENTER` in the design and the
+     * default `START` in the code look the same. Without the handle, or when the content has room to move, the
+     * difference is seen.
+     */
+    @ParameterizedTest(name = "handle={0}, content fills={1} -> reported={2}")
+    @CsvSource("true, true, false", "false, true, true", "true, false, true")
+    fun `centred alignment does not count when only the drag handle has room`(
+        hasHandle: Boolean,
+        contentFills: Boolean,
+        isReported: Boolean
+    ) {
+        val width = if (contentFills) IrValue.Known(SizingRule.FILL()) else IrValue.Known(SizingRule.HUG)
+        val content = figmaContainer(children = listOf(text("Edit"))).copy(constraints = SizingConstraints(horizontal = width))
+        val handle = LeafNode(LeafKind.CONTROL, isDragHandle = hasHandle)
+        val figma = figmaContainer(alignment = Alignment(counter = IrValue.Known(CounterAlignment.CENTER)), children = listOf(handle, content))
+        val compose = composeContainer(
+            alignment = Alignment(counter = IrValue.Known(CounterAlignment.START)),
+            children = listOf(handle, composeContainer(children = listOf(text("Edit"))))
+        )
+
+        val rules = rule.evaluate(figma, compose, defaultContext).map { it.ruleId }
+
+        assertEquals(isReported, RuleIds.ALIGNMENT_COUNTER_MISMATCH in rules)
+    }
 }
