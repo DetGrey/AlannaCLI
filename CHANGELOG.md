@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A branch of an `if` or `when` that draws its content in a loop is now scored against all the design layers of the loop, and not only the first.
 - A design frame that holds all the parts of one loop item is no longer folded away, e.g. a frame with a label and a progress bar for each goal.
 - A `Column` or `Row` at the end of a loop item that only holds an optional inner loop is now opened when the design has the rows directly in the item, e.g. a header followed by its rows. Padding after the last row of the opened group is not compared.
+- The distance between two elements is now compared as a whole, no matter if the code writes it as a gap, as padding or margin on one of the elements, or as `contentPadding` in a list. For example, `Column { Text(...); LazyColumn(contentPadding = PaddingValues(16.dp)) { ... } }` matches a design with a 16dp gap. A different distance is still reported, and padding inside an element with a background or border does not count.
 
 ## [0.10.0] - 2026-12-30
 

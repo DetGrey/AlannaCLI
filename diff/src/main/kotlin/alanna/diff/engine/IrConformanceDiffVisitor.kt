@@ -24,6 +24,7 @@ import alanna.diff.engine.pairing.RepeatNodeMatcher
 import alanna.diff.engine.pairing.ScaffoldContentAlignment
 import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
 import alanna.diff.engine.pairing.SiblingMarginAlignment
+import alanna.diff.engine.pairing.VisibleGapAlignment
 import alanna.diff.engine.preparation.PreparedContainerPair
 import alanna.diff.engine.preparation.hasCenteredTextSlot
 import alanna.diff.engine.preparation.prepareContainerPair
@@ -237,11 +238,15 @@ class IrConformanceDiffVisitor(
             } else {
                 context
             }
-            val centeredSlot = hasCenteredTextSlot(contentFigma, effectiveCompose, steps, context)
-            val designForRules = resolveDesignForRules(contentFigma, compose, effectiveCompose, context, centeredSlot)
+            // Sibling margins have already compared their own gaps.
+            val visibleGaps = if (siblingMargins == null) VisibleGapAlignment.align(contentFigma, effectiveCompose, steps) else null
+            val comparedFigma = visibleGaps?.design ?: contentFigma
+            val comparedSteps = visibleGaps?.steps ?: steps
+            val centeredSlot = hasCenteredTextSlot(comparedFigma, effectiveCompose, comparedSteps, context)
+            val designForRules = resolveDesignForRules(comparedFigma, compose, effectiveCompose, context, centeredSlot)
             collector.addAll(nodePairEvaluator.evaluate(designForRules, effectiveCompose, evaluationContext))
             siblingMargins?.gaps?.let(collector::addAll)
-            scheduleAlignedSteps(contentFigma, effectiveCompose, steps, context, collector, centeredSlot)
+            scheduleAlignedSteps(comparedFigma, effectiveCompose, comparedSteps, context, collector, centeredSlot)
         }
 
         /**

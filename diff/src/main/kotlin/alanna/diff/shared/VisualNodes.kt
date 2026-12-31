@@ -3,6 +3,7 @@ package alanna.diff.shared
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
+import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutNode
@@ -66,6 +67,13 @@ private fun fillsParent(node: LayoutNode): Boolean =
  */
 internal val StyleProperties.drawsNothing: Boolean
     get() = copy(clipsContent = false).isUnset
+
+/**
+ * `true` when this style shows where the node ends, with a background or a border. Padding inside such a node is
+ * seen as part of the node, and padding inside any other node only looks like empty space around its content.
+ */
+internal val StyleProperties.paintsOwnEdge: Boolean
+    get() = background != IrValue.Absent || border != IrValue.Absent
 
 /** Leaf kinds that can draw a background layer. */
 private val BACKDROP_LEAF_KINDS: Set<LeafKind> = setOf(LeafKind.IMAGE, LeafKind.GENERIC)

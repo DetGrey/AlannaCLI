@@ -22,6 +22,7 @@ import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.paintsOwnEdge
 import kotlin.math.abs
 
 /** Gaps closer than this are treated as the same distance. */
@@ -234,7 +235,7 @@ private fun moveInset(
     roundingDp: Float
 ): ContainerNode {
     val child = design.children[index] as? ContainerNode ?: return design
-    if (child.style.background != IrValue.Absent || child.style.border != IrValue.Absent) return design
+    if (child.style.paintsOwnEdge) return design
     val childPadding = child.padding.knownValue() ?: return design
     val inset = childPadding.plainDp(edge) ?: return design
     if (inset <= 0f) return design
