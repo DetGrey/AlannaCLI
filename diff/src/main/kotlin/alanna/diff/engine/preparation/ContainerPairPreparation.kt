@@ -11,6 +11,7 @@ import alanna.diff.engine.folding.DrawnBackdrop
 import alanna.diff.engine.folding.flattenFigmaGridRows
 import alanna.diff.engine.folding.foldComposeSameDirectionRepeatWrappers
 import alanna.diff.engine.folding.foldComposeTextMainAxisMargins
+import alanna.diff.engine.folding.foldDividerMargins
 import alanna.diff.engine.folding.foldEdgeDividerIntoBorder
 import alanna.diff.engine.folding.foldSingleChildComposeContainer
 import alanna.diff.engine.folding.foldSingleChildFigmaContainer
@@ -113,7 +114,7 @@ private fun foldGrouping(
     val withoutGroups = openComposeGroups(withoutLoopWrappers, figma, hints)
     val unwrappedCompose = openRowsAroundControls(withoutGroups, figma, hints)
     if (keepWrappedMargin) return PreparedContainerPair(unwrappedCompose, figma)
-    val foldedCompose = foldComposeTextMainAxisMargins(unwrappedCompose, figma)
+    val foldedCompose = foldDividerMargins(foldComposeTextMainAxisMargins(unwrappedCompose, figma), figma)
     val grouped = foldFigmaGroupingWrappers(figma, foldedCompose, hints)
     return PreparedContainerPair(foldedCompose, grouped.container, grouped.missingLabel)
 }

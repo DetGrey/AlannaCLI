@@ -48,14 +48,10 @@ internal fun foldComposeTextMainAxisMargins(container: ContainerNode, design: Co
     val axis = LayoutAxis.of(container.direction.knownValue()) ?: return container
     if (container.children.size < 2 || container.spacing is IrValue.Unknown) return container
     if (container.children.any { it is RepeatNode }) return container
-    val gapCount = container.children.size - 1
-    val baseGaps = when (val spacing = container.spacing.knownValue()) {
-        null -> List(gapCount) { null }
-        else -> spacing.fixedGaps(gapCount) ?: return container
-    }.toMutableList()
+    val gaps = declaredGaps(container, container.children.size - 1) ?: return container
     val drawsOptional = drawsOptionalChildren(design, container)
+    val margins = MutableList(container.children.size) { ChildMargin.NONE }
     var changed = false
-    var gapsChanged = false
     val newChildren = container.children.toMutableList()
     for ((index, child) in container.children.withIndex()) {
         val wrapper = child as? ContainerNode ?: continue
@@ -73,16 +69,64 @@ internal fun foldComposeTextMainAxisMargins(container: ContainerNode, design: Co
         if ((leadDp > 0f && index == 0) || (trailDp > 0f && index == container.children.lastIndex)) continue
         newChildren[index] = text.withOptionalityOf(wrapper)
         changed = true
-        val countsMargin = if (wrapper.isOptional) drawsOptional else true
-        if (countsMargin == false) continue
-        gapsChanged = true
-        // A `null` gap has no fixed distance and is not compared.
-        if (leadDp > 0f) baseGaps[index - 1] = if (countsMargin == null) null else (baseGaps[index - 1] ?: 0f) + leadDp
-        if (trailDp > 0f) baseGaps[index] = if (countsMargin == null) null else (baseGaps[index] ?: 0f) + trailDp
+        margins[index] = ChildMargin(leadDp, trailDp).whenDrawn(wrapper, drawsOptional)
     }
     if (!changed) return container
-    val spacing = if (gapsChanged) IrValue.Known(spacingFromGaps(baseGaps)) else container.spacing
+    val gapsChanged = margins.any { it != ChildMargin.NONE }
+    val spacing = if (gapsChanged) IrValue.Known(spacingFromGaps(addMargins(gaps, margins))) else container.spacing
     return container.copy(children = newChildren, spacing = spacing)
+}
+
+/**
+ * Space that a child adds before and after itself along its parent, e.g. 4dp before and 0dp after for
+ * `Modifier.padding(top = 4.dp)` in a column. A `null` side is not known.
+ */
+internal data class ChildMargin(val leadDp: Float?, val trailDp: Float?) {
+
+    /**
+     * Returns the space that counts when [child] is optional: all of it when the design draws the child, none of it
+     * when the design does not, and unknown when that cannot be told. A child that is always shown keeps its space.
+     *
+     * @param drawsOptional Result of [drawsOptionalChildren].
+     */
+    fun whenDrawn(child: LayoutNode, drawsOptional: Boolean?): ChildMargin = when {
+        !child.isOptional || drawsOptional == true -> this
+        drawsOptional == false -> NONE
+        else -> ChildMargin(leadDp.takeIf { it == 0f }, trailDp.takeIf { it == 0f })
+    }
+
+    companion object {
+        /** A child without space of its own. */
+        val NONE: ChildMargin = ChildMargin(0f, 0f)
+    }
+}
+
+/**
+ * Reads the [count] distances between the children of [container]. They are `null` when it declares no spacing.
+ *
+ * @return The gaps, or `null` when the declared spacing has no fixed distances.
+ */
+internal fun declaredGaps(container: ContainerNode, count: Int): List<Float?>? {
+    if (container.spacing is IrValue.Unknown) return null
+    val spacing = container.spacing.knownValue() ?: return List(count) { null }
+    return spacing.fixedGaps(count)
+}
+
+/**
+ * Adds the space around each child to the gaps between them. A gap holds the space after the child before it and the
+ * space before the child after it, and is `null` when one of them is unknown.
+ *
+ * @param gaps Distance between each pair of neighbours, see [declaredGaps].
+ * @param margins Space around each child, one more than [gaps].
+ */
+internal fun addMargins(gaps: List<Float?>, margins: List<ChildMargin>): List<Float?> = gaps.mapIndexed { index, gap ->
+    val trailDp = margins[index].trailDp
+    val leadDp = margins[index + 1].leadDp
+    when {
+        trailDp == null || leadDp == null -> null
+        trailDp == 0f && leadDp == 0f -> gap
+        else -> (gap ?: 0f) + trailDp + leadDp
+    }
 }
 
 /**
@@ -92,7 +136,7 @@ internal fun foldComposeTextMainAxisMargins(container: ContainerNode, design: Co
  *
  * @return `true` when all of them are drawn, `false` when none are, and `null` when it cannot be told.
  */
-private fun drawsOptionalChildren(design: ContainerNode, compose: ContainerNode): Boolean? {
+internal fun drawsOptionalChildren(design: ContainerNode, compose: ContainerNode): Boolean? {
     val children = filterVisualComposeNodes(compose.children)
     val requiredCount = children.count { !it.isOptional && !(it is ChoiceNode && it.hasEmptyAlternative) }
     return when {

@@ -37,6 +37,8 @@ internal fun prepareCandidatePair(
     isBarSlot: Boolean = false
 ): CandidatePair {
     val foldedCompose = foldSingleChildComposeContainer(compose, figma, matchHints, isBarSlot)
+    // A divider that keeps its padded box is compared as box with box.
+    boxAroundLine(figma, foldedCompose)?.let { return CandidatePair(it, foldedCompose) }
     return CandidatePair(unwrapOrFoldFigmaWrapper(figma, foldedCompose, matchHints), foldedCompose)
 }
 

@@ -2456,7 +2456,12 @@ class ConformanceDiffEngineTest {
                 ContainerNode(
                     direction = IrValue.Known(LayoutDirection.STACK),
                     padding = IrValue.Known(PaddingValues(startDp = 20f)),
-                    children = listOf(LeafNode(kind = LeafKind.DIVIDER, name = "HorizontalDivider"))
+                    children = listOf(
+                        LeafNode(
+                            kind = LeafKind.DIVIDER, name = "HorizontalDivider",
+                            constraints = SizingConstraints(horizontal = IrValue.Known(SizingRule.FILL()))
+                        )
+                    )
                 )
             )
         )

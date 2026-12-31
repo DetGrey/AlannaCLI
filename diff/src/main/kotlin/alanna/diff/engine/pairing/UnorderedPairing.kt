@@ -19,6 +19,7 @@ import alanna.diff.engine.folding.unwrapOrFoldFigmaWrapper
 import alanna.diff.engine.pairing.UnorderedPairing.Companion.NAVIGATION_REGION_BONUS
 import alanna.diff.engine.scoring.NodeSimilarityScorer
 import alanna.diff.engine.scoring.hasMatchingLabel
+import alanna.diff.shared.isPureDividerWrapper
 
 /**
  * What both aligners need to know about the containers whose children they pair.
@@ -230,7 +231,10 @@ internal class UnorderedPairing(
         if (markedRegion != null && !hasMatchingLabel(effectiveFigma.name, effectiveCompose.name)) return 0
         val score = scorer.scoreForUnorderedMatch(effectiveFigma, effectiveCompose)
         // With no structural score, fall back to pairing the only leaf of its kind on each side.
-        return if (score > 0) score else soleKindScore(effectiveFigma, effectiveCompose)
+        if (score > 0) return score
+        // A line in a box is still the only line on its side, see `boxAroundLine`.
+        val isLinePair = isPureDividerWrapper(effectiveFigma) && isPureDividerWrapper(effectiveCompose)
+        return soleKindScore(if (isLinePair) soleContentOf(effectiveFigma) else effectiveFigma, effectiveCompose)
     }
 
     /**

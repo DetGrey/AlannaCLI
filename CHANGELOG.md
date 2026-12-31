@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A design frame that holds all the parts of one loop item is no longer folded away, e.g. a frame with a label and a progress bar for each goal.
 - A `Column` or `Row` at the end of a loop item that only holds an optional inner loop is now opened when the design has the rows directly in the item, e.g. a header followed by its rows. Padding after the last row of the opened group is not compared.
 - The distance between two elements is now compared as a whole, no matter if the code writes it as a gap, as padding or margin on one of the elements, or as `contentPadding` in a list. For example, `Column { Text(...); LazyColumn(contentPadding = PaddingValues(16.dp)) { ... } }` matches a design with a 16dp gap. A different distance is still reported, and padding inside an element with a background or border does not count.
+- A divider with padding, e.g. `HorizontalDivider(Modifier.padding(vertical = 8.dp))`, is now compared with a design that draws only the line. The padding counts as part of the distance to its neighbours, or of the container's padding at the edge. This also covers a divider after each item of a loop, which used to leave all items after the first as missing. Side padding is reported when the design line fills the width.
 
 ## [0.10.0] - 2026-12-30
 
