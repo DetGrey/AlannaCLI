@@ -1,7 +1,6 @@
 package alanna.diff.engine.folding
 
 import alanna.core.ir.BorderStroke
-import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
 import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
@@ -22,6 +21,7 @@ import alanna.core.ir.isOverlayOrScrollable
 import alanna.core.ir.knownOrZero
 import alanna.core.ir.knownValue
 import alanna.diff.shared.filterVisualComposeNodes
+import alanna.diff.shared.mayBeHidden
 import alanna.diff.shared.paintsOwnEdge
 import kotlin.math.abs
 
@@ -138,7 +138,7 @@ internal fun addMargins(gaps: List<Float?>, margins: List<ChildMargin>): List<Fl
  */
 internal fun drawsOptionalChildren(design: ContainerNode, compose: ContainerNode): Boolean? {
     val children = filterVisualComposeNodes(compose.children)
-    val requiredCount = children.count { !it.isOptional && !(it is ChoiceNode && it.hasEmptyAlternative) }
+    val requiredCount = children.count { !it.mayBeHidden }
     return when {
         design.children.size >= children.size -> true
         design.children.size <= requiredCount -> false

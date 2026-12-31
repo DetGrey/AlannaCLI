@@ -44,8 +44,11 @@ internal data class PreparedContainerPair(
  * of the steps before it, so the order must not change:
  * 1. Leave out design shadows and a painted background shape, see [withoutBackdrop].
  * 2. Fold single-child wrappers, first in Compose and then in the design, see [foldWrappers].
- * 3. Turn margin and grouping frames into spacing, see [foldGrouping].
- * 4. Move the design's remaining padding to where Compose has it, see [alignDesignPadding].
+ * 3. Open a design frame whose side padding the code has on each child, see [moveGroupInsetToChildren].
+ * 4. Turn margin and grouping frames into spacing, see [foldGrouping].
+ * 5. Move the design's remaining padding to where Compose has it, see [alignDesignPadding] and
+ *    [moveColumnPaddingToLayers].
+ * 6. Read a Compose margin as padding when neither side draws an edge, see [readMarginAsPadding].
  *
  * @return The Compose container and the design container to compare, with a design label
  * that grouping left without a Compose partner.
@@ -58,8 +61,11 @@ internal fun prepareContainerPair(
     val hints = context.run.matchHints
     val surfaces = withoutBackdrop(figma, compose, context)
     val folded = foldWrappers(surfaces.contentFigma, surfaces.compose, hints, context.parent.isBar)
-    val grouped = foldGrouping(folded.contentFigma, folded.compose, hints)
-    return grouped.copy(contentFigma = alignDesignPadding(grouped.contentFigma, grouped.compose, hints))
+    val ungrouped = moveGroupInsetToChildren(folded.contentFigma, folded.compose, hints)
+    val grouped = foldGrouping(ungrouped, folded.compose, hints)
+    val padded = alignDesignPadding(grouped.contentFigma, grouped.compose, hints)
+    val design = moveColumnPaddingToLayers(padded, grouped.compose)
+    return grouped.copy(contentFigma = design, compose = readMarginAsPadding(design, grouped.compose))
 }
 
 /** Leaves out design shadow layers, and a background shape that the code draws as a picture. */

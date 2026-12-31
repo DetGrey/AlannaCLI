@@ -28,6 +28,10 @@ internal val ContainerNode.isPlainStack: Boolean
 internal fun filterVisualComposeNodes(composeChildren: List<LayoutNode>): List<LayoutNode> =
     composeChildren.filterNot { it.isSpacer }
 
+/** `true` for a child that is not always shown, e.g. `if (error != null) Text(error)` or a `when` with an empty branch. */
+internal val LayoutNode.mayBeHidden: Boolean
+    get() = isOptional || (this is ChoiceNode && hasEmptyAlternative)
+
 /**
  * Returns the single content child of a stacking [container] whose other children are background
  * layers drawn behind it, e.g. the `Column` in

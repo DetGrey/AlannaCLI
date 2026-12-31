@@ -171,9 +171,9 @@ internal class UnorderedPairing(
             // Fallback: match against flat leftover Figma siblings only for groups passing structural repeat scoring.
             val freeIndices = figma.indices.filter { !matchedFigma[it] }
             val items = repeatLists.matchLooseItems(node, freeIndices.map { figma[it] }, matchHints)
-            freeIndices.take(items.consumedFigmaCount).forEach { matchedFigma[it] = true }
-            if (items.consumedFigmaCount > 0) hasMatches = true
-            stepsByComposeIndex[composeIndex] = ChildAlignmentStep.MatchedRepeat(node, items.matchedGroups)
+            freeIndices.drop(items.skippedCount).take(items.match.consumedFigmaCount).forEach { matchedFigma[it] = true }
+            if (items.match.consumedFigmaCount > 0) hasMatches = true
+            stepsByComposeIndex[composeIndex] = ChildAlignmentStep.MatchedRepeat(node, items.match.matchedGroups)
         }
     }
 

@@ -9,6 +9,7 @@ import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
 import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
+import alanna.core.ir.LeafKind
 import alanna.core.ir.LeafNode
 import alanna.core.ir.PaddingEdge
 import alanna.core.ir.PaddingValues
@@ -280,6 +281,7 @@ internal class SequentialChildAligner(
         if (isBetterNeighbor(matchAfterSkippingCompose, currentMatch, matchAfterSkippingFigma) ||
             yieldsSlotToRequiredSibling ||
             (effectiveCompose.isOptional && !currentMatch.isCompatibleWithoutConflict &&
+                !isOnlyIconOnBothSides(figma, effectiveFigma, effectiveCompose, nextCompose) &&
                 !isCompatibleGenericOptionalContainer(effectiveFigma, effectiveCompose, currentMatch, context.matchHints))
         ) {
             steps.add(unmatchedComposeStep(effectiveCompose))
@@ -297,6 +299,25 @@ internal class SequentialChildAligner(
         )
         return 1
     }
+
+    /**
+     * Returns `true` when an icon is the only design child and [compose] is the icon the code may show there. For
+     * example, a card draws a placeholder icon in the design and has `if (image == null) Icon(...)` followed by an
+     * image in the code. The names often differ, but there is no other icon to pair with.
+     *
+     * @param siblings All design children.
+     * @param design Design child after its wrappers are folded.
+     * @param compose Compose child after its wrappers are folded.
+     * @param nextCompose Compose sibling after [compose]. When it is an icon too, it is not known which one is drawn.
+     */
+    private fun isOnlyIconOnBothSides(
+        siblings: List<LayoutNode>,
+        design: LayoutNode,
+        compose: LayoutNode,
+        nextCompose: LayoutNode?
+    ): Boolean = siblings.size == 1 && isIcon(design) && isIcon(compose) && !isIcon(nextCompose)
+
+    private fun isIcon(node: LayoutNode?): Boolean = (node as? LeafNode)?.kind == LeafKind.ICON
 
     /**
      * Returns the children of [composeNode] when they should be aligned one by one with the design

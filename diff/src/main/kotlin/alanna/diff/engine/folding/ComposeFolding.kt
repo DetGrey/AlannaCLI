@@ -36,6 +36,7 @@ import alanna.diff.shared.contentAboveBackdrop
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.isPlainLayout
 import alanna.diff.shared.isPlainStack
+import alanna.diff.shared.mayBeHidden
 import alanna.diff.shared.reachesSingleIconLeaf
 import alanna.diff.shared.singleChildChain
 
@@ -468,7 +469,7 @@ private fun foldCollapsedSection(compose: ContainerNode, figma: LayoutNode?): Co
     if (compose.isOverlayOrScrollable) return null
     val children = filterVisualComposeNodes(compose.children)
     if (children.size < 2) return null
-    val shown = children.filterNot { it.isOptional || (it is ChoiceNode && it.hasEmptyAlternative) }
+    val shown = children.filterNot { it.mayBeHidden }
     val body = shown.singleOrNull() as? ContainerNode ?: return null
     if (body.isOverlay) return null
     val folded = foldBodyInto(compose, body)
@@ -589,7 +590,7 @@ private fun soleRequiredTextChild(compose: ContainerNode, isStack: Boolean): Tex
     val visual = filterVisualComposeNodes(compose.children)
     // Optional layers only sit on top of the text in a `Box`; in a `Row` or `Column` they move it.
     val required = if (isStack) {
-        visual.filterNot { it.isOptional || (it is ChoiceNode && it.hasEmptyAlternative) }
+        visual.filterNot { it.mayBeHidden }
     } else {
         visual
     }
@@ -659,7 +660,7 @@ private fun unwrapOptionalOverlayIcon(compose: ContainerNode): LeafNode? {
     if (compose.constraints != SizingConstraints()) return null
     val visual = filterVisualComposeNodes(compose.children)
     if (visual.size < 2) return null
-    val required = visual.filterNot { it.isOptional || (it is ChoiceNode && it.hasEmptyAlternative) }
+    val required = visual.filterNot { it.mayBeHidden }
     val icon = required.singleOrNull() as? LeafNode ?: return null
     return if (icon.kind == LeafKind.ICON) icon else null
 }

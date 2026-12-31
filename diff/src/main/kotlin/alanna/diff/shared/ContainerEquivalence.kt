@@ -2,6 +2,7 @@ package alanna.diff.shared
 
 import alanna.core.ir.ChoiceNode
 import alanna.core.ir.ContainerNode
+import alanna.core.ir.ContainerRole
 import alanna.core.ir.IrValue
 import alanna.core.ir.LayoutAxis
 import alanna.core.ir.LayoutDirection
@@ -40,6 +41,29 @@ internal fun isSingleChildStackEquivalent(
         else -> designHoldsOne || hasMatchingFixedSize(figma, compose)
     }
 }
+
+/**
+ * Returns `true` when both containers draw their own edge and the design has one child, so the direction does not
+ * decide where the child is placed. For example, a `Card { if (image == null) Icon(...); Image(...) }` is a column in
+ * the code, while the design draws the same card as a row with one icon.
+ *
+ * The Compose container must be a surface with at most one child that is always shown and at most
+ * [MAX_SURFACE_ALTERNATIVES] in total. A loop does not count, because it can draw several children.
+ *
+ * @param figma Design container.
+ * @param compose Compose container.
+ */
+internal fun isPaintedSingleChildPair(figma: ContainerNode, compose: ContainerNode): Boolean {
+    if (figma.children.size != 1 || compose.role != ContainerRole.SURFACE) return false
+    if (!figma.style.paintsOwnEdge || !compose.style.paintsOwnEdge) return false
+    val children = filterVisualComposeNodes(compose.children)
+    return children.size in 1..MAX_SURFACE_ALTERNATIVES &&
+        children.none { it is RepeatNode } &&
+        children.count { !it.mayBeHidden } <= 1
+}
+
+/** How many children a surface may have when only one of them is drawn at a time, e.g. a picture or its placeholder. */
+private const val MAX_SURFACE_ALTERNATIVES: Int = 2
 
 /** Returns `true` when a branch draws nothing or one concrete node, not a loop or another choice. */
 private fun showsAtMostOneNode(branch: List<LayoutNode>): Boolean {

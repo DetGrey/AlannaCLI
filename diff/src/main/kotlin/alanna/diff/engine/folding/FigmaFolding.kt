@@ -433,9 +433,22 @@ private object StyledInnerComponent : FigmaFoldRule {
 private fun nextFigmaFold(fold: FigmaFold, context: FigmaFoldContext): FigmaFold? {
     val child = fold.container.children.singleOrNull() as? ContainerNode ?: return null
     val inner = stripDesignShadowLayers(child, context.matchHints)
-    if (inner.direction !is IrValue.Known) return null
+    if (inner.direction !is IrValue.Known && !isFrameOfFreeLayers(inner, context.compose)) return null
     return FIGMA_FOLD_RULES.firstNotNullOfOrNull { rule -> rule.fold(fold, inner, context) }
 }
+
+/**
+ * Returns `true` for a design frame without Auto Layout whose layers the code puts in one box. For example, a map
+ * area `Content > Map > [markers, panel, button]` is written as `Box { Markers(); Panel(); Button() }`. Such a frame
+ * has no direction, but its layers are on top of each other just like the children of the box.
+ *
+ * @param frame The only child frame of a design container.
+ * @param compose Compose container that the design container is compared with.
+ */
+private fun isFrameOfFreeLayers(frame: ContainerNode, compose: ContainerNode): Boolean =
+    frame.children.size > 1 &&
+        compose.direction.knownValue() == LayoutDirection.STACK &&
+        filterVisualComposeNodes(compose.children).size > 1
 
 /**
  * Returns `true` when the folded design fits the Compose container better than the original frame, in one of
@@ -573,7 +586,11 @@ internal fun flattenFigmaGridRows(
     )
 }
 
-private fun isConsistentGridRowList(
+/**
+ * Returns `true` when [rows] are lines of one grid: each draws nothing, has the direction [rowDir] and holds equally
+ * many cells. The last line may hold fewer.
+ */
+internal fun isConsistentGridRowList(
     rows: List<ContainerNode>,
     rowDir: LayoutDirection,
     matchHints: LayoutMatchHints
@@ -592,7 +609,8 @@ private fun isConsistentGridRowList(
         rows.last().children.size in 1..fullRowSize
 }
 
-private fun extractGridRowSpacing(rows: List<ContainerNode>): IrValue<Spacing> {
+/** Reads the gap between the cells of [rows], which is unknown when it differs from line to line. */
+internal fun extractGridRowSpacing(rows: List<ContainerNode>): IrValue<Spacing> {
     val multiChildRows = rows.filter { it.children.size >= 2 }
     if (multiChildRows.isEmpty()) return IrValue.Absent
     val spacings = multiChildRows.map { it.spacing }

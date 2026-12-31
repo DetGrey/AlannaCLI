@@ -5,6 +5,7 @@ import alanna.core.ir.LayoutMatchHints
 import alanna.core.ir.LayoutNode
 import alanna.core.ir.RepeatNode
 import alanna.diff.engine.folding.isNeutralInnerContainer
+import alanna.diff.engine.pairing.RepeatListPairing.Companion.MIN_ITEMS_AFTER_OTHER_LAYERS
 import alanna.diff.engine.scoring.minimumRepeatTemplateScore
 import alanna.diff.engine.scoring.scoreRepeatTemplateGroup
 
@@ -15,15 +16,30 @@ import alanna.diff.engine.scoring.scoreRepeatTemplateGroup
 internal class RepeatListPairing(private val repeatMatcher: RepeatNodeMatcher) {
 
     /**
-     * Matches [repeat] with the leading design siblings in [freeFigma], for a list whose items lie loose among
-     * other layers. Only groups that fit the loop's template well enough are kept.
+     * Matches [repeat] with design siblings in [freeFigma], for a list whose items lie loose among other layers.
+     * Only groups that fit the loop's template well enough are kept.
+     *
+     * The items normally start at the first free layer. When that layer does not fit, e.g. a label before the
+     * markers in `[label, marker, marker, marker]`, the first later layer that starts at least
+     * [MIN_ITEMS_AFTER_OTHER_LAYERS] items is used. One item alone could fit by chance.
      *
      * @param repeat Compose loop.
      * @param freeFigma Design siblings without a partner, in order.
      * @param matchHints Design hints and Compose hints.
-     * @return The groups found and the number of design siblings they use.
+     * @return The groups found, the number of design siblings they use and the layers before them.
      */
-    fun matchLooseItems(repeat: RepeatNode, freeFigma: List<LayoutNode>, matchHints: LayoutMatchHints): RepeatMatchResult =
+    fun matchLooseItems(repeat: RepeatNode, freeFigma: List<LayoutNode>, matchHints: LayoutMatchHints): LooseItems {
+        val leading = matchLeadingItems(repeat, freeFigma, matchHints)
+        if (leading.matchedGroups.isNotEmpty()) return LooseItems(skippedCount = 0, match = leading)
+        for (start in 1..freeFigma.size - MIN_ITEMS_AFTER_OTHER_LAYERS) {
+            val match = matchLeadingItems(repeat, freeFigma.subList(start, freeFigma.size), matchHints)
+            if (match.matchedGroups.size >= MIN_ITEMS_AFTER_OTHER_LAYERS) return LooseItems(skippedCount = start, match = match)
+        }
+        return LooseItems(skippedCount = 0, match = leading)
+    }
+
+    /** Matches [repeat] with the first layers in [freeFigma] and keeps the groups that fit well enough. */
+    private fun matchLeadingItems(repeat: RepeatNode, freeFigma: List<LayoutNode>, matchHints: LayoutMatchHints): RepeatMatchResult =
         qualifyingGroups(repeat, matchWithoutFollowers(repeat, freeFigma, matchHints).matchedGroups)
 
     /** Matches [repeat] with [figma] when no Compose sibling after the loop needs a design sibling. */
@@ -154,4 +170,20 @@ internal class RepeatListPairing(private val repeatMatcher: RepeatNodeMatcher) {
         val averageScoreScaled: Int,
         val matchedGroupCount: Int
     )
+
+    /**
+     * The items of a loop among other design layers.
+     *
+     * @property skippedCount Number of layers before the first item.
+     * @property match The items and the number of layers they use.
+     */
+    data class LooseItems(
+        val skippedCount: Int,
+        val match: RepeatMatchResult
+    )
+
+    private companion object {
+        /** How many items must follow each other before a loop may start after layers that do not fit it. */
+        private const val MIN_ITEMS_AFTER_OTHER_LAYERS: Int = 2
+    }
 }

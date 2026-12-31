@@ -431,11 +431,15 @@ object FigmaIrTransformer {
 
         // Filter out hidden elements (visible = false) promptly during ingestion
         val childBackdrop = backdropFor(node, backdrop)
+        val emptyFrames = mutableListOf<FigmaNode>()
         val mappedChildren = if (direction is IrValue.Unknown) {
             mapFreeChildren(node, childBackdrop)
         } else {
             node.children.mapNotNull { child ->
-                if (child.visible) mapNode(child, parentLayoutMode = node.layoutMode, backdrop = childBackdrop) else null
+                if (!child.visible) return@mapNotNull null
+                val mapped = mapNode(child, parentLayoutMode = node.layoutMode, backdrop = childBackdrop)
+                if (mapped == null) emptyFrames.add(child)
+                mapped
             }
         }
         val style = withSurfaceShapeStyle(node, extractStyle(node))
@@ -445,7 +449,7 @@ object FigmaIrTransformer {
 
         return ContainerNode(
             direction = direction,
-            spacing = spacing,
+            spacing = addEmptyFramesToGaps(node, emptyFrames, spacing),
             padding = padding,
             alignment = alignment,
             children = mappedChildren,

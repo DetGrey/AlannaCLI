@@ -28,6 +28,7 @@ import alanna.diff.shared.RuleIds
 import alanna.diff.shared.ValidationContext
 import alanna.diff.shared.filterVisualComposeNodes
 import alanna.diff.shared.formatDp
+import alanna.diff.shared.isPaintedSingleChildPair
 import alanna.diff.shared.isSingleChildStackEquivalent
 import alanna.diff.shared.isWithinDesignRounding
 
@@ -121,7 +122,8 @@ class TopologyRule : LayoutValidationRule {
 
     /**
      * Returns [compose] seen in [figma]'s direction when both are linear containers with opposite
-     * directions and exactly one child each. A `Column { Row() }` then compares with a design
+     * directions and exactly one child each, or a painted pair where the code picks one child, see
+     * [isPaintedSingleChildPair]. A `Column { Row() }` then compares with a design
      * `Content` (HORIZONTAL) holding one frame without a direction message. The alignments are swapped
      * so the same physical axis is compared: the column's counter (horizontal) alignment becomes the
      * primary alignment, and its primary (vertical) alignment becomes the counter alignment.
@@ -137,8 +139,9 @@ class TopologyRule : LayoutValidationRule {
         if (figmaDir == composeDir || figmaDir !in linear || composeDir !in linear) return null
         if (figma.children.size != 1) return null
         // A loop or a condition can produce more than one child at runtime.
-        val sole = filterVisualComposeNodes(compose.children).singleOrNull() ?: return null
-        if (sole is RepeatNode || sole is ChoiceNode) return null
+        val sole = filterVisualComposeNodes(compose.children).singleOrNull()
+        val showsOneChild = sole != null && sole !is RepeatNode && sole !is ChoiceNode
+        if (!showsOneChild && !isPaintedSingleChildPair(figma, compose)) return null
         return compose.copy(
             direction = figma.direction,
             alignment = Alignment(

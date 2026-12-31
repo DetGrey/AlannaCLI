@@ -25,6 +25,7 @@ import alanna.diff.engine.pairing.ScaffoldContentAlignment
 import alanna.diff.engine.pairing.SequentialChildAlignmentStrategy
 import alanna.diff.engine.pairing.SiblingMarginAlignment
 import alanna.diff.engine.pairing.VisibleGapAlignment
+import alanna.diff.engine.pairing.pairScaffoldBody
 import alanna.diff.engine.preparation.PreparedContainerPair
 import alanna.diff.engine.preparation.hasCenteredTextSlot
 import alanna.diff.engine.preparation.prepareContainerPair
@@ -96,7 +97,7 @@ class IrConformanceDiffVisitor(
             collector: DiagnosticCollector
         ) {
             val effectiveCompose = unwrapSingleChildRootShell(figma, compose)
-            hoistedOverlays = HoistedOverlays(effectiveCompose)
+            hoistedOverlays = HoistedOverlays(effectiveCompose, figma)
             val viewport = withRootViewportDimensions(figma, context)
             val rootContext = viewport.copy(
                 parent = viewport.parent.copy(composeMaxWidthDp = context.parent.composeMaxWidthDp ?: viewport.run.rootWidthDp)
@@ -231,9 +232,12 @@ class IrConformanceDiffVisitor(
             )
             val siblingMargins = SiblingMarginAlignment.align(effectiveCompose, alignment.steps, context)
             val steps = siblingMargins?.steps ?: if (effectiveCompose.role == ContainerRole.SCAFFOLD)
-                ScaffoldContentAlignment.align(alignment.steps, effectiveCompose, context.run.matchHints)
+                pairScaffoldBody(ScaffoldContentAlignment.align(alignment.steps, effectiveCompose, context.run.matchHints))
                 else alignment.steps
-            val evaluationContext = if (skipsChildCount(prepared, alignment, steps, context.run.matchHints.compose)) {
+            val evaluationContext = if (
+                hoistedOverlays.addsContentButtonTo(compose, effectiveCompose) ||
+                skipsChildCount(prepared, alignment, steps, context.run.matchHints.compose)
+            ) {
                 context.copy(pair = context.pair.copy(skipChildCountCheck = true))
             } else {
                 context

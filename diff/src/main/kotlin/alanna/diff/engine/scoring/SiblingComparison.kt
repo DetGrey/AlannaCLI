@@ -11,6 +11,7 @@ import alanna.core.ir.TextNode
 import alanna.diff.shared.IrValueComparison
 import alanna.diff.shared.compareIrValue
 import alanna.diff.shared.hasMatchingFixedSize
+import alanna.diff.shared.isPaintedSingleChildPair
 import alanna.diff.shared.isSingleChildStackEquivalent
 import kotlin.math.abs
 
@@ -70,6 +71,7 @@ private fun compareContainers(figma: ContainerNode, compose: ContainerNode): Sib
     if (dir is IrValueComparison.BothKnown &&
         dir.figma != dir.compose &&
         !isSingleChildStackEquivalent(figma, compose) &&
+        !isPaintedSingleChildPair(figma, compose) &&
         !hasMatchingFixedSize(figma, compose)
     ) {
         return SiblingMatchEvidence.INCOMPATIBLE_TYPES

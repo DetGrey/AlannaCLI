@@ -74,6 +74,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `Column` or `Row` at the end of a loop item that only holds an optional inner loop is now opened when the design has the rows directly in the item, e.g. a header followed by its rows. Padding after the last row of the opened group is not compared.
 - The distance between two elements is now compared as a whole, no matter if the code writes it as a gap, as padding or margin on one of the elements, or as `contentPadding` in a list. For example, `Column { Text(...); LazyColumn(contentPadding = PaddingValues(16.dp)) { ... } }` matches a design with a 16dp gap. A different distance is still reported, and padding inside an element with a background or border does not count.
 - A divider with padding, e.g. `HorizontalDivider(Modifier.padding(vertical = 8.dp))`, is now compared with a design that draws only the line. The padding counts as part of the distance to its neighbours, or of the container's padding at the edge. This also covers a divider after each item of a loop, which used to leave all items after the first as missing. Side padding is reported when the design line fills the width.
+- The content of a `Scaffold` is now paired with the design's content frame when they are the only containers left without a partner.
+- Design rows with equally many items are now compared as one wrapping row when the code has a `FlowRow` or another horizontal flow.
+- A design frame without Auto Layout is now opened when the code has its layers in one `Box`, e.g. a map with a panel on top.
+- A floating action button inside the content `Box` is now compared with the design's button on top of the screen, when the design has one.
+- A loop can now start after design layers that do not fit it, e.g. a label before the markers on a map, when at least two items follow.
+- An optional icon is now paired with the only icon in a design container, also when their names differ.
+- The direction of a card that shows one child at a time, e.g. a picture or a placeholder icon, is no longer compared when the design card has one child.
+- A margin in the code is now compared with padding in the design when neither side draws a background or border.
+- Side padding on a design frame around several texts is now compared with the same padding on each text in the code.
+- A design column is now compared with a `Box` that draws its children on top of each other. The column's padding is moved to the children it surrounds.
+- Empty Figma frames used as spacers between two layers are now added to the gap.
 
 ## [0.10.0] - 2026-12-30
 
